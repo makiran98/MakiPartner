@@ -1,0 +1,11 @@
+﻿node_modules/
+dist/
+dist-electron/
+.env
+*.exe
+*.AppImage
+*.dmg
+*.zip
+instalador de linux/
+instalador de mac/
+instalador de windows/

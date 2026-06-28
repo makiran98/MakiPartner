@@ -1,0 +1,67 @@
+/* Tailwind v4 — sin postcss config aparte, se conecta vía @import */
+@import "tailwindcss";
+
+/* Tokens del tema "Solo Leveling System" */
+@theme {
+  --color-bg:      #0f111a;
+  --color-surface: #1a1d2d;
+  --color-blue:    #00e5ff;
+  --color-purple:  #8a2be2;
+  --color-muted:   #e0e0e0;
+  --color-border:  rgba(0,229,255,0.2);
+}
+
+html, body {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+}
+
+/* ─── Funcionalidad: Modo Discreto ─── */
+body.modo-discreto .monto,
+body.modo-discreto .monto-discreto {
+  filter: blur(6px);
+  transition: filter 0.3s ease;
+  user-select: none;
+}
+body.modo-discreto .monto:hover,
+body.modo-discreto .monto-discreto:hover {
+  filter: blur(0);
+}
+
+/* ─── Funcionalidad: Temas Globales ─── */
+body.theme-light {
+  filter: invert(1) hue-rotate(180deg);
+}
+body.theme-hc {
+  contrast: 150%;
+  saturate: 120%;
+}
+
+/* ─── Estilos Nativos Nivelados ─── */
+select {
+  color-scheme: dark;
+}
+select option {
+  background-color: #1a1d2d;
+  color: #fff;
+}
+
+/* ─── Custom Scrollbars ─── */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+::-webkit-scrollbar-track {
+  background: rgba(10, 12, 16, 0.4);
+  border-radius: 4px;
+}
+::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.1);
+  border-radius: 4px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(0, 229, 255, 0.3);
+}

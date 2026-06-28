@@ -1,0 +1,198 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Planes y Precios | MakiPartner</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&display=swap" rel="stylesheet" />
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    :root { --cyan: #00e5ff; --purple: #8a2be2; --bg: #0f111a; --text: #e0e0e0; --muted: #6b7280; }
+    html { scroll-behavior: smooth; }
+    body { font-family: 'Inter', system-ui, sans-serif; background: var(--bg); color: var(--text); overflow-x: hidden; padding-top: 80px; }
+    
+    ::-webkit-scrollbar { width: 6px; }
+    ::-webkit-scrollbar-track { background: rgba(0,0,0,0.2); }
+    ::-webkit-scrollbar-thumb { background: rgba(0,229,255,0.2); border-radius: 3px; }
+
+    .bg-glow {
+      position: fixed; inset: 0; pointer-events: none; z-index: 0;
+      background:
+        radial-gradient(ellipse at 10% 30%, rgba(0,229,255,0.06) 0%, transparent 50%),
+        radial-gradient(ellipse at 90% 70%, rgba(138,43,226,0.08) 0%, transparent 50%),
+        radial-gradient(ellipse at 50% 0%, rgba(0,229,255,0.03) 0%, transparent 40%);
+    }
+
+    /* ── Navbar ── */
+    nav {
+      position: fixed; top: 0; left: 0; right: 0; z-index: 100; display: flex; align-items: center; justify-content: space-between;
+      padding: 18px 60px; background: rgba(15,17,26,0.85); backdrop-filter: blur(12px); border-bottom: 1px solid rgba(0,229,255,0.08);
+    }
+    .nav-logo { display: flex; flex-direction: column; text-decoration: none; }
+    .nav-logo-top { font-size: 9px; color: var(--cyan); letter-spacing: 0.4em; text-transform: uppercase; opacity: 0.7; }
+    .nav-logo-main { font-size: 22px; font-weight: 900; background: linear-gradient(90deg, var(--cyan), var(--purple)); -webkit-background-clip: text; -webkit-text-fill-color: transparent; }
+    .nav-links { display: flex; align-items: center; gap: 32px; }
+    .nav-links a { color: var(--muted); font-size: 14px; font-weight: 500; text-decoration: none; transition: color 0.2s; }
+    .nav-links a:hover, .nav-links a.active { color: #fff; }
+    .nav-cta { background: linear-gradient(90deg, var(--cyan), var(--purple)); color: #000; font-weight: 800; font-size: 13px; padding: 10px 22px; border-radius: 8px; text-decoration: none; transition: opacity 0.2s; }
+    .nav-cta:hover { opacity: 0.85; }
+
+    /* ── Planes ── */
+    section { padding: 80px 24px; position: relative; z-index: 1; text-align: center; }
+    .section-tag { font-size: 11px; font-weight: 800; color: var(--cyan); letter-spacing: 0.15em; text-transform: uppercase; margin-bottom: 16px; display: inline-block; }
+    h2 { font-size: clamp(28px, 4vw, 48px); font-weight: 900; letter-spacing: -1px; margin-bottom: 16px; }
+    .section-sub { font-size: 16px; color: var(--muted); max-width: 560px; line-height: 1.6; margin: 0 auto; }
+    
+    .pricing-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 24px; max-width: 1000px; margin: 60px auto 0; text-align: left; }
+    .plan-card { background: rgba(26,29,45,0.8); border: 1px solid rgba(255,255,255,0.07); border-radius: 20px; padding: 36px; position: relative; overflow: hidden; }
+    .plan-card.featured { background: linear-gradient(135deg, rgba(0,229,255,0.05), rgba(138,43,226,0.05)); border-color: rgba(0,229,255,0.3); }
+    .plan-badge { position: absolute; top: 20px; right: 20px; background: linear-gradient(90deg, var(--cyan), var(--purple)); color: #000; font-size: 10px; font-weight: 900; letter-spacing: 0.1em; padding: 4px 12px; border-radius: 99px; }
+    .plan-name { font-size: 14px; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: 0.1em; margin-bottom: 12px; }
+    .plan-price { font-size: 48px; font-weight: 900; color: #fff; margin-bottom: 6px; }
+    .plan-price span { font-size: 18px; color: var(--muted); font-weight: 500; }
+    .plan-desc { font-size: 13px; color: var(--muted); margin-bottom: 28px; line-height: 1.5; }
+    .plan-features { list-style: none; display: flex; flex-direction: column; gap: 10px; margin-bottom: 32px; }
+    .plan-features li { font-size: 13px; color: #d1d5db; display: flex; gap: 10px; align-items: flex-start; }
+    .plan-features li::before { content: '✓'; color: var(--cyan); font-weight: 800; flex-shrink: 0; }
+    .plan-features li.no::before { content: '✕'; color: #374151; }
+    .plan-features li.no { color: #4b5563; }
+    .plan-btn { width: 100%; padding: 14px; border: none; border-radius: 10px; font-weight: 800; font-size: 14px; cursor: pointer; transition: all 0.2s; text-align: center; display: block; text-decoration: none; }
+    .plan-btn.outline { background: transparent; border: 1px solid rgba(255,255,255,0.12); color: #fff; }
+    .plan-btn.outline:hover { border-color: rgba(0,229,255,0.4); }
+    .plan-btn.filled { background: linear-gradient(90deg, var(--cyan), var(--purple)); color: #000; }
+    .plan-btn.filled:hover { opacity: 0.9; transform: translateY(-1px); }
+
+    /* ── Footer ── */
+    footer { border-top: 1px solid rgba(255,255,255,0.04); padding: 40px 60px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 16px; position: relative; z-index: 1; }
+    .footer-logo { font-size: 16px; font-weight: 900; background: linear-gradient(90deg, var(--cyan), var(--purple)); -webkit-background-clip: text; -webkit-text-fill-color: transparent; }
+    footer p { color: #374151; font-size: 12px; }
+
+    @media (max-width: 768px) { nav { padding: 16px 24px; } .nav-links { display: none; } footer { padding: 30px 24px; flex-direction: column; text-align: center; } }
+  </style>
+</head>
+<body>
+  <div class="bg-glow"></div>
+  <nav>
+    <a href="index.html" class="nav-logo">
+      <span class="nav-logo-top">Plataforma</span>
+      <span class="nav-logo-main">MakiPartner</span>
+    </a>
+    <div class="nav-links">
+      <a href="funcionalidades.html">Funcionalidades</a>
+      <a href="planes.html" class="active">Planes</a>
+      <a href="index.html#descargar">Descargar</a>
+      <a href="contacto.html">Contacto</a>
+    </div>
+    <a href="index.html#descargar" class="nav-cta">⬇ Descargar Gratis</a>
+  </nav>
+
+  <section style="max-width: 1100px; margin: 0 auto; padding-top: 60px; min-height: calc(100vh - 120px);">
+    <div class="section-tag">✦ Planes</div>
+    <h2>Elige el plan que se adapta a tu firma</h2>
+    <p class="section-sub" style="margin: 0 auto;">Desde contadores independientes hasta firmas con equipo completo.</p>
+
+    <div class="pricing-grid">
+      <!-- Plan Free -->
+      <div class="plan-card">
+        <div class="plan-name">Básico (Gratis)</div>
+        <div class="plan-price">Gratis <span>/ siempre</span></div>
+        <div class="plan-desc">Para probar el sistema o llevar un control esencial.</div>
+        <ul class="plan-features">
+          <li>Gestión de Empresas (Panel)</li>
+          <li>Calendario Fiscal SRI</li>
+          <li>Gestor de Archivos</li>
+          <li>Actualizaciones automáticas</li>
+          <li class="no">Inventario de Activos</li>
+          <li class="no">IA de Documentos</li>
+          <li class="no">Conciliación y RRHH</li>
+        </ul>
+        <a href="index.html#descargar" class="plan-btn outline">Descargar Gratis</a>
+      </div>
+
+      <!-- Plan Independiente -->
+      <div class="plan-card">
+        <div class="plan-name">Independiente</div>
+        <div class="plan-price">$9 <span>/ mes</span></div>
+        <div class="plan-desc">Para contadores solos que necesitan más herramientas.</div>
+        <ul class="plan-features">
+          <li>Todo lo del plan Básico</li>
+          <li>Inventario de Activos</li>
+          <li>IA de Documentos (Limitada)</li>
+          <li>Soporte estándar</li>
+          <li class="no">Conciliación Bancaria</li>
+          <li class="no">Recursos Humanos</li>
+          <li class="no">Trabajo en equipo (P2P)</li>
+        </ul>
+        <a href="checkout.html#register" class="plan-btn outline">Empezar Prueba</a>
+      </div>
+
+      <!-- Plan Pro -->
+      <div class="plan-card featured">
+        <div class="plan-badge">MÁS POPULAR</div>
+        <div class="plan-name">Firma Pro</div>
+        <div class="plan-price">$19 <span>/ mes</span></div>
+        <div class="plan-desc">Para equipos pequeños de hasta 3 personas.</div>
+        <ul class="plan-features">
+          <li>Todos los módulos incluidos</li>
+          <li>Conciliación Bancaria Automática</li>
+          <li>Módulo de Recursos Humanos</li>
+          <li>Red P2P para equipo (3 usuarios)</li>
+          <li>Empresas ilimitadas en cartera</li>
+          <li>Soporte prioritario</li>
+          <li class="no">Marca empresarial personalizada</li>
+        </ul>
+        <a href="checkout.html#register" class="plan-btn filled">Comenzar Prueba Gratis</a>
+      </div>
+
+      <!-- Plan Enterprise -->
+      <div class="plan-card">
+        <div class="plan-name">Empresarial</div>
+        <div class="plan-price">$89 <span>/ mes</span></div>
+        <div class="plan-desc">Para grandes firmas con su propia identidad.</div>
+        <ul class="plan-features">
+          <li>Todo lo del plan Pro</li>
+          <li>Usuarios ilimitados</li>
+          <li>Marca blanca (tu logo y colores)</li>
+          <li>Instalador personalizado con tu marca</li>
+          <li>Soporte dedicado 24/7</li>
+          <li>Configuración asistida</li>
+          <li>SLA garantizado</li>
+        </ul>
+        <a href="mailto:daniel@makipartner.com?subject=Plan Empresarial MakiPartner" class="plan-btn outline">Contactar Ventas</a>
+      </div>
+    </div>
+  </section>
+
+  <footer>
+    <div>
+      <div class="footer-logo">MakiPartner</div>
+      <p style="margin-top: 4px;">Sistema de Contabilidad Profesional · Ecuador</p>
+    </div>
+    <p>© 2026 MakiPartner Software. Todos los derechos reservados.<br/>Diseñado para contadores profesionales del Ecuador.</p>
+    <div style="display: flex; gap: 20px;">
+      <a href="contacto.html" style="color: #374151; font-size: 13px; text-decoration: none;">Contacto</a>
+      <a href="#" style="color: #374151; font-size: 13px; text-decoration: none;">Privacidad</a>
+    </div>
+  </footer>
+
+  <script>
+    const observer = new IntersectionObserver((entries) => {
+      entries.forEach(entry => {
+        if (entry.isIntersecting) {
+          entry.target.style.opacity = '1'
+          entry.target.style.transform = 'translateY(0)'
+        }
+      })
+    }, { threshold: 0.1 })
+
+    document.querySelectorAll('.plan-card').forEach(el => {
+      el.style.opacity = '0'
+      el.style.transform = 'translateY(20px)'
+      el.style.transition = 'opacity 0.5s ease, transform 0.5s ease'
+      observer.observe(el)
+    })
+  </script>
+</body>
+</html>

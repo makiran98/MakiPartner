@@ -1,0 +1,142 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Acceso y Pago | MakiPartner</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;800&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --bg: #09090b; --bg-card: #18181b; --border: #27272a;
+      --text: #fafafa; --text-muted: #a1a1aa;
+      --cyan: #00e5ff; --purple: #8a2be2;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { font-family: 'Inter', sans-serif; background: var(--bg); color: var(--text); display: flex; justify-content: center; align-items: center; min-height: 100vh; overflow-x: hidden; }
+    .bg-glow { position: fixed; inset: 0; background: radial-gradient(ellipse at 50% -20%, rgba(0,229,255,0.1), transparent 60%); pointer-events: none; }
+    
+    .checkout-container { position: relative; z-index: 1; max-width: 450px; width: 100%; padding: 24px; }
+    
+    .logo-container { text-align: center; margin-bottom: 40px; }
+    .logo-container a { text-decoration: none; color: #fff; font-size: 24px; font-weight: 800; display: inline-flex; align-items: center; gap: 8px; }
+    
+    .card { background: var(--bg-card); border: 1px solid var(--border); border-radius: 16px; padding: 32px; box-shadow: 0 20px 40px rgba(0,0,0,0.4); }
+    .tabs { display: flex; gap: 16px; border-bottom: 1px solid var(--border); margin-bottom: 24px; }
+    .tab { padding: 12px 0; color: var(--text-muted); font-weight: 600; cursor: pointer; flex: 1; text-align: center; position: relative; transition: color 0.2s; }
+    .tab.active { color: #fff; }
+    .tab.active::after { content: ''; position: absolute; bottom: -1px; left: 0; width: 100%; height: 2px; background: var(--cyan); }
+    
+    .form-group { margin-bottom: 20px; }
+    .form-group label { display: block; margin-bottom: 8px; font-size: 13px; color: var(--text-muted); }
+    .form-group input, .form-group select { width: 100%; padding: 12px; background: var(--bg); border: 1px solid var(--border); border-radius: 8px; color: #fff; font-family: inherit; font-size: 14px; outline: none; transition: border-color 0.2s; }
+    .form-group input:focus, .form-group select:focus { border-color: var(--cyan); }
+    
+    .btn { background: linear-gradient(90deg, var(--cyan), var(--purple)); color: #000; font-weight: 800; font-size: 14px; border: none; padding: 14px; width: 100%; border-radius: 8px; cursor: pointer; transition: opacity 0.2s; margin-top: 10px; }
+    .btn:hover { opacity: 0.9; }
+    
+    .payment-options { display: flex; gap: 10px; margin-top: 10px; }
+    .payment-option { flex: 1; background: var(--bg); border: 1px solid var(--border); border-radius: 8px; padding: 12px; text-align: center; cursor: pointer; transition: all 0.2s; }
+    .payment-option:hover, .payment-option.active { border-color: var(--cyan); background: rgba(0,229,255,0.05); }
+    
+    .back-link { display: block; text-align: center; margin-top: 24px; color: var(--text-muted); text-decoration: none; font-size: 13px; }
+    .back-link:hover { color: #fff; }
+    
+    #view-login { display: none; }
+  </style>
+</head>
+<body>
+  <div class="bg-glow"></div>
+  
+  <div class="checkout-container">
+    <div class="logo-container">
+      <a href="index.html">MakiPartner</a>
+    </div>
+    
+    <div class="card">
+      <div class="tabs">
+        <div class="tab active" onclick="switchTab('register')" id="tab-register">Registro / Pago</div>
+        <div class="tab" onclick="switchTab('login')" id="tab-login">Iniciar Sesión</div>
+      </div>
+      
+      <!-- Vista de Registro / Compra -->
+      <div id="view-register">
+        <p style="font-size: 14px; color: var(--text-muted); margin-bottom: 24px; text-align: center;">Crea tu cuenta y adquiere tu licencia para la app de escritorio.</p>
+        
+        <div class="form-group">
+          <label>Plan a adquirir</label>
+          <select id="plan-select">
+            <option value="basico">Básico (Gratis)</option>
+            <option value="independiente">Independiente ($9/mes)</option>
+            <option value="pro" selected>Firma Pro ($19/mes)</option>
+            <option value="empresarial">Empresarial ($89/mes)</option>
+          </select>
+        </div>
+        
+        <div class="form-group">
+          <label>Correo Electrónico</label>
+          <input type="email" placeholder="tucorreo@firma.com">
+        </div>
+        
+        <div class="form-group">
+          <label>Contraseña</label>
+          <input type="password" placeholder="Crea una contraseña segura">
+        </div>
+        
+        <div class="form-group">
+          <label>Método de Pago</label>
+          <div class="payment-options">
+            <div class="payment-option active">💳 Tarjeta</div>
+            <div class="payment-option">Transferencia (Ecuador)</div>
+          </div>
+        </div>
+        
+        <button class="btn" onclick="alert('Funcionalidad de pasarela de pago y Supabase en desarrollo.')">Pagar y Crear Cuenta</button>
+      </div>
+      
+      <!-- Vista de Login -->
+      <div id="view-login">
+        <p style="font-size: 14px; color: var(--text-muted); margin-bottom: 24px; text-align: center;">Ingresa para ver el estado de tu licencia.</p>
+        
+        <div class="form-group">
+          <label>Correo Electrónico</label>
+          <input type="email" placeholder="tucorreo@firma.com">
+        </div>
+        
+        <div class="form-group">
+          <label>Contraseña</label>
+          <input type="password" placeholder="Tu contraseña">
+        </div>
+        
+        <button class="btn" onclick="alert('Login en desarrollo.')">Ingresar</button>
+      </div>
+      
+    </div>
+    
+    <a href="index.html" class="back-link">← Volver al inicio</a>
+  </div>
+
+  <script>
+    function switchTab(view) {
+      document.getElementById('view-register').style.display = view === 'register' ? 'block' : 'none';
+      document.getElementById('view-login').style.display = view === 'login' ? 'block' : 'none';
+      
+      document.getElementById('tab-register').className = view === 'register' ? 'tab active' : 'tab';
+      document.getElementById('tab-login').className = view === 'login' ? 'tab active' : 'tab';
+      
+      // Update hash without scrolling
+      history.replaceState(null, null, '#' + view);
+    }
+    
+    window.addEventListener('DOMContentLoaded', () => {
+      const hash = window.location.hash.substring(1);
+      if (hash === 'login') {
+        switchTab('login');
+      } else {
+        switchTab('register');
+      }
+    });
+  </script>
+</body>
+</html>
