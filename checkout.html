@@ -1,0 +1,304 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Acceso y Pago | MakiPartner</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;800&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --bg: #09090b; --bg-card: #18181b; --border: #27272a;
+      --text: #fafafa; --text-muted: #a1a1aa;
+      --cyan: #00e5ff; --purple: #8a2be2;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { font-family: 'Inter', sans-serif; background: var(--bg); color: var(--text); display: flex; flex-direction: column; justify-content: space-between; align-items: center; min-height: 100vh; overflow-x: hidden; }
+    .main-wrapper { display: flex; flex: 1; align-items: center; justify-content: center; width: 100%; padding: 40px 0; }
+    .bg-glow { position: fixed; inset: 0; background: radial-gradient(ellipse at 50% -20%, rgba(0,229,255,0.1), transparent 60%); pointer-events: none; }
+    
+    .checkout-container { position: relative; z-index: 1; max-width: 450px; width: 100%; padding: 24px; }
+    
+    .logo-container { text-align: center; margin-bottom: 40px; }
+    .logo-container a { text-decoration: none; color: #fff; font-size: 24px; font-weight: 800; display: inline-flex; align-items: center; gap: 8px; }
+    
+    .card { background: var(--bg-card); border: 1px solid var(--border); border-radius: 16px; padding: 32px; box-shadow: 0 20px 40px rgba(0,0,0,0.4); }
+    .tabs { display: flex; gap: 16px; border-bottom: 1px solid var(--border); margin-bottom: 24px; }
+    .tab { padding: 12px 0; color: var(--text-muted); font-weight: 600; cursor: pointer; flex: 1; text-align: center; position: relative; transition: color 0.2s; }
+    .tab.active { color: #fff; }
+    .tab.active::after { content: ''; position: absolute; bottom: -1px; left: 0; width: 100%; height: 2px; background: var(--cyan); }
+    
+    .form-group { margin-bottom: 20px; }
+    .form-group label { display: block; margin-bottom: 8px; font-size: 13px; color: var(--text-muted); }
+    .form-group input, .form-group select { width: 100%; padding: 12px; background: var(--bg); border: 1px solid var(--border); border-radius: 8px; color: #fff; font-family: inherit; font-size: 14px; outline: none; transition: border-color 0.2s; }
+    .form-group input:focus, .form-group select:focus { border-color: var(--cyan); }
+    
+    .btn { background: linear-gradient(90deg, var(--cyan), var(--purple)); color: #000; font-weight: 800; font-size: 14px; border: none; padding: 14px; width: 100%; border-radius: 8px; cursor: pointer; transition: opacity 0.2s; margin-top: 10px; }
+    .btn:hover { opacity: 0.9; }
+    
+    .payment-options { display: flex; gap: 10px; margin-top: 10px; }
+    .payment-option { flex: 1; background: var(--bg); border: 1px solid var(--border); border-radius: 8px; padding: 12px; text-align: center; cursor: pointer; transition: all 0.2s; }
+    .payment-option:hover, .payment-option.active { border-color: var(--cyan); background: rgba(0,229,255,0.05); }
+    
+    .back-link { display: block; text-align: center; margin-top: 24px; color: var(--text-muted); text-decoration: none; font-size: 13px; }
+    .back-link:hover { color: #fff; }
+    
+    #view-login { display: none; }
+    
+    footer.eco-footer { width: 100%; border-top: 1px solid rgba(255,255,255,0.04); padding: 40px 60px; text-align: center; position: relative; z-index: 1; display: block; background: var(--bg); }
+    footer.eco-footer p { color: #3f3f46; font-size: 12px; margin: 0; }
+    footer.eco-footer a { color: var(--text-muted); text-decoration: none; }
+    footer.eco-footer a:hover { color: #fff; }
+    
+    @media (max-width: 768px) {
+      footer.eco-footer { padding: 30px 24px; }
+    }
+  </style>
+</head>
+<body>
+  <div class="bg-glow"></div>
+  
+  <div class="main-wrapper">
+    <div class="checkout-container">
+    <div class="logo-container">
+      <a href="makipartner.html">MakiPartner</a>
+    </div>
+    
+    <div class="card">
+      <div class="tabs">
+        <div class="tab active" onclick="switchTab('register')" id="tab-register">Registro / Pago</div>
+        <div class="tab" onclick="switchTab('login')" id="tab-login">Iniciar Sesión</div>
+      </div>
+      
+      <!-- Vista de Registro / Compra -->
+      <div id="view-register">
+        <p style="font-size: 14px; color: var(--text-muted); margin-bottom: 24px; text-align: center;">Crea tu cuenta y adquiere tu licencia para la app de escritorio.</p>
+        
+        <div class="form-group">
+          <label>Plan a adquirir</label>
+          <select id="plan-select">
+            <option value="basico">Básico (Gratis)</option>
+            <option value="independiente">Independiente ($9/mes)</option>
+            <option value="pro" selected>Firma Pro ($19/mes)</option>
+            <option value="empresarial">Empresarial ($89/mes)</option>
+          </select>
+        </div>
+        
+        <div class="form-group">
+          <label>Correo Electrónico</label>
+          <input type="email" id="email-input" placeholder="tucorreo@firma.com">
+        </div>
+        
+        <div class="form-group">
+          <label>Contraseña</label>
+          <input type="password" id="password-input" placeholder="Crea una contraseña segura">
+        </div>
+        
+        <div class="form-group">
+          <label>Método de Pago</label>
+          <div class="payment-options">
+            <div class="payment-option active">💳 Tarjeta</div>
+            <div class="payment-option">Transferencia (Ecuador)</div>
+          </div>
+        </div>
+        
+        <button class="btn" id="btn-pago" onclick="simularPago()">Pagar y Obtener Clave</button>
+      </div>
+      
+      <!-- Vista de Login -->
+      <div id="view-login">
+        <p style="font-size: 14px; color: var(--text-muted); margin-bottom: 24px; text-align: center;">Ingresa para ver el estado de tu licencia.</p>
+        
+        <div class="form-group">
+          <label>Correo Electrónico</label>
+          <input type="email" id="login-email" placeholder="tucorreo@firma.com">
+        </div>
+        
+        <div class="form-group">
+          <label>Contraseña</label>
+          <input type="password" id="login-password" placeholder="Tu contraseña">
+        </div>
+        
+        <button class="btn" id="btn-login" onclick="iniciarSesion()">Ingresar</button>
+      </div>
+      
+      <!-- Modal de Éxito / Llave Generada -->
+      <div id="modal-key" style="display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.8); z-index: 100; align-items: center; justify-content: center;">
+        <div style="background: var(--bg-card); border: 1px solid var(--cyan); padding: 32px; border-radius: 16px; max-width: 400px; width: 100%; text-align: center;">
+          <h2 id="modal-title" style="color: #fff; margin-bottom: 16px;">¡Pago Exitoso!</h2>
+          <p id="modal-desc" style="color: var(--text-muted); font-size: 14px; margin-bottom: 24px;">Esta es tu clave de licencia. Cópiala e ingrésala al abrir MakiPartner por primera vez.</p>
+          
+          <div style="background: rgba(0,229,255,0.1); border: 1px dashed var(--cyan); padding: 16px; border-radius: 8px; font-family: monospace; font-size: 20px; color: var(--cyan); letter-spacing: 2px; margin-bottom: 24px;" id="generated-key">
+            MAKI-XXXX-XXXX
+          </div>
+          
+          <button class="btn" onclick="document.getElementById('modal-key').style.display='none'">Entendido</button>
+        </div>
+      </div>
+    </div>
+    
+    <a href="makipartner.html" class="back-link">← Volver al inicio</a>
+  </div>
+
+    <!-- SDK de Supabase -->
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    
+    <script>
+      // ==========================================
+      // ⚠️ CONFIGURACIÓN DE SUPABASE (Cámbialo antes de subir a Netlify)
+      // ==========================================
+      const SUPABASE_URL = 'https://TU_PROYECTO.supabase.co';
+      const SUPABASE_ANON_KEY = 'eyJhb...TU_KEY_AQUI';
+      
+      const supabase = supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+
+      function switchTab(view) {
+        document.getElementById('view-register').style.display = view === 'register' ? 'block' : 'none';
+        document.getElementById('view-login').style.display = view === 'login' ? 'block' : 'none';
+        
+        document.getElementById('tab-register').className = view === 'register' ? 'tab active' : 'tab';
+        document.getElementById('tab-login').className = view === 'login' ? 'tab active' : 'tab';
+        
+        history.replaceState(null, null, '#' + view);
+      }
+      
+      // Función para generar una llave aleatoria MAKI-XXXX-XXXX-XXXX
+      function generarLlave() {
+        return 'MAKI-' + 
+          Math.random().toString(36).substr(2,4).toUpperCase() + '-' + 
+          Math.random().toString(36).substr(2,4).toUpperCase() + '-' + 
+          Math.random().toString(36).substr(2,4).toUpperCase();
+      }
+
+      // ==========================================
+      // REGISTRO Y PAGO
+      // ==========================================
+      async function simularPago() {
+        const email = document.getElementById('email-input').value;
+        const password = document.getElementById('password-input').value;
+        const plan = document.getElementById('plan-select').value;
+
+        if(!email || !password) return alert('Por favor, ingresa correo y contraseña.');
+        if(password.length < 6) return alert('La contraseña debe tener al menos 6 caracteres.');
+
+        const btn = document.getElementById('btn-pago');
+        btn.innerText = "Procesando...";
+        btn.disabled = true;
+
+        try {
+          // 1. Crear usuario en Supabase Auth
+          const { data: authData, error: authError } = await supabase.auth.signUp({
+            email: email,
+            password: password,
+          });
+
+          if (authError) throw authError;
+
+          // 2. Crear llave de licencia
+          const newKey = generarLlave();
+
+          // 3. Guardar en la tabla licenses
+          // Nota: tu SQL actual no tiene la columna user_id ni plan, pero las incluimos para el futuro
+          const { error: dbError } = await supabase
+            .from('licenses')
+            .insert([
+              { 
+                license_key: newKey, 
+                email: email
+                // user_id: authData.user.id,  <- Descomentar si agregas la columna user_id
+                // plan: plan                  <- Descomentar si agregas la columna plan
+              }
+            ]);
+
+          if (dbError) throw dbError;
+
+          // 4. Mostrar modal de éxito
+          document.getElementById('modal-title').innerText = '¡Cuenta y Licencia Creadas!';
+          document.getElementById('modal-desc').innerText = 'Esta es tu clave de licencia. Cópiala e ingrésala al abrir MakiPartner por primera vez.';
+          document.getElementById('generated-key').innerText = newKey;
+          document.getElementById('modal-key').style.display = 'flex';
+
+        } catch (error) {
+          alert('Error: ' + error.message);
+        } finally {
+          btn.innerText = "Pagar y Obtener Clave";
+          btn.disabled = false;
+        }
+      }
+
+      // ==========================================
+      // INICIO DE SESIÓN
+      // ==========================================
+      async function iniciarSesion() {
+        const email = document.getElementById('login-email').value;
+        const password = document.getElementById('login-password').value;
+
+        if(!email || !password) return alert('Ingresa tu correo y contraseña.');
+
+        const btn = document.getElementById('btn-login');
+        btn.innerText = "Ingresando...";
+        btn.disabled = true;
+
+        try {
+          // 1. Iniciar sesión
+          const { data: authData, error: authError } = await supabase.auth.signInWithPassword({
+            email: email,
+            password: password,
+          });
+
+          if (authError) throw authError;
+
+          // 2. Buscar la licencia del usuario
+          const { data: licenseData, error: dbError } = await supabase
+            .from('licenses')
+            .select('license_key')
+            .eq('email', email)
+            .limit(1)
+            .single();
+
+          if (dbError) throw new Error('No se encontró una licencia asociada a este correo.');
+
+          // 3. Mostrar modal con la llave recuperada
+          document.getElementById('modal-title').innerText = 'Bienvenido de nuevo';
+          document.getElementById('modal-desc').innerText = 'Esta es tu clave de licencia actual.';
+          document.getElementById('generated-key').innerText = licenseData.license_key;
+          document.getElementById('modal-key').style.display = 'flex';
+
+        } catch (error) {
+          alert('Error: ' + error.message);
+        } finally {
+          btn.innerText = "Ingresar";
+          btn.disabled = false;
+        }
+      }
+
+      window.addEventListener('DOMContentLoaded', () => {
+        const hash = window.location.hash.substring(1);
+        if (hash === 'login') {
+          switchTab('login');
+        } else {
+          switchTab('register');
+        }
+      });
+    </script>
+  </div>
+  </div>
+  <!-- Footer -->
+  <footer class="eco-footer">
+    <div style="max-width:1100px;margin:0 auto;padding:0 60px;">
+      <div style="display:flex;flex-wrap:wrap;justify-content:center;gap:8px;margin-bottom:24px;">
+        <a href="index.html" style="font-size:11px;color:#52525b;text-decoration:none;padding:6px 14px;border:1px solid rgba(255,255,255,0.04);border-radius:99px;" onmouseover="this.style.color='#fff'" onmouseout="this.style.color='#52525b'">Ecosistema Maki</a>
+        <a href="makipartner.html" style="font-size:11px;color:#00e5ff;text-decoration:none;padding:6px 14px;border:1px solid rgba(0,229,255,0.15);border-radius:99px;">MakiPartner</a>
+        <a href="makiaudit.html" style="font-size:11px;color:#52525b;text-decoration:none;padding:6px 14px;border:1px solid rgba(255,255,255,0.04);border-radius:99px;" onmouseover="this.style.color='#facc15'" onmouseout="this.style.color='#52525b'">MakiAudit</a>
+        <a href="makilegal.html" style="font-size:11px;color:#52525b;text-decoration:none;padding:6px 14px;border:1px solid rgba(255,255,255,0.04);border-radius:99px;" onmouseover="this.style.color='#f43f5e'" onmouseout="this.style.color='#52525b'">MakiLegal</a>
+        <a href="makitec.html" style="font-size:11px;color:#52525b;text-decoration:none;padding:6px 14px;border:1px solid rgba(255,255,255,0.04);border-radius:99px;" onmouseover="this.style.color='#3b82f6'" onmouseout="this.style.color='#52525b'">MakiTec</a>
+        <a href="makibots.html" style="font-size:11px;color:#52525b;text-decoration:none;padding:6px 14px;border:1px solid rgba(255,255,255,0.04);border-radius:99px;" onmouseover="this.style.color='#10b981'" onmouseout="this.style.color='#52525b'">MakiBots</a>
+      </div>
+      <p style="color:#3f3f46;font-size:11px;text-align:center;">© 2026 Ecosistema Maki — Ecuador. Todos los derechos reservados.</p>
+    </div>
+  </footer>
+
+  <script src="download.js"></script>
+</body>
+</html>
