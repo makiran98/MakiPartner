@@ -69,29 +69,48 @@
     .footer-logo { font-size: 16px; font-weight: 900; background: linear-gradient(90deg, var(--cyan), var(--purple)); -webkit-background-clip: text; -webkit-text-fill-color: transparent; }
     footer p { color: #374151; font-size: 12px; }
 
-    @media (max-width: 768px) { nav { padding: 16px 24px; } .nav-links { display: none; } footer { padding: 30px 24px; flex-direction: column; text-align: center; } }
+    footer.eco-footer { border-top: 1px solid rgba(255,255,255,0.04); padding: 40px 60px; text-align: center; position: relative; z-index: 1; display: block; }
+    footer.eco-footer p { color: #3f3f46; font-size: 12px; margin: 0; }
+    footer.eco-footer a { color: var(--muted); text-decoration: none; }
+    footer.eco-footer a:hover { color: #fff; }
+
+    @media (max-width: 768px) {
+      nav { padding: 16px 24px; }
+      .nav-links { display: none; }
+      .plans-grid { grid-template-columns: 1fr; }
+      footer { padding: 30px 24px; flex-direction: column; text-align: center; }
+    }
   </style>
 </head>
 <body>
   <div class="bg-glow"></div>
   <nav>
-    <a href="index.html" class="nav-logo">
-      <span class="nav-logo-top">Plataforma</span>
+    <a href="index.html" class="nav-logo" style="text-decoration:none;">
+      <span class="nav-logo-top">? Volver al Ecosistema Maki</span>
       <span class="nav-logo-main">MakiPartner</span>
     </a>
     <div class="nav-links">
       <a href="funcionalidades.html">Funcionalidades</a>
       <a href="planes.html" class="active">Planes</a>
-      <a href="index.html#descargar">Descargar</a>
+      <a href="makipartner.html#descargar">Descargar</a>
       <a href="contacto.html">Contacto</a>
     </div>
-    <a href="index.html#descargar" class="nav-cta">⬇ Descargar Gratis</a>
+    <a href="makipartner.html#descargar" class="nav-cta">⬇ Descargar Gratis</a>
   </nav>
 
   <section style="max-width: 1100px; margin: 0 auto; padding-top: 60px; min-height: calc(100vh - 120px);">
     <div class="section-tag">✦ Planes</div>
     <h2>Elige el plan que se adapta a tu firma</h2>
     <p class="section-sub" style="margin: 0 auto;">Desde contadores independientes hasta firmas con equipo completo.</p>
+
+    <!-- Toggle Mensual / Anual -->
+    <div style="display:flex;align-items:center;justify-content:center;gap:14px;margin:28px 0 40px;">
+      <span id="label-mensual" style="font-size:15px;font-weight:600;color:#fff;">Mensual</span>
+      <div id="billing-toggle" onclick="toggleBilling()" style="width:52px;height:28px;background:rgba(255,255,255,0.1);border-radius:14px;position:relative;cursor:pointer;border:1px solid rgba(0,229,255,0.25);transition:background 0.3s;">
+        <div id="toggle-knob" style="width:22px;height:22px;background:#00e5ff;border-radius:50%;position:absolute;top:3px;left:3px;transition:left 0.3s;box-shadow:0 2px 8px rgba(0,229,255,0.5);"></div>
+      </div>
+      <span id="label-anual" style="font-size:15px;font-weight:600;color:var(--muted);">Anual <span style="font-size:11px;background:rgba(0,229,255,0.15);color:#00e5ff;padding:2px 8px;border-radius:20px;margin-left:4px;">2 meses gratis</span></span>
+    </div>
 
     <div class="pricing-grid">
       <!-- Plan Free -->
@@ -108,13 +127,13 @@
           <li class="no">IA de Documentos</li>
           <li class="no">Conciliación y RRHH</li>
         </ul>
-        <a href="index.html#descargar" class="plan-btn outline">Descargar Gratis</a>
+        <a href="makipartner.html#descargar" class="plan-btn outline">Descargar Gratis</a>
       </div>
 
       <!-- Plan Independiente -->
       <div class="plan-card">
         <div class="plan-name">Independiente</div>
-        <div class="plan-price">$9 <span>/ mes</span></div>
+        <div class="plan-price"><span id="price-ind">$9</span> <span id="period-ind">/ mes</span></div>
         <div class="plan-desc">Para contadores solos que necesitan más herramientas.</div>
         <ul class="plan-features">
           <li>Todo lo del plan Básico</li>
@@ -125,14 +144,14 @@
           <li class="no">Recursos Humanos</li>
           <li class="no">Trabajo en equipo (P2P)</li>
         </ul>
-        <a href="checkout.html#register" class="plan-btn outline">Empezar Prueba</a>
+        <a id="btn-ind" href="https://makiec.lemonsqueezy.com/buy/1958338" target="_blank" class="plan-btn outline">Elegir Independiente</a>
       </div>
 
       <!-- Plan Pro -->
       <div class="plan-card featured">
         <div class="plan-badge">MÁS POPULAR</div>
         <div class="plan-name">Firma Pro</div>
-        <div class="plan-price">$19 <span>/ mes</span></div>
+        <div class="plan-price"><span id="price-pro">$19</span> <span id="period-pro">/ mes</span></div>
         <div class="plan-desc">Para equipos pequeños de hasta 3 personas.</div>
         <ul class="plan-features">
           <li>Todos los módulos incluidos</li>
@@ -143,13 +162,13 @@
           <li>Soporte prioritario</li>
           <li class="no">Marca empresarial personalizada</li>
         </ul>
-        <a href="checkout.html#register" class="plan-btn filled">Comenzar Prueba Gratis</a>
+        <a id="btn-pro" href="https://makiec.lemonsqueezy.com/buy/1958343" target="_blank" class="plan-btn filled">Elegir Firma Pro</a>
       </div>
 
       <!-- Plan Enterprise -->
       <div class="plan-card">
         <div class="plan-name">Empresarial</div>
-        <div class="plan-price">$89 <span>/ mes</span></div>
+        <div class="plan-price"><span id="price-emp">$89</span> <span id="period-emp">/ mes</span></div>
         <div class="plan-desc">Para grandes firmas con su propia identidad.</div>
         <ul class="plan-features">
           <li>Todo lo del plan Pro</li>
@@ -160,20 +179,57 @@
           <li>Configuración asistida</li>
           <li>SLA garantizado</li>
         </ul>
-        <a href="mailto:daniel@makipartner.com?subject=Plan Empresarial MakiPartner" class="plan-btn outline">Contactar Ventas</a>
+        <a id="btn-emp" href="https://makiec.lemonsqueezy.com/buy/1958344" target="_blank" class="plan-btn outline">Elegir Empresarial</a>
       </div>
     </div>
+
+    <script>
+      var isAnual = false;
+      var VARIANTS = {
+        ind:  { mensual: { url: 'https://makiec.lemonsqueezy.com/buy/1958338', price: '$9',   period: '/ mes' },
+                anual:   { url: 'https://makiec.lemonsqueezy.com/buy/1958206', price: '$90',  period: '/ año' } },
+        pro:  { mensual: { url: 'https://makiec.lemonsqueezy.com/buy/1958343', price: '$19',  period: '/ mes' },
+                anual:   { url: 'https://makiec.lemonsqueezy.com/buy/1958227', price: '$190', period: '/ año' } },
+        emp:  { mensual: { url: 'https://makiec.lemonsqueezy.com/buy/1958344', price: '$89',  period: '/ mes' },
+                anual:   { url: 'https://makiec.lemonsqueezy.com/buy/1958236', price: '$890', period: '/ año' } }
+      };
+      function toggleBilling() {
+        isAnual = !isAnual;
+        var knob = document.getElementById('toggle-knob');
+        var toggle = document.getElementById('billing-toggle');
+        var lm = document.getElementById('label-mensual');
+        var la = document.getElementById('label-anual');
+        knob.style.left = isAnual ? '27px' : '3px';
+        toggle.style.background = isAnual ? 'rgba(0,229,255,0.2)' : 'rgba(255,255,255,0.1)';
+        lm.style.color = isAnual ? 'var(--muted)' : '#fff';
+        la.style.color = isAnual ? '#fff' : 'var(--muted)';
+        var mode = isAnual ? 'anual' : 'mensual';
+        ['ind','pro','emp'].forEach(function(k){
+          var v = VARIANTS[k][mode];
+          document.getElementById('price-'+k).textContent = v.price;
+          document.getElementById('period-'+k).textContent = v.period;
+          document.getElementById('btn-'+k).href = v.url;
+        });
+      }
+    </script>
   </section>
 
-  <footer>
-    <div>
-      <div class="footer-logo">MakiPartner</div>
-      <p style="margin-top: 4px;">Sistema de Contabilidad Profesional · Ecuador</p>
-    </div>
-    <p>© 2026 MakiPartner Software. Todos los derechos reservados.<br/>Diseñado para contadores profesionales del Ecuador.</p>
-    <div style="display: flex; gap: 20px;">
-      <a href="contacto.html" style="color: #374151; font-size: 13px; text-decoration: none;">Contacto</a>
-      <a href="#" style="color: #374151; font-size: 13px; text-decoration: none;">Privacidad</a>
+  <!-- Footer -->
+  <footer class="eco-footer">
+    <div style="max-width:1100px;margin:0 auto;padding:0 60px;">
+      <div style="display:flex;flex-wrap:wrap;justify-content:center;gap:8px;margin-bottom:24px;">
+        <a href="index.html" style="font-size:11px;color:#52525b;text-decoration:none;padding:6px 14px;border:1px solid rgba(255,255,255,0.04);border-radius:99px;" onmouseover="this.style.color='#fff'" onmouseout="this.style.color='#52525b'">Ecosistema Maki</a>
+        <a href="makipartner.html" style="font-size:11px;color:#00e5ff;text-decoration:none;padding:6px 14px;border:1px solid rgba(0,229,255,0.15);border-radius:99px;">MakiPartner</a>
+        <a href="makiaudit.html" style="font-size:11px;color:#52525b;text-decoration:none;padding:6px 14px;border:1px solid rgba(255,255,255,0.04);border-radius:99px;" onmouseover="this.style.color='#facc15'" onmouseout="this.style.color='#52525b'">MakiAudit</a>
+        <a href="makilegal.html" style="font-size:11px;color:#52525b;text-decoration:none;padding:6px 14px;border:1px solid rgba(255,255,255,0.04);border-radius:99px;" onmouseover="this.style.color='#f43f5e'" onmouseout="this.style.color='#52525b'">MakiLegal</a>
+        <a href="makitec.html" style="font-size:11px;color:#52525b;text-decoration:none;padding:6px 14px;border:1px solid rgba(255,255,255,0.04);border-radius:99px;" onmouseover="this.style.color='#3b82f6'" onmouseout="this.style.color='#52525b'">MakiTec</a>
+        <a href="makibots.html" style="font-size:11px;color:#52525b;text-decoration:none;padding:6px 14px;border:1px solid rgba(255,255,255,0.04);border-radius:99px;" onmouseover="this.style.color='#10b981'" onmouseout="this.style.color='#52525b'">MakiBots</a>
+      </div>
+      <div style="text-align:center; margin-bottom: 16px;">
+        <a href="legal.html" style="font-size:11px;color:#9ca3af;text-decoration:none;margin:0 10px;">Términos y Condiciones</a>
+        <a href="legal.html" style="font-size:11px;color:#9ca3af;text-decoration:none;margin:0 10px;">Política de Reembolso</a>
+      </div>
+      <p style="color:#3f3f46;font-size:11px;text-align:center;">© 2026 Ecosistema Maki — Ecuador. Todos los derechos reservados.</p>
     </div>
   </footer>
 
