@@ -1,0 +1,489 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Ecosistema Maki — La teoría del todo</title>
+  <meta name="description" content="Ecosistema unificado de inteligencia artificial y automatización corporativa." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&display=swap" rel="stylesheet" />
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    :root {
+      --cyan: #00e5ff;
+      --mint: #00ffaa;
+      --bg: #050507;
+      --text: #f4f4f5;
+      --muted: #a1a1aa;
+    }
+    html { scroll-behavior: smooth; }
+    body {
+      font-family: 'Inter', system-ui, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      overflow-x: hidden;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    ::-webkit-scrollbar { width: 6px; }
+    ::-webkit-scrollbar-track { background: rgba(0,0,0,0.2); }
+    ::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.2); border-radius: 3px; }
+
+    /* Background Ambient */
+    .bg-ambient {
+      position: fixed; inset: 0; pointer-events: none; z-index: 0;
+      background:
+        radial-gradient(circle at 0% 0%, rgba(0, 229, 255, 0.04) 0%, transparent 40%),
+        radial-gradient(circle at 100% 100%, rgba(0, 255, 170, 0.04) 0%, transparent 40%);
+    }
+
+    /* Navbar */
+    nav {
+      position: fixed; top: 0; left: 0; right: 0; z-index: 100;
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 20px 60px;
+      background: rgba(5,5,7,0.7);
+      backdrop-filter: blur(20px);
+      border-bottom: 1px solid rgba(255,255,255,0.03);
+    }
+    .nav-logo { display: flex; align-items: center; gap: 12px; text-decoration: none; }
+    .nav-logo img { height: 32px; width: auto; object-fit: contain; }
+    .nav-logo-text { display: flex; flex-direction: column; }
+    .nav-logo-top { font-size: 8px; color: var(--muted); letter-spacing: 0.4em; text-transform: uppercase; font-weight: 600; }
+    .nav-logo-main { font-size: 18px; font-weight: 800; color: #fff; letter-spacing: -0.2px; }
+    
+    .nav-links { display: flex; align-items: center; gap: 36px; }
+    .nav-links a { color: var(--muted); font-size: 13px; font-weight: 500; text-decoration: none; transition: color 0.2s; }
+    .nav-links a:hover { color: #fff; }
+
+    /* Hero */
+    .hero {
+      min-height: 60vh; display: flex; flex-direction: column;
+      align-items: center; justify-content: center;
+      text-align: center; padding: 180px 24px 100px;
+      position: relative; z-index: 1;
+    }
+    .hero-badge {
+      display: inline-flex; align-items: center; gap: 8px;
+      background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.08);
+      border-radius: 99px; padding: 6px 16px; font-size: 11px; font-weight: 600;
+      color: var(--muted); letter-spacing: 0.1em; text-transform: uppercase; margin-bottom: 32px;
+      box-shadow: 0 4px 20px rgba(0,0,0,0.2);
+    }
+    h1 {
+      font-size: clamp(40px, 6vw, 72px); font-weight: 800; line-height: 1.05;
+      letter-spacing: -2px; margin-bottom: 24px; max-width: 900px;
+      background: linear-gradient(180deg, #ffffff 30%, #71717a);
+      -webkit-background-clip: text; -webkit-text-fill-color: transparent;
+    }
+    .hero-sub {
+      font-size: 17px; color: var(--muted); line-height: 1.6;
+      max-width: 600px; margin-bottom: 40px; font-weight: 400;
+    }
+
+    /* Ecosystem Grid */
+    .ecosystem-container {
+      max-width: 1100px; margin: 0 auto; padding: 0 24px 100px;
+      position: relative; z-index: 1;
+    }
+    .ecosystem-grid {
+      display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+      gap: 24px;
+    }
+
+    /* Premium Nexo-style Cards */
+    .maki-card {
+      background: linear-gradient(145deg, rgba(20, 20, 25, 0.6) 0%, rgba(10, 10, 13, 0.8) 100%);
+      backdrop-filter: blur(20px);
+      border: 1px solid rgba(255,255,255,0.04);
+      clip-path: polygon(0 0, calc(100% - 20px) 0, 100% 20px, 100% 100%, 20px 100%, 0 calc(100% - 20px));
+      padding: 40px;
+      position: relative; overflow: hidden;
+      display: flex; flex-direction: column; 
+      transition: all 0.4s cubic-bezier(0.16, 1, 0.3, 1);
+      box-shadow: 0 10px 30px -10px rgba(0,0,0,0.5);
+    }
+    
+    /* Subtle top glow line */
+    .maki-card::before {
+      content: ''; position: absolute; top: 0; left: 0; right: 0; height: 1px;
+      background: linear-gradient(90deg, transparent, var(--card-color), transparent);
+      opacity: 0.15; transition: opacity 0.4s;
+    }
+    
+    /* Subtle background glow inside card */
+    .maki-card::after {
+      content: ''; position: absolute; top: -50px; left: -50px; width: 150px; height: 150px;
+      background: var(--card-color); filter: blur(80px); opacity: 0.05; transition: opacity 0.4s; z-index: 0;
+    }
+
+    .maki-card:hover {
+      transform: translateY(-4px);
+      border-color: rgba(255,255,255,0.1);
+      box-shadow: 0 20px 40px -10px rgba(0,0,0,0.6), 0 0 40px -20px var(--card-color);
+    }
+    .maki-card:hover::before { opacity: 0.8; }
+    .maki-card:hover::after { opacity: 0.12; }
+    
+    /* Top Row of Card */
+    .card-header {
+      display: flex; justify-content: flex-start; align-items: center; gap: 12px;
+      margin-bottom: 20px; position: relative; z-index: 1;
+    }
+    .card-title-group { display: flex; align-items: center; gap: 14px; }
+    .card-icon {
+      width: 44px; height: 44px; border-radius: 12px;
+      display: flex; align-items: center; justify-content: center;
+      background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.06);
+      font-size: 20px; color: var(--card-color); overflow: hidden;
+    }
+    .card-icon img { width: 28px; height: 28px; object-fit: contain; }
+    .card-title { font-size: 20px; font-weight: 700; color: #fff; letter-spacing: -0.5px; }
+    
+    .status-badge {
+      font-size: 9px; padding: 4px 10px; border-radius: 99px;
+      background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.08);
+      color: #71717a; letter-spacing: 0.05em; text-transform: uppercase; font-weight: 600;
+    }
+    .status-badge.live { background: rgba(0,229,255,0.05); border-color: rgba(0,229,255,0.2); color: #00e5ff; }
+
+    /* Card Body */
+    .card-desc { font-size: 14px; color: var(--muted); line-height: 1.6; margin-bottom: 24px; position: relative; z-index: 1; }
+    
+    .feature-list { list-style: none; margin-bottom: 32px; flex: 1; position: relative; z-index: 1; }
+    .feature-list li { display: flex; align-items: flex-start; gap: 10px; margin-bottom: 10px; font-size: 13px; color: #d4d4d8; }
+    .feature-list li::before { content: '•'; color: var(--card-color); font-size: 14px; font-weight: bold; }
+
+    /* Actions inside Card */
+    .card-actions {
+      display: flex; flex-direction: column; gap: 12px;
+      position: relative; z-index: 1;
+    }
+    
+    .btn-primary {
+      width: 100%; display: block; text-align: center;
+      background: var(--card-color); border: none;
+      color: #000; font-size: 13px; font-weight: 700;
+      padding: 12px; clip-path: polygon(0 0, calc(100% - 10px) 0, 100% 10px, 100% 100%, 10px 100%, 0 calc(100% - 10px)); text-decoration: none;
+      transition: all 0.2s; margin-bottom: 4px; box-shadow: 0 4px 14px rgba(0,0,0,0.2);
+    }
+    .btn-primary:hover { opacity: 0.9; transform: scale(0.99); }
+
+    .downloads-row { display: flex; gap: 8px; flex-wrap: wrap; }
+    .btn-download {
+      flex: 1; text-align: center;
+      background: rgba(255,255,255,0.02); border: 1px solid rgba(255,255,255,0.06);
+      color: var(--muted); font-size: 11px; font-weight: 500;
+      padding: 10px 12px; clip-path: polygon(0 0, calc(100% - 10px) 0, 100% 10px, 100% 100%, 10px 100%, 0 calc(100% - 10px)); text-decoration: none;
+      transition: all 0.2s; letter-spacing: 0.02em;
+    }
+    .btn-download:hover { background: rgba(255,255,255,0.06); color: #fff; border-color: rgba(255,255,255,0.15); }
+    
+    /* Theme Colors */
+    .theme-partner { --card-color: #00e5ff; }
+    .theme-audit { --card-color: #facc15; }
+    .theme-legal { --card-color: #f43f5e; }
+    .theme-tec { --card-color: #3b82f6; }
+    .theme-bots { --card-color: #10b981; }
+
+    /* About / Filosofia Section */
+    .about-section {
+      max-width: 1100px; margin: 0 auto 80px; padding: 0 24px;
+      position: relative; z-index: 1;
+    }
+    .about-inner {
+      background: linear-gradient(145deg, rgba(20,20,25,0.5) 0%, rgba(10,10,13,0.7) 100%);
+      backdrop-filter: blur(20px);
+      border: 1px solid rgba(255,255,255,0.05);
+      clip-path: polygon(0 0, calc(100% - 30px) 0, 100% 30px, 100% 100%, 30px 100%, 0 calc(100% - 30px));
+      padding: 64px;
+    }
+    .about-header { display: flex; align-items: flex-start; gap: 16px; margin-bottom: 28px; }
+    .about-icon { font-size: 32px; }
+    .about-label { font-size: 10px; color: var(--mint); letter-spacing: 0.3em; text-transform: uppercase; font-weight: 700; margin-bottom: 4px; }
+    .about-title { font-size: clamp(24px, 3vw, 36px); font-weight: 800; color: #fff; letter-spacing: -0.5px; }
+    .about-desc { font-size: 15px; color: var(--muted); line-height: 1.8; max-width: 760px; margin-bottom: 48px; }
+    .about-pillars { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 24px; }
+    .pillar {
+      padding: 24px; border: 1px solid rgba(255,255,255,0.04);
+      background: rgba(0,0,0,0.3);
+      clip-path: polygon(0 0, calc(100% - 12px) 0, 100% 12px, 100% 100%, 12px 100%, 0 calc(100% - 12px));
+    }
+    .pillar-icon { font-size: 22px; margin-bottom: 12px; }
+    .pillar-title { font-size: 14px; font-weight: 700; color: #fff; margin-bottom: 6px; }
+    .pillar-text { font-size: 12px; color: var(--muted); line-height: 1.5; }
+
+    /* Stats Section */
+    .stats-section {
+      max-width: 1100px; margin: 0 auto 80px; padding: 0 24px;
+      position: relative; z-index: 1;
+    }
+    .stats-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 1px; background: rgba(255,255,255,0.04); }
+    .stat-item {
+      background: var(--bg); padding: 32px 24px; text-align: center;
+    }
+    .stat-num { font-size: 36px; font-weight: 900; color: #fff; letter-spacing: -1px; margin-bottom: 6px; }
+    .stat-num span { color: var(--mint); }
+    .stat-label { font-size: 12px; color: var(--muted); letter-spacing: 0.05em; }
+
+    /* Section label */
+    .section-label {
+      font-size: 10px; color: var(--mint); letter-spacing: 0.4em;
+      text-transform: uppercase; font-weight: 700; margin-bottom: 12px; display: block;
+    }
+    .section-title {
+      font-size: clamp(22px, 3vw, 32px); font-weight: 800; color: #fff;
+      letter-spacing: -0.5px; margin-bottom: 40px;
+    }
+
+    /* Footer */
+    footer {
+      border-top: 1px solid rgba(255,255,255,0.03);
+      padding: 48px 60px; text-align: center;
+      position: relative; z-index: 1;
+    }
+    .footer-logo { font-size: 18px; font-weight: 800; color: #fff; margin-bottom: 8px; }
+    .footer-logo span { color: var(--mint); }
+    footer p { color: #3f3f46; font-size: 12px; margin-top: 4px; }
+
+    @media (max-width: 768px) {
+      .ecosystem-grid { grid-template-columns: 1fr; }
+      nav { padding: 16px 24px; }
+      .nav-links { display: none; }
+    }
+  </style>
+</head>
+<body>
+  <div class="bg-ambient"></div>
+
+  <!-- Navbar -->
+  <nav>
+    <a href="#" class="nav-logo">
+      <img src="logo.png" alt="Logo Maki" />
+      <div class="nav-logo-text">
+        <span class="nav-logo-top">Ecosistema</span>
+        <span class="nav-logo-main">Maki</span>
+      </div>
+    </a>
+    <div class="nav-links">
+      <a href="#filosofia">Filosofía</a>
+      <a href="#productos">Soluciones</a>
+      <a href="contacto.html">Contacto</a>
+    </div>
+  </nav>
+
+  <!-- Hero -->
+  <section class="hero">
+    <div class="hero-badge">Ecosistema Tecnológico Inteligente</div>
+    <h1>La teoría del todo</h1>
+    <p class="hero-sub">
+      Cinco inteligencias artificiales. Un solo ecosistema. Diseñado para llevar la automatización empresarial a un nivel que el mercado latinoamericano nunca había visto.
+    </p>
+    <a href="#filosofia" style="display:inline-block; margin-top: 8px; font-size:12px; color: var(--muted); text-decoration: none; border-bottom: 1px solid rgba(255,255,255,0.1); padding-bottom: 2px;">Conocer la visión ↓</a>
+  </section>
+
+  <!-- Filosofia / About -->
+  <section class="about-section" id="filosofia">
+    <div class="about-inner">
+      <div class="about-header">
+        <div class="about-icon">⬡</div>
+        <div>
+          <div class="about-label">Nuestra Filosofía</div>
+          <div class="about-title">Procesamiento Local. Privado. Sin compromisos.</div>
+        </div>
+      </div>
+      <p class="about-desc">
+        Maki no es una plataforma en la nube que sube tus datos a servidores de terceros. Es un ecosistema de inteligencia artificial que vive en tu propia máquina, procesa tu información de forma completamente offline y te entrega resultados de nivel enterprise sin suscripciones, sin riesgos de filtración y sin depender de una conexión a internet.
+        <br/><br/>
+        Cada herramienta del ecosistema fue construida con una misión específica: resolver con precisión quirúrgica el problema más crítico de cada industria. Contabilidad, auditoría, derecho, arquitectura y automatización: todos bajo un mismo ADN tecnológico.
+      </p>
+      <div class="about-pillars">
+        <div class="pillar">
+          <div class="pillar-icon">🔒</div>
+          <div class="pillar-title">100% Offline</div>
+          <div class="pillar-text">Tus datos nunca salen de tu equipo. Sin nube. Sin espionaje. Sin dependencia.</div>
+        </div>
+        <div class="pillar">
+          <div class="pillar-icon">🧠</div>
+          <div class="pillar-title">Automatización de Propósito</div>
+          <div class="pillar-text">Cada módulo tiene funciones automatizadas diseñadas específicamente para su industria, no procesos genéricos.</div>
+        </div>
+        <div class="pillar">
+          <div class="pillar-icon">🔗</div>
+          <div class="pillar-title">Interconectado</div>
+          <div class="pillar-text">Los cinco productos comparten el mismo núcleo Maki, permitiendo flujos de trabajo unificados.</div>
+        </div>
+        <div class="pillar">
+          <div class="pillar-icon">🇪🇨</div>
+          <div class="pillar-title">Hecho en Ecuador</div>
+          <div class="pillar-text">Normativa SRI, NEC, legislación ecuatoriana integrada de fábrica. Sin configuraciones extra.</div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Stats -->
+  <section class="stats-section">
+    <div class="stats-grid">
+      <div class="stat-item">
+        <div class="stat-num">5<span>+</span></div>
+        <div class="stat-label">Módulos Especializados</div>
+      </div>
+      <div class="stat-item">
+        <div class="stat-num">100<span>%</span></div>
+        <div class="stat-label">Procesamiento Local</div>
+      </div>
+      <div class="stat-item">
+        <div class="stat-num">3<span>×</span></div>
+        <div class="stat-label">Sectores Profesionales</div>
+      </div>
+      <div class="stat-item">
+        <div class="stat-num">0<span>$</span></div>
+        <div class="stat-label">Dependencia de Nube</div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Ecosystem Grid -->
+  <section class="ecosystem-container" id="productos">
+    <span class="section-label">El Ecosistema</span>
+    <div class="section-title">Cinco herramientas. Una sola visión.</div>
+    <div class="ecosystem-grid">
+      
+      <!-- MakiPartner -->
+      <div class="maki-card theme-partner">
+        <div class="card-header">
+          <div class="card-title-group">
+            <div class="card-icon"><img src="logo.png" alt="Maki" /></div>
+            <div class="card-title">MakiPartner</div>
+          </div>
+          <span class="status-badge live">Disponible</span>
+        </div>
+        <p class="card-desc">Software de gestión contable P2P con automatización avanzada. Control de clientes, calendarios fiscales SRI/SUNAT y conciliaciones bancarias automatizadas.</p>
+        <ul class="feature-list">
+          <li>Calendario Fiscal Automatizado</li>
+          <li>Conciliación Bancaria Inteligente</li>
+          <li>Auditoría 100% Offline</li>
+        </ul>
+        <div class="card-actions">
+          <a href="makipartner.html" class="btn-primary">Descubrir MakiPartner</a>
+          <div class="downloads-row">
+            <a href="#" class="btn-download">Win (.exe)</a>
+            <a href="#" class="btn-download">Mac (.dmg)</a>
+            <a href="#" class="btn-download">Linux (.zip)</a>
+          </div>
+        </div>
+      </div>
+
+      <!-- MakiAudit -->
+      <div class="maki-card theme-audit">
+        <div class="card-header">
+          <div class="card-title-group">
+            <div class="card-icon"><img src="logo.png" alt="Maki" /></div>
+            <div class="card-title">MakiAudit</div>
+          </div>
+          <span class="status-badge">En Desarrollo</span>
+        </div>
+        <p class="card-desc">Auditoría financiera automatizada. Cruza libros mayores con extractos bancarios en segundos para detectar anomalías y generar reportes forenses.</p>
+        <ul class="feature-list">
+          <li>Detección de fraudes y anomalías</li>
+          <li>Análisis forense de transacciones</li>
+          <li>Muestreo estadístico avanzado</li>
+        </ul>
+        <div class="card-actions">
+          <a href="makiaudit.html" class="btn-primary">Descubrir MakiAudit</a>
+          <div class="downloads-row">
+            <a href="#" class="btn-download">Win (.exe)</a>
+            <a href="#" class="btn-download">Mac (.dmg)</a>
+            <a href="#" class="btn-download">Linux (.zip)</a>
+          </div>
+        </div>
+      </div>
+
+      <!-- MakiLegal -->
+      <div class="maki-card theme-legal">
+        <div class="card-header">
+          <div class="card-title-group">
+            <div class="card-icon"><img src="logo.png" alt="Maki" /></div>
+            <div class="card-title">MakiLegal</div>
+          </div>
+          <span class="status-badge">En Desarrollo</span>
+        </div>
+        <p class="card-desc">Legaltech automatizado. Analiza cientos de contratos, detecta cláusulas abusivas y asegura el cumplimiento corporativo (compliance) con precisión jurídica.</p>
+        <ul class="feature-list">
+          <li>Revisión automática de contratos</li>
+          <li>Alertas de compliance corporativo</li>
+          <li>Generación de acuerdos legales</li>
+        </ul>
+        <div class="card-actions">
+          <a href="makilegal.html" class="btn-primary">Descubrir MakiLegal</a>
+          <div class="downloads-row">
+            <a href="#" class="btn-download">Win (.exe)</a>
+            <a href="#" class="btn-download">Mac (.dmg)</a>
+            <a href="#" class="btn-download">Linux (.zip)</a>
+          </div>
+        </div>
+      </div>
+
+      <!-- MakiTec (Arquitectura y Desarrollo) -->
+      <div class="maki-card theme-tec">
+        <div class="card-header">
+          <div class="card-title-group">
+            <div class="card-icon"><img src="logo.png" alt="Maki" /></div>
+            <div class="card-title">MakiTec</div>
+          </div>
+          <span class="status-badge">En Desarrollo</span>
+        </div>
+        <p class="card-desc">Inteligencia espacial y soluciones técnicas a medida. Validación de planos arquitectónicos CAD/PDF, cálculo de materiales y despliegue de infraestructura.</p>
+        <ul class="feature-list">
+          <li>Extracción de medidas y normativas NEC</li>
+          <li>Cálculo predictivo de presupuestos</li>
+          <li>Despliegue de software en servidores locales</li>
+        </ul>
+        <div class="card-actions">
+          <a href="makitec.html" class="btn-primary">Descubrir MakiTec</a>
+          <div class="downloads-row">
+            <a href="#" class="btn-download">Win (.exe)</a>
+            <a href="#" class="btn-download">Mac (.dmg)</a>
+            <a href="#" class="btn-download">Linux (.zip)</a>
+          </div>
+        </div>
+      </div>
+
+      <!-- MakiBots -->
+      <div class="maki-card theme-bots">
+        <div class="card-header">
+          <div class="card-title-group">
+            <div class="card-icon"><img src="logo.png" alt="Maki" /></div>
+            <div class="card-title">MakiBots</div>
+          </div>
+          <span class="status-badge">En Desarrollo</span>
+        </div>
+        <p class="card-desc">Crea asistentes virtuales en minutos. Entorno "No-Code" para diseñar flujos de WhatsApp, automatizar soporte al cliente y entrenar agentes con tus propios PDFs.</p>
+        <ul class="feature-list">
+          <li>Constructor visual sin código</li>
+          <li>Búsqueda documental avanzada</li>
+          <li>Integración con mensajería oficial</li>
+        </ul>
+        <div class="card-actions">
+          <a href="makibots.html" class="btn-primary">Descubrir MakiBots</a>
+          <div class="downloads-row">
+            <a href="#" class="btn-download">Win (.exe)</a>
+            <a href="#" class="btn-download">Mac (.dmg)</a>
+            <a href="#" class="btn-download">Linux (.zip)</a>
+          </div>
+        </div>
+      </div>
+
+    </div>
+  </section>
+
+  <!-- Footer -->
+  <footer>
+    <div class="footer-logo">Ecosistema <span>Maki</span></div>
+    <p>Cinco inteligencias. Una sola misión. Tecnología al servicio del profesional latinoamericano.</p>
+    <p style="margin-top: 16px;">© 2026 Ecosistema Maki — Ecuador. Todos los derechos reservados.</p>
+  </footer>
+</body>
+</html>
