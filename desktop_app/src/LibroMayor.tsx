@@ -87,10 +87,10 @@ export default function LibroMayor() {
 
   // Los totales del Diario se calculan sobre sus líneas reales, no se presumen iguales.
   const debeTotal = asientosFiltrados.reduce(
-    (sum, asiento) => sum + asiento.lineas.reduce((s, linea) => s + (Number(linea.debe) || 0), 0), 0
+    (sum, asiento) => sum + (asiento.lineas || []).reduce((s, linea) => s + (Number(linea.debe) || 0), 0), 0
   )
   const haberTotal = asientosFiltrados.reduce(
-    (sum, asiento) => sum + asiento.lineas.reduce((s, linea) => s + (Number(linea.haber) || 0), 0), 0
+    (sum, asiento) => sum + (asiento.lineas || []).reduce((s, linea) => s + (Number(linea.haber) || 0), 0), 0
   )
   const diferenciaGlobal = Math.round((debeTotal - haberTotal) * 100) / 100
 
@@ -226,8 +226,9 @@ export default function LibroMayor() {
                 <p style={{ color: '#9ca3af', margin: 0 }}>No hay asientos que coincidan con la búsqueda.</p>
               </div>
             ) : asientosFiltrados.map(asiento => {
-              const debeAsiento = asiento.lineas.reduce((sum, linea) => sum + (Number(linea.debe) || 0), 0)
-              const haberAsiento = asiento.lineas.reduce((sum, linea) => sum + (Number(linea.haber) || 0), 0)
+              const lineasAsiento = asiento.lineas || []
+              const debeAsiento = lineasAsiento.reduce((sum, linea) => sum + (Number(linea.debe) || 0), 0)
+              const haberAsiento = lineasAsiento.reduce((sum, linea) => sum + (Number(linea.haber) || 0), 0)
               const balanceado = Math.abs(debeAsiento - haberAsiento) < 0.01
               return (
                 <motion.div key={asiento.id} initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} style={{ background: 'rgba(26,29,45,0.8)', border: '1px solid rgba(255,255,255,0.06)', borderRadius: 12, overflow: 'hidden' }}>
@@ -261,8 +262,8 @@ export default function LibroMayor() {
                         </tr>
                       </thead>
                       <tbody>
-                        {asiento.lineas.map((linea, idx) => (
-                          <tr key={idx} style={{ borderBottom: idx === asiento.lineas.length - 1 ? 'none' : '1px solid rgba(255,255,255,0.03)' }}>
+                        {lineasAsiento.map((linea, idx) => (
+                          <tr key={idx} style={{ borderBottom: idx === lineasAsiento.length - 1 ? 'none' : '1px solid rgba(255,255,255,0.03)' }}>
                             <td style={{ padding: '12px 20px', color: '#6b7280', fontFamily: 'monospace' }}>{linea.cuentaCodigo}</td>
                             <td style={{ padding: '12px 20px', color: '#d1d5db' }}>{linea.cuentaNombre}</td>
                             <td style={{ padding: '12px 20px', textAlign: 'right', color: linea.debe > 0 ? '#fff' : '#4b5563', fontWeight: linea.debe > 0 ? 600 : 400 }}>{linea.debe > 0 ? fmt(linea.debe) : '-'}</td>
