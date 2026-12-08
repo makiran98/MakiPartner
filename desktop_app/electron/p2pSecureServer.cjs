@@ -17,7 +17,7 @@ const path = require('path')
 const crypto = require('crypto')
 const http = require('http')
 const { getConfig } = require('./database.cjs')
-const { createInviteToken, isPrivateNetworkAddress, isValidDeviceIdentity, isPathInside: isPathSafelyInside } = require('./p2pPolicy.cjs')
+const { createInviteToken, isPrivateNetworkAddress, isValidDeviceIdentity, isFolderAllowed, isSafeFileName, isPathInside: isPathSafelyInside } = require('./p2pPolicy.cjs')
 
 // ─── Constantes ──────────────────────────────────────────────────────────────
 const FILE_PORT = 7432         // Puerto del servidor de archivos seguro
@@ -35,7 +35,7 @@ let inviteExpires = null     // Timestamp de expiración del token
 let httpServer = null        // Servidor HTTP
 let activeHttpPort = null
 let activeP2PPort = null
-let httpToken = null         // Token efímero para descargas HTTP
+const httpTokens = new Map()  // Tokens de descarga vinculados a cada usuario/sesión
 
 /** @type {Map<string, {ws, userId, userName, role, deviceId, sessionToken}>} */
 const clients = new Map()
@@ -196,9 +196,6 @@ async function startSecureServer(mainWindow) {
   // Invitación temporal. El acceso remoto se realizará por WireGuard, nunca por UPnP.
   generateInviteToken()
 
-  // 3. Generar token efímero HTTP
-  httpToken = crypto.randomBytes(16).toString('hex')
-
   // 4. Iniciar servidor HTTP para archivos grandes
   httpServer = http.createServer((req, res) => {
     const remoteAddress = req.socket.remoteAddress || ''
@@ -218,9 +215,16 @@ async function startSecureServer(mainWindow) {
       const urlObj = new URL(req.url, `http://${req.headers.host}`)
       if (urlObj.pathname === '/download') {
         const token = urlObj.searchParams.get('token')
-        if (token !== httpToken) {
+        const tokenRecord = httpTokens.get(token)
+        if (!tokenRecord || Date.now() > tokenRecord.expiresAt) {
           res.writeHead(403, { 'Content-Type': 'application/json' })
           return res.end(JSON.stringify({ error: 'Acceso Denegado' }))
+        }
+
+        const downloadPermissions = getUserPermissions(tokenRecord.userId)
+        if (!downloadPermissions.canDownload) {
+          res.writeHead(403, { 'Content-Type': 'application/json' })
+          return res.end(JSON.stringify({ error: 'Descarga no autorizada' }))
         }
 
         if (!activeFolderPath) {
@@ -235,7 +239,8 @@ async function startSecureServer(mainWindow) {
         const resolvedTarget = path.resolve(filePath)
         const resolvedActive = path.resolve(activeFolderPath)
 
-        if (!isPathInside(resolvedActive, resolvedTarget)) {
+        const relativeFolder = path.dirname(path.relative(resolvedActive, resolvedTarget))
+        if (!isFolderAllowed(downloadPermissions.allowedFolders, relativeFolder === '.' ? '' : relativeFolder) || !isPathInside(resolvedActive, resolvedTarget)) {
           res.writeHead(403, { 'Content-Type': 'application/json' })
           return res.end(JSON.stringify({ error: 'Path Traversal bloqueado' }))
         }
@@ -369,6 +374,7 @@ async function startSecureServer(mainWindow) {
       for (const [id, client] of clients) {
         if (client.ws === ws) {
           clients.delete(id)
+          if (client.httpToken) httpTokens.delete(client.httpToken)
           console.log(`[P2P Seguro] ${client.userName} desconectado`)
           mainWindowRef?.webContents.send('p2p-user-left', {
             userId: client.userId,
@@ -510,6 +516,7 @@ function handleAuth(ws, msg, clientIP, authTimeout) {
   clearTimeout(authTimeout)
 
   const sessionToken = generateSessionId()
+  const clientHttpToken = crypto.randomBytes(32).toString('hex')
   const clientEntry = {
     ws,
     userId,
@@ -517,12 +524,14 @@ function handleAuth(ws, msg, clientIP, authTimeout) {
     role: knownDevice.role || 'empleado_full',
     deviceId,
     sessionToken,
+    httpToken: clientHttpToken,
     ip: clientIP,
     connectedAt: Date.now(),
   }
   
   const clientId = 'p2p-' + crypto.randomUUID()
   clients.set(clientId, clientEntry)
+  httpTokens.set(clientHttpToken, { userId, expiresAt: Date.now() + 60 * 60 * 1000 })
 
   // Actualizar actividad de un dispositivo previamente aprobado.
   authorizedDevices.set(deviceId, { ...knownDevice, lastSeen: new Date().toISOString() })
@@ -587,10 +596,8 @@ function handleListDir(ws, msg, client) {
     return
   }
 
-  // Verificar permisos de carpeta específica
-  if (permissions.allowedFolders && msg.subdir) {
-    const allowed = permissions.allowedFolders.some(f => msg.subdir.startsWith(f))
-    if (!allowed) {
+  // Verificar permisos de carpeta con límites de segmento.
+  if (!isFolderAllowed(permissions.allowedFolders, parts.join(path.sep))) {
       ws.send(JSON.stringify({ type: 'fs_error', message: 'No tienes acceso a esta carpeta.' }))
       return
     }
@@ -659,7 +666,7 @@ function handleDownloadFile(ws, msg, client) {
   const filePath = parts.length ? path.join(activeFolderPath, ...parts, msg.fileName) : path.join(activeFolderPath, msg.fileName)
 
   // Seguridad anti path-traversal
-  if (!isPathInside(activeFolderPath, filePath)) {
+  if (!isFolderAllowed(permissions.allowedFolders, parts.join(path.sep)) || !isPathInside(activeFolderPath, filePath)) {
     ws.send(JSON.stringify({ type: 'fs_error', message: 'Acceso denegado.' }))
     return
   }
@@ -741,16 +748,28 @@ function handleUploadFile(ws, msg, client) {
   if (!activeFolderPath) return
 
   const subdir = msg.subdir || ''
+  if (!isSafeFileName(msg.fileName)) {
+    ws.send(JSON.stringify({ type: 'fs_error', message: 'Nombre de archivo inválido.' }))
+    return
+  }
   const filePath = path.join(activeFolderPath, subdir, msg.fileName)
 
-  if (!isPathInside(activeFolderPath, filePath)) {
+  if (!isFolderAllowed(permissions.allowedFolders, subdir) || !isPathInside(activeFolderPath, filePath)) {
     ws.send(JSON.stringify({ type: 'fs_error', message: 'Acceso denegado.' }))
     return
   }
 
   try {
     const buffer = Buffer.from(msg.fileData, 'base64')
-    fs.writeFileSync(filePath, buffer)
+    if (buffer.length > 15 * 1024 * 1024) {
+      ws.send(JSON.stringify({ type: 'fs_error', message: 'Archivo excede el límite de 15 MB por transferencia.' }))
+      return
+    }
+    if (fs.existsSync(filePath) && !permissions.canDelete) {
+      ws.send(JSON.stringify({ type: 'fs_error', message: 'No tienes permiso para reemplazar archivos existentes.' }))
+      return
+    }
+    fs.writeFileSync(filePath, buffer, { flag: 'wx' })
 
     console.log(`[P2P Seguro] 📤 Archivo recibido de ${client.userName}: ${msg.fileName} (${buffer.length} bytes)`)
     
@@ -799,7 +818,7 @@ function getServerInfo() {
     localIP,
     port: activeP2PPort || FILE_PORT,
     httpPort: activeHttpPort || HTTP_FILE_PORT,
-    httpToken: httpToken,
+    httpToken: clientEntry.httpToken,
     upnpActive: false,
     inviteToken: inviteToken || null,
     tokenExpiresIn: expiresInStr,
@@ -845,6 +864,7 @@ function revokeDevice(deviceId) {
   for (const [id, client] of clients) {
     if (client.deviceId === deviceId) {
       client.ws.close(1008, 'Acceso revocado por el administrador')
+      if (client.httpToken) httpTokens.delete(client.httpToken)
       clients.delete(id)
     }
   }
@@ -867,7 +887,7 @@ function stopSecureServer() {
   if (httpServer) { try { httpServer.close() } catch {} httpServer = null }
   activeP2PPort = null
   activeHttpPort = null
-  httpToken = null
+  httpTokens.clear()
   inviteToken = null
   inviteExpires = null
   pendingDevices.clear()
