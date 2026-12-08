@@ -1,5 +1,14 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { agruparItemsTextoPdf, reconstruirCeldasPdf, parsearEstadoCuentaBancario, validarContinuidadSaldos } from './bankStatementParser';
+const { mockGetDocument } = vi.hoisted(() => ({
+  mockGetDocument: vi.fn(),
+}));
+
+vi.mock('pdfjs-dist', () => ({
+  GlobalWorkerOptions: { workerSrc: '' },
+  getDocument: mockGetDocument,
+}));
+
 
 function file(nombre: string, contenido: string): File {
   return new File([contenido], nombre, { type: 'text/csv' });
@@ -260,5 +269,64 @@ describe('selección segura de cuenta bancaria en libros mayores', () => {
     expect(resultado.ok).toBe(false);
     expect(resultado.movimientos).toHaveLength(0);
     expect(resultado.advertencias.join(' ')).toContain('una sola cuenta bancaria');
+  });
+});
+
+
+describe('integración del lector de extractos PDF', () => {
+  it('reconstruye y parsea fechas, referencias, débitos, créditos y saldos', async () => {
+    const item = (str: string, x: number, y: number) => ({
+      str,
+      width: Math.max(8, str.length * 5),
+      transform: [1, 0, 0, 1, x, y],
+    });
+    const items = [
+      item('Fecha', 40, 700),
+      item('Referencia', 120, 700),
+      item('Descripción', 240, 700),
+      item('Débito', 430, 700),
+      item('Crédito', 500, 700),
+      item('Saldo', 570, 700),
+      item('01/07/2026', 40, 680),
+      item('TRF-001', 120, 680),
+      item('Transferencia recibida', 240, 680),
+      item('0,00', 430, 680),
+      item('100,00', 500, 680),
+      item('100,00', 570, 680),
+      item('02/07/2026', 40, 660),
+      item('COM-002', 120, 660),
+      item('Comisión bancaria', 240, 660),
+      item('5,00', 430, 660),
+      item('0,00', 500, 660),
+      item('95,00', 570, 660),
+    ];
+
+    const page = {
+      getTextContent: vi.fn().mockResolvedValue({ items }),
+    };
+    const document = {
+      numPages: 1,
+      getPage: vi.fn().mockResolvedValue(page),
+    };
+    const task = {
+      promise: Promise.resolve(document),
+      destroy: vi.fn().mockResolvedValue(undefined),
+    };
+    mockGetDocument.mockReturnValue(task);
+
+    const pdf = new File([new TextEncoder().encode('%PDF-1.7 synthetic test')], 'pichincha.pdf', {
+      type: 'application/pdf',
+    });
+    const resultado = await parsearEstadoCuentaBancario(pdf);
+
+    expect(resultado.ok).toBe(true);
+    expect(resultado.banco).toBe('Banco Pichincha');
+    expect(resultado.totalMovimientos).toBe(2);
+    expect(resultado.movimientos[0].referencia).toBe('TRF-001');
+    expect(resultado.movimientos[0].monto).toBe(100);
+    expect(resultado.movimientos[1].monto).toBe(-5);
+    expect(resultado.movimientos[1].saldo).toBe(95);
+    expect(resultado.validacionSaldos?.consistente).toBe(true);
+    expect(task.destroy).toHaveBeenCalledOnce();
   });
 });
