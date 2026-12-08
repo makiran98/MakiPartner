@@ -721,6 +721,16 @@ export default function ConciliacionBancaria() {
             </div>
 
             <div style={{ display: 'flex', gap: 16, justifyContent: 'center' }}>
+              <button
+                onClick={handleAbrirHistorial}
+                style={{
+                  background: 'rgba(255,255,255,0.05)', color: '#d1d5db', border: '1px solid rgba(255,255,255,0.12)',
+                  padding: '16px 22px', borderRadius: 12, fontWeight: 700, cursor: 'pointer',
+                  display: 'flex', alignItems: 'center', gap: 10, fontSize: 14
+                }}
+              >
+                Historial de conciliaciones
+              </button>
               <input type="file" ref={dirInputRef} style={{ display: 'none' }} webkitdirectory="" directory="" onChange={handleAgentScan} />
               <button 
                 onClick={() => dirInputRef.current?.click()} 
@@ -790,7 +800,20 @@ export default function ConciliacionBancaria() {
               </div>
               
               <div style={{ display: 'flex', gap: 12, alignItems: 'center' }}>
-                <button onClick={() => { setStep(1); setFilesBanco([]); setFilesContable([]); setValidacionesSaldos([]) }} style={{ padding: '10px 16px', borderRadius: 8, border: '1px solid rgba(255,255,255,0.1)', background: 'transparent', color: '#e0e0e0', fontWeight: 600, fontSize: 13, cursor: 'pointer' }}>
+                <button
+                  onClick={handleGuardarBorrador}
+                  disabled={guardandoBorrador || Boolean(conciliacionGuardadaId)}
+                  style={{ padding: '10px 14px', borderRadius: 8, border: '1px solid rgba(34,197,94,0.35)', background: 'rgba(34,197,94,0.08)', color: conciliacionGuardadaId ? '#86efac' : '#22c55e', fontWeight: 700, fontSize: 12, cursor: guardandoBorrador || conciliacionGuardadaId ? 'not-allowed' : 'pointer', opacity: guardandoBorrador ? 0.6 : 1 }}
+                >
+                  {guardandoBorrador ? 'Guardando...' : conciliacionGuardadaId ? 'Borrador guardado' : 'Guardar borrador'}
+                </button>
+                <button
+                  onClick={handleAbrirHistorial}
+                  style={{ padding: '10px 14px', borderRadius: 8, border: '1px solid rgba(255,255,255,0.12)', background: 'transparent', color: '#d1d5db', fontWeight: 600, fontSize: 12, cursor: 'pointer' }}
+                >
+                  Historial
+                </button>
+                <button onClick={() => { setStep(1); setFilesBanco([]); setFilesContable([]); setValidacionesSaldos([]); setResumenConciliacion(null); setConciliacionGuardadaId(null) }} style={{ padding: '10px 16px', borderRadius: 8, border: '1px solid rgba(255,255,255,0.1)', background: 'transparent', color: '#e0e0e0', fontWeight: 600, fontSize: 13, cursor: 'pointer' }}>
                   {c.nuevaConciliacion}
                 </button>
                 <button onClick={exportarExcel} style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '10px 20px', borderRadius: 8, border: 'none', background: 'linear-gradient(90deg, #22c55e, #16a34a)', color: '#fff', fontWeight: 700, fontSize: 13, cursor: 'pointer', boxShadow: '0 4px 14px rgba(34,197,94,0.3)' }}>
@@ -878,6 +901,65 @@ export default function ConciliacionBancaria() {
           </motion.div>
         )}
       </AnimatePresence>
+
+      {historialVisible && (
+        <div
+          style={{ position: 'fixed', inset: 0, zIndex: 10000, background: 'rgba(0,0,0,0.72)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 24 }}
+          onClick={() => setHistorialVisible(false)}
+        >
+          <div
+            style={{ width: 'min(900px, 100%)', maxHeight: '82vh', overflowY: 'auto', background: '#111827', border: '1px solid rgba(255,255,255,0.12)', borderRadius: 16, padding: 24, boxShadow: '0 25px 80px rgba(0,0,0,0.5)' }}
+            onClick={event => event.stopPropagation()}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, marginBottom: 18 }}>
+              <div>
+                <h2 style={{ color: '#fff', fontSize: 19, fontWeight: 800 }}>Historial de conciliaciones</h2>
+                <p style={{ color: '#9ca3af', fontSize: 12 }}>Borradores guardados localmente para la empresa seleccionada</p>
+              </div>
+              <button onClick={() => setHistorialVisible(false)} style={{ background: 'transparent', border: '1px solid rgba(255,255,255,0.14)', color: '#e5e7eb', padding: '8px 12px', borderRadius: 8, cursor: 'pointer' }}>
+                Cerrar
+              </button>
+            </div>
+            {historialConciliaciones.length === 0 ? (
+              <div style={{ padding: 28, textAlign: 'center', color: '#9ca3af', border: '1px dashed rgba(255,255,255,0.16)', borderRadius: 12 }}>
+                Todavía no hay conciliaciones guardadas para esta empresa.
+              </div>
+            ) : (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                {historialConciliaciones.map(registro => (
+                  <button
+                    key={registro.id}
+                    onClick={() => handleAbrirConciliacionGuardada(registro)}
+                    style={{ textAlign: 'left', display: 'grid', gridTemplateColumns: 'minmax(0, 1.6fr) repeat(3, minmax(90px, 1fr))', gap: 14, alignItems: 'center', width: '100%', padding: 14, borderRadius: 10, background: 'rgba(255,255,255,0.04)', border: '1px solid rgba(255,255,255,0.1)', color: '#e5e7eb', cursor: 'pointer' }}
+                  >
+                    <div>
+                      <div style={{ fontSize: 13, fontWeight: 700 }}>{new Date(registro.fechaCreacion).toLocaleString('es-EC')}</div>
+                      <div style={{ color: '#9ca3af', fontSize: 11, marginTop: 4 }}>
+                        Banco: {registro.archivosBanco.join(', ') || 'Base local'} · Mayor: {registro.archivosContables.join(', ') || 'Base local'}
+                      </div>
+                      <div style={{ color: '#86efac', fontSize: 10, marginTop: 5 }}>Borrador local</div>
+                    </div>
+                    <div>
+                      <div style={{ color: '#9ca3af', fontSize: 10 }}>Movimientos banco</div>
+                      <div style={{ fontSize: 14, fontWeight: 700 }}>{registro.resumen.cantidadMovimientosBanco}</div>
+                    </div>
+                    <div>
+                      <div style={{ color: '#9ca3af', fontSize: 10 }}>Movimientos mayor</div>
+                      <div style={{ fontSize: 14, fontWeight: 700 }}>{registro.resumen.cantidadMovimientosContables}</div>
+                    </div>
+                    <div>
+                      <div style={{ color: '#9ca3af', fontSize: 10 }}>Diferencia neta</div>
+                      <div style={{ fontSize: 14, fontWeight: 700, color: registro.resumen.diferenciaNeta === 0 ? '#86efac' : '#fbbf24' }}>
+                        {fmtMonto(registro.resumen.diferenciaNeta)}
+                      </div>
+                    </div>
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
 
       {/* ── REPORTE IMPRIMIBLE (Solo visible al imprimir PDF) ── */}
       <div id="printable-report" className="d-print-block" style={{ display: 'none', background: '#fff', color: '#000', padding: 40, fontFamily: 'Arial, sans-serif' }}>
