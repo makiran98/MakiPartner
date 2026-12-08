@@ -87,6 +87,18 @@ const MakiBridgeContext = createContext<BridgeContextType>({} as BridgeContextTy
 export const useMakiBridge = () => useContext(MakiBridgeContext)
 
 // ─── Helpers de topics ────────────────────────────────────────────────────────
+function getStableDeviceId(): string {
+  try {
+    const saved = localStorage.getItem('maki_p2p_device_id')
+    if (saved) return saved
+    const id = 'maki-' + crypto.randomUUID()
+    localStorage.setItem('maki_p2p_device_id', id)
+    return id
+  } catch {
+    return 'maki-' + crypto.randomUUID()
+  }
+}
+
 function safeCode(codigo: string) {
   return (codigo || '').toUpperCase().replace(/[^A-Z0-9_-]/g, '_')
 }
@@ -114,17 +126,7 @@ export function MakiBridgeProvider({ children }: { children: ReactNode }) {
   const wsClientRef = useRef<WebSocket | null>(null)
   // MQTT client (para ambos modos — host y client)
   const mqttClientRef = useRef<ReturnType<typeof mqtt.connect> | null>(null)
-  const myClientIdRef = useRef<string>(() => {
-    try {
-      const saved = localStorage.getItem('maki_p2p_device_id')
-      if (saved) return saved
-      const id = 'maki-' + crypto.randomUUID()
-      localStorage.setItem('maki_p2p_device_id', id)
-      return id
-    } catch {
-      return 'maki-' + crypto.randomUUID()
-    }
-  } as any)
+  const myClientIdRef = useRef<string>(getStableDeviceId())
   const brokerIndexRef = useRef(0)
   const activeCodigo = useRef<string | null>(null)
   const isConnectingRef = useRef(false)
