@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { parsearEstadoCuentaBancario } from './bankStatementParser';
+import { parsearEstadoCuentaBancario, validarContinuidadSaldos } from './bankStatementParser';
 
 function file(nombre: string, contenido: string): File {
   return new File([contenido], nombre, { type: 'text/csv' });
@@ -106,6 +106,18 @@ describe('parsearEstadoCuentaBancario', () => {
 
 
 describe('validación de continuidad de saldos', () => {
+  it('valida directamente la continuidad de una secuencia de saldos', () => {
+    const movimientos = [
+      { id: 'm1', fecha: '01/07/2026', referencia: 'R1', descripcion: 'Depósito', monto: 10, saldo: 110, esGastoBancario: false, bancoDetectado: 'Banco de prueba' },
+      { id: 'm2', fecha: '02/07/2026', referencia: 'R2', descripcion: 'Pago', monto: -5, saldo: 106, esGastoBancario: false, bancoDetectado: 'Banco de prueba' },
+    ];
+
+    const validacion = validarContinuidadSaldos(movimientos);
+    expect(validacion?.validable).toBe(true);
+    expect(validacion?.consistente).toBe(false);
+    expect(validacion?.discrepancias).toHaveLength(1);
+  });
+
   it('detecta un saldo posterior que no cuadra con el movimiento', async () => {
     const resultado = await parsearEstadoCuentaBancario(file(
       'saldo-inconsistente.csv',
