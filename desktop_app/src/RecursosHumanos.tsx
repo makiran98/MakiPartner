@@ -697,7 +697,7 @@ function ModalPerfil({ emp, onClose, onEdit }: { emp: Empleado; onClose: () => v
 }
 
 // ─── Modal Editar Empleado ─────────────────────────────────────────────────────
-function ModalEditarEmpleado({ emp, empresas, onSave, onClose }: { emp: Empleado; empresas: Array<{ id: string | number; nombre: string }>; onSave: (e: Empleado) => void; onClose: () => void }) {
+function ModalEditarEmpleado({ emp, empresas, onSave, onClose }: { emp: Empleado; empresas: Array<{ id?: string | number; nombre: string }>; onSave: (e: Empleado) => void; onClose: () => void }) {
   const t = useT()
   const r = t.rrhh
   const [form, setForm] = useState({ ...emp })
@@ -761,7 +761,7 @@ function ModalEditarEmpleado({ emp, empresas, onSave, onClose }: { emp: Empleado
 }
 
 // ─── Modal Nuevo Registro ──────────────────────────────────────────────────────
-function ModalNuevo({ tab, empleadosNombres, empresas, empresaInicialId, onSave, onClose }: { tab: RRHHTab; empleadosNombres: string[]; empresas: Array<{ id: string | number; nombre: string }>; empresaInicialId: string; onSave: (data: any) => void; onClose: () => void }) {
+function ModalNuevo({ tab, empleadosNombres, empresas, empresaInicialId, onSave, onClose }: { tab: RRHHTab; empleadosNombres: string[]; empresas: Array<{ id?: string | number; nombre: string }>; empresaInicialId: string; onSave: (data: any) => void; onClose: () => void }) {
   const t = useT()
   const r = t.rrhh
   const [form, setForm] = useState<any>({ estado: 'Faltante', fase: 'postulantes', estado_emp: 'Activo', empresaId: empresaInicialId })
