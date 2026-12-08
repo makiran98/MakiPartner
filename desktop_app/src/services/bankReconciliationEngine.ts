@@ -209,7 +209,7 @@ function buscarGrupoExacto(
   movimientos: MovimientoNormalizado[],
   toleranciaDias: number,
 ): ResultadoGrupo {
-  if (objetivoCentavos === 0) return { indices: [], ambiguo: false };
+  if (objetivoCentavos === 0) return { indices: [], ambiguo: false, elegibles: [] };
 
   const signo = Math.sign(objetivoCentavos);
   const elegibles = poolIndices.filter(index => {
@@ -266,9 +266,9 @@ function buscarGrupoExacto(
   }
 
   if (coincidencias.length === 1) {
-    return { indices: coincidencias[0], ambiguo: false };
+    return { indices: coincidencias[0], ambiguo: false, elegibles };
   }
-  return { indices: [], ambiguo: coincidencias.length > 1 };
+  return { indices: [], ambiguo: coincidencias.length > 1, elegibles };
 }
 
 function crearCandidato(
@@ -416,6 +416,10 @@ export function conciliarMovimientos(
   const bancosAgrupados = new Set<number>();
   const gruposContablesPorBanco = new Map<number, number[]>();
   const gruposBancosPorContable = new Map<number, number[]>();
+  const bancosConGrupoAmbiguo = new Set<number>();
+  const contablesConGrupoAmbiguo = new Set<number>();
+  const bancosReservadosPorGrupo = new Set<number>();
+  const contablesReservadosPorGrupo = new Set<number>();
 
   // Primero intenta un movimiento bancario contra la suma exacta de 2 o 3
   // líneas contables de la misma cuenta bancaria.
@@ -428,7 +432,8 @@ export function conciliarMovimientos(
       .map((_, index) => index)
       .filter(index =>
         !contablesUsados.has(index) &&
-        !contablesReservadosPorAmbiguedad.has(index)
+        !contablesReservadosPorAmbiguedad.has(index) &&
+        !contablesReservadosPorGrupo.has(index)
       );
     const grupo = buscarGrupoExacto(
       bancoValidos[bancoIndex].centavos,
@@ -438,7 +443,13 @@ export function conciliarMovimientos(
       tolerancia,
     );
 
-    if (grupo.indices.length > 0) {
+    if (grupo.ambiguo) {
+      bancosConGrupoAmbiguo.add(bancoIndex);
+      grupo.elegibles.forEach(index => {
+        contablesConGrupoAmbiguo.add(index);
+        contablesReservadosPorGrupo.add(index);
+      });
+    } else if (grupo.indices.length > 0) {
       gruposContablesPorBanco.set(bancoIndex, grupo.indices);
       bancosAgrupados.add(bancoIndex);
       grupo.indices.forEach(index => contablesUsados.add(index));
@@ -451,7 +462,8 @@ export function conciliarMovimientos(
     .map((_, index) => index)
     .filter(index =>
       !contablesUsados.has(index) &&
-      !contablesReservadosPorAmbiguedad.has(index)
+      !contablesReservadosPorAmbiguedad.has(index) &&
+      !contablesReservadosPorGrupo.has(index)
     );
 
   for (const contableIndex of contablesPendientesGrupo) {
@@ -460,7 +472,8 @@ export function conciliarMovimientos(
       .filter(index =>
         !bancoAsignado.has(index) &&
         !bancosAgrupados.has(index) &&
-        !indicesAmbiguos.has(index)
+        !indicesAmbiguos.has(index) &&
+        !bancosReservadosPorGrupo.has(index)
       );
     const grupo = buscarGrupoExacto(
       contablesValidos[contableIndex].centavos,
@@ -470,7 +483,13 @@ export function conciliarMovimientos(
       tolerancia,
     );
 
-    if (grupo.indices.length > 0) {
+    if (grupo.ambiguo) {
+      contablesConGrupoAmbiguo.add(contableIndex);
+      grupo.elegibles.forEach(index => {
+        bancosConGrupoAmbiguo.add(index);
+        bancosReservadosPorGrupo.add(index);
+      });
+    } else if (grupo.indices.length > 0) {
       gruposBancosPorContable.set(contableIndex, grupo.indices);
       grupo.indices.forEach(index => bancosAgrupados.add(index));
       contablesUsados.add(contableIndex);
@@ -513,14 +532,17 @@ export function conciliarMovimientos(
     if (indicesAmbiguos.has(bancoIndex) || bancosAgrupados.has(bancoIndex)) return;
     const candidato = bancoAsignado.get(bancoIndex);
     if (!candidato) {
+      const grupoAmbiguo = bancosConGrupoAmbiguo.has(bancoIndex) || bancosReservadosPorGrupo.has(bancoIndex);
       resultados.push({
         id: `solo-banco-${banco.original.id}`,
         banco: banco.original,
-        estado: 'no_registrado',
-        confianza: 'media',
-        observacion: candidatosPorBanco[bancoIndex].length > 0
-          ? 'Existe una coincidencia posible, pero el movimiento contable ya quedó asignado a otro movimiento bancario. Revisar duplicados.'
-          : 'Movimiento presente en el banco y no encontrado en los registros contables.',
+        estado: grupoAmbiguo ? 'por_revisar' : 'no_registrado',
+        confianza: grupoAmbiguo ? 'baja' : 'media',
+        observacion: grupoAmbiguo
+          ? 'Hay varias combinaciones posibles de movimientos contables que podrían sumar este importe. Se requiere revisión manual; no se aceptó ninguna.'
+          : candidatosPorBanco[bancoIndex].length > 0
+            ? 'Existe una coincidencia posible, pero el movimiento contable ya quedó asignado a otro movimiento bancario. Revisar duplicados.'
+            : 'Movimiento presente en el banco y no encontrado en los registros contables.',
       });
       return;
     }
@@ -544,12 +566,15 @@ export function conciliarMovimientos(
 
   contablesValidos.forEach((contable, contableIndex) => {
     if (contablesUsados.has(contableIndex) || contablesReservadosPorAmbiguedad.has(contableIndex)) return;
+    const grupoAmbiguo = contablesConGrupoAmbiguo.has(contableIndex) || contablesReservadosPorGrupo.has(contableIndex);
     resultados.push({
       id: `solo-contabilidad-${contable.original.id}`,
       contabilidad: contable.original,
-      estado: 'no_registrado',
-      confianza: 'media',
-      observacion: 'Movimiento registrado en contabilidad y no localizado en el estado bancario.',
+      estado: grupoAmbiguo ? 'por_revisar' : 'no_registrado',
+      confianza: grupoAmbiguo ? 'baja' : 'media',
+      observacion: grupoAmbiguo
+        ? 'Esta línea participa en una o más combinaciones posibles de conciliación agrupada. Se requiere revisión manual; no se aceptó ninguna.'
+        : 'Movimiento registrado en contabilidad y no localizado en el estado bancario.',
     });
   });
 
