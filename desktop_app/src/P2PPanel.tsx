@@ -89,7 +89,13 @@ export default function P2PPanel() {
                       
                       <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: 10 }}>
                         <span style={{ color: '#6b7280', fontSize: 12 }}>{t.p2p?.ipServidor || 'Server IP:'}</span>
-                        <strong style={{ color: '#00aaff', fontSize: 13 }}>{info.localIP}</strong>
+                        <strong style={{ color: '#00aaff', fontSize: 13 }}>{info.wireguardIP || info.lanIP || info.localIP}</strong>
+                      </div>
+                      {info.wireguardIP && info.lanIP && (
+                        <div style={{ color: '#9ca3af', fontSize: 10, textAlign: 'right', marginTop: 4 }}>LAN: {info.lanIP}</div>
+                      )}
+                      <div style={{ color: '#9ca3af', fontSize: 10, textAlign: 'right', marginTop: 4 }}>Puerto P2P: {info.port}</div>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: 6, alignItems: 'center' }}>
                       </div>
                       
                       <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: 6, alignItems: 'center' }}>
