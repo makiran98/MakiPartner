@@ -188,10 +188,11 @@ export default function ConciliacionBancaria() {
       const registroExistente = conciliacionGuardadaId
         ? await db.conciliacionesBancarias.get(conciliacionGuardadaId)
         : undefined;
+      const puedeActualizarRegistro = registroExistente?.empresaId === empresaId;
       const registro: ConciliacionBancariaEntity = {
-        id: conciliacionGuardadaId || crypto.randomUUID(),
+        id: puedeActualizarRegistro ? registroExistente.id : crypto.randomUUID(),
         empresaId,
-        fechaCreacion: registroExistente?.fechaCreacion || new Date().toISOString(),
+        fechaCreacion: puedeActualizarRegistro ? registroExistente.fechaCreacion : new Date().toISOString(),
         estado: 'borrador',
         archivosBanco: resumenConciliacion.archivosBanco,
         archivosContables: resumenConciliacion.archivosContables,
