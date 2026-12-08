@@ -158,7 +158,9 @@ export default function ConciliacionBancaria() {
     try {
       const advertencias: string[] = [];
       const convertirArchivo = async (archivo: File, origen: 'banco' | 'contable') => {
-        const resultado = origen === 'banco'\n          ? await parsearEstadoCuentaBancario(archivo)\n          : await parsearLibroMayorBancario(archivo);
+        const resultado = origen === 'banco'
+          ? await parsearEstadoCuentaBancario(archivo)
+          : await parsearLibroMayorBancario(archivo);
         if (!resultado.ok || resultado.movimientos.length === 0) {
           const detalle = resultado.advertencias.join(' ');
           throw new Error(
