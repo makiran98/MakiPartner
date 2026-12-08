@@ -104,7 +104,7 @@ export async function generarAsientoDesdeComprobante(
       ? comprobante.emisor.ruc
       : comprobante.receptor.identificacion
     // FiscalAuditorService consume la referencia como numero|RUC|razón social.
-    const documentoRef = `${numeroDocumento}|${(rucTercero || '').replace(/\\D/g, '')}|${nombreTercero || ''}`
+    const documentoRef = `${numeroDocumento}|${(rucTercero || '').replace(/\D/g, '')}|${nombreTercero || ''}`
     const descripcionDetalle = Array.isArray(comprobante.detalles)
       ? comprobante.detalles.map(item => item.descripcion || '').filter(Boolean).slice(0, 3).join(', ')
       : ''
