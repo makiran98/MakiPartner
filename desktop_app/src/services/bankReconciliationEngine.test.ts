@@ -3,7 +3,7 @@ import {
   conciliarMovimientos,
   convertirACentavos,
   filtrarMovimientosAlPeriodoBancario,
-  normalizarFechaConciliacion,
+  normalizarFechaConciliacion,\n  validarGrupoConciliacion,
 } from './bankReconciliationEngine';
 
 describe('normalizarFechaConciliacion', () => {
@@ -274,5 +274,70 @@ describe('conciliaciones agrupadas', () => {
     );
 
     expect(result.some(item => item.tipoCoincidencia === 'uno_a_varios')).toBe(false);
+  });
+});
+
+
+describe('validarGrupoConciliacion', () => {
+  const movimiento = (id: string, monto: number) => ({
+    id,
+    fecha: '01/07/2026',
+    referencia: id,
+    descripcion: 'Movimiento de prueba',
+    monto,
+  });
+
+  it('permite confirmar uno a varios cuando la suma en centavos coincide', () => {
+    const resultado = validarGrupoConciliacion(
+      'uno_a_varios',
+      [movimiento('b1', 300)],
+      [movimiento('c1', 100), movimiento('c2', 200)],
+    );
+    expect(resultado.valido).toBe(true);
+    expect(resultado.totalBancoCentavos).toBe(30000);
+    expect(resultado.totalContableCentavos).toBe(30000);
+  });
+
+  it('permite confirmar varios a uno cuando la suma en centavos coincide', () => {
+    const resultado = validarGrupoConciliacion(
+      'varios_a_uno',
+      [movimiento('b1', -100), movimiento('b2', -200)],
+      [movimiento('c1', -300)],
+    );
+    expect(resultado.valido).toBe(true);
+    expect(resultado.totalBancoCentavos).toBe(-30000);
+  });
+
+  it('rechaza grupos cuya suma sea distinta por un centavo', () => {
+    const resultado = validarGrupoConciliacion(
+      'uno_a_varios',
+      [movimiento('b1', 300)],
+      [movimiento('c1', 100), movimiento('c2', 199.99)],
+    );
+    expect(resultado.valido).toBe(false);
+    expect(resultado.mensaje).toContain('no coincide');
+  });
+
+  it('rechaza una estructura incorrecta para el tipo de grupo', () => {
+    const resultado = validarGrupoConciliacion(
+      'uno_a_varios',
+      [movimiento('b1', 100), movimiento('b2', 200)],
+      [movimiento('c1', 300)],
+    );
+    expect(resultado.valido).toBe(false);
+    expect(resultado.mensaje).toContain('estructura');
+  });
+
+  it('rechaza importes que no se pueden interpretar', () => {
+    const resultado = validarGrupoConciliacion(
+      'uno_a_varios',
+      [movimiento('b1', 100)],
+      [
+        movimiento('c1', 50),
+        { ...movimiento('c2', 50), monto: 'importe desconocido' },
+      ],
+    );
+    expect(resultado.valido).toBe(false);
+    expect(resultado.mensaje).toContain('inválido');
   });
 });
