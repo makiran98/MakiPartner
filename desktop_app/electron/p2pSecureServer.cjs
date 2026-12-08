@@ -949,14 +949,15 @@ function stopSecureServer() {
     clients.clear()
     wss.close()
     wss = null
-    activeP2PPort = null
-    if (httpServer) { try { httpServer.close() } catch {} httpServer = null }
-    activeHttpPort = null
-    httpToken = null
-    inviteToken = null
-    inviteExpires = null
-    console.log('[P2P Seguro] Servidor detenido')
   }
+  if (httpServer) { try { httpServer.close() } catch {} httpServer = null }
+  activeP2PPort = null
+  activeHttpPort = null
+  httpToken = null
+  inviteToken = null
+  inviteExpires = null
+  pendingDevices.clear()
+  console.log('[P2P Seguro] Servidor detenido')
 }
 
 function setMessageCallback(cb) {
