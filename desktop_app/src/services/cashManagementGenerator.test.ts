@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { generarArchivoProdubancoSPI, type ItemPagoCash } from './cashManagementGenerator'
+import { generarArchivoBancoGuayaquil, generarArchivoBancoPichincha, generarArchivoProdubancoSPI, type ItemPagoCash } from './cashManagementGenerator'
 
 const pagoBase: ItemPagoCash = {
   identificacion: '0912378320001',
@@ -94,5 +94,15 @@ describe('generarArchivoProdubancoSPI / Pagos Full', () => {
       ...pagoBase,
       monto: 100000000000,
     }], '13040143820')).toThrow(/supera el formato/i)
+  })
+})
+
+describe('bank layouts without an official confirmed template', () => {
+  it('blocks Pichincha export until the exact current file layout is verified', () => {
+    expect(() => generarArchivoBancoPichincha([pagoBase], '1234567')).toThrow(/plantilla oficial vigente/i)
+  })
+
+  it('blocks Banco Guayaquil export until the official payroll guide is implemented', () => {
+    expect(() => generarArchivoBancoGuayaquil([pagoBase], '1234567')).toThrow(/guía oficial/i)
   })
 })
