@@ -10,7 +10,7 @@ import { useT } from './context/i18nContext'
 export default function P2PPanel() {
   const { currentUser } = useAuth()
   const t = useT().archivos
-  const { info, error, loading, startServer, stopServer, rotateToken, isAvailable } = useSecureP2P()
+  const { info, error, loading, startServer, stopServer, rotateToken, authorizeDevice, isAvailable } = useSecureP2P()
 
   const [open, setOpen] = useState(false)
   const isJefe = currentUser?.role === 'jefe'
@@ -105,6 +105,25 @@ export default function P2PPanel() {
                         {t.p2p?.expiraEn || 'Expires in:'} {info.tokenExpiresIn}
                       </div>
                     </div>
+
+                    {!!info.pendingDevices?.length && (
+                      <div style={{ background: 'rgba(245,158,11,0.08)', border: '1px solid rgba(245,158,11,0.3)', padding: 12, borderRadius: 8 }}>
+                        <div style={{ color: '#f59e0b', fontWeight: 800, fontSize: 12, marginBottom: 8 }}>
+                          Dispositivos pendientes de aprobación ({info.pendingDevices.length})
+                        </div>
+                        {info.pendingDevices.map((device: any) => (
+                          <div key={device.deviceId} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, padding: '7px 0', borderTop: '1px solid rgba(255,255,255,0.06)' }}>
+                            <div style={{ minWidth: 0 }}>
+                              <div style={{ color: '#fff', fontSize: 12, fontWeight: 700 }}>{device.userName}</div>
+                              <div style={{ color: '#9ca3af', fontSize: 10, overflowWrap: 'anywhere' }}>{device.deviceId}</div>
+                            </div>
+                            <button onClick={() => authorizeDevice(device.deviceId)} style={{ background: '#16a34a', color: '#fff', border: 0, borderRadius: 6, padding: '7px 9px', cursor: 'pointer', fontSize: 11, fontWeight: 800 }}>
+                              Aprobar
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                    )}
 
                     <div style={{ fontSize: 12, color: '#9ca3af' }}>
                       {t.p2p?.usuariosConectados || 'Connected users:'} <strong style={{ color: '#fff' }}>{info.clientCount}</strong>
