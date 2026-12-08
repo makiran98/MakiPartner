@@ -214,6 +214,10 @@ async function startSecureServer(mainWindow) {
     try {
       const urlObj = new URL(req.url, `http://${req.headers.host}`)
       if (urlObj.pathname === '/download') {
+        if (req.method !== 'GET') {
+          res.writeHead(405)
+          return res.end('Method Not Allowed')
+        }
         const token = urlObj.searchParams.get('token')
         const tokenRecord = httpTokens.get(token)
         if (!tokenRecord || Date.now() > tokenRecord.expiresAt) {
@@ -521,7 +525,7 @@ function handleAuth(ws, msg, clientIP, authTimeout) {
     ws,
     userId,
     userName,
-    role: knownDevice.role || 'empleado_full',
+    role: knownDevice.role || 'empleado_lectura',
     deviceId,
     sessionToken,
     httpToken: clientHttpToken,
@@ -563,7 +567,8 @@ function handleAuth(ws, msg, clientIP, authTimeout) {
     hasFolder: !!activeFolderPath,
     licenseStatus: 'active',
     licensePlan: 'Pro (Vitalicio)',
-    httpPort: HTTP_FILE_PORT
+    httpToken: clientEntry.httpToken,
+    httpPort: activeHttpPort || HTTP_FILE_PORT
   }))
 }
 
@@ -598,9 +603,8 @@ function handleListDir(ws, msg, client) {
 
   // Verificar permisos de carpeta con límites de segmento.
   if (!isFolderAllowed(permissions.allowedFolders, parts.join(path.sep))) {
-      ws.send(JSON.stringify({ type: 'fs_error', message: 'No tienes acceso a esta carpeta.' }))
-      return
-    }
+    ws.send(JSON.stringify({ type: 'fs_error', message: 'No tienes acceso a esta carpeta.' }))
+    return
   }
 
   try {
@@ -657,6 +661,10 @@ function handleDownloadFile(ws, msg, client) {
   }
 
   if (!activeFolderPath) return
+  if (!isSafeFileName(msg.fileName)) {
+    ws.send(JSON.stringify({ type: 'fs_error', message: 'Nombre de archivo inválido.' }))
+    return
+  }
 
   let parts = (msg.subdir || '').split(/[\/\\]/).filter(Boolean)
   const rootBase = path.basename(activeFolderPath).toLowerCase()
@@ -769,7 +777,7 @@ function handleUploadFile(ws, msg, client) {
       ws.send(JSON.stringify({ type: 'fs_error', message: 'No tienes permiso para reemplazar archivos existentes.' }))
       return
     }
-    fs.writeFileSync(filePath, buffer, { flag: 'wx' })
+    fs.writeFileSync(filePath, buffer, { flag: permissions.canDelete ? 'w' : 'wx' })
 
     console.log(`[P2P Seguro] 📤 Archivo recibido de ${client.userName}: ${msg.fileName} (${buffer.length} bytes)`)
     
