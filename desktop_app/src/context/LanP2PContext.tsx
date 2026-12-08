@@ -98,7 +98,8 @@ export function LanP2PProvider({ children }: { children: ReactNode }) {
       return;
     }
 
-    let deviceId = 'web-' + Date.now();
+    let deviceId = localStorage.getItem('maki_p2p_device_id') || ('web-' + crypto.randomUUID());
+    localStorage.setItem('maki_p2p_device_id', deviceId);
     if (isElectron && (window as any).makiElectron.system) {
       deviceId = await (window as any).makiElectron.system.getMachineId();
     }
@@ -106,21 +107,16 @@ export function LanP2PProvider({ children }: { children: ReactNode }) {
     const wsUrl = buildWsUrl(hostIp)
     console.log('[LanP2P] Conectando a:', wsUrl)
     const ws = new WebSocket(wsUrl);
-    const isOpenToken = inviteToken.trim().toUpperCase() === 'OPEN'
 
     ws.onopen = () => {
       const authMsg: Record<string, string> = { 
         type: 'auth', 
-        token: inviteToken.trim().toUpperCase(),
+        token: inviteToken.trim(),
         userId: currentUser.id, 
         userName: currentUser.nombre, 
         role: currentUser.role,
         deviceId
       };
-      // Si es conexión por PIN (token OPEN), incluir el PIN del usuario
-      if (isOpenToken && currentUser.pin) {
-        authMsg.pin = currentUser.pin;
-      }
       ws.send(JSON.stringify(authMsg));
     };
 
@@ -136,11 +132,21 @@ export function LanP2PProvider({ children }: { children: ReactNode }) {
             console.log(`[LanP2P] Licencia ${msg.licensePlan} heredada temporalmente del Jefe.`);
           }
 
-          // Pedir sincronización completa de BD inmediatamente
-          ws.send(JSON.stringify({ type: 'db_sync_request' }));
-          console.log('[LanP2P] Conectado. Solicitando sincronización de base de datos...');
+          localStorage.removeItem('maki_lan_token');
+          setInviteToken('');
+          window.dispatchEvent(new CustomEvent('p2p_permissions', { detail: msg.permissions || {} }));
+          if (msg.permissions?.canSyncDatabase) {
+            ws.send(JSON.stringify({ type: 'db_sync_request' }));
+            console.log('[LanP2P] Conectado. Sincronización autorizada.');
+          } else {
+            console.log('[LanP2P] Conectado; el administrador aún no autorizó la sincronización de datos.');
+          }
         } else if (msg.type === 'auth_failed') {
-          alert('Error de conexión: ' + (msg.reason === 'TOKEN_INVALID' ? 'Token incorrecto o expirado' : 'Dispositivo no autorizado'));
+          const reason = msg.reason === 'TOKEN_INVALID' ? 'Invitación incorrecta o expirada' :
+            msg.reason === 'DEVICE_PENDING_APPROVAL' ? 'El dispositivo quedó pendiente de aprobación en la computadora principal' :
+            msg.reason === 'OPEN_AUTH_DISABLED' ? 'La autenticación abierta está deshabilitada; usa una invitación temporal' :
+            'Dispositivo no autorizado';
+          alert('Error de conexión: ' + reason);
           ws.close();
         }
       } catch (err) {
