@@ -54,6 +54,28 @@ export function validarLineaControlFactura(
     : haber === totalCentavos && debe === 0
 }
 
+/** Comprueba partida doble e integridad de la factura antes de aceptar un cobro/pago. */
+export function validarAsientoFacturaParaPago(
+  factura: Pick<AsientoContableEntity, 'total' | 'lineas'>,
+  tipoOperacion: 'compra' | 'venta'
+): boolean {
+  const totalCentavos = convertirImporteACentavos(factura.total)
+  if (!totalCentavos || !Array.isArray(factura.lineas) || factura.lineas.length < 2) return false
+  let debeCentavos = 0
+  let haberCentavos = 0
+  for (const linea of factura.lineas) {
+    if (!linea || !Number.isFinite(linea.debe) || !Number.isFinite(linea.haber) ||
+        linea.debe < 0 || linea.haber < 0 || (linea.debe > 0 && linea.haber > 0)) return false
+    debeCentavos += Math.round((linea.debe + Number.EPSILON) * 100)
+    haberCentavos += Math.round((linea.haber + Number.EPSILON) * 100)
+  }
+  if (!Number.isSafeInteger(debeCentavos) || !Number.isSafeInteger(haberCentavos) ||
+      debeCentavos !== totalCentavos || haberCentavos !== totalCentavos) return false
+  const cuentaControl = tipoOperacion === 'venta' ? '1.1.05' : '2.1.01'
+  const lineasControl = factura.lineas.filter(linea => linea.cuentaCodigo === cuentaControl)
+  return lineasControl.length === 1 && validarLineaControlFactura(factura.total, tipoOperacion, lineasControl[0])
+}
+
 /**
  * Registra un cobro de cliente o pago a proveedor contra un asiento de factura
  * ya contabilizado. La transacción verifica empresa, identidad fiscal, cuenta
@@ -98,14 +120,11 @@ export async function registrarPagoDocumento(datos: NuevoPagoDocumento): Promise
 
       const factura = candidatos[0]
       const cuentaControl = datos.tipoOperacion === 'venta' ? '1.1.05' : '2.1.01'
-      const lineaControl = factura.lineas.find(linea => linea.cuentaCodigo === cuentaControl)
-      if (!lineaControl) {
-        return { ok: false as const, error: 'El asiento no contiene la cuenta de control esperada para este tipo de factura.' }
+      const lineasControl = factura.lineas.filter(linea => linea.cuentaCodigo === cuentaControl)
+      if (!validarAsientoFacturaParaPago(factura, datos.tipoOperacion)) {
+        return { ok: false as const, error: 'El asiento de factura no cuadra, tiene líneas inválidas o la cuenta de Clientes/Proveedores no coincide exactamente con el total. Se bloqueó el pago.' }
       }
-
-      if (!validarLineaControlFactura(factura.total, datos.tipoOperacion, lineaControl)) {
-        return { ok: false as const, error: 'El saldo de Clientes/Proveedores no coincide con el total del asiento. Se bloqueó el pago para evitar alterar un saldo contable inconsistente.' }
-      }
+      const lineaControl = lineasControl[0]
 
       const cuentaMovimiento = await db.cuentasContables
         .where('empresaId').equals(empresaId)
