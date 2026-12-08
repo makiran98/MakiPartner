@@ -13,6 +13,8 @@ on:
       - "desktop_app/src/services/bankReconciliationEngine.ts"
       - "desktop_app/src/services/bankReconciliationEngine.test.ts"
       - "desktop_app/src/services/aiAccountingAgent.ts"
+      - "desktop_app/src/services/mobileInvoiceAccounting.ts"
+      - "desktop_app/src/App.tsx"
       - "desktop_app/src/services/invoiceJournalBuilder.ts"
       - "desktop_app/src/services/invoiceJournalBuilder.test.ts"
       - "desktop_app/src/services/planCuentasSeeder.ts"
