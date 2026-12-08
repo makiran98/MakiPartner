@@ -209,6 +209,7 @@ export default function ConciliacionBancaria() {
     if (filesBanco.length === 0) return;
     setStep(2);
     setProgress(0);
+    setValidacionesSaldos([]);
     const tick = setInterval(() => setProgress(p => Math.min(p + 8, 85)), 300);
 
     try {
@@ -376,9 +377,10 @@ export default function ConciliacionBancaria() {
       });
 
       setResultados(nuevosResultados);
-      if (advertencias.length || resumenValidacionSaldos.length) {
-        const seccionSaldos = resumenValidacionSaldos.length
-          ? `\n\nValidación de continuidad de saldos:\n${resumenValidacionSaldos.join('\n')}`
+      setValidacionesSaldos(validacionesSaldoActuales);
+      if (advertencias.length || validacionesSaldoActuales.length) {
+        const seccionSaldos = validacionesSaldoActuales.length
+          ? `\n\nValidación de continuidad de saldos:\n${validacionesSaldoActuales.join('\n')}`
           : '';
         const seccionAdvertencias = advertencias.length
           ? `Advertencias:\n${advertencias.join('\n')}`
@@ -392,6 +394,7 @@ export default function ConciliacionBancaria() {
       clearInterval(tick);
       alert(`No fue posible completar la conciliación: ${err?.message || String(err)}`);
       setResultados([]);
+      setValidacionesSaldos([]);
       setStep(1);
     }
   };
