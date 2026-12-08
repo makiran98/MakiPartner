@@ -230,6 +230,7 @@ export function convertirACentavos(valor: number | string): number | null {
 
 export interface ValidacionGrupoConciliacion {
   valido: boolean;
+  fechasCoinciden: boolean;
   totalBancoCentavos: number;
   totalContableCentavos: number;
   mensaje: string;
@@ -237,7 +238,7 @@ export interface ValidacionGrupoConciliacion {
 
 /**
  * Revalida una propuesta agrupada justo antes de que el contador la confirme.
- * No modifica movimientos ni asientos; solo comprueba la estructura y el total.
+ * No modifica movimientos ni asientos; solo comprueba la estructura, el total y las fechas.
  */
 export function validarGrupoConciliacion(
   tipo: 'uno_a_varios' | 'varios_a_uno',
@@ -260,6 +261,7 @@ export function validarGrupoConciliacion(
   if (!estructuraValida) {
     return {
       valido: false,
+      fechasCoinciden: false,
       totalBancoCentavos,
       totalContableCentavos,
       mensaje: 'La estructura del grupo no corresponde al tipo de coincidencia.',
@@ -272,6 +274,7 @@ export function validarGrupoConciliacion(
   ) {
     return {
       valido: false,
+      fechasCoinciden: false,
       totalBancoCentavos,
       totalContableCentavos,
       mensaje: 'Una o más partidas tienen un importe inválido.',
@@ -281,17 +284,28 @@ export function validarGrupoConciliacion(
   if (totalBancoCentavos !== totalContableCentavos) {
     return {
       valido: false,
+      fechasCoinciden: false,
       totalBancoCentavos,
       totalContableCentavos,
       mensaje: 'La suma en centavos del banco no coincide con la del libro mayor.',
     };
   }
 
+  const fechaReferencia = tipo === 'uno_a_varios' ? bancos[0].fecha : contabilidades[0].fecha;
+  const fechaIso = normalizarFechaConciliacion(fechaReferencia);
+  const fechasCoinciden = Boolean(fechaIso) &&
+    [...bancos, ...contabilidades].every(
+      movimiento => normalizarFechaConciliacion(movimiento.fecha) === fechaIso,
+    );
+
   return {
     valido: true,
+    fechasCoinciden,
     totalBancoCentavos,
     totalContableCentavos,
-    mensaje: 'La estructura y la suma exacta del grupo son válidas.',
+    mensaje: fechasCoinciden
+      ? 'La estructura, la fecha y la suma exacta del grupo son válidas.'
+      : 'La estructura y la suma exacta del grupo son válidas, pero hay diferencias de fecha que deben permanecer como parciales.',
   };
 }
 
