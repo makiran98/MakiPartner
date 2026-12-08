@@ -16,7 +16,6 @@ const os = require('os')
 const fs = require('fs')
 const path = require('path')
 const crypto = require('crypto')
-const https = require('https')
 const http = require('http')
 const { getConfig } = require('./database.cjs')
 const { createInviteToken, isPrivateNetworkAddress, isValidDeviceIdentity, isPathInside: isPathSafelyInside } = require('./p2pPolicy.cjs')
@@ -32,8 +31,6 @@ const BLOCK_DURATION_MS = 60 * 60 * 1000  // Bloqueo de 1 hora
 let wss = null
 let mainWindowRef = null
 let activeFolderPath = null
-let upnpClient = null
-let upnpMapped = false
 let publicIP = null
 let inviteToken = null       // Token que el Jefe comparte con empleados
 let inviteExpires = null     // Timestamp de expiración del token
@@ -94,27 +91,6 @@ function getLocalIP() {
 }
 
 /**
- * Obtiene la IP pública del router via API externa (solo para mostrarla al Jefe)
- */
-function fetchPublicIP() {
-  return new Promise((resolve) => {
-    const req = https.get('https://api.ipify.org?format=json', { timeout: 5000 }, (res) => {
-      let data = ''
-      res.on('data', chunk => data += chunk)
-      res.on('end', () => {
-        try {
-          resolve(JSON.parse(data).ip)
-        } catch {
-          resolve(null)
-        }
-      })
-    })
-    req.on('error', () => resolve(null))
-    req.on('timeout', () => { req.destroy(); resolve(null) })
-  })
-}
-
-/**
  * Verifica si una IP está bloqueada por intentos fallidos
  */
 function isIPBlocked(ip) {
@@ -146,61 +122,6 @@ function registerFailedAttempt(ip) {
  */
 function clearFailedAttempts(ip) {
   failedAttempts.delete(ip)
-}
-
-// ─── UPnP — Apertura automática del router ───────────────────────────────────
-
-/**
- * Intenta abrir el puerto FILE_PORT en el router via UPnP
- * Si falla, el servidor funciona solo en LAN (red local)
- */
-async function setupUPnP() {
-  try {
-    // Importación dinámica de nat-upnp-2 (ESM)
-    const { default: natUpnp } = await import('nat-upnp-2')
-    upnpClient = natUpnp.createClient()
-
-    return new Promise((resolve) => {
-      const timeout = setTimeout(() => {
-        console.log('[UPnP] Tiempo de espera agotado. Modo LAN solamente.')
-        resolve(false)
-      }, 8000)
-
-      upnpClient.portMapping({
-        public: FILE_PORT,
-        private: FILE_PORT,
-        ttl: 86400,               // 24 horas
-        description: 'MakiPartner P2P'
-      }, (err) => {
-        clearTimeout(timeout)
-        if (err) {
-          console.log('[UPnP] Router no compatible o UPnP desactivado. Modo LAN.')
-          upnpMapped = false
-          resolve(false)
-        } else {
-          console.log(`[UPnP] ✅ Puerto ${FILE_PORT} abierto en el router automáticamente`)
-          upnpMapped = true
-          resolve(true)
-        }
-      })
-    })
-  } catch (err) {
-    console.log('[UPnP] No disponible:', err.message)
-    return false
-  }
-}
-
-/**
- * Cierra el mapeo UPnP al apagar el servidor
- */
-function cleanupUPnP() {
-  if (upnpClient && upnpMapped) {
-    try {
-      upnpClient.portUnmapping({ public: FILE_PORT }, () => {
-        console.log('[UPnP] Puerto cerrado en el router')
-      })
-    } catch {}
-  }
 }
 
 // ─── Gestión de Tokens ───────────────────────────────────────────────────────
@@ -276,9 +197,7 @@ async function startSecureServer(mainWindow) {
 
   // Invitación temporal. El acceso remoto se realizará por WireGuard, nunca por UPnP.
   generateInviteToken()
-  upnpMapped = false
   publicIP = null
-  const upnpResult = false
 
   // 3. Generar token efímero HTTP
   httpToken = crypto.randomBytes(16).toString('hex')
@@ -885,7 +804,7 @@ function getServerInfo() {
     port: activeP2PPort || FILE_PORT,
     httpPort: activeHttpPort || HTTP_FILE_PORT,
     httpToken: httpToken,
-    upnpActive: upnpMapped,
+    upnpActive: false,
     inviteToken: inviteToken || null,
     tokenExpiresIn: expiresInStr,
     tokenExpired: Date.now() > (inviteExpires || 0),
@@ -937,7 +856,6 @@ function revokeDevice(deviceId) {
 }
 
 function stopSecureServer() {
-  cleanupUPnP()
   if (wss) {
     // Notificar a todos los clientes antes de cerrar
     for (const [, client] of clients) {
