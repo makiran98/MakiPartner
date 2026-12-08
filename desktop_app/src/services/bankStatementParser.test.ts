@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { agruparItemsTextoPdf, reconstruirCeldasPdf, parsearEstadoCuentaBancario, validarContinuidadSaldos } from './bankStatementParser';
+import { agruparItemsTextoPdf, reconstruirCeldasPdf, convertirPalabrasOcrEnLineasPdf, parsearEstadoCuentaBancario, validarContinuidadSaldos } from './bankStatementParser';
 const { mockGetDocument } = vi.hoisted(() => ({
   mockGetDocument: vi.fn(),
 }));
@@ -13,6 +13,36 @@ vi.mock('pdfjs-dist', () => ({
 function file(nombre: string, contenido: string): File {
   return new File([contenido], nombre, { type: 'text/csv' });
 }
+
+describe('conversión de coordenadas OCR a filas PDF', () => {
+  it('agrupa palabras por línea y conserva las posiciones de columnas', () => {
+    const lineas = convertirPalabrasOcrEnLineasPdf([
+      { text: 'Fecha', bbox: { x0: 20, y0: 20, x1: 70, y1: 40 } },
+      { text: 'Descripción', bbox: { x0: 150, y0: 21, x1: 240, y1: 42 } },
+      { text: 'Débito', bbox: { x0: 360, y0: 20, x1: 410, y1: 40 } },
+      { text: '05/07/2026', bbox: { x0: 20, y0: 70, x1: 95, y1: 90 } },
+      { text: 'Pago proveedor', bbox: { x0: 150, y0: 71, x1: 270, y1: 91 } },
+      { text: '125,50', bbox: { x0: 360, y0: 70, x1: 415, y1: 90 } },
+    ], 500);
+
+    expect(lineas).toHaveLength(2);
+    expect(lineas[0].texto).toBe('Fecha Descripción Débito');
+    expect(reconstruirCeldasPdf(lineas[1], [
+      { nombre: 'fecha', x: 20 },
+      { nombre: 'descripcion', x: 150 },
+      { nombre: 'debito', x: 360 },
+    ])).toEqual(['05/07/2026', 'Pago proveedor', '125,50']);
+  });
+
+  it('ignora cajas OCR vacías o coordenadas inválidas', () => {
+    expect(convertirPalabrasOcrEnLineasPdf([
+      { text: ' ', bbox: { x0: 0, y0: 0, x1: 10, y1: 10 } },
+      { text: 'Sin caja' },
+      { text: 'Mala caja', bbox: { x0: 8, y0: 8, x1: 2, y1: 2 } },
+    ], 100)).toEqual([]);
+    expect(convertirPalabrasOcrEnLineasPdf([], 0)).toEqual([]);
+  });
+});
 
 describe('parsearEstadoCuentaBancario', () => {
   it('lee archivos CSV con débito, crédito y saldo', async () => {
