@@ -573,14 +573,14 @@ export default function ConciliacionBancaria() {
           detalles: [resultado.observacion, detalleGrupo].filter(Boolean).join(' · '),
           contableId: esGrupoContable ? undefined : contable?.id,
           tipoCoincidencia: resultado.tipoCoincidencia,
-          bancosRelacionados: esGrupoBanco ? bancosRelacionados.map(item => ({
+          bancosRelacionados: resultado.tipoCoincidencia ? bancosRelacionados.map(item => ({
             id: item.id,
             referencia: referenciaTexto(item.referencia, item.id),
             fecha: fechaTexto(item.fecha),
             descripcion: item.descripcion || '',
             monto: Number(item.monto || 0),
           })) : undefined,
-          contabilidadesRelacionadas: esGrupoContable ? contabilidadesRelacionadas.map(item => ({
+          contabilidadesRelacionadas: resultado.tipoCoincidencia ? contabilidadesRelacionadas.map(item => ({
             id: item.id,
             referencia: referenciaTexto(item.referencia, item.id),
             fecha: fechaTexto(item.fecha),
@@ -946,7 +946,7 @@ export default function ConciliacionBancaria() {
                         <div style={{ display: 'inline-block', padding: '4px 8px', borderRadius: 6, background: `${color}15`, border: `1px solid ${color}30`, color, fontSize: 10, fontWeight: 700, marginBottom: 8 }}>
                           {row.detalles}
                         </div>
-                        {(row.bancosRelacionados || []).length > 1 && (
+                        {row.tipoCoincidencia && (row.bancosRelacionados || []).length > 0 && (
                           <div style={{ padding: 8, marginBottom: 8, borderRadius: 6, background: 'rgba(255,255,255,0.03)', border: '1px solid rgba(255,255,255,0.08)' }}>
                             <div style={{ color: '#93c5fd', fontSize: 10, fontWeight: 800, marginBottom: 5 }}>PARTIDAS DEL BANCO</div>
                             {row.bancosRelacionados?.map(item => (
@@ -957,7 +957,7 @@ export default function ConciliacionBancaria() {
                             ))}
                           </div>
                         )}
-                        {(row.contabilidadesRelacionadas || []).length > 1 && (
+                        {row.tipoCoincidencia && (row.contabilidadesRelacionadas || []).length > 0 && (
                           <div style={{ padding: 8, marginBottom: 8, borderRadius: 6, background: 'rgba(255,255,255,0.03)', border: '1px solid rgba(255,255,255,0.08)' }}>
                             <div style={{ color: '#86efac', fontSize: 10, fontWeight: 800, marginBottom: 5 }}>PARTIDAS DEL LIBRO MAYOR</div>
                             {row.contabilidadesRelacionadas?.map(item => (
