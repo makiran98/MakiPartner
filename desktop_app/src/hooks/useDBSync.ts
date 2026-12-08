@@ -1,7 +1,7 @@
 import { useEffect, useCallback, useRef } from 'react';
 import { db } from '../db/database';
 import { exportDB } from 'dexie-export-import';
-import { TABLES_TO_SYNC, PROTECTED_TABLES } from '../services/syncTables';
+import { TABLES_TO_SYNC } from '../services/syncTables';
 
 export function useDBSync(isHost: boolean, currentUser: any, wsClient: WebSocket | null) {
   const isElectron = typeof window !== 'undefined' && !!(window as any).makiElectron?.p2p;
@@ -9,7 +9,6 @@ export function useDBSync(isHost: boolean, currentUser: any, wsClient: WebSocket
 
   // Evita loops infinitos cuando aplicamos mutaciones que vinieron de la red
   const isApplyingRemoteMutation = useRef(false);
-  const syncChunksRef = useRef<{ totalChunks: number; chunks: string[] } | null>(null);
   const permissionsRef = useRef({ canSyncDatabase: false, canModifyData: false });
 
   // ─── 1. Exportar la BD completa (Solo el Jefe, llamado por IPC) ───────────
@@ -257,35 +256,6 @@ export function useDBSync(isHost: boolean, currentUser: any, wsClient: WebSocket
     };
   }, [currentUser, isHost, wsClient, p2pApi]);
 
-  // ─── Event Listener: el empleado se autenticó por P2P → pedir dump de BD ────
-  // Este evento se dispara DESPUÉS de que React procesó el setState de loginFromP2P
-  // (gracias al setTimeout de 150ms en P2PContext), por lo que isHost ya es false.
-  useEffect(() => {
-    const handleAuthenticated = () => {
-      const conn = (window as any).globalP2PConn
-      if (!conn || !conn.open) {
-        console.warn('[DB Sync] p2p_authenticated recibido pero conn no está abierta')
-        return
-      }
-      console.log('[DB Sync] Solicitando dump de BD al Jefe via WebRTC...')
-      conn.send({ type: 'db_sync_request_p2p', clientId: currentUser?.id ?? 'unknown' })
-    }
-    window.addEventListener('p2p_authenticated', handleAuthenticated)
-    return () => window.removeEventListener('p2p_authenticated', handleAuthenticated)
-  }, [currentUser])
-
-  // ─── Event Listener: recibir el dump de BD del Jefe y aplicarlo ───────────
-  useEffect(() => {
-    const handleP2PSync = (e: any) => {
-      if (e.detail && typeof e.detail === 'string') {
-        console.log('[DB Sync] Dump recibido vía WebRTC, aplicando...')
-        handleSyncResponse(e.detail)
-      }
-    }
-    window.addEventListener('p2p_db_sync_response', handleP2PSync)
-    return () => window.removeEventListener('p2p_db_sync_response', handleP2PSync)
-  }, [handleSyncResponse])
-
   // Las capacidades se reciben desde el handshake P2P; sin permiso, no se transmiten cambios.
   useEffect(() => {
     const handlePermissions = (event: Event) => {
@@ -328,44 +298,7 @@ export function useDBSync(isHost: boolean, currentUser: any, wsClient: WebSocket
     return () => wsClient.removeEventListener('message', onMessage);
   }, [isHost, wsClient, handleSyncResponse, handleMutationReceived]);
 
-  // ─── 7. Suscribirse a eventos de MakiBridge MQTT (Sync y Mutaciones) ───────
-  useEffect(() => {
-    const handleBridgeSyncResponse = (e: any) => {
-      const msg = e.detail;
-      if (!msg) return;
-
-      if (msg.totalChunks && msg.totalChunks > 1) {
-        if (!syncChunksRef.current || syncChunksRef.current.totalChunks !== msg.totalChunks) {
-          syncChunksRef.current = {
-            totalChunks: msg.totalChunks,
-            chunks: new Array(msg.totalChunks),
-          };
-        }
-        syncChunksRef.current.chunks[msg.chunk] = msg.dbDump || msg.data || '';
-        const receivedCount = syncChunksRef.current.chunks.filter(c => typeof c === 'string').length;
-        if (receivedCount === msg.totalChunks) {
-          const fullDump = syncChunksRef.current.chunks.join('');
-          syncChunksRef.current = null;
-          console.log('[DB Sync] Dump completo reensamblado vía MakiBridge MQTT, aplicando...');
-          handleSyncResponse(fullDump);
-        }
-        return;
-      }
-
-      const dbDump = typeof msg === 'string' ? msg : (msg?.dbDump || msg?.data);
-      if (dbDump && typeof dbDump === 'string') {
-        console.log('[DB Sync] Dump recibido vía MakiBridge MQTT, aplicando...');
-        handleSyncResponse(dbDump);
-      }
-    };
-
-    const handleBridgeMutation = (e: any) => {
-      const mut = e.detail?.mutation || e.detail;
-      if (mut && mut.table) {
-        handleMutationReceived(mut);
-      }
-    };
-
+  // Solicitudes de sincronización local dirigidas al proceso principal.
     const handleP2PDbSyncReq = (e: any) => {
       if (isHost) {
         console.log('[DB Sync] Solicitud de dump recibida en Host:', e.detail);
