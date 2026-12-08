@@ -1,9 +1,10 @@
-name: Bank reconciliation validation
+name: Accounting and bank reconciliation validation
 
 on:
   push:
     branches:
       - fix/fase1-conciliacion-bancaria
+      - fix/fase1-motor-asientos-cuentas
     paths:
       - "desktop_app/src/ConciliacionBancaria.tsx"
       - "desktop_app/src/localAnalyzer.ts"
@@ -11,6 +12,11 @@ on:
       - "desktop_app/src/services/bankStatementParser.test.ts"
       - "desktop_app/src/services/bankReconciliationEngine.ts"
       - "desktop_app/src/services/bankReconciliationEngine.test.ts"
+      - "desktop_app/src/services/aiAccountingAgent.ts"
+      - "desktop_app/src/services/invoiceJournalBuilder.ts"
+      - "desktop_app/src/services/invoiceJournalBuilder.test.ts"
+      - "desktop_app/src/services/planCuentasSeeder.ts"
+      - "desktop_app/src/db/database.ts"
       - "desktop_app/package.json"
       - "desktop_app/package-lock.json"
       - "desktop_app/.npmrc"
@@ -25,6 +31,11 @@ on:
       - "desktop_app/src/services/bankStatementParser.test.ts"
       - "desktop_app/src/services/bankReconciliationEngine.ts"
       - "desktop_app/src/services/bankReconciliationEngine.test.ts"
+      - "desktop_app/src/services/aiAccountingAgent.ts"
+      - "desktop_app/src/services/invoiceJournalBuilder.ts"
+      - "desktop_app/src/services/invoiceJournalBuilder.test.ts"
+      - "desktop_app/src/services/planCuentasSeeder.ts"
+      - "desktop_app/src/db/database.ts"
       - "desktop_app/package.json"
       - "desktop_app/package-lock.json"
       - "desktop_app/.npmrc"
