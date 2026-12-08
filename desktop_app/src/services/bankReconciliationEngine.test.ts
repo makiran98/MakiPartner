@@ -124,8 +124,12 @@ describe('conciliarMovimientos', () => {
       ],
     );
 
-    expect(result).toHaveLength(1);
-    expect(result[0].estado).toBe('perfecto');
-    expect(result[0].contabilidad?.id).toBe('c2');
+    const match = result.find(item => item.banco?.id === 'b1');
+    expect(match?.estado).toBe('perfecto');
+    expect(match?.contabilidad?.id).toBe('c2');
+    expect(result).toHaveLength(2);
+    expect(result.some(item =>
+      item.contabilidad?.id === 'c1' && item.estado === 'no_registrado'
+    )).toBe(true);
   });
 });
