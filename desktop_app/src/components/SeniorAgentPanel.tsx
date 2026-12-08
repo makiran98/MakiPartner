@@ -9,6 +9,7 @@ import {
 import { useEmpresas } from '../context/EmpresasContext'
 import SeniorAgentChatModal from './SeniorAgentChatModal'
 import { db, type AsientoContableEntity } from '../db/database'
+import { validarAsientoContable } from '../services/accountingValidation'
 import { procesarArchivoBuzon, isPilotoAutomatico, setPilotoAutomatico, type ProcesoBuzonResultado } from '../services/autonomousBuzon'
 import { calcularPreliquidacionFiscal, type PreliquidacionFiscal } from '../services/fiscalAdvisor'
 import { calcularBalanceComprobacion, exportarBalanceExcel, type ResultadoBalance } from '../services/balanceComprobacion'
@@ -263,19 +264,39 @@ export default function SeniorAgentPanel({ onClose }: SeniorAgentPanelProps) {
   // Aprobar todos los asientos sugeridos
   const handleAprobarTodos = async () => {
     if (asientosBorrador.length === 0) return
+
+    // Primero valida toda la selección. Si uno falla, ninguno se asienta.
+    const asientosInvalidos = asientosBorrador
+      .map(asiento => ({
+        asiento,
+        validacion: validarAsientoContable(asiento),
+      }))
+      .filter(item => !item.validacion.valido || !item.asiento.id);
+
+    if (asientosInvalidos.length > 0) {
+      const detalle = asientosInvalidos.slice(0, 5).map(item =>
+        `${item.asiento.documentoRef || item.asiento.id || 'Sin referencia'}: ${item.validacion.errores.join(' ')}`
+      ).join('\n');
+      alert(
+        `No se aprobó ningún asiento. ${asientosInvalidos.length} de ${asientosBorrador.length} asientos requieren corrección.\n\n${detalle}`
+      );
+      return;
+    }
+
     setAprobandoTodos(true)
     try {
-      for (const a of asientosBorrador) {
-        if (a.id) {
-          await db.asientosContables.update(a.id, { estado: 'asentado' })
+      await db.transaction('rw', db.asientosContables, async () => {
+        for (const asiento of asientosBorrador) {
+          await db.asientosContables.update(asiento.id!, { estado: 'asentado' });
         }
-      }
-      setNotifAprobacion(`⚡ ¡Éxito! Se asentaron ${asientosBorrador.length} asientos en el Libro Diario.`)
+      });
+
+      setNotifAprobacion(`⚡ ¡Éxito! Se asentaron ${asientosBorrador.length} asientos validados en el Libro Diario.`)
       setAsientosBorrador([])
       window.dispatchEvent(new CustomEvent('maki_db_reload', { detail: { source: 'senior_agent' } }))
       setTimeout(() => setNotifAprobacion(null), 4000)
     } catch (err: any) {
-      alert(`Error al asentar: ${err.message}`)
+      alert(`No se pudo aprobar el lote completo. No se guardaron cambios: ${err?.message || String(err)}`)
     } finally {
       setAprobandoTodos(false)
     }
