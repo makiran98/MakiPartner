@@ -38,6 +38,7 @@ describe('políticas P2P', () => {
     expect(isFolderAllowed(['facturas'], 'facturas-secretas')).toBe(false);
     expect(isFolderAllowed(['facturas/2026'], 'facturas')).toBe(false);
     expect(isFolderAccessible(['facturas/2026'], 'facturas')).toBe(true);
+    expect(isFolderAccessible(['facturas/2026'], '')).toBe(true);
     expect(isFolderAllowed(['facturas'], '../privado')).toBe(false);
     expect(isFolderAllowed([], 'facturas')).toBe(false);
     expect(isFolderAllowed(null, 'cualquier-carpeta')).toBe(true);
