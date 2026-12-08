@@ -107,3 +107,38 @@ Se añadirá un servidor autohospedado como nodo de sincronización, no como req
 ## Política de datos
 
 Firebase y Supabase no son la base de datos operativa de escritorio. La migración de los flujos móviles que hoy usan Firestore/Storage se hará por etapas: primero el canal directo y almacenamiento local móvil; después se retirará el adaptador de nube una vez que todas las funciones equivalentes estén conectadas y verificadas.
+
+
+## Endurecimiento adicional incorporado en la rama
+
+- La lista de tablas sincronizables está validada en el servidor y en el cliente. El servidor rechaza mutaciones a tablas fuera de la lista compartida.
+- Los snapshots contables se filtran a las tablas compartidas y se envían en fragmentos acotados para no depender de un único mensaje WebSocket gigante.
+- Los dispositivos nuevos empiezan sin permisos de archivos, sincronización o escritura. El administrador concede lectura/descarga, subida, sincronización y escritura por usuario desde el panel P2P.
+- Los permisos se guardan en SQLite local y se vuelven a cargar al iniciar el servidor.
+- Las descargas HTTP usan tokens distintos por sesión/usuario, con vencimiento y validación de permisos y carpetas.
+- Los listados y transferencias validan nombre, carpeta, traversal y enlaces simbólicos.
+- El servidor de chat legado ya no usa UPnP ni obtiene IP pública; acepta únicamente conexiones de redes privadas y limita tamaño/frecuencia. Aún necesita autenticación de usuario/dispositivo integrada con la lista blanca P2P antes de producción.
+- El transporte MQTT público ya no se inicia automáticamente desde el escritorio. La sincronización contable del cliente de escritorio queda por LAN/WireGuard; no hay fallback automático a brokers públicos.
+- El cliente de escritorio permite ingresar IP WireGuard/LAN y una invitación temporal, que se consume al autenticar.
+
+## Reglas de firewall iniciales
+
+La subred de ejemplo es `10.77.0.0/24`. Permitir desde esa subred hacia el equipo principal:
+- UDP 51820 para WireGuard.
+- TCP 7432–7442 para WebSocket P2P si el puerto base está ocupado y el servidor elige el siguiente.
+- TCP 8081–8091 para transferencias HTTP autenticadas si el puerto base está ocupado.
+
+No publicar los puertos TCP 7432–7442 ni 8081–8091 en el router. El único puerto que puede necesitar redirección externa es el UDP de WireGuard. Ajustar el rango según los puertos reales mostrados por MakiPartner.
+
+## Estado real y limitaciones actuales
+
+La conexión de escritorio a escritorio ya está encaminada por LAN/WireGuard. La conexión de la PWA móvil todavía requiere el puente WSS con certificado confiable o completar el cliente nativo; una página HTTPS no debe rebajarse a WebSocket inseguro. El adaptador Firestore de Mobile Relay permanece en el proyecto como puente transitorio para la app móvil, pero no es necesario para el motor contable local.
+
+El P2P no debe declararse terminado hasta probar:
+- autenticación real de usuarios contra las credenciales locales (además de la aprobación del dispositivo);
+- permisos por empresa y módulo, no solo permisos generales por usuario;
+- sincronización incremental idempotente y resolución de conflictos;
+- transferencias de archivos grandes por bloques con reanudación;
+- autenticación del chat legado;
+- WSS para PWA móvil;
+- conexión real desde Android/Windows por LAN y WireGuard, con NAT, suspensión, reconexión y revocación.
