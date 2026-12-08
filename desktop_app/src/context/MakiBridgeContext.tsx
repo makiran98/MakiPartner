@@ -14,7 +14,6 @@ import { createContext, useContext, useEffect, useRef, useState, useCallback, ty
 import mqtt from 'mqtt'
 import CryptoJS from 'crypto-js'
 import { useAuth } from './AuthContext'
-import { startWebRTCHostListener } from '../services/webrtcTransfer'
 
 // ─── Cifrado Extremo a Extremo (E2EE) para Brokers Públicos ──────────────────
 function getE2EEKey(codigo: string) {
@@ -189,7 +188,6 @@ export function MakiBridgeProvider({ children }: { children: ReactNode }) {
     setConnectedEmployees([])
   }, [stopHeartbeat])
 
-  const stopWebRTCHostRef = useRef<(() => void) | null>(null)
 
   // ─── MODO HOST: iniciar puente cuando el Jefe hace login ────────────────────
   const startAsHost = useCallback((codigoDespacho: string) => {
@@ -212,10 +210,6 @@ export function MakiBridgeProvider({ children }: { children: ReactNode }) {
     const isElectron = !!(window as any).makiElectron?.p2p
     if (isElectron) {
       ;(window as any).makiElectron.p2p.stopServer().catch(() => {})
-    }
-    if (stopWebRTCHostRef.current) {
-      stopWebRTCHostRef.current()
-      stopWebRTCHostRef.current = null
     }
     removeElectronBridgeListeners()
     disconnect()
@@ -312,12 +306,6 @@ export function MakiBridgeProvider({ children }: { children: ReactNode }) {
     if (isElectron) {
       ;(window as any).makiElectron.p2p.respondToAuth(clientId, authorized, { ...userPayload, deviceId: data.deviceId })
     }
-  }
-
-  // ─── Solicitud de sincronización de BD del Empleado ─────────────────────────
-  const handleDbSyncRequest = async (data: any) => {
-    // Delegar al hook useDBSync a través de un evento personalizado
-    window.dispatchEvent(new CustomEvent('p2p-db-sync-request', { detail: data }))
   }
 
   // ─── MODO EMPLEADO: conectar al despacho del Jefe ────────────────────────────
