@@ -4,6 +4,8 @@ import { construirBalanceComprobacion } from './balanceComprobacionEngine'
 
 const cuentas = [
   { id: 'empresa-1.1.01', codigo: '1.1.01', nombre: 'Caja General', tipo: 'activo', nivel: 3 },
+  { id: 'empresa-1.1.03', codigo: '1.1.03', nombre: 'Bancos', tipo: 'activo', nivel: 3 },
+  { id: 'empresa-1.1.05', codigo: '1.1.05', nombre: 'Clientes', tipo: 'activo', nivel: 3 },
   { id: 'empresa-2.1.01', codigo: '2.1.01', nombre: 'Proveedores', tipo: 'pasivo', nivel: 3 },
   { id: 'empresa-4.1.01', codigo: '4.1.01', nombre: 'Ventas', tipo: 'ingreso', nivel: 3 },
   { id: 'empresa-6.1.01', codigo: '6.1.01', nombre: 'Gastos', tipo: 'gasto', nivel: 3 },
@@ -130,19 +132,19 @@ describe('balanceComprobacionEngine', () => {
   it('refleja un cobro por su asiento y reduce una sola vez el saldo de clientes', () => {
     const asientos = [
       asiento('factura-venta', '2026-02-01', 'asentado', [
-        { cuentaId: 'empresa-1.1.01', cuentaCodigo: '1.1.01', cuentaNombre: 'Caja General', debe: 100, haber: 0 },
+        { cuentaId: 'empresa-1.1.05', cuentaCodigo: '1.1.05', cuentaNombre: 'Clientes', debe: 100, haber: 0 },
         { cuentaId: 'empresa-4.1.01', cuentaCodigo: '4.1.01', cuentaNombre: 'Ventas', debe: 0, haber: 100 },
       ]),
       asiento('cobro-factura', '2026-02-10', 'asentado', [
-        { cuentaId: 'empresa-1.1.01', cuentaCodigo: '1.1.01', cuentaNombre: 'Caja General', debe: 40, haber: 0 },
-        { cuentaId: 'empresa-2.1.01', cuentaCodigo: '2.1.01', cuentaNombre: 'Proveedores', debe: 0, haber: 40 },
+        { cuentaId: 'empresa-1.1.03', cuentaCodigo: '1.1.03', cuentaNombre: 'Bancos', debe: 40, haber: 0 },
+        { cuentaId: 'empresa-1.1.05', cuentaCodigo: '1.1.05', cuentaNombre: 'Clientes', debe: 0, haber: 40 },
       ]),
     ]
     const result = construirBalanceComprobacion(cuentas, asientos, 2026, 2)
     expect(result.totalDebitos).toBe(140)
     expect(result.totalHaberes).toBe(140)
-    expect(result.lineas.find(linea => linea.codigo === '1.1.01')?.movimientoDebe).toBe(140)
-    expect(result.lineas.find(linea => linea.codigo === '2.1.01')?.movimientoHaber).toBe(40)
+    expect(result.lineas.find(linea => linea.codigo === '1.1.05')?.saldoDeudorFinal).toBe(60)
+    expect(result.lineas.find(linea => linea.codigo === '1.1.03')?.movimientoDebe).toBe(40)
     expect(result.cuadra).toBe(true)
   })
 
