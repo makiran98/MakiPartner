@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 
 const require = createRequire(import.meta.url);
-const { createInviteToken, isPrivateNetworkAddress, isValidDeviceIdentity, isFolderAllowed, isFolderAccessible, isFolderVisible, isSafeFileName, isPathInside } = require('./p2pPolicy.cjs');
+const { SYNCABLE_TABLES, createInviteToken, isValidSyncMutation, isPrivateNetworkAddress, isValidDeviceIdentity, isFolderAllowed, isFolderAccessible, isFolderVisible, isSafeFileName, isPathInside } = require('./p2pPolicy.cjs');
 
 describe('políticas P2P', () => {
   it('genera invitaciones criptográficamente aleatorias y con formato inequívoco', () => {
@@ -14,6 +14,15 @@ describe('políticas P2P', () => {
     expect(first).toMatch(/^MP-[A-F0-9]{32}$/);
     expect(second).toMatch(/^MP-[A-F0-9]{32}$/);
     expect(first).not.toBe(second);
+  });
+
+  it('solo acepta mutaciones para las tablas contables y de negocio compartidas', () => {
+    expect(isValidSyncMutation({ table: 'asientosContables', action: 'put', key: 1, obj: { id: 1 } })).toBe(true);
+    expect(isValidSyncMutation({ table: 'cuentasContables', action: 'delete', key: 2 })).toBe(true);
+    expect(isValidSyncMutation({ table: 'miembrosEquipo', action: 'put', key: 1, obj: { id: 1 } })).toBe(false);
+    expect(isValidSyncMutation({ table: 'asientosContables', action: 'drop', key: 1 })).toBe(false);
+    expect(isValidSyncMutation({ table: 'asientosContables', action: 'put', key: 1, obj: [] })).toBe(false);
+    expect(SYNCABLE_TABLES.size).toBe(10);
   });
 
   it('solo acepta conexiones directas desde LAN, loopback o rangos privados VPN', () => {
