@@ -162,7 +162,6 @@ function getUserPermissions(userId) {
     canSyncDatabase: false,
     canModifyData: false,
     allowedFolders: null,   // null = todas las carpetas permitidas
-    canDelete: false,
   }
 }
 
@@ -863,7 +862,6 @@ function getServerInfo() {
     localIP,
     port: activeP2PPort || FILE_PORT,
     httpPort: activeHttpPort || HTTP_FILE_PORT,
-    httpToken: clientEntry.httpToken,
     upnpActive: false,
     inviteToken: inviteToken || null,
     tokenExpiresIn: expiresInStr,
