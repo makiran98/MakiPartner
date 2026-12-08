@@ -382,7 +382,7 @@ export async function parsearEstadoCuentaBancario(
     })
   } else {
     // Parser CSV / TXT
-    const text = await file.text()
+    const text = (await file.text()).replace(/^\uFEFF/, '')
     fullTextHeader += ' ' + text.substring(0, 1000)
 
     // Detectar delimitador (, ; \t |)
