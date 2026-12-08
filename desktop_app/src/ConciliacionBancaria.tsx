@@ -618,7 +618,7 @@ export default function ConciliacionBancaria() {
       }
     }
 
-    const totRow = sheet.addRow(['', '', '', '', '', `INGRESOS: $${totalIng.toLocaleString('es-EC',{minimumFractionDigits:2})}`, `EGRESOS: $${totalEg.toLocaleString('es-EC',{minimumFractionDigits:2})}`, `NETO LISTADO: ${(totalIng-totalEg).toLocaleString('es-EC',{minimumFractionDigits:2})}`, ''])
+    const totRow = sheet.addRow(['', '', '', '', '', `INGRESOS: $${totalIng.toLocaleString('es-EC',{minimumFractionDigits:2})}`, `EGRESOS: $${totalEg.toLocaleString('es-EC',{minimumFractionDigits:2})}`, `NETO BANCO: ${(totalIng-totalEg).toLocaleString('es-EC',{minimumFractionDigits:2})}`, ''])
     totRow.font = { bold: true, size: 11 }
     totRow.getCell(6).font = { bold: true, color: { argb: 'FF15803D' }, size: 11 }
     totRow.getCell(7).font = { bold: true, color: { argb: 'FFB91C1C' }, size: 11 }
@@ -1005,9 +1005,9 @@ export default function ConciliacionBancaria() {
           <div className="summary-box" style={{ marginBottom: 16, fontSize: 11 }}>
             <strong>Documentos Analizados:</strong>
             <span style={{ marginLeft: 12 }}>
-              🏦 <strong>Banco ({filesBanco.length}):</strong> {filesBanco.map(f => f.name).join(', ')}
+              🏦 <strong>Banco ({resumenConciliacion?.archivosBanco.length ?? filesBanco.length}):</strong> {(resumenConciliacion?.archivosBanco ?? filesBanco.map(f => f.name)).join(', ') || 'Base local'}
               &nbsp;&nbsp;|&nbsp;&nbsp;
-              📒 <strong>Contabilidad ({filesContable.length}):</strong> {filesContable.map(f => f.name).join(', ')}
+              📒 <strong>Contabilidad ({resumenConciliacion?.archivosContables.length ?? filesContable.length}):</strong> {(resumenConciliacion?.archivosContables ?? filesContable.map(f => f.name)).join(', ') || 'Base local'}
             </span>
           </div>
         )}
@@ -1021,13 +1021,16 @@ export default function ConciliacionBancaria() {
           <div className="text-red" style={{ fontSize: 13 }}><strong>✗ Faltantes:</strong> {resultados.filter(r=>r.estado==='no_registrado').length}</div>
           <div style={{ marginLeft: 'auto', textAlign: 'right' }}>
             <span className="text-green" style={{ fontSize: 13, marginRight: 16 }}>
-              <strong>Ingresos: </strong>${resultados.filter(r=>r.monto>0).reduce((s,r)=>s+r.monto,0).toLocaleString('es-EC',{minimumFractionDigits:2})}
+              <strong>Ingresos banco: </strong>${(resumenConciliacion?.ingresosBanco ?? 0).toLocaleString('es-EC',{minimumFractionDigits:2})}
             </span>
-            <span className="text-red" style={{ fontSize: 13 }}>
+            <span className="text-red" style={{ fontSize: 13, marginRight: 16 }}>
               <strong>Egresos banco: </strong>${(resumenConciliacion?.egresosBanco ?? 0).toLocaleString('es-EC',{minimumFractionDigits:2})}
             </span>
-            <span style={{ fontSize: 13 }}>
-              <strong>Neto mayor: </strong>${(resumenConciliacion?.netoContable ?? 0).toLocaleString('es-EC',{minimumFractionDigits:2})}
+            <span style={{ fontSize: 13, marginRight: 16 }}>
+              <strong>Ingresos mayor: </strong>${(resumenConciliacion?.ingresosContables ?? 0).toLocaleString('es-EC',{minimumFractionDigits:2})}
+            </span>
+            <span style={{ fontSize: 13, marginRight: 16 }}>
+              <strong>Egresos mayor: </strong>${(resumenConciliacion?.egresosContables ?? 0).toLocaleString('es-EC',{minimumFractionDigits:2})}
             </span>
             <span style={{ fontSize: 13 }}>
               <strong>Diferencia neta: </strong>${(resumenConciliacion?.diferenciaNeta ?? 0).toLocaleString('es-EC',{minimumFractionDigits:2})}
