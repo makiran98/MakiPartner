@@ -79,9 +79,10 @@ export function useDBSync(isHost: boolean, currentUser: any, wsClient: WebSocket
         }
       });
       // D. REBASE: Aplicar mutaciones offline encima de la BD del Jefe
-      if (pendingMutations.length > 0) {
+      const shareablePendingMutations = pendingMutations.filter(mutation => TABLES_TO_SYNC.includes(mutation.table));
+      if (shareablePendingMutations.length > 0) {
         console.log('[DB Sync] Aplicando rebase de cola offline...');
-        for (const mutation of pendingMutations) {
+        for (const mutation of shareablePendingMutations) {
           const dbTable = (db as any)[mutation.table];
           if (!dbTable) continue;
           try {
@@ -99,7 +100,7 @@ export function useDBSync(isHost: boolean, currentUser: any, wsClient: WebSocket
         const canSendMutations = !!wsClient && wsClient.readyState === WebSocket.OPEN &&
           permissionsRef.current.canModifyData;
         if (canSendMutations) {
-          for (const mutation of pendingMutations) {
+          for (const mutation of shareablePendingMutations) {
             if (!TABLES_TO_SYNC.includes(mutation.table)) continue;
             wsClient!.send(JSON.stringify({
               type: 'db_mutation',
@@ -112,7 +113,7 @@ export function useDBSync(isHost: boolean, currentUser: any, wsClient: WebSocket
               }
             }));
           }
-          await db.syncQueue.where('status').equals('pending').modify({ status: 'sent' });
+          await db.syncQueue.where('status').equals('pending').and(mutation => TABLES_TO_SYNC.includes(mutation.table)).modify({ status: 'sent' });
           setTimeout(async () => {
             await db.syncQueue.where('status').equals('sent').delete();
           }, 3000);
@@ -120,7 +121,7 @@ export function useDBSync(isHost: boolean, currentUser: any, wsClient: WebSocket
           console.log('[DB Sync] Cambios offline conservados: falta conexión directa o permiso de escritura.');
         }
 
-        console.log(`[DB Sync] Rebase local completado. ${pendingMutations.length} cambios pendientes revisados.`);
+        console.log(`[DB Sync] Rebase local completado. ${shareablePendingMutations.length} cambios compartidos revisados.`);
       }
 
       isApplyingRemoteMutation.current = false;
