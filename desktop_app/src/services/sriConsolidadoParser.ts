@@ -34,6 +34,7 @@ export interface ResultadoImportacionSRI {
   totalComprobantes: number
   nuevosAsentados: number
   omitidosDuplicados: number
+  omitidosTipoNoSoportado: number
   fantasmasDetectados: number
   montoTotalProcesado: number
   comprobantes: ComprobanteConsolidadoSRI[]
@@ -43,6 +44,13 @@ export interface ResultadoImportacionSRI {
 /**
  * Normaliza cadenas para comparaciones limpias
  */
+export function esFacturaSRI(tipoComprobante: string): boolean {
+  const tipo = normalizar(tipoComprobante).replace(/[._-]+/g, ' ').trim()
+  // El consolidado puede informar el código SRI 01 o el nombre del documento.
+  // No se infiere factura cuando el tipo está vacío o no se reconoce.
+  return /^(?:01(?:\\s|$)|factura(?:\\s|$))/.test(tipo)
+}
+
 function normalizar(str: string): string {
   return (str || '')
     .toLowerCase()
@@ -115,6 +123,7 @@ export async function procesarConsolidadoSRI(
       totalComprobantes: 0,
       nuevosAsentados: 0,
       omitidosDuplicados: 0,
+      omitidosTipoNoSoportado: 0,
       fantasmasDetectados: 0,
       montoTotalProcesado: 0,
       comprobantes: [],
@@ -180,6 +189,7 @@ export async function procesarConsolidadoSRI(
   const comprobantesProcesados: ComprobanteConsolidadoSRI[] = []
   let nuevosAsentados = 0
   let omitidosDuplicados = 0
+  let omitidosTipoNoSoportado = 0
   let fantasmasDetectados = 0
   let montoTotalProcesado = 0
   const advertencias: string[] = []
@@ -200,6 +210,14 @@ export async function procesarConsolidadoSRI(
     const fechaEmision = colFecha !== -1 ? parseFechaISO(rawCols[colFecha]) : new Date().toISOString().split('T')[0]
     const rucReceptor = colRucReceptor !== -1 ? rawCols[colRucReceptor] : rucEmpresa
     const total = colTotal !== -1 ? parseMonto(rawCols[colTotal]) : 0
+
+    // Nunca aplicar el asiento de factura a retenciones, notas de crédito,
+    // liquidaciones u otros tipos. Se omiten hasta disponer de reglas propias.
+    if (!esFacturaSRI(tipoComp)) {
+      omitidosTipoNoSoportado++
+      advertencias.push('Fila ' + (r + 1) + ': comprobante "' + (tipoComp || 'sin tipo') + '" omitido; no tiene reglas contables verificadas.')
+      continue
+    }
 
     if (total <= 0) continue
 
@@ -338,6 +356,7 @@ export async function procesarConsolidadoSRI(
     totalComprobantes: comprobantesProcesados.length,
     nuevosAsentados,
     omitidosDuplicados,
+    omitidosTipoNoSoportado,
     fantasmasDetectados,
     montoTotalProcesado: Math.round(montoTotalProcesado * 100) / 100,
     comprobantes: comprobantesProcesados,
