@@ -49,7 +49,12 @@ function desdeCentavos(valor: number): number {
 }
 
 function fechaIsoValida(valor: unknown): valor is string {
-  return typeof valor === 'string' && /^\d{4}-\d{2}-\d{2}/.test(valor)
+  if (typeof valor !== 'string') return false
+  const match = valor.match(/^(\d{4})-(\d{2})-(\d{2})(?:$|T)/)
+  if (!match) return false
+  const anio = Number(match[1]), mes = Number(match[2]), dia = Number(match[3])
+  const fecha = new Date(Date.UTC(anio, mes - 1, dia))
+  return fecha.getUTCFullYear() === anio && fecha.getUTCMonth() === mes - 1 && fecha.getUTCDate() === dia
 }
 
 export function construirBalanceComprobacion(
