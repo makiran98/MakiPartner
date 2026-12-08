@@ -388,8 +388,9 @@ export default function ConciliacionBancaria() {
 
       return {
         ...resultado,
-        estado: 'perfecto',
-        detalles: `${resultado.detalles} · Grupo revisado y confirmado manualmente; total exacto y partidas verificadas.`,
+        estado: validacionGrupo.fechasCoinciden ? 'perfecto' : 'parcial',
+        grupoConfirmadoManualmente: true,
+        detalles: `${resultado.detalles} · Grupo revisado y confirmado manualmente; suma exacta y partidas verificadas.${validacionGrupo.fechasCoinciden ? ' Fechas coincidentes.' : ' Las fechas difieren; se conserva el estado parcial.'}`,
       };
     }));
   };
@@ -974,7 +975,7 @@ export default function ConciliacionBancaria() {
                             ))}
                           </div>
                         )}
-                        {row.estado === 'parcial' && row.tipoCoincidencia && (
+                        {row.estado === 'parcial' && row.tipoCoincidencia && !row.grupoConfirmadoManualmente && (
                           <button
                             onClick={() => confirmarGrupoManual(row.id)}
                             style={{ background: 'rgba(34,197,94,0.09)', color: '#86efac', border: '1px solid rgba(34,197,94,0.32)', padding: '5px 8px', borderRadius: 6, cursor: 'pointer', fontSize: 10, fontWeight: 800, marginBottom: 6 }}
@@ -1003,6 +1004,10 @@ export default function ConciliacionBancaria() {
                             >
                               Confirmar coincidencia manual
                             </button>
+                          </div>
+                        ) : row.grupoConfirmadoManualmente ? (
+                          <div style={{ color: '#86efac', fontSize: 10 }}>
+                            Grupo confirmado manualmente. No se modificó el libro mayor.
                           </div>
                         ) : !isGreen ? (
                           <div style={{ color: '#9ca3af', fontSize: 10 }}>
