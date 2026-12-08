@@ -346,6 +346,35 @@ export function reconstruirCeldasPdf(
 }
 
 /**
+ * Tesseract.js 6/7 devuelve las cajas dentro de bloques cuando se solicita
+ * explícitamente el formato blocks. Se aplanan párrafos, líneas y palabras.
+ */
+export function extraerPalabrasDesdeBloquesOcr(bloques: unknown): Array<{
+  text: string;
+  bbox: { x0: number; y0: number; x1: number; y1: number };
+}> {
+  const palabras: Array<{
+    text: string;
+    bbox: { x0: number; y0: number; x1: number; y1: number };
+  }> = [];
+  if (!Array.isArray(bloques)) return palabras;
+  for (const bloque of bloques) {
+    const parrafos = Array.isArray((bloque as any)?.paragraphs) ? (bloque as any).paragraphs : [];
+    for (const parrafo of parrafos) {
+      const lineas = Array.isArray(parrafo?.lines) ? parrafo.lines : [];
+      for (const linea of lineas) {
+        const palabrasLinea = Array.isArray(linea?.words) ? linea.words : [];
+        for (const palabra of palabrasLinea) {
+          if (palabra?.text && palabra?.bbox) {
+            palabras.push({ text: String(palabra.text), bbox: palabra.bbox });
+          }
+        }
+      }
+    }
+  }
+  return palabras;
+}
+/**
  * Convierte las cajas de palabras de Tesseract a las coordenadas PDF usadas
  * por el reconstruidor de columnas. Tesseract usa origen arriba-izquierda;
  * el parser PDF trabaja con origen abajo-izquierda.
@@ -431,8 +460,8 @@ async function extraerLineasOcrPaginaPdf(
 
     await pagina.render({ canvasContext: contexto, viewport }).promise;
     const worker = await obtenerTrabajadorOcrPdf();
-    const resultado = await worker.recognize(canvas);
-    const palabras = Array.isArray(resultado?.data?.words) ? resultado.data.words : [];
+    const resultado = await worker.recognize(canvas, {}, { blocks: true });
+    const palabras = extraerPalabrasDesdeBloquesOcr(resultado?.data?.blocks);
 
     return {
       lineas: convertirPalabrasOcrEnLineasPdf(palabras, canvas.height),
