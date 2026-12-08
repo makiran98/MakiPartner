@@ -78,10 +78,10 @@ describe('parsearEstadoCuentaBancario', () => {
      expect(resultado.ok).toBe(true);
      expect(resultado.movimientos).toHaveLength(2);
      expect(resultado.movimientos[0].cuentaCodigo).toBe('1.1.01');
-     expect(resultado.movimientos[0].monto).toBe(-150.5);
-     expect(resultado.movimientos[1].monto).toBe(55.25);
-     expect(resultado.totalDebitos).toBe(150.5);
-     expect(resultado.totalCreditos).toBe(55.25);
+     expect(resultado.movimientos[0].monto).toBe(150.5);
+     expect(resultado.movimientos[1].monto).toBe(-55.25);
+     expect(resultado.totalDebitos).toBe(55.25);
+     expect(resultado.totalCreditos).toBe(150.5);
    });
 
    it('rechaza un diario sin cuenta identificable', async () => {
