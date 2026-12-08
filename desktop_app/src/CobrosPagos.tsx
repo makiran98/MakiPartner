@@ -31,7 +31,7 @@ export default function CobrosPagos({ empresaId }: { empresaId: string }) {
   const [importe, setImporte] = useState('')
   const [fecha, setFecha] = useState(fechaLocal)
   const [metodo, setMetodo] = useState<CobroPagoDocumentoEntity['metodo']>('transferencia')
-  const [cuentaCodigo, setCuentaCodigo] = useState('1.1.03')
+  const [cuentaCodigo, setCuentaCodigo] = useState('')
   const [referencia, setReferencia] = useState('')
   const [clavePago, setClavePago] = useState(() => `ui-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`)
   const [cargando, setCargando] = useState(false)
@@ -68,10 +68,12 @@ export default function CobrosPagos({ empresaId }: { empresaId: string }) {
         return [{ asiento, documentoRef: asiento.documentoRef, numero: identidad.numero, ruc: identidad.ruc, operacion, saldo, pagos: pagosFactura }]
       }).sort((a, b) => b.asiento.fecha.localeCompare(a.asiento.fecha))
       setFacturas(abiertas)
-      setCuentas(cuentasEmpresa.filter(cuenta =>
+      const cuentasCajaBanco = cuentasEmpresa.filter(cuenta =>
         ['1.1.01', '1.1.02', '1.1.03'].includes(cuenta.codigo) &&
         cuenta.tipo === 'activo' && cuenta.naturaleza === 'deudora'
-      ))
+      )
+      setCuentas(cuentasCajaBanco)
+      setCuentaCodigo(actual => cuentasCajaBanco.some(cuenta => cuenta.codigo === actual) ? actual : '')
       setSeleccionada(actual => actual ? abiertas.find(f => f.documentoRef === actual.documentoRef) || null : null)
     } catch (e) {
       setError(e instanceof Error ? e.message : 'No se pudieron cargar las cuentas por cobrar y pagar.')
