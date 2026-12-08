@@ -77,6 +77,7 @@ function parseMonto(val: any): number {
 
   let str = String(val).trim();
   const negativoParentesis = /^\(.*\)$/.test(str);
+  const negativoInicial = str.startsWith('-');
   const negativoFinal = str.endsWith('-');
   str = str.replace(/[()$€£\s-]/g, '');
 
