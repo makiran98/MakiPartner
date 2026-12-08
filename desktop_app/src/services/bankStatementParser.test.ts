@@ -31,6 +31,23 @@ describe('parsearEstadoCuentaBancario', () => {
     expect(result.totalCreditos).toBe(4700)
   })
 
+  it('no clasifica retenciones ni IVA de comisiones como gasto bancario automático', async () => {
+    const csv = [
+      'Fecha;Referencia;Descripción;Débito;Crédito;Saldo',
+      '01/07/2026;RET-01;Retención IVA Banco;5,00;0;995,00',
+      '02/07/2026;RET-02;Retención fuente banco;2,00;0;993,00',
+      '03/07/2026;IVA-01;IVA comisión banco;0,75;0;992,25',
+      '04/07/2026;COM-01;Comisión bancaria;3,50;0;988,75'
+    ].join('\\n')
+
+    const file = new File([csv], 'cargos-y-retenciones.csv', { type: 'text/csv' })
+    const result = await parsearEstadoCuentaBancario(file)
+
+    expect(result.totalMovimientos).toBe(4)
+    expect(result.movimientos.slice(0, 3).every(item => !item.esGastoBancario)).toBe(true)
+    expect(result.movimientos[3].esGastoBancario).toBe(true)
+  })
+
   it('determina el signo desde tipo de operación cuando solo existe una columna valor', async () => {
     const csv = [
       'Fecha;Tipo;Descripción;Valor',
