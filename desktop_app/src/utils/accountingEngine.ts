@@ -1,5 +1,6 @@
 import { db, type CuentaContableEntity, type AsientoContableEntity } from '../db/database'
 import type { XMLFacturaData } from './xmlParser'
+import { validarAsientoContable } from '../services/accountingValidation'
 
 // ─── PLAN DE CUENTAS NIIF UNIVERSAL (Simplificado) ──────────────────────────
 const PLAN_CUENTAS_BASE = [
@@ -126,6 +127,17 @@ export async function generarAsientoDesdeFacturaXML(
     estado: 'asentado' // Automáticamente asentado por el Mega Backend
   }
 
-  await db.asientosContables.add(asiento)
-  return true
+  const validacion = validarAsientoContable(asiento);
+  if (!validacion.valido) {
+    console.error('[AccountingEngine] Factura no contabilizada: asiento descuadrado.', validacion.errores);
+    return false;
+  }
+
+  try {
+    await db.asientosContables.add(asiento);
+    return true;
+  } catch (error) {
+    console.error('[AccountingEngine] No se pudo guardar el asiento de la factura:', error);
+    return false;
+  }
 }
