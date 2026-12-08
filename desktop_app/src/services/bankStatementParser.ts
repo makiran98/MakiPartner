@@ -239,6 +239,8 @@ export function parsearItemsPDF(
     const textoFila = row.items.map(item => item.str).join(' ').replace(/\s+/g, ' ').trim()
     const matchFecha = textoFila.match(/\b(?:\d{1,2}[/-]\d{1,2}[/-]\d{2,4}|\d{4}[/-]\d{1,2}[/-]\d{1,2})\b/)
     if (!matchFecha) continue
+    const fechaMovimiento = parseFecha(matchFecha[0])
+    if (!fechaMovimiento) continue
 
     const candidatos = row.items.filter(esImportePDF)
     if (candidatos.length === 0) continue
@@ -295,7 +297,7 @@ export function parsearItemsPDF(
 
     movimientos.push({
       id: 'pdf-p' + pageNo + '-r' + rowIndex,
-      fecha: parseFecha(matchFecha[0]),
+      fecha: fechaMovimiento,
       referencia,
       descripcion,
       monto: Math.round(monto * 100) / 100,
