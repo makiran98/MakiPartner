@@ -86,30 +86,46 @@ function parseMonto(val: any): number {
  * Normaliza fechas variadas (DD/MM/YYYY, YYYY-MM-DD, DD-MM-YYYY)
  */
 function parseFecha(val: any): string {
-  if (!val) return ''
-  if (val instanceof Date) {
-    const d = String(val.getDate()).padStart(2, '0')
-    const m = String(val.getMonth() + 1).padStart(2, '0')
-    return d + '/' + m + '/' + val.getFullYear()
+  const formatear = (dia: number, mes: number, anio: number): string => {
+    if (!Number.isInteger(dia) || !Number.isInteger(mes) || !Number.isInteger(anio)) return ''
+    if (anio < 1900 || anio > 9999 || mes < 1 || mes > 12 || dia < 1 || dia > 31) return ''
+    const fecha = new Date(Date.UTC(anio, mes - 1, dia))
+    if (
+      fecha.getUTCFullYear() !== anio ||
+      fecha.getUTCMonth() !== mes - 1 ||
+      fecha.getUTCDate() !== dia
+    ) return ''
+    return String(dia).padStart(2, '0') + '/' +
+      String(mes).padStart(2, '0') + '/' + String(anio)
   }
+
+  if (val === null || val === undefined || val === '') return ''
+
+  if (val instanceof Date) {
+    if (!Number.isFinite(val.getTime())) return ''
+    return formatear(val.getDate(), val.getMonth() + 1, val.getFullYear())
+  }
+
   if (typeof val === 'number' && Number.isFinite(val) && val > 0 && val < 100000) {
     const fecha = new Date(Date.UTC(1899, 11, 30) + Math.floor(val) * 86400000)
-    const d = String(fecha.getUTCDate()).padStart(2, '0')
-    const m = String(fecha.getUTCMonth() + 1).padStart(2, '0')
-    return d + '/' + m + '/' + fecha.getUTCFullYear()
+    if (!Number.isFinite(fecha.getTime())) return ''
+    return formatear(fecha.getUTCDate(), fecha.getUTCMonth() + 1, fecha.getUTCFullYear())
   }
 
   const s = String(val).trim()
-  if (/^\d{4}-\d{2}-\d{2}/.test(s)) {
-    const parts = s.substring(0, 10).split('-')
-    return parts[2] + '/' + parts[1] + '/' + parts[0]
+  const iso = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})(?:T.*)?$/)
+  if (iso) {
+    return formatear(Number(iso[3]), Number(iso[2]), Number(iso[1]))
   }
 
-  const match = s.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{2,4})$/)
-  if (match) {
-    const year = match[3].length === 2 ? '20' + match[3] : match[3]
-    return match[1].padStart(2, '0') + '/' + match[2].padStart(2, '0') + '/' + year
+  const local = s.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{2,4})$/)
+  if (local) {
+    const year = local[3].length === 2 ? Number('20' + local[3]) : Number(local[3])
+    return formatear(Number(local[1]), Number(local[2]), year)
   }
+
+  // Conservar formatos de texto no reconocidos para que queden visibles
+  // como movimiento sin fecha conciliable, en vez de inventar una fecha.
   return s
 }
 
@@ -497,6 +513,7 @@ export async function parsearEstadoCuentaBancario(
   const movimientos: MovimientoBancarioParsed[] = []
   let totalDebitos = 0
   let totalCreditos = 0
+  let filasConFechaInvalida = 0
 
   for (let r = headerIndex + 1; r < rawRows.length; r++) {
     const row = rawRows[r]
@@ -505,7 +522,10 @@ export async function parsearEstadoCuentaBancario(
     const rawFecha = row[colFecha]
     if (!rawFecha) continue
     const fecha = parseFecha(rawFecha)
-    if (!fecha || fecha.length < 5) continue
+    if (!fecha || fecha.length < 5) {
+      filasConFechaInvalida++
+      continue
+    }
 
     const referencia = colRef !== -1 && row[colRef] ? String(row[colRef]).trim() : `BCO-${r}`
     const descripcion = colDesc !== -1 && row[colDesc] ? String(row[colDesc]).trim() : 'Movimiento Bancario'
@@ -567,6 +587,10 @@ export async function parsearEstadoCuentaBancario(
       esGastoBancario,
       bancoDetectado
     })
+  }
+
+  if (filasConFechaInvalida > 0) {
+    advertencias.push(`Se omitieron ${filasConFechaInvalida} fila(s) con fechas imposibles o inválidas.`)
   }
 
   return {
