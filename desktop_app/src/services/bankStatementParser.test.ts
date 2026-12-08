@@ -51,6 +51,19 @@ describe('parsearEstadoCuentaBancario', () => {
     expect(resultado.advertencias.join(' ')).toContain('No se identificaron');
   });
 
+  it('conserva los signos negativos en columnas genéricas de importe', async () => {
+    const resultado = await parsearEstadoCuentaBancario(file(
+      'importe-negativo.csv',
+      [
+        'Fecha;Descripción;Monto',
+        '03/07/2026;Pago proveedor;-55,25',
+      ].join('\n'),
+    ));
+
+    expect(resultado.ok).toBe(true);
+    expect(resultado.movimientos[0].monto).toBe(-55.25);
+  });
+
   it('admite un archivo con una sola columna de débitos', async () => {
     const resultado = await parsearEstadoCuentaBancario(file(
       'debitos.csv',
