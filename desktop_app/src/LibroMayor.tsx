@@ -37,17 +37,19 @@ export default function LibroMayor() {
     const numero = Number(valor)
     return Number.isFinite(numero) ? Math.round(numero * 100) : 0
   }
-  const debeTotalCentavos = asientosFiltrados.reduce(
+  const asientosAsentados = asientosFiltrados.filter(asiento => asiento.estado === 'asentado')
+  const asientosBorrador = asientosFiltrados.filter(asiento => asiento.estado === 'borrador')
+  const debeTotalCentavos = asientosAsentados.reduce(
     (sum, asiento) => sum + asiento.lineas.reduce((subtotal, linea) => subtotal + sumarCentavos(linea.debe), 0),
     0,
   )
-  const haberTotalCentavos = asientosFiltrados.reduce(
+  const haberTotalCentavos = asientosAsentados.reduce(
     (sum, asiento) => sum + asiento.lineas.reduce((subtotal, linea) => subtotal + sumarCentavos(linea.haber), 0),
     0,
   )
   const debeTotal = debeTotalCentavos / 100
   const haberTotal = haberTotalCentavos / 100
-  const asientosConObservaciones = asientosFiltrados.filter(
+  const asientosConObservaciones = asientosAsentados.filter(
     asiento => !validarAsientoContable(asiento).valido,
   )
   const diferenciaGlobal = (debeTotalCentavos - haberTotalCentavos) / 100
@@ -76,7 +78,7 @@ export default function LibroMayor() {
               Registro automático de asientos contables en partida doble, generados a partir de las facturas XML procesadas.
             </p>
           </div>
-          <div style={{ display: 'flex', gap: 12 }}>
+          <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
             <div style={{ background: 'rgba(239,68,68,0.08)', border: '1px solid rgba(239,68,68,0.2)', padding: '10px 16px', borderRadius: 8 }}>
               <div style={{ color: '#fca5a5', fontSize: 11, fontWeight: 700, textTransform: 'uppercase' }}>Descuadrados</div>
               <div style={{ color: '#fff', fontSize: 18, fontWeight: 800 }}>{asientosConObservaciones.length}</div>
@@ -88,6 +90,14 @@ export default function LibroMayor() {
             <div style={{ background: 'rgba(34, 197, 94, 0.1)', border: '1px solid rgba(34, 197, 94, 0.2)', padding: '10px 16px', borderRadius: 8 }}>
               <div style={{ color: '#22c55e', fontSize: 11, fontWeight: 700, textTransform: 'uppercase' }}>Haber Total</div>
               <div style={{ color: '#fff', fontSize: 18, fontWeight: 800 }}>{fmt(haberTotal)}</div>
+            </div>
+            <div style={{ background: 'rgba(245,158,11,0.08)', border: '1px solid rgba(245,158,11,0.2)', padding: '10px 16px', borderRadius: 8 }}>
+              <div style={{ color: '#fbbf24', fontSize: 11, fontWeight: 700, textTransform: 'uppercase' }}>Borradores</div>
+              <div style={{ color: '#fff', fontSize: 18, fontWeight: 800 }}>{asientosBorrador.length}</div>
+            </div>
+            <div style={{ background: 'rgba(255,255,255,0.04)', border: '1px solid rgba(255,255,255,0.12)', padding: '10px 16px', borderRadius: 8 }}>
+              <div style={{ color: '#9ca3af', fontSize: 11, fontWeight: 700, textTransform: 'uppercase' }}>Diferencia Debe - Haber</div>
+              <div style={{ color: diferenciaGlobal === 0 ? '#22c55e' : '#fca5a5', fontSize: 18, fontWeight: 800 }}>{fmt(diferenciaGlobal)}</div>
             </div>
           </div>
         </div>
