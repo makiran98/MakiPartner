@@ -212,7 +212,7 @@ function ContabilizadorNomina() {
 
   const handleDescargarCash = async () => {
     if (!activeEmpresaId) return
-    if (!/^\\d{6,20}$/.test(cuentaDebitoEmpresa.replace(/\\D/g, ''))) {
+    if (!/^\d{6,20}$/.test(cuentaDebitoEmpresa.replace(/\D/g, ''))) {
       setNotif({ tipo: 'err', mensaje: 'Ingresa la cuenta bancaria real desde la que esta empresa pagará la nómina (6 a 20 dígitos).' })
       return
     }
@@ -319,7 +319,7 @@ function ContabilizadorNomina() {
           {/* Cuenta bancaria real de débito de la empresa */}
           <input
             value={cuentaDebitoEmpresa}
-            onChange={e => setCuentaDebitoEmpresa(e.target.value.replace(/\\D/g, '').slice(0, 20))}
+            onChange={e => setCuentaDebitoEmpresa(e.target.value.replace(/\D/g, '').slice(0, 20))}
             placeholder="Cuenta origen real"
             aria-label="Cuenta bancaria origen de la empresa"
             inputMode="numeric"
@@ -343,7 +343,7 @@ function ContabilizadorNomina() {
           {/* Botón Descargar Cash Management */}
           <button
             onClick={handleDescargarCash}
-            disabled={descargandoCash || !resumen || resumen.totalEmpleados === 0 || !/^\\d{6,20}$/.test(cuentaDebitoEmpresa)}
+            disabled={descargandoCash || !resumen || resumen.totalEmpleados === 0 || !/^\d{6,20}$/.test(cuentaDebitoEmpresa)}
             title="Genera el archivo plano oficial de transferencias para pagar la nómina desde la banca web empresarial"
             style={{
               background: 'rgba(0,229,255,0.12)',
