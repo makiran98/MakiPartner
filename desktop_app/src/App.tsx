@@ -5,7 +5,7 @@ import {
   Building2, BarChart3, LogOut,
   X, Camera, ClipboardList, Sparkles, Smartphone,
   CheckCircle2, Database, ChevronRight, Users, Shield, Calendar, Loader2, Globe, RefreshCw,
-  Copy, Check, Eye, EyeOff, Save
+  Copy, Check, Eye, EyeOff, Save, CreditCard
 } from 'lucide-react'
 import { copyToClipboard } from './utils/clipboard'
 import { motion, AnimatePresence } from 'framer-motion'
@@ -14,6 +14,7 @@ import Empresas from './Empresas'
 import Conciliacion from './Conciliacion'
 import ArchivosHub from './ArchivosHub'
 import Inventario from './Inventario'
+import CobrosPagos from './CobrosPagos'
 
 import { NotifProvider, useNotif } from './context/NotifContext'
 import NotifPanel from './NotifPanel'
@@ -42,7 +43,7 @@ import { db } from './db/database'
 import { registrarBorradorEscaneoMovil } from './services/mobileInvoiceAccounting'
 
 // ─── Tipos ─────────────────────────────────────────────────────────────────
-type TabId = 'dashboard' | 'empresas' | 'calendario' | 'conciliacion' | 'archivos' | 'archivero' | 'documentos' | 'inventario' | 'comunicaciones' | 'rrhh' | 'equipo' | 'tributaria' | 'agente'
+type TabId = 'dashboard' | 'empresas' | 'calendario' | 'conciliacion' | 'archivos' | 'archivero' | 'documentos' | 'inventario' | 'comunicaciones' | 'rrhh' | 'equipo' | 'tributaria' | 'agente' | 'cobros'
 
 // ─── Mock data eliminado — todos los datos vienen de la BD ─────────────────
 
@@ -526,6 +527,7 @@ function App() {
     { id: 'empresas',     label: nt.empresas,     icon: <Building2 size={17} />,       roles: ['jefe', 'empleado_full'] },
     { id: 'calendario',   label: nt.calendario,   icon: <Calendar size={17} />,        roles: ['jefe', 'empleado_full'] },
     { id: 'conciliacion', label: nt.conciliacion, icon: <BarChart3 size={17} />,       roles: ['jefe', 'empleado_full'] },
+    { id: 'cobros',       label: 'Cobros / Pagos', icon: <CreditCard size={17} />,       roles: ['jefe', 'empleado_full'] },
     // Módulo de Archivos ocultado para esta versión de Tecont
     { id: 'inventario',   label: nt.inventario,   icon: <Monitor size={17} />,         roles: ['jefe', 'empleado_full'] },
     { id: 'rrhh',         label: nt.rrhh,         icon: <Users size={17} />,           roles: ['jefe', 'empleado_full'] },
@@ -542,6 +544,7 @@ function App() {
       case 'empresas':     return <Empresas onNavigate={setActiveTab} />
       case 'calendario':   return <CalendarioFiscal />
       case 'conciliacion': return <Conciliacion />
+      case 'cobros':       return <CobrosPagos empresaId={String(activeEmpresaId || '')} />
       case 'archivos':
       case 'archivero':
       case 'documentos':   return <ArchivosHub />
