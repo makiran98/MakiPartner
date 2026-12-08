@@ -29,6 +29,9 @@ export interface ResultadoConciliacion {
   confianza: 'alta' | 'media' | 'baja';
   observacion: string;
   candidatosContables?: string[];
+  tipoCoincidencia?: 'uno_a_uno' | 'uno_a_varios' | 'varios_a_uno';
+  bancosRelacionados?: MovimientoConciliable[];
+  contabilidadesRelacionadas?: MovimientoConciliable[];
 }
 
 interface MovimientoNormalizado {
@@ -188,6 +191,86 @@ function similitudTexto(a: string, b: string): number {
   return union === 0 ? 0 : interseccion / union;
 }
 
+
+interface ResultadoGrupo {
+  indices: number[];
+  ambiguo: boolean;
+}
+
+/**
+ * Busca una combinación exacta de 2 o 3 movimientos con el mismo signo
+ * que sume exactamente el importe objetivo. Si existen dos combinaciones,
+ * devuelve ambiguo y no fuerza una conciliación.
+ */
+function buscarGrupoExacto(
+  objetivoCentavos: number,
+  diaObjetivo: number,
+  poolIndices: number[],
+  movimientos: MovimientoNormalizado[],
+  toleranciaDias: number,
+): ResultadoGrupo {
+  if (objetivoCentavos === 0) return { indices: [], ambiguo: false };
+
+  const signo = Math.sign(objetivoCentavos);
+  const elegibles = poolIndices.filter(index => {
+    const movimiento = movimientos[index];
+    return movimiento.centavos !== 0 &&
+      Math.sign(movimiento.centavos) === signo &&
+      Math.abs(movimiento.diaUtc - diaObjetivo) <= toleranciaDias;
+  });
+
+  if (elegibles.length < 2) return { indices: [], ambiguo: false };
+
+  const porImporte = new Map<number, number[]>();
+  for (const index of elegibles) {
+    const importe = movimientos[index].centavos;
+    const lista = porImporte.get(importe) || [];
+    lista.push(index);
+    porImporte.set(importe, lista);
+  }
+
+  const coincidencias: number[][] = [];
+  const registrar = (indices: number[]) => {
+    if (coincidencias.length < 2) coincidencias.push(indices);
+  };
+
+  // Combinaciones de dos movimientos.
+  for (let i = 0; i < elegibles.length && coincidencias.length < 2; i++) {
+    const primero = elegibles[i];
+    const complemento = objetivoCentavos - movimientos[primero].centavos;
+    for (const segundo of porImporte.get(complemento) || []) {
+      if (segundo > primero) {
+        registrar([primero, segundo]);
+        if (coincidencias.length >= 2) break;
+      }
+    }
+  }
+
+  // Combinaciones de tres movimientos. La búsqueda usa un índice por importe
+  // para no recorrer un tercer bucle completo.
+  for (let i = 0; i < elegibles.length && coincidencias.length < 2; i++) {
+    const primero = elegibles[i];
+    for (let j = i + 1; j < elegibles.length && coincidencias.length < 2; j++) {
+      const segundo = elegibles[j];
+      const complemento =
+        objetivoCentavos -
+        movimientos[primero].centavos -
+        movimientos[segundo].centavos;
+      for (const tercero of porImporte.get(complemento) || []) {
+        if (tercero > segundo) {
+          registrar([primero, segundo, tercero]);
+          if (coincidencias.length >= 2) break;
+        }
+      }
+    }
+  }
+
+  if (coincidencias.length === 1) {
+    return { indices: coincidencias[0], ambiguo: false };
+  }
+  return { indices: [], ambiguo: coincidencias.length > 1 };
+}
+
 function crearCandidato(
   banco: MovimientoNormalizado,
   contable: MovimientoNormalizado,
@@ -316,6 +399,101 @@ export function conciliarMovimientos(
 
   const resultados: ResultadoConciliacion[] = [...resultadosInvalidos];
   const contablesReservadosPorAmbiguedad = new Set<number>();
+  const bancosAgrupados = new Set<number>();
+  const gruposContablesPorBanco = new Map<number, number[]>();
+  const gruposBancosPorContable = new Map<number, number[]>();
+
+  // Primero intenta un movimiento bancario contra la suma exacta de 2 o 3
+  // líneas contables de la misma cuenta bancaria.
+  const bancosPendientesGrupo = bancoValidos
+    .map((_, index) => index)
+    .filter(index => !bancoAsignado.has(index) && !indicesAmbiguos.has(index));
+
+  for (const bancoIndex of bancosPendientesGrupo) {
+    const disponibles = contablesValidos
+      .map((_, index) => index)
+      .filter(index =>
+        !contablesUsados.has(index) &&
+        !contablesReservadosPorAmbiguedad.has(index)
+      );
+    const grupo = buscarGrupoExacto(
+      bancoValidos[bancoIndex].centavos,
+      bancoValidos[bancoIndex].diaUtc,
+      disponibles,
+      contablesValidos,
+      tolerancia,
+    );
+
+    if (grupo.indices.length > 0) {
+      gruposContablesPorBanco.set(bancoIndex, grupo.indices);
+      bancosAgrupados.add(bancoIndex);
+      grupo.indices.forEach(index => contablesUsados.add(index));
+    }
+  }
+
+  // Después intenta varios movimientos bancarios contra una sola línea
+  // contable. Mantiene el mismo criterio conservador de suma exacta.
+  const contablesPendientesGrupo = contablesValidos
+    .map((_, index) => index)
+    .filter(index =>
+      !contablesUsados.has(index) &&
+      !contablesReservadosPorAmbiguedad.has(index)
+    );
+
+  for (const contableIndex of contablesPendientesGrupo) {
+    const disponibles = bancoValidos
+      .map((_, index) => index)
+      .filter(index =>
+        !bancoAsignado.has(index) &&
+        !bancosAgrupados.has(index) &&
+        !indicesAmbiguos.has(index)
+      );
+    const grupo = buscarGrupoExacto(
+      contablesValidos[contableIndex].centavos,
+      contablesValidos[contableIndex].diaUtc,
+      disponibles,
+      bancoValidos,
+      tolerancia,
+    );
+
+    if (grupo.indices.length > 0) {
+      gruposBancosPorContable.set(contableIndex, grupo.indices);
+      grupo.indices.forEach(index => bancosAgrupados.add(index));
+      contablesUsados.add(contableIndex);
+    }
+  }
+
+  // Toda conciliación agrupada requiere revisión del contador: el total
+  // coincide, pero varias partidas se están compensando entre sí.
+  for (const [bancoIndex, indicesContables] of gruposContablesPorBanco) {
+    const banco = bancoValidos[bancoIndex];
+    const relacionadas = indicesContables.map(index => contablesValidos[index].original);
+    resultados.push({
+      id: `grupo-banco-${banco.original.id}`,
+      banco: banco.original,
+      contabilidad: relacionadas[0],
+      contabilidadesRelacionadas: relacionadas,
+      tipoCoincidencia: 'uno_a_varios',
+      estado: 'parcial',
+      confianza: 'media',
+      observacion: `La suma exacta de ${relacionadas.length} movimientos contables coincide con el importe bancario. Verifique los comprobantes antes de aprobar.`,
+    });
+  }
+
+  for (const [contableIndex, indicesBanco] of gruposBancosPorContable) {
+    const contable = contablesValidos[contableIndex];
+    const relacionadas = indicesBanco.map(index => bancoValidos[index].original);
+    resultados.push({
+      id: `grupo-contable-${contable.original.id}`,
+      banco: relacionadas[0],
+      contabilidad: contable.original,
+      bancosRelacionados: relacionadas,
+      tipoCoincidencia: 'varios_a_uno',
+      estado: 'parcial',
+      confianza: 'media',
+      observacion: `La suma exacta de ${relacionadas.length} movimientos bancarios coincide con el importe contable. Verifique los comprobantes antes de aprobar.`,
+    });
+  }
 
   for (const bancoIndex of indicesAmbiguos) {
     const candidatos = candidatosPorBanco[bancoIndex];
@@ -332,7 +510,7 @@ export function conciliarMovimientos(
   }
 
   bancoValidos.forEach((banco, bancoIndex) => {
-    if (indicesAmbiguos.has(bancoIndex)) return;
+    if (indicesAmbiguos.has(bancoIndex) || bancosAgrupados.has(bancoIndex)) return;
     const candidato = bancoAsignado.get(bancoIndex);
     if (!candidato) {
       resultados.push({
