@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { CuentaContableEntity } from '../db/database';
 import type { XMLFacturaData } from './xmlParser';
-import { construirLineasFactura, normalizarFechaFactura, resolverCuentaFactura } from './accountingEngine';
+import { clasificarDireccionFactura, construirLineasFactura, normalizarFechaFactura, resolverCuentaFactura } from './accountingEngine';
 import { validarAsientoContable } from '../services/accountingValidation';
 
 const cuentas: CuentaContableEntity[] = [
@@ -129,5 +129,33 @@ describe('plan de cuentas y generación segura de facturas', () => {
     expect(normalizarFechaFactura('07/12/2026')).toBe('2026-12-07');
     expect(normalizarFechaFactura('2026-12-07')).toBe('2026-12-07');
     expect(normalizarFechaFactura('31/02/2026')).toBeNull();
+  });
+});
+
+describe('clasificarDireccionFactura', () => {
+  it('clasifica venta y compra solo cuando el RUC de empresa coincide con una parte', () => {
+    expect(clasificarDireccionFactura(
+      { emisorRuc: '1790012345001', receptorRuc: '0991234567001' },
+      '179-0012345001',
+    )).toBe('venta');
+    expect(clasificarDireccionFactura(
+      { emisorRuc: '0991234567001', receptorRuc: '1790012345001' },
+      '1790012345001',
+    )).toBe('compra');
+  });
+
+  it('rechaza RUC ajeno, vacío o coincidente en ambas partes', () => {
+    expect(clasificarDireccionFactura(
+      { emisorRuc: '0991234567001', receptorRuc: '1799999999001' },
+      '1790012345001',
+    )).toBeNull();
+    expect(clasificarDireccionFactura(
+      { emisorRuc: '', receptorRuc: '1790012345001' },
+      '1790012345001',
+    )).toBeNull();
+    expect(clasificarDireccionFactura(
+      { emisorRuc: '1790012345001', receptorRuc: '1790012345001' },
+      '1790012345001',
+    )).toBeNull();
   });
 });
