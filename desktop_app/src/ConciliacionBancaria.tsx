@@ -11,7 +11,7 @@ import ExcelJS from 'exceljs'
 import { db, type ConciliacionBancariaEntity } from './db/database'
 import { useEmpresas } from './context/EmpresasContext'
 import { parsearEstadoCuentaBancario, parsearLibroMayorBancario } from './services/bankStatementParser'
-import { conciliarMovimientos, convertirACentavos, normalizarFechaConciliacion } from './services/bankReconciliationEngine'
+import { conciliarMovimientos, normalizarFechaConciliacion, validarGrupoConciliacion } from './services/bankReconciliationEngine'
 
 // ─── Tipos y Datos ────────────────────────────────────────────────────────────
 interface ResumenConciliacion {
@@ -354,14 +354,17 @@ export default function ConciliacionBancaria() {
       if (resultado.id !== resultadoId || resultado.estado !== 'parcial' || !resultado.tipoCoincidencia) return resultado;
       const bancos = resultado.bancosRelacionados || [];
       const contabilidades = resultado.contabilidadesRelacionadas || [];
-      const totalBanco = bancos.reduce((total, item) => total + (convertirACentavos(item.monto) || 0), 0);
-      const totalContable = contabilidades.reduce((total, item) => total + (convertirACentavos(item.monto) || 0), 0);
-      const estructuraValida =
-        (resultado.tipoCoincidencia === 'uno_a_varios' && bancos.length === 1 && contabilidades.length > 1) ||
-        (resultado.tipoCoincidencia === 'varios_a_uno' && bancos.length > 1 && contabilidades.length === 1);
+      if (resultado.tipoCoincidencia !== 'uno_a_varios' && resultado.tipoCoincidencia !== 'varios_a_uno') {
+        return resultado;
+      }
+      const validacionGrupo = validarGrupoConciliacion(
+        resultado.tipoCoincidencia,
+        bancos,
+        contabilidades,
+      );
 
-      if (!estructuraValida || totalBanco !== totalContable) {
-        return { ...resultado, detalles: 'No se pudo confirmar el grupo: la estructura o la suma en centavos no coincide.' };
+      if (!validacionGrupo.valido) {
+        return { ...resultado, detalles: `No se pudo confirmar el grupo: ${validacionGrupo.mensaje}` };
       }
 
       const idsBanco = new Set(bancos.map(item => item.id));
