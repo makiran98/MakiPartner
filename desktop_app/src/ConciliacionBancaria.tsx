@@ -11,7 +11,7 @@ import ExcelJS from 'exceljs'
 import { db } from './db/database'
 import { useEmpresas } from './context/EmpresasContext'
 import { parsearEstadoCuentaBancario, parsearLibroMayorBancario } from './services/bankStatementParser'
-import { conciliarMovimientos } from './services/bankReconciliationEngine'
+import { conciliarMovimientos, normalizarFechaConciliacion } from './services/bankReconciliationEngine'
 
 // ─── Tipos y Datos ────────────────────────────────────────────────────────────
 interface MatchResult {
@@ -24,6 +24,14 @@ interface MatchResult {
   monto: number
   estado: 'perfecto' | 'parcial' | 'no_registrado' | 'por_revisar'
   detalles: string
+  candidatosContables?: Array<{
+    id: string
+    referencia: string
+    fecha: string
+    descripcion: string
+    monto: number
+  }>
+  candidatoSeleccionado?: string
 }
 
 const fmtMonto = (n: number) => `${n < 0 ? '-' : ''}$${Math.abs(n).toLocaleString('es-EC', { minimumFractionDigits: 2 })}`
@@ -147,6 +155,40 @@ export default function ConciliacionBancaria() {
       setIsAgentScanning(false)
     }
   }
+
+  const seleccionarCandidato = (resultadoId: string, candidatoId: string) => {
+    setResultados(prev => prev.map(resultado =>
+      resultado.id === resultadoId
+        ? { ...resultado, candidatoSeleccionado: candidatoId }
+        : resultado
+    ));
+  };
+
+  const confirmarCoincidenciaManual = (resultadoId: string) => {
+    setResultados(prev => prev.map(resultado => {
+      if (resultado.id !== resultadoId || !resultado.candidatoSeleccionado) return resultado;
+      const candidato = resultado.candidatosContables?.find(
+        item => item.id === resultado.candidatoSeleccionado
+      );
+      if (!candidato) return resultado;
+
+      const fechaBanco = normalizarFechaConciliacion(resultado.fechaBanco);
+      const fechaContable = normalizarFechaConciliacion(candidato.fecha);
+      const fechaExacta = Boolean(fechaBanco && fechaContable && fechaBanco === fechaContable);
+
+      return {
+        ...resultado,
+        comprobanteContable: candidato.referencia,
+        fechaContable: candidato.fecha,
+        estado: fechaExacta ? 'perfecto' : 'parcial',
+        detalles: fechaExacta
+          ? 'Coincidencia confirmada manualmente: importe y fecha iguales.'
+          : 'Coincidencia confirmada manualmente: importe igual, fecha distinta. Revisar soporte.',
+        candidatosContables: [],
+        candidatoSeleccionado: undefined,
+      };
+    }));
+  };
 
   // ─── Conciliación con movimientos estructurados ───────────────────────────
   const handleAnalyze = async () => {
@@ -565,11 +607,33 @@ export default function ConciliacionBancaria() {
                         <div style={{ display: 'inline-block', padding: '4px 8px', borderRadius: 6, background: `${color}15`, border: `1px solid ${color}30`, color, fontSize: 10, fontWeight: 700, marginBottom: 8 }}>
                           {row.detalles}
                         </div>
-                        {!isGreen && (
+                        {isReview && row.candidatosContables && row.candidatosContables.length > 0 ? (
+                          <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                            <select
+                              value={row.candidatoSeleccionado || ''}
+                              onChange={event => seleccionarCandidato(row.id, event.target.value)}
+                              style={{ width: '100%', background: '#111827', color: '#e5e7eb', border: '1px solid rgba(167,139,250,0.45)', borderRadius: 6, padding: '6px 8px', fontSize: 11 }}
+                            >
+                              <option value="">Seleccionar asiento candidato...</option>
+                              {row.candidatosContables.map(candidato => (
+                                <option key={candidato.id} value={candidato.id}>
+                                  {candidato.referencia} · {candidato.fecha} · {fmtMonto(candidato.monto)}
+                                </option>
+                              ))}
+                            </select>
+                            <button
+                              disabled={!row.candidatoSeleccionado}
+                              onClick={() => confirmarCoincidenciaManual(row.id)}
+                              style={{ border: '1px solid rgba(167,139,250,0.4)', background: row.candidatoSeleccionado ? 'rgba(167,139,250,0.18)' : 'rgba(255,255,255,0.04)', color: row.candidatoSeleccionado ? '#c4b5fd' : '#6b7280', borderRadius: 6, padding: '5px 8px', fontSize: 10, cursor: row.candidatoSeleccionado ? 'pointer' : 'not-allowed' }}
+                            >
+                              Confirmar coincidencia manual
+                            </button>
+                          </div>
+                        ) : !isGreen ? (
                           <div style={{ color: '#9ca3af', fontSize: 10 }}>
                             Revisión manual requerida. No se modificó el libro mayor.
                           </div>
-                        )}
+                        ) : null}
                       </div>
                     </div>
                   )
