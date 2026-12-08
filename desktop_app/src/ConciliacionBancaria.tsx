@@ -569,7 +569,7 @@ export default function ConciliacionBancaria() {
       await db.transaction('rw', db.asientosContables, db.cuentasContables, async () => {
         for (const item of gastosFaltantes) {
           const datos = await crearDatosAsientoBancario(item, empresaId)
-          const duplicado = await asientoBancarioYaExiste(empresaId, datos.fecha, datos.documentoRef)
+          const duplicado = await asientoBancarioYaExiste(empresaId, datos.fecha, datos.documentoRef, datos.total)
           if (duplicado) {
             duplicados++
             continue
