@@ -105,6 +105,10 @@ export interface EmpleadoClienteEntity {
   avatar: string;
   email?: string;
   telefono?: string;
+  identificacion?: string;
+  codigoBanco?: string;
+  tipoCuentaBancaria?: 'AHO' | 'CTE';
+  numeroCuentaBancaria?: string;
   ciudad?: string;
   contratoNombre?: string;
 }
