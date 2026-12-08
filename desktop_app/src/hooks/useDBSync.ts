@@ -10,6 +10,7 @@ export function useDBSync(isHost: boolean, currentUser: any, wsClient: WebSocket
   // Evita loops infinitos cuando aplicamos mutaciones que vinieron de la red
   const isApplyingRemoteMutation = useRef(false);
   const permissionsRef = useRef({ canSyncDatabase: false, canModifyData: false });
+  const syncChunksRef = useRef(new Map<string, { total: number; chunks: string[] }>());
 
   // ─── 1. Exportar la BD completa (Solo el Jefe, llamado por IPC) ───────────
   const handleSyncRequest = useCallback(async (data: { clientId: string }) => {
@@ -286,7 +287,23 @@ export function useDBSync(isHost: boolean, currentUser: any, wsClient: WebSocket
     const onMessage = (e: MessageEvent) => {
       try {
         const msg = JSON.parse(e.data);
-        if (msg.type === 'db_sync_response') {
+        if (msg.type === 'db_sync_chunk') {
+          if (typeof msg.syncId !== 'string' || !Number.isInteger(msg.total) ||
+              msg.total < 1 || msg.total > 512 || !Number.isInteger(msg.index) ||
+              msg.index < 0 || msg.index >= msg.total || typeof msg.data !== 'string' ||
+              msg.data.length > 256 * 1024) return;
+          let batch = syncChunksRef.current.get(msg.syncId);
+          if (!batch || batch.total !== msg.total) {
+            batch = { total: msg.total, chunks: new Array(msg.total) };
+            syncChunksRef.current.set(msg.syncId, batch);
+          }
+          batch.chunks[msg.index] = msg.data;
+          if (batch.chunks.every(chunk => typeof chunk === 'string')) {
+            const completeDump = batch.chunks.join('');
+            syncChunksRef.current.delete(msg.syncId);
+            handleSyncResponse(completeDump);
+          }
+        } else if (msg.type === 'db_sync_response') {
           handleSyncResponse(msg.dbDump);
         } else if (msg.type === 'db_mutation_broadcast') {
           handleMutationReceived(msg.mutation);
