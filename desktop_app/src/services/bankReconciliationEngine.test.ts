@@ -80,6 +80,42 @@ describe('conciliarMovimientos', () => {
     expect(result).toHaveLength(2)
     expect(result.every(item => item.estado === 'no_registrado')).toBe(true)
   })
+  it('reserva primero la referencia exacta aunque el movimiento parcial aparezca antes', () => {
+    const banco = [
+      movimiento('2026-07-01', -100, 'BCO-SIN-REF', 'Pago en lote'),
+      movimiento('2026-07-01', -100, 'FAC-002', 'Pago factura 002'),
+    ]
+    const libro = [
+      movimiento('2026-07-01', -100, 'FAC-002', 'Pago factura'),
+      movimiento('2026-07-02', -100, 'CHQ-101', 'Pago cheque'),
+    ]
+
+    const result = conciliarMovimientos(banco, libro)
+
+    expect(result).toHaveLength(2)
+    expect(result[0].comprobanteContable).toBe('CHQ-101')
+    expect(result[0].estado).toBe('parcial')
+    expect(result[1].comprobanteContable).toBe('FAC-002')
+    expect(result[1].estado).toBe('perfecto')
+  })
+
+  it('no reserva una referencia si más de una línea contable o bancaria la comparte', () => {
+    const banco = [
+      movimiento('2026-07-01', -100, 'FAC-DUP', 'Pago 1'),
+      movimiento('2026-07-01', -100, 'FAC-DUP', 'Pago 2'),
+    ]
+    const libro = [
+      movimiento('2026-07-01', -100, 'FAC-DUP', 'Asiento 1'),
+      movimiento('2026-07-01', -100, 'FAC-DUP', 'Asiento 2'),
+    ]
+
+    const result = conciliarMovimientos(banco, libro)
+
+    expect(result).toHaveLength(4)
+    expect(result.slice(0, 2).every(item => item.estado === 'no_registrado')).toBe(true)
+    expect(result.slice(0, 2).every(item => item.detalles.includes('ambigua'))).toBe(true)
+  })
+
   it('no marca como perfecta una coincidencia de fecha e importe sin la misma referencia', () => {
     const banco = [movimiento('2026-07-01', -100, 'BCO-1', 'Pago proveedor')]
     const libro = [movimiento('2026-07-01', -100, 'CHQ-100', 'Pago proveedor')]
