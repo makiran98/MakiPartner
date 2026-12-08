@@ -146,7 +146,7 @@ export async function ejecutarCierreContable(
     for (const linea of asiento.lineas) {
       if ((linea.cuentaCodigo || '').startsWith('4.')) {
         const saldoNeto = linea.haber - linea.debe
-        if (saldoNeto > 0.01) {
+        if (Math.round(saldoNeto * 100) > 0) {
           lineasCierre.push({
             cuentaId: linea.cuentaCodigo,
             cuentaCodigo: linea.cuentaCodigo,
@@ -160,14 +160,12 @@ export async function ejecutarCierreContable(
   }
 
   // Cierre de cuentas de gasto y costo (naturaleza deudora -> acreditar para cerrar)
-  let totalEgresosLineas = 0
   for (const asiento of asentados) {
     for (const linea of asiento.lineas) {
       const cod = linea.cuentaCodigo || ''
       if (cod.startsWith('5.') || cod.startsWith('6.')) {
         const saldoNeto = linea.debe - linea.haber
         if (saldoNeto > 0.01) {
-          totalEgresosLineas += saldoNeto
           lineasCierre.push({
             cuentaId: linea.cuentaCodigo,
             cuentaCodigo: linea.cuentaCodigo,
@@ -181,18 +179,21 @@ export async function ejecutarCierreContable(
   }
 
   // Linea de resultado al patrimonio
-  lineasCierre.push({
-    cuentaId: cuentaResultado,
-    cuentaCodigo: cuentaResultado,
-    cuentaNombre: nombreResultado,
-    debe: esUtilidad ? 0 : Math.abs(utilidadPerdida),
-    haber: esUtilidad ? utilidadPerdida : 0,
-  })
+  if (Math.round(Math.abs(utilidadPerdida) * 100) > 0) {
+    lineasCierre.push({
+      cuentaId: cuentaResultado,
+      cuentaCodigo: cuentaResultado,
+      cuentaNombre: nombreResultado,
+      debe: esUtilidad ? 0 : Math.abs(utilidadPerdida),
+      haber: esUtilidad ? utilidadPerdida : 0,
+    })
+  }
 
   const totalDebeCierre = lineasCierre.reduce((s, l) => s + l.debe, 0)
   const totalHaberCierre = lineasCierre.reduce((s, l) => s + l.haber, 0)
-  const diff = Math.abs(totalDebeCierre - totalHaberCierre)
-  if (diff > 0.01) advertencias.push(`El asiento de cierre tiene una diferencia de $${diff.toFixed(2)}. Revisar manualmente.`)
+  const diffCentavos = Math.abs(Math.round(totalDebeCierre * 100) - Math.round(totalHaberCierre * 100))
+  const diff = diffCentavos / 100
+  if (diffCentavos > 0) advertencias.push(`El asiento de cierre tiene una diferencia de ${diff.toFixed(2)}. No se guardará hasta corregirla.`)
 
   // Guardar asiento de cierre
   const fechaCierre = `${anio}-${mesPad}-${new Date(anio, mes, 0).getDate()}`
@@ -203,7 +204,7 @@ export async function ejecutarCierreContable(
     descripcion: `ASIENTO DE CIERRE CONTABLE - ${periodo.toUpperCase()}`,
     documentoRef: referenciaCierre,
     lineas: lineasCierre,
-    total: Math.max(totalDebeCierre, totalHaberCierre),
+    total: Math.round(totalDebeCierre * 100) / 100,
     estado: 'asentado',
   }
 
