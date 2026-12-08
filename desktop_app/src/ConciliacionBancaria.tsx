@@ -269,17 +269,21 @@ export default function ConciliacionBancaria() {
           db.cuentasContables.where('empresaId').equals(empresaId).toArray(),
         ]);
 
-        const codigosBanco = new Set(
-          cuentas
-            .filter(cuenta =>
-              /banco/i.test(cuenta.nombre || '') ||
-              /^1\.1\.(01|02)(?:\.|$)/.test(cuenta.codigo || '')
-            )
-            .map(cuenta => cuenta.codigo)
+        const cuentasBanco = cuentas.filter(cuenta =>
+          /banco|institucion financiera/i.test(cuenta.nombre || '') ||
+          /^1\.1\.02(?:\.|$)/.test(cuenta.codigo || '')
         );
-        const idsBanco = new Set(
-          cuentas.filter(cuenta => codigosBanco.has(cuenta.codigo)).map(cuenta => cuenta.id)
+        const cuentasUnicas = new Set(
+          cuentasBanco.map(cuenta => String(cuenta.id || cuenta.codigo))
         );
+        if (cuentasBanco.length === 0) {
+          throw new Error('La empresa no tiene una cuenta bancaria identificable en su plan de cuentas. Revisa el nombre o código de la cuenta.');
+        }
+        if (cuentasUnicas.size > 1) {
+          throw new Error('La empresa tiene varias cuentas bancarias. Para evitar mezclar movimientos, selecciona/exporta el libro mayor de una sola cuenta bancaria antes de conciliar.');
+        }
+        const codigosBanco = new Set(cuentasBanco.map(cuenta => cuenta.codigo));
+        const idsBanco = new Set(cuentasBanco.map(cuenta => cuenta.id));
 
         movimientosContables = asientos
           .filter(asiento => asiento.estado === 'asentado')
