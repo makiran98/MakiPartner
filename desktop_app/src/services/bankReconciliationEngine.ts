@@ -195,6 +195,7 @@ function similitudTexto(a: string, b: string): number {
 interface ResultadoGrupo {
   indices: number[];
   ambiguo: boolean;
+  elegibles: number[];
 }
 
 /**
@@ -219,7 +220,7 @@ function buscarGrupoExacto(
       Math.abs(movimiento.diaUtc - diaObjetivo) <= toleranciaDias;
   });
 
-  if (elegibles.length < 2) return { indices: [], ambiguo: false };
+  if (elegibles.length < 2) return { indices: [], ambiguo: false, elegibles };
 
   const porImporte = new Map<number, number[]>();
   for (const index of elegibles) {
