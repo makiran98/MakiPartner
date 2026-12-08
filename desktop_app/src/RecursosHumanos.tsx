@@ -783,7 +783,7 @@ function ModalEditarEmpleado({ emp, empresas, onSave, onClose }: { emp: Empleado
             <div><label style={LS}>Cédula / RUC para pago</label><input style={IS} value={form.identificacion || ''} onChange={e => set('identificacion', e.target.value)} /></div>
             <div>
               <label style={LS}>Código de banco destino (Produbanco: 4 dígitos)</label>
-              <input style={IS} value={form.codigoBanco || ''} onChange={e => set('codigoBanco', e.target.value.replace(/\\D/g, '').slice(0, 4))} />
+              <input style={IS} value={form.codigoBanco || ''} onChange={e => set('codigoBanco', e.target.value.replace(/\D/g, '').slice(0, 4))} />
               <div style={{ color: '#fbbf24', fontSize: 10, marginTop: 4 }}>Códigos: 0036 Produbanco · 0034 Amazonas · 0010 Pichincha · 0017 Guayaquil. No usar 0034 para Produbanco.</div>
             </div>
           </div>
@@ -849,7 +849,7 @@ function ModalNuevo({ tab, empleadosNombres, empresas, empresaInicialId, onSave,
                 <div><label style={LS}>Cédula / RUC para pago</label><input style={IS} onChange={e => set('identificacion', e.target.value)} /></div>
                 <div>
                   <label style={LS}>Código de banco destino (Produbanco: 4 dígitos)</label>
-                  <input style={IS} onChange={e => set('codigoBanco', e.target.value.replace(/\\D/g, '').slice(0, 4))} />
+                  <input style={IS} onChange={e => set('codigoBanco', e.target.value.replace(/\D/g, '').slice(0, 4))} />
                   <div style={{ color: '#fbbf24', fontSize: 10, marginTop: 4 }}>Códigos: 0036 Produbanco · 0034 Amazonas · 0010 Pichincha · 0017 Guayaquil. No usar 0034 para Produbanco.</div>
                 </div>
               </div>
