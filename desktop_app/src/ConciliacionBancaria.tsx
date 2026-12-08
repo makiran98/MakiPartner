@@ -170,10 +170,13 @@ export default function ConciliacionBancaria() {
 
     setGuardandoBorrador(true);
     try {
+      const registroExistente = conciliacionGuardadaId
+        ? await db.conciliacionesBancarias.get(conciliacionGuardadaId)
+        : undefined;
       const registro: ConciliacionBancariaEntity = {
-        id: crypto.randomUUID(),
+        id: conciliacionGuardadaId || crypto.randomUUID(),
         empresaId,
-        fechaCreacion: new Date().toISOString(),
+        fechaCreacion: registroExistente?.fechaCreacion || new Date().toISOString(),
         estado: 'borrador',
         archivosBanco: resumenConciliacion.archivosBanco,
         archivosContables: resumenConciliacion.archivosContables,
@@ -203,7 +206,7 @@ export default function ConciliacionBancaria() {
         })),
       };
 
-      await db.conciliacionesBancarias.add(registro);
+      await db.conciliacionesBancarias.put(registro);
       setConciliacionGuardadaId(registro.id);
       alert('Borrador guardado en el historial local de la empresa. No se modificó ningún asiento contable.');
     } catch (error: any) {
@@ -328,6 +331,9 @@ export default function ConciliacionBancaria() {
     if (filesBanco.length === 0) return;
     setStep(2);
     setProgress(0);
+    setResultados([]);
+    setResumenConciliacion(null);
+    setConciliacionGuardadaId(null);
     setValidacionesSaldos([]);
     const tick = setInterval(() => setProgress(p => Math.min(p + 8, 85)), 300);
 
@@ -802,10 +808,10 @@ export default function ConciliacionBancaria() {
               <div style={{ display: 'flex', gap: 12, alignItems: 'center' }}>
                 <button
                   onClick={handleGuardarBorrador}
-                  disabled={guardandoBorrador || Boolean(conciliacionGuardadaId)}
-                  style={{ padding: '10px 14px', borderRadius: 8, border: '1px solid rgba(34,197,94,0.35)', background: 'rgba(34,197,94,0.08)', color: conciliacionGuardadaId ? '#86efac' : '#22c55e', fontWeight: 700, fontSize: 12, cursor: guardandoBorrador || conciliacionGuardadaId ? 'not-allowed' : 'pointer', opacity: guardandoBorrador ? 0.6 : 1 }}
+                  disabled={guardandoBorrador}
+                  style={{ padding: '10px 14px', borderRadius: 8, border: '1px solid rgba(34,197,94,0.35)', background: 'rgba(34,197,94,0.08)', color: conciliacionGuardadaId ? '#86efac' : '#22c55e', fontWeight: 700, fontSize: 12, cursor: guardandoBorrador ? 'not-allowed' : 'pointer', opacity: guardandoBorrador ? 0.6 : 1 }}
                 >
-                  {guardandoBorrador ? 'Guardando...' : conciliacionGuardadaId ? 'Borrador guardado' : 'Guardar borrador'}
+                  {guardandoBorrador ? 'Guardando...' : conciliacionGuardadaId ? 'Actualizar borrador' : 'Guardar borrador'}
                 </button>
                 <button
                   onClick={handleAbrirHistorial}
