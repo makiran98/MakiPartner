@@ -192,7 +192,7 @@ export function parsearItemsPDF(
   const headerIndex = filas.findIndex(row => {
     const texto = normalizar(row.items.map(item => item.str).join(' '))
     return texto.includes('fecha') &&
-      /(retiro|debito|deposito|credito|monto|importe|valor)/.test(texto)
+      /(retiro|debito|deposito|credito|debe|haber|cargo|abono|monto|importe|valor)/.test(texto)
   })
 
   if (headerIndex >= 0) {
@@ -200,10 +200,10 @@ export function parsearItemsPDF(
     const headerText = normalizar(header.items.map(item => item.str).join(' '))
     sharedAnchors.libroDebeHaber = modo === 'libro' && /\bdebe\b/.test(headerText) && /\bhaber\b/.test(headerText)
     sharedAnchors.debitX = posicionColumnaPDF(header, modo === 'libro' && sharedAnchors.libroDebeHaber
-      ? /^(debe)$/
+      ? /^debe\\b/
       : /(retiro|debito|cargo|egreso|debe)/)
     sharedAnchors.creditX = posicionColumnaPDF(header, modo === 'libro' && sharedAnchors.libroDebeHaber
-      ? /^(haber)$/
+      ? /^haber\\b/
       : /(deposito|abono|credito|ingreso|haber)/)
     sharedAnchors.amountX = posicionColumnaPDF(header, /^(monto|importe|valor|amount)$/)
     sharedAnchors.balanceX = posicionColumnaPDF(header, /(saldo|balance)/)
