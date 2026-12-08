@@ -39,6 +39,21 @@ export function convertirImporteACentavos(valor: number): number | null {
   return Number.isSafeInteger(centavos) && centavos > 0 ? centavos : null
 }
 
+/** Verifica que la línea de clientes/proveedores represente exactamente el total de la factura. */
+export function validarLineaControlFactura(
+  totalFactura: number,
+  tipoOperacion: 'compra' | 'venta',
+  linea: { debe: number; haber: number } | undefined
+): boolean {
+  const totalCentavos = convertirImporteACentavos(totalFactura)
+  if (!totalCentavos || !linea) return false
+  const debe = Number.isFinite(linea.debe) && linea.debe >= 0 ? Math.round((linea.debe + Number.EPSILON) * 100) : -1
+  const haber = Number.isFinite(linea.haber) && linea.haber >= 0 ? Math.round((linea.haber + Number.EPSILON) * 100) : -1
+  return tipoOperacion === 'venta'
+    ? debe === totalCentavos && haber === 0
+    : haber === totalCentavos && debe === 0
+}
+
 /**
  * Registra un cobro de cliente o pago a proveedor contra un asiento de factura
  * ya contabilizado. La transacción verifica empresa, identidad fiscal, cuenta
@@ -86,6 +101,10 @@ export async function registrarPagoDocumento(datos: NuevoPagoDocumento): Promise
       const lineaControl = factura.lineas.find(linea => linea.cuentaCodigo === cuentaControl)
       if (!lineaControl) {
         return { ok: false as const, error: 'El asiento no contiene la cuenta de control esperada para este tipo de factura.' }
+      }
+
+      if (!validarLineaControlFactura(factura.total, datos.tipoOperacion, lineaControl)) {
+        return { ok: false as const, error: 'El saldo de Clientes/Proveedores no coincide con el total del asiento. Se bloqueó el pago para evitar alterar un saldo contable inconsistente.' }
       }
 
       const cuentaMovimiento = await db.cuentasContables
