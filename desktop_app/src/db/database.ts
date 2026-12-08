@@ -209,7 +209,8 @@ export class MakiDatabase extends Dexie {
   vacacionesCliente!: Table<VacacionEntity, number>;
   referenciasCliente!: Table<ReferenciaEntity, number>;
   cuentasContables!: Table<CuentaContableEntity, string>;
-  asientosContables!: Table<AsientoContableEntity, string>;\n  cobrosPagos!: Table<CobroPagoDocumentoEntity, string>;
+  asientosContables!: Table<AsientoContableEntity, string>;
+  cobrosPagos!: Table<CobroPagoDocumentoEntity, string>;
 
   constructor() {
     super('MakiPartnerDB');
