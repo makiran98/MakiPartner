@@ -6,6 +6,7 @@
  */
 
 import { db, type AsientoContableEntity } from '../db/database'
+import { validarAsientoContable } from './accountingValidation'
 import { asegurarPlanCuentas } from './planCuentasSeeder'
 
 export interface DetalleLiquidacionEmpleado {
@@ -170,6 +171,14 @@ export async function generarAsientoContableNomina(
     .filter(a => a.documentoRef === docRef)
     .first()
 
+  if (asientoExistente?.estado === 'asentado') {
+    return {
+      ok: false,
+      asiento: asientoExistente,
+      mensaje: `Ya existe un asiento asentado para ${docRef}. No se sobrescribió para conservar la trazabilidad.`,
+    };
+  }
+
   const fechaAsiento = `${nomina.anio}-${String(nomina.mes).padStart(2, '0')}-28`
 
   // Construir las líneas con cuentas estándar de planCuentasSeeder
@@ -249,18 +258,6 @@ export async function generarAsientoContableNomina(
     }
   ]
 
-  const sumaDebe = Math.round(lineas.reduce((acc, l) => acc + l.debe, 0) * 100) / 100
-  const sumaHaber = Math.round(lineas.reduce((acc, l) => acc + l.haber, 0) * 100) / 100
-
-  // Ajuste fino de céntimo si hubiese redondeo flotante
-  const diff = Math.round((sumaDebe - sumaHaber) * 100) / 100
-  if (diff !== 0) {
-    const lineaAjuste = lineas.find(l => l.cuentaCodigo === '2.1.04')
-    if (lineaAjuste) {
-      lineaAjuste.haber = Math.round((lineaAjuste.haber + diff) * 100) / 100
-    }
-  }
-
   const totalAsiento = Math.round(lineas.reduce((acc, l) => acc + l.debe, 0) * 100) / 100
 
   const nuevoAsiento: AsientoContableEntity = {
@@ -274,6 +271,14 @@ export async function generarAsientoContableNomina(
     estado: autoAsentar ? 'asentado' : 'borrador'
   }
 
+  const validacion = validarAsientoContable(nuevoAsiento);
+  if (!validacion.valido) {
+    return {
+      ok: false,
+      mensaje: `El asiento de nómina no se guardó porque no cuadra: ${validacion.errores.join(' ')}`,
+    };
+  }
+
   if (asientoExistente?.id) {
     await db.asientosContables.put(nuevoAsiento)
   } else {
@@ -283,6 +288,6 @@ export async function generarAsientoContableNomina(
   return {
     ok: true,
     asiento: nuevoAsiento,
-    mensaje: `Asiento de Nómina para ${nomina.nombreMes} ${nomina.anio} asentado con éxito ($${totalAsiento.toFixed(2)}).`
+    mensaje: autoAsentar\n      ? `Asiento de Nómina para ${nomina.nombreMes} ${nomina.anio} validado y asentado (${totalAsiento.toFixed(2)}).`\n      : `Borrador de Nómina para ${nomina.nombreMes} ${nomina.anio} guardado y validado (${totalAsiento.toFixed(2)}).`
   }
 }
