@@ -24,6 +24,7 @@ interface MatchResult {
   monto: number
   estado: 'perfecto' | 'parcial' | 'no_registrado' | 'por_revisar'
   detalles: string
+  contableId?: string
   candidatosContables?: Array<{
     id: string
     referencia: string
@@ -172,6 +173,18 @@ export default function ConciliacionBancaria() {
       );
       if (!candidato) return resultado;
 
+      const yaAsignado = prev.some(otro =>
+        otro.id !== resultadoId &&
+        otro.contableId === candidato.id &&
+        (otro.estado === 'perfecto' || otro.estado === 'parcial')
+      );
+      if (yaAsignado) {
+        return {
+          ...resultado,
+          detalles: 'Ese asiento ya está vinculado a otro movimiento. Elige un candidato diferente.',
+        };
+      }
+
       const fechaBanco = normalizarFechaConciliacion(resultado.fechaBanco);
       const fechaContable = normalizarFechaConciliacion(candidato.fecha);
       const fechaExacta = Boolean(fechaBanco && fechaContable && fechaBanco === fechaContable);
@@ -179,6 +192,7 @@ export default function ConciliacionBancaria() {
       return {
         ...resultado,
         comprobanteContable: candidato.referencia,
+        contableId: candidato.id,
         fechaContable: candidato.fecha,
         estado: fechaExacta ? 'perfecto' : 'parcial',
         detalles: fechaExacta
@@ -316,6 +330,7 @@ export default function ConciliacionBancaria() {
           monto: banco?.monto !== undefined ? Number(banco.monto) : Number(contable?.monto || 0),
           estado: resultado.estado,
           detalles: resultado.observacion,
+          contableId: contable?.id,
           candidatosContables: (resultado.candidatosContables || [])
             .map(id => movimientosContables.find(movimiento => movimiento.id === id))
             .filter((movimiento): movimiento is NonNullable<typeof movimiento> => Boolean(movimiento))
