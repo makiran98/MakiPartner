@@ -274,7 +274,7 @@ function ContabilizadorNomina() {
     setAsentando(true)
     setNotif(null)
     try {
-      const res = await generarAsientoContableNomina(String(activeEmpresaId), mes, anio, true)
+      const res = await generarAsientoContableNomina(String(activeEmpresaId), mes, anio, false)
       if (res.ok) {
         setNotif({ tipo: 'ok', mensaje: res.mensaje })
       } else {
@@ -301,7 +301,7 @@ function ContabilizadorNomina() {
             Liquidación y Rol de Pagos — {empresaActual?.nombre || 'Empresa Activa'}
           </h2>
           <div style={{ color: '#9ca3af', fontSize: 12 }}>
-            Genera la provisión mensual exacta de décimos, IESS (patronal y personal) y fondos de reserva en partida doble balanceada.
+            Calcula una estimación y guarda un borrador. Requiere revisión de días trabajados, beneficios y fondos de reserva antes de asentarlo.
           </div>
         </div>
 
@@ -402,7 +402,7 @@ function ContabilizadorNomina() {
             }}
           >
             {asentando ? <Loader2 size={16} className="animate-spin" /> : <BookOpen size={16} />}
-            ⚡ Asentar en Libro Diario
+            ⚡ Crear borrador contable
           </button>
         </div>
       </div>
