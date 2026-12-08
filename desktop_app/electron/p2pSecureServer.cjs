@@ -158,6 +158,9 @@ function getUserPermissions(userId) {
   return userPermissions.get(userId) || {
     canDownload: true,
     canUpload: false,
+    canDelete: false,
+    canSyncDatabase: false,
+    canModifyData: false,
     allowedFolders: null,   // null = todas las carpetas permitidas
     canDelete: false,
   }
@@ -172,6 +175,8 @@ function setUserPermissions(userId, permissions) {
     canDownload: permissions.canDownload === true,
     canUpload: permissions.canUpload === true,
     canDelete: permissions.canDelete === true,
+    canSyncDatabase: permissions.canSyncDatabase === true,
+    canModifyData: permissions.canModifyData === true,
     allowedFolders: Array.isArray(permissions.allowedFolders)
       ? permissions.allowedFolders.filter(folder => typeof folder === 'string' && folder.trim()).map(folder => folder.trim())
       : null,
@@ -465,12 +470,19 @@ function handleSecureMessage(ws, msg, clientIP, authTimeout) {
       ws.send(JSON.stringify({ type: 'pong', ts: Date.now() }))
       break
     case 'db_sync_request':
-      // El empleado pide la BD al jefe. Se lo pasamos al Renderer (Jefe) para que lo resuelva.
+      if (!getUserPermissions(client.userId).canSyncDatabase) {
+        ws.send(JSON.stringify({ type: 'error', code: 'SYNC_NOT_ALLOWED', message: 'El administrador aún no autorizó la sincronización de datos para este usuario.' }))
+        break
+      }
       if (mainWindowRef) {
         mainWindowRef.webContents.send('p2p-db-sync-request', { clientId, requestMsg: msg })
       }
       break
     case 'db_mutation':
+      if (!getUserPermissions(client.userId).canModifyData) {
+        ws.send(JSON.stringify({ type: 'error', code: 'MUTATION_NOT_ALLOWED', message: 'El administrador no autorizó modificaciones de datos para este usuario.' }))
+        break
+      }
       // Un cliente (o el Jefe local) hizo una mutación.
       // Si vino de un empleado, se la mandamos al Jefe para que actualice su BD local,
       // y también la retransmitimos a TODOS los demás empleados (excepto al que la envió).
@@ -859,6 +871,7 @@ function getServerInfo() {
     clientCount: clients.size,
     authorizedDevices: Array.from(authorizedDevices.values()),
     pendingDevices: Array.from(pendingDevices.values()),
+    userPermissions: Object.fromEntries(userPermissions),
     onlineUsers: Array.from(clients.values()).map(c => ({
       userId: c.userId,
       userName: c.userName,
