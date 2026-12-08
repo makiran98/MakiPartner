@@ -179,60 +179,83 @@ function ordinalFecha(fecha: string): number | null {
 export function validarContinuidadSaldos(
   movimientos: MovimientoBancarioParsed[],
 ): ValidacionSaldos | undefined {
-  const filas = movimientos
+  const ordenados = movimientos
     .map((movimiento, indice) => ({
       movimiento,
       indice,
       ordinal: ordinalFecha(movimiento.fecha),
+      montoCentavos: Math.round(Number(movimiento.monto) * 100),
+      saldoCentavos: typeof movimiento.saldo === 'number' && Number.isFinite(movimiento.saldo)
+        ? Math.round(movimiento.saldo * 100)
+        : null,
     }))
     .filter((fila): fila is typeof fila & { ordinal: number } =>
-      fila.ordinal !== null &&
-      typeof fila.movimiento.saldo === 'number' &&
-      Number.isFinite(fila.movimiento.saldo)
-    );
+      fila.ordinal !== null && Number.isFinite(fila.montoCentavos)
+    )
+    .sort((a, b) => a.indice - b.indice);
 
-  if (filas.length < 2) return undefined;
+  const observacionesSaldo = ordenados.filter(fila => fila.saldoCentavos !== null);
+  if (observacionesSaldo.length < 2) return undefined;
 
-  const primeraFecha = filas[0].ordinal;
-  const ultimaFecha = filas[filas.length - 1].ordinal;
-  const ordenadas = ultimaFecha < primeraFecha
-    ? [...filas].reverse()
-    : [...filas];
+  // Algunos bancos exportan movimientos del más reciente al más antiguo.
+  // Se mantiene el orden original cuando es ascendente y se invierte la
+  // secuencia completa cuando las fechas indican un orden descendente.
+  const primero = ordenados[0];
+  const ultimo = ordenados[ordenados.length - 1];
+  const secuencia = ultimo.ordinal < primero.ordinal
+    ? [...ordenados].reverse()
+    : ordenados;
 
-  const primera = ordenadas[0].movimiento;
-  const ultima = ordenadas[ordenadas.length - 1].movimiento;
-  const saldoInicialCentavos =
-    Math.round((primera.saldo || 0) * 100) - Math.round(primera.monto * 100);
+  const primeraObservacionIndex = secuencia.findIndex(fila => fila.saldoCentavos !== null);
+  const primeraObservacion = secuencia[primeraObservacionIndex];
+  const saldoPrimero = primeraObservacion.saldoCentavos as number;
+
+  // Saldo de apertura inferido restando todos los movimientos hasta la
+  // primera fila que informa saldo, no solo el importe de esa fila.
+  const movimientosAntesDelPrimerSaldo = secuencia
+    .slice(0, primeraObservacionIndex + 1)
+    .reduce((total, fila) => total + fila.montoCentavos, 0);
+  const saldoInicialCentavos = saldoPrimero - movimientosAntesDelPrimerSaldo;
+
+  let ultimoSaldoObservado = saldoPrimero;
+  let movimientosDesdeUltimoSaldo = 0;
   const discrepancias: DiscrepanciaSaldo[] = [];
 
-  for (let i = 1; i < ordenadas.length; i++) {
-    const anterior = ordenadas[i - 1].movimiento;
-    const actual = ordenadas[i].movimiento;
-    const saldoEsperadoCentavos =
-      Math.round((anterior.saldo || 0) * 100) +
-      Math.round(actual.monto * 100);
-    const saldoDocumentoCentavos = Math.round((actual.saldo || 0) * 100);
-    const diferenciaCentavos = saldoDocumentoCentavos - saldoEsperadoCentavos;
+  for (let i = primeraObservacionIndex + 1; i < secuencia.length; i++) {
+    const fila = secuencia[i];
+    movimientosDesdeUltimoSaldo += fila.montoCentavos;
+
+    if (fila.saldoCentavos === null) continue;
+
+    const saldoEsperadoCentavos = ultimoSaldoObservado + movimientosDesdeUltimoSaldo;
+    const diferenciaCentavos = fila.saldoCentavos - saldoEsperadoCentavos;
 
     if (diferenciaCentavos !== 0) {
       discrepancias.push({
-        movimientoId: actual.id,
-        fecha: actual.fecha,
+        movimientoId: fila.movimiento.id,
+        fecha: fila.movimiento.fecha,
         saldoEsperado: saldoEsperadoCentavos / 100,
-        saldoDocumento: saldoDocumentoCentavos / 100,
+        saldoDocumento: fila.saldoCentavos / 100,
         diferencia: diferenciaCentavos / 100,
       });
     }
+
+    ultimoSaldoObservado = fila.saldoCentavos;
+    movimientosDesdeUltimoSaldo = 0;
   }
+
+  const ultimaObservacion = [...secuencia].reverse().find(fila => fila.saldoCentavos !== null);
 
   return {
     validable: true,
     consistente: discrepancias.length === 0,
-    movimientosConSaldo: ordenadas.length,
+    movimientosConSaldo: observacionesSaldo.length,
     saldoInicialInferido: saldoInicialCentavos / 100,
-    saldoFinalDocumento: ultima.saldo,
+    saldoFinalDocumento: ultimaObservacion?.saldoCentavos !== null && ultimaObservacion?.saldoCentavos !== undefined
+      ? ultimaObservacion.saldoCentavos / 100
+      : undefined,
     discrepancias,
-    metodo: 'saldo posterior al movimiento',
+    metodo: 'saldo posterior al movimiento con acumulación de filas sin saldo',
   };
 }
 
