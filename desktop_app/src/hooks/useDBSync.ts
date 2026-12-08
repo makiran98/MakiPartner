@@ -10,6 +10,7 @@ export function useDBSync(isHost: boolean, currentUser: any, wsClient: WebSocket
   // Evita loops infinitos cuando aplicamos mutaciones que vinieron de la red
   const isApplyingRemoteMutation = useRef(false);
   const permissionsRef = useRef({ canSyncDatabase: false, canModifyData: false });
+  const syncableTableNames = new Set<string>(TABLES_TO_SYNC);
   const syncChunksRef = useRef(new Map<string, { total: number; chunks: string[] }>());
 
   // ─── 1. Exportar la BD completa (Solo el Jefe, llamado por IPC) ───────────
@@ -70,7 +71,7 @@ export function useDBSync(isHost: boolean, currentUser: any, wsClient: WebSocket
       if (targetTables.length === 0) throw new Error('El snapshot no contiene tablas compartidas compatibles');
 
       isApplyingRemoteMutation.current = true;
-      await db.transaction('rw', ...targetTables, async () => {
+      await db.transaction('rw', targetTables as any, async () => {
         for (const tableName of targetNames) {
           const table = (db as any)[tableName];
           await table.clear();
@@ -79,7 +80,7 @@ export function useDBSync(isHost: boolean, currentUser: any, wsClient: WebSocket
         }
       });
       // D. REBASE: Aplicar mutaciones offline encima de la BD del Jefe
-      const shareablePendingMutations = pendingMutations.filter(mutation => TABLES_TO_SYNC.includes(mutation.table));
+      const shareablePendingMutations = pendingMutations.filter(mutation => syncableTableNames.has(mutation.table));
       if (shareablePendingMutations.length > 0) {
         console.log('[DB Sync] Aplicando rebase de cola offline...');
         for (const mutation of shareablePendingMutations) {
@@ -101,7 +102,7 @@ export function useDBSync(isHost: boolean, currentUser: any, wsClient: WebSocket
           permissionsRef.current.canModifyData;
         if (canSendMutations) {
           for (const mutation of shareablePendingMutations) {
-            if (!TABLES_TO_SYNC.includes(mutation.table)) continue;
+            if (!syncableTableNames.has(mutation.table)) continue;
             wsClient!.send(JSON.stringify({
               type: 'db_mutation',
               mutation: {
@@ -113,7 +114,7 @@ export function useDBSync(isHost: boolean, currentUser: any, wsClient: WebSocket
               }
             }));
           }
-          await db.syncQueue.where('status').equals('pending').and(mutation => TABLES_TO_SYNC.includes(mutation.table)).modify({ status: 'sent' });
+          await db.syncQueue.where('status').equals('pending').and(mutation => syncableTableNames.has(mutation.table)).modify({ status: 'sent' });
           setTimeout(async () => {
             await db.syncQueue.where('status').equals('sent').delete();
           }, 3000);
