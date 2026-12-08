@@ -95,6 +95,24 @@ describe('parsearEstadoCuentaBancario en modo libro', () => {
   })
 })
 
+describe('clasificación conservadora de cargos bancarios', () => {
+  it('no confunde pagos de cheques o compras con comisiones bancarias', async () => {
+    const csv = [
+      'Fecha;Descripción;Débito',
+      '10/07/2026;Emisión cheque proveedor;30,00',
+      '11/07/2026;Cargo por compra con tarjeta;12,00',
+      '12/07/2026;Mantenimiento cuenta corriente;5,00',
+      '13/07/2026;Comisión transferencias;1,00'
+    ].join('\\n')
+
+    const file = new File([csv], 'cargos.csv', { type: 'text/csv' })
+    const result = await parsearEstadoCuentaBancario(file)
+
+    expect(result.totalMovimientos).toBe(4)
+    expect(result.movimientos.map(item => item.esGastoBancario)).toEqual([false, false, true, true])
+  })
+})
+
 describe('parsearItemsPDF', () => {
   it('separa las filas y asigna el signo usando las columnas Retiros y Depósitos', () => {
     const items = [
