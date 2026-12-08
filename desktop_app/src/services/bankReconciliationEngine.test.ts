@@ -1,0 +1,131 @@
+import { describe, expect, it } from 'vitest';
+import {
+  conciliarMovimientos,
+  convertirACentavos,
+  normalizarFechaConciliacion,
+} from './bankReconciliationEngine';
+
+describe('normalizarFechaConciliacion', () => {
+  it('normaliza fechas ecuatorianas y fechas ISO', () => {
+    expect(normalizarFechaConciliacion('07/12/2026')).toBe('2026-12-07');
+    expect(normalizarFechaConciliacion('2026-12-07')).toBe('2026-12-07');
+  });
+
+  it('rechaza fechas imposibles', () => {
+    expect(normalizarFechaConciliacion('31/02/2026')).toBeNull();
+    expect(normalizarFechaConciliacion('texto')).toBeNull();
+  });
+
+  it('convierte fechas seriales de Excel', () => {
+    expect(normalizarFechaConciliacion(45292)).toBe('2024-01-01');
+  });
+});
+
+describe('convertirACentavos', () => {
+  it('interpreta separadores latinos e internacionales', () => {
+    expect(convertirACentavos('1.250,50')).toBe(125050);
+    expect(convertirACentavos('1,250.50')).toBe(125050);
+    expect(convertirACentavos('1250,50')).toBe(125050);
+  });
+
+  it('interpreta miles y negativos', () => {
+    expect(convertirACentavos('1,250')).toBe(125000);
+    expect(convertirACentavos('(25,50)')).toBe(-2550);
+    expect(convertirACentavos('-25.50')).toBe(-2550);
+  });
+
+  it('no convierte texto vacío o inválido en cero', () => {
+    expect(convertirACentavos('')).toBeNull();
+    expect(convertirACentavos('no es un importe')).toBeNull();
+  });
+});
+
+describe('conciliarMovimientos', () => {
+  const banco = (id: string, fecha: string, monto: number, referencia = '', descripcion = '') => ({
+    id, fecha, monto, referencia, descripcion,
+  });
+  const contable = (id: string, fecha: string, monto: number, referencia = '', descripcion = '') => ({
+    id, fecha, monto, referencia, descripcion,
+  });
+
+  it('reconoce coincidencia exacta de importe y fecha', () => {
+    const result = conciliarMovimientos(
+      [banco('b1', '01/07/2026', 150.25, 'TRF-100', 'Transferencia cliente')],
+      [contable('c1', '2026-07-01', 150.25, 'TRF-100', 'Transferencia cliente')],
+    );
+
+    expect(result).toHaveLength(1);
+    expect(result[0].estado).toBe('perfecto');
+    expect(result[0].confianza).toBe('alta');
+  });
+
+  it('permite diferencia de fecha dentro de la tolerancia sin ocultarla', () => {
+    const result = conciliarMovimientos(
+      [banco('b1', '08/07/2026', -500, 'CHQ-055', 'Pago proveedor')],
+      [contable('c1', '05/07/2026', -500, 'CHQ-055', 'Pago proveedor')],
+    );
+
+    expect(result[0].estado).toBe('parcial');
+    expect(result[0].diferenciaDias).toBe(3);
+  });
+
+  it('no concilia importes diferentes aunque sus fechas coincidan', () => {
+    const result = conciliarMovimientos(
+      [banco('b1', '01/07/2026', -500)],
+      [contable('c1', '01/07/2026', -499.99)],
+    );
+
+    expect(result).toHaveLength(2);
+    expect(result.every(item => item.estado === 'no_registrado')).toBe(true);
+  });
+
+  it('no concilia movimientos fuera de la tolerancia de fechas', () => {
+    const result = conciliarMovimientos(
+      [banco('b1', '10/07/2026', 100)],
+      [contable('c1', '01/07/2026', 100)],
+    );
+
+    expect(result).toHaveLength(2);
+  });
+
+  it('deja para revisión los candidatos indistinguibles', () => {
+    const result = conciliarMovimientos(
+      [banco('b1', '01/07/2026', 100)],
+      [
+        contable('c1', '01/07/2026', 100),
+        contable('c2', '01/07/2026', 100),
+      ],
+    );
+
+    expect(result).toHaveLength(1);
+    expect(result[0].estado).toBe('por_revisar');
+    expect(result[0].candidatosContables).toEqual(['c1', 'c2']);
+  });
+
+  it('no reutiliza el mismo asiento para dos movimientos bancarios', () => {
+    const result = conciliarMovimientos(
+      [
+        banco('b1', '01/07/2026', 100),
+        banco('b2', '01/07/2026', 100),
+      ],
+      [contable('c1', '01/07/2026', 100)],
+    );
+
+    expect(result.filter(item => item.estado === 'perfecto')).toHaveLength(1);
+    expect(result.filter(item => item.estado === 'no_registrado')).toHaveLength(1);
+  });
+
+  it('elige el candidato con referencia coincidente cuando hay importes repetidos', () => {
+    const result = conciliarMovimientos(
+      [banco('b1', '01/07/2026', 100, 'TRF-002', 'Transferencia')],
+      [
+        contable('c1', '01/07/2026', 100, 'TRF-001', 'Transferencia'),
+        contable('c2', '01/07/2026', 100, 'TRF-002', 'Transferencia'),
+      ],
+    );
+
+    expect(result).toHaveLength(1);
+    expect(result[0].estado).toBe('perfecto');
+    expect(result[0].contabilidad?.id).toBe('c2');
+  });
+});
