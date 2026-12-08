@@ -39,6 +39,21 @@ interface MatchResult {
   estado: 'perfecto' | 'parcial' | 'no_registrado' | 'por_revisar'
   detalles: string
   contableId?: string
+  tipoCoincidencia?: 'uno_a_uno' | 'uno_a_varios' | 'varios_a_uno'
+  bancosRelacionados?: Array<{
+    id: string
+    referencia: string
+    fecha: string
+    descripcion: string
+    monto: number
+  }>
+  contabilidadesRelacionadas?: Array<{
+    id: string
+    referencia: string
+    fecha: string
+    descripcion: string
+    monto: number
+  }>
   candidatosContables?: Array<{
     id: string
     referencia: string
@@ -202,6 +217,10 @@ export default function ConciliacionBancaria() {
           monto: resultado.monto,
           estado: resultado.estado,
           detalles: resultado.detalles,
+          contableId: resultado.contableId,
+          tipoCoincidencia: resultado.tipoCoincidencia,
+          bancosRelacionados: resultado.bancosRelacionados?.map(item => ({ ...item })),
+          contabilidadesRelacionadas: resultado.contabilidadesRelacionadas?.map(item => ({ ...item })),
           candidatosContables: resultado.candidatosContables?.map(candidato => ({ ...candidato })),
         })),
       };
@@ -511,6 +530,21 @@ export default function ConciliacionBancaria() {
           estado: resultado.estado,
           detalles: [resultado.observacion, detalleGrupo].filter(Boolean).join(' · '),
           contableId: esGrupoContable ? undefined : contable?.id,
+          tipoCoincidencia: resultado.tipoCoincidencia,
+          bancosRelacionados: esGrupoBanco ? bancosRelacionados.map(item => ({
+            id: item.id,
+            referencia: referenciaTexto(item.referencia, item.id),
+            fecha: fechaTexto(item.fecha),
+            descripcion: item.descripcion || '',
+            monto: Number(item.monto || 0),
+          })) : undefined,
+          contabilidadesRelacionadas: esGrupoContable ? contabilidadesRelacionadas.map(item => ({
+            id: item.id,
+            referencia: referenciaTexto(item.referencia, item.id),
+            fecha: fechaTexto(item.fecha),
+            descripcion: item.descripcion || '',
+            monto: Number(item.monto || 0),
+          })) : undefined,
           candidatosContables: (resultado.candidatosContables || [])
             .map(id => movimientosContables.find(movimiento => movimiento.id === id))
             .filter((movimiento): movimiento is NonNullable<typeof movimiento> => Boolean(movimiento))
