@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { parsearEstadoCuentaBancario, validarContinuidadSaldos } from './bankStatementParser';
+import { agruparItemsTextoPdf, parsearEstadoCuentaBancario, validarContinuidadSaldos } from './bankStatementParser';
 
 function file(nombre: string, contenido: string): File {
   return new File([contenido], nombre, { type: 'text/csv' });
@@ -144,5 +144,32 @@ describe('validación de continuidad de saldos', () => {
     ));
 
     expect(resultado.validacionSaldos).toBeUndefined();
+  });
+});
+
+
+describe('reconstrucción geométrica de texto PDF', () => {
+  it('agrupa palabras por línea y mantiene el orden horizontal', () => {
+    const lineas = agruparItemsTextoPdf([
+      { str: '100,00', width: 35, transform: [1, 0, 0, 1, 400, 700] },
+      { str: '01/07/2026', width: 50, transform: [1, 0, 0, 1, 40, 700.8] },
+      { str: 'Depósito cliente', width: 90, transform: [1, 0, 0, 1, 150, 700.2] },
+      { str: '02/07/2026', width: 50, transform: [1, 0, 0, 1, 40, 650] },
+    ]);
+
+    expect(lineas).toHaveLength(2);
+    expect(lineas[0].texto).toBe('01/07/2026 Depósito cliente 100,00');
+    expect(lineas[1].texto).toBe('02/07/2026');
+  });
+
+  it('no incluye fragmentos vacíos o sin coordenadas útiles', () => {
+    const lineas = agruparItemsTextoPdf([
+      { str: '   ', transform: [1, 0, 0, 1, 10, 700] },
+      { str: 'FECHA', transform: [1, 0, 0, 1, 40, 700] },
+      { str: 'SIN COORDENADAS' },
+    ]);
+
+    expect(lineas).toHaveLength(1);
+    expect(lineas[0].fragmentos).toHaveLength(1);
   });
 });
