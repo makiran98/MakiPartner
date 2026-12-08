@@ -1,0 +1,118 @@
+import { db, type CobroPagoDocumentoEntity } from '../db/database'
+import { extraerIdentidadComprobanteFiscal } from './invoiceDocumentIdentity'
+import { calcularSaldoDocumento, type ResultadoSaldoDocumento } from './invoiceSettlement'
+
+export interface NuevoPagoDocumento {
+  empresaId: string
+  documentoRef: string
+  tipoOperacion: 'compra' | 'venta'
+  terceroRuc: string
+  fecha: string
+  importe: number
+  metodo: CobroPagoDocumentoEntity['metodo']
+  referencia: string
+  /** Clave estable del origen (banco/importación/formulario) para impedir reintentos duplicados. */
+  idempotencyKey: string
+}
+
+export interface ResultadoRegistroPago {
+  ok: boolean
+  pago?: CobroPagoDocumentoEntity
+  saldo?: ResultadoSaldoDocumento
+  error?: string
+}
+
+function aCentavos(valor: number): number | null {
+  if (!Number.isFinite(valor) || valor <= 0) return null
+  const centavos = Math.round((valor + Number.EPSILON) * 100)
+  return Number.isSafeInteger(centavos) && centavos > 0 ? centavos : null
+}
+
+/**
+ * Registra un cobro de cliente o pago a proveedor contra un asiento de factura
+ * ya contabilizado. La transacción verifica empresa, identidad fiscal, cuenta
+ * de control, saldo disponible e idempotencia antes de persistir el movimiento.
+ */
+export async function registrarPagoDocumento(datos: NuevoPagoDocumento): Promise<ResultadoRegistroPago> {
+  const empresaId = String(datos.empresaId || '').trim()
+  const documentoRef = String(datos.documentoRef || '').trim()
+  const terceroRuc = String(datos.terceroRuc || '').replace(/\D/g, '')
+  const idempotencyKey = String(datos.idempotencyKey || '').trim()
+  const referencia = String(datos.referencia || '').trim()
+  const importeCentavos = aCentavos(datos.importe)
+
+  if (!empresaId) return { ok: false, error: 'Selecciona una empresa válida.' }
+  if (!documentoRef || !/^\d{13}$/.test(terceroRuc)) return { ok: false, error: 'La factura y el RUC de 13 dígitos son obligatorios.' }
+  if (!idempotencyKey) return { ok: false, error: 'Se requiere una clave única del pago para impedir duplicados.' }
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(datos.fecha) || Number.isNaN(Date.parse(datos.fecha))) {
+    return { ok: false, error: 'La fecha del pago debe tener formato AAAA-MM-DD.' }
+  }
+  if (!importeCentavos) return { ok: false, error: 'El importe del pago debe ser mayor que cero y válido en centavos.' }
+  const identidad = extraerIdentidadComprobanteFiscal(documentoRef)
+  if (!identidad || identidad.ruc !== terceroRuc) return { ok: false, error: 'La referencia fiscal no coincide con el RUC del tercero.' }
+
+  try {
+    const resultado = await db.transaction('rw', db.asientosContables, db.cobrosPagos, async () => {
+      const claveExistente = await db.cobrosPagos
+        .where('[empresaId+idempotencyKey]')
+        .equals([empresaId, idempotencyKey])
+        .first()
+      if (claveExistente) return { ok: false as const, error: 'Este pago ya fue registrado; se bloqueó el duplicado.' }
+
+      const candidatos = await db.asientosContables
+        .where('empresaId').equals(empresaId)
+        .and(asiento => asiento.documentoRef === documentoRef && asiento.estado === 'asentado')
+        .toArray()
+      if (candidatos.length !== 1) {
+        return { ok: false as const, error: candidatos.length === 0
+          ? 'No existe una factura contabilizada con esa referencia en la empresa seleccionada.'
+          : 'Hay más de un asiento con esa referencia; se requiere revisión antes de aplicar el pago.' }
+      }
+
+      const factura = candidatos[0]
+      const cuentaControl = datos.tipoOperacion === 'venta' ? '1.1.05' : '2.1.01'
+      if (!factura.lineas.some(linea => linea.cuentaCodigo === cuentaControl)) {
+        return { ok: false as const, error: 'El asiento no contiene la cuenta de control esperada para este tipo de factura.' }
+      }
+
+      const pagosPrevios = await db.cobrosPagos
+        .where('[empresaId+documentoRef]')
+        .equals([empresaId, documentoRef])
+        .toArray()
+      if (pagosPrevios.some(pago => pago.tipoOperacion !== datos.tipoOperacion || pago.terceroRuc !== terceroRuc)) {
+        return { ok: false as const, error: 'Los pagos existentes no coinciden con el tipo de operación o RUC de la factura.' }
+      }
+
+      const saldo = calcularSaldoDocumento(
+        factura.total,
+        [...pagosPrevios.map(pago => pago.importeCentavos / 100), importeCentavos / 100]
+      )
+      if (!saldo.valido) return { ok: false as const, error: saldo.error || 'El pago excede el saldo disponible.' }
+
+      const pago: CobroPagoDocumentoEntity = {
+        id: `pago-${empresaId}-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`,
+        empresaId,
+        documentoRef,
+        tipoOperacion: datos.tipoOperacion,
+        terceroRuc,
+        fecha: datos.fecha,
+        importeCentavos,
+        metodo: datos.metodo,
+        referencia,
+        idempotencyKey,
+        creadoEn: new Date().toISOString(),
+      }
+      await db.cobrosPagos.add(pago)
+      return { ok: true as const, pago, saldo }
+    })
+
+    if (resultado.ok && typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('maki_db_reload', { detail: { source: 'invoice_payment' } }))
+      window.dispatchEvent(new Event('db_synced'))
+    }
+    return resultado
+  } catch (error) {
+    const detalle = error instanceof Error ? error.message : String(error)
+    return { ok: false, error: `No se pudo registrar el pago: ${detalle}` }
+  }
+}
