@@ -299,6 +299,33 @@ describe('validarGrupoConciliacion', () => {
     expect(resultado.totalContableCentavos).toBe(30000);
   });
 
+  it('marca fechas coincidentes cuando todas las partidas comparten la misma fecha', () => {
+    const resultado = validarGrupoConciliacion(
+      'uno_a_varios',
+      [movimiento('b1', 300)],
+      [
+        movimiento('c1', 100),
+        { ...movimiento('c2', 200), fecha: '01/07/2026' },
+      ],
+    );
+    expect(resultado.valido).toBe(true);
+    expect(resultado.fechasCoinciden).toBe(true);
+  });
+
+  it('no califica como perfecto un grupo confirmado con fechas distintas', () => {
+    const resultado = validarGrupoConciliacion(
+      'uno_a_varios',
+      [movimiento('b1', 300)],
+      [
+        movimiento('c1', 100),
+        { ...movimiento('c2', 200), fecha: '02/07/2026' },
+      ],
+    );
+    expect(resultado.valido).toBe(true);
+    expect(resultado.fechasCoinciden).toBe(false);
+    expect(resultado.mensaje).toContain('diferencias de fecha');
+  });
+
   it('permite confirmar varios a uno cuando la suma en centavos coincide', () => {
     const resultado = validarGrupoConciliacion(
       'varios_a_uno',
