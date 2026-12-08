@@ -8,7 +8,7 @@ import { clasificarParaConciliacion } from './localAnalyzer'
 import { useT } from './context/i18nContext'
 import { useFiles } from './context/FilesContext'
 import ExcelJS from 'exceljs'
-import { db } from './db/database'
+import { db, type ConciliacionBancariaEntity } from './db/database'
 import { useEmpresas } from './context/EmpresasContext'
 import { parsearEstadoCuentaBancario, parsearLibroMayorBancario } from './services/bankStatementParser'
 import { conciliarMovimientos, normalizarFechaConciliacion } from './services/bankReconciliationEngine'
@@ -151,7 +151,109 @@ export default function ConciliacionBancaria() {
   const [resultados, setResultados] = useState<MatchResult[]>([])
   const [validacionesSaldos, setValidacionesSaldos] = useState<string[]>([])
   const [resumenConciliacion, setResumenConciliacion] = useState<ResumenConciliacion | null>(null)
+  const [guardandoBorrador, setGuardandoBorrador] = useState(false)
+  const [conciliacionGuardadaId, setConciliacionGuardadaId] = useState<string | null>(null)
+  const [historialVisible, setHistorialVisible] = useState(false)
+  const [historialConciliaciones, setHistorialConciliaciones] = useState<ConciliacionBancariaEntity[]>([])
   const dirInputRef = useRef<HTMLInputElement>(null)
+
+  const handleGuardarBorrador = async () => {
+    if (!resultados.length || !resumenConciliacion) {
+      alert('Primero realiza una conciliación para poder guardar el borrador.');
+      return;
+    }
+    const empresaId = activeEmpresaId == null ? '' : String(activeEmpresaId);
+    if (!empresaId) {
+      alert('Selecciona una empresa antes de guardar la conciliación.');
+      return;
+    }
+
+    setGuardandoBorrador(true);
+    try {
+      const registro: ConciliacionBancariaEntity = {
+        id: crypto.randomUUID(),
+        empresaId,
+        fechaCreacion: new Date().toISOString(),
+        estado: 'borrador',
+        archivosBanco: resumenConciliacion.archivosBanco,
+        archivosContables: resumenConciliacion.archivosContables,
+        validacionesSaldos,
+        resumen: {
+          cantidadMovimientosBanco: resumenConciliacion.cantidadMovimientosBanco,
+          cantidadMovimientosContables: resumenConciliacion.cantidadMovimientosContables,
+          ingresosBanco: resumenConciliacion.ingresosBanco,
+          egresosBanco: resumenConciliacion.egresosBanco,
+          netoBanco: resumenConciliacion.netoBanco,
+          ingresosContables: resumenConciliacion.ingresosContables,
+          egresosContables: resumenConciliacion.egresosContables,
+          netoContable: resumenConciliacion.netoContable,
+          diferenciaNeta: resumenConciliacion.diferenciaNeta,
+        },
+        resultados: resultados.map(resultado => ({
+          id: resultado.id,
+          comprobanteBanco: resultado.comprobanteBanco,
+          comprobanteContable: resultado.comprobanteContable,
+          fechaBanco: resultado.fechaBanco,
+          fechaContable: resultado.fechaContable,
+          descripcion: resultado.descripcion,
+          monto: resultado.monto,
+          estado: resultado.estado,
+          detalles: resultado.detalles,
+          candidatosContables: resultado.candidatosContables?.map(candidato => ({ ...candidato })),
+        })),
+      };
+
+      await db.conciliacionesBancarias.add(registro);
+      setConciliacionGuardadaId(registro.id);
+      alert('Borrador guardado en el historial local de la empresa. No se modificó ningún asiento contable.');
+    } catch (error: any) {
+      alert(`No se pudo guardar el borrador: ${error?.message || String(error)}`);
+    } finally {
+      setGuardandoBorrador(false);
+    }
+  };
+
+  const handleAbrirHistorial = async () => {
+    const empresaId = activeEmpresaId == null ? '' : String(activeEmpresaId);
+    if (!empresaId) {
+      alert('Selecciona una empresa para consultar su historial.');
+      return;
+    }
+    try {
+      const registros = await db.conciliacionesBancarias
+        .where('empresaId')
+        .equals(empresaId)
+        .toArray();
+      registros.sort((a, b) => b.fechaCreacion.localeCompare(a.fechaCreacion));
+      setHistorialConciliaciones(registros);
+      setHistorialVisible(true);
+    } catch (error: any) {
+      alert(`No se pudo consultar el historial: ${error?.message || String(error)}`);
+    }
+  };
+
+  const handleAbrirConciliacionGuardada = (registro: ConciliacionBancariaEntity) => {
+    setResultados(registro.resultados.map(resultado => ({ ...resultado })));
+    setValidacionesSaldos([...registro.validacionesSaldos]);
+    setResumenConciliacion({
+      archivosBanco: [...registro.archivosBanco],
+      archivosContables: [...registro.archivosContables],
+      cantidadMovimientosBanco: registro.resumen.cantidadMovimientosBanco,
+      cantidadMovimientosContables: registro.resumen.cantidadMovimientosContables,
+      ingresosBanco: registro.resumen.ingresosBanco,
+      egresosBanco: registro.resumen.egresosBanco,
+      netoBanco: registro.resumen.netoBanco,
+      ingresosContables: registro.resumen.ingresosContables,
+      egresosContables: registro.resumen.egresosContables,
+      netoContable: registro.resumen.netoContable,
+      diferenciaNeta: registro.resumen.diferenciaNeta,
+    });
+    setFilesBanco([]);
+    setFilesContable([]);
+    setConciliacionGuardadaId(registro.id);
+    setStep(3);
+    setHistorialVisible(false);
+  };
 
   const handleAgentScan = async (e: React.ChangeEvent<HTMLInputElement>) => {
     setIsAgentScanning(true)
@@ -182,6 +284,7 @@ export default function ConciliacionBancaria() {
   };
 
   const confirmarCoincidenciaManual = (resultadoId: string) => {
+    setConciliacionGuardadaId(null);
     setResultados(prev => prev.map(resultado => {
       if (resultado.id !== resultadoId || !resultado.candidatoSeleccionado) return resultado;
       const candidato = resultado.candidatosContables?.find(
