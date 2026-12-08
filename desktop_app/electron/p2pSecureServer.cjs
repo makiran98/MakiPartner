@@ -167,7 +167,23 @@ function getUserPermissions(userId) {
  * Establece permisos para un usuario
  */
 function setUserPermissions(userId, permissions) {
-  userPermissions.set(userId, permissions)
+  if (typeof userId !== 'string' || !userId.trim() || !permissions || typeof permissions !== 'object') return false
+  const normalized = {
+    canDownload: permissions.canDownload === true,
+    canUpload: permissions.canUpload === true,
+    canDelete: permissions.canDelete === true,
+    allowedFolders: Array.isArray(permissions.allowedFolders)
+      ? permissions.allowedFolders.filter(folder => typeof folder === 'string' && folder.trim()).map(folder => folder.trim())
+      : null,
+  }
+  userPermissions.set(userId, normalized)
+  try {
+    require('./database.cjs').setConfig('p2p_user_permissions', JSON.stringify(Object.fromEntries(userPermissions)))
+  } catch (error) {
+    console.error('[P2P Seguro] No se pudieron guardar permisos:', error.message)
+    return false
+  }
+  return true
 }
 
 // ─── Servidor WebSocket Seguro ───────────────────────────────────────────────
@@ -191,6 +207,14 @@ async function startSecureServer(mainWindow) {
   } catch (error) {
     authorizedDevices = new Map()
     console.error('[P2P Seguro] No se pudo leer la lista blanca local:', error.message)
+  }
+  try {
+    const storedPermissions = getConfig('p2p_user_permissions')
+    const parsedPermissions = storedPermissions ? JSON.parse(storedPermissions) : {}
+    userPermissions = new Map(Object.entries(parsedPermissions).filter(([userId, perms]) => userId && perms && typeof perms === 'object'))
+  } catch (error) {
+    userPermissions = new Map()
+    console.error('[P2P Seguro] No se pudieron leer permisos locales:', error.message)
   }
 
   // Invitación temporal. El acceso remoto se realizará por WireGuard, nunca por UPnP.
@@ -221,6 +245,7 @@ async function startSecureServer(mainWindow) {
         const token = urlObj.searchParams.get('token')
         const tokenRecord = httpTokens.get(token)
         if (!tokenRecord || Date.now() > tokenRecord.expiresAt) {
+          if (tokenRecord) httpTokens.delete(token)
           res.writeHead(403, { 'Content-Type': 'application/json' })
           return res.end(JSON.stringify({ error: 'Acceso Denegado' }))
         }
