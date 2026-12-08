@@ -56,6 +56,31 @@ export function normalizarFechaFactura(fecha: string): string | null {
   return `${String(anio).padStart(4, '0')}-${String(mes).padStart(2, '0')}-${String(dia).padStart(2, '0')}`;
 }
 
+export type DireccionFactura = 'venta' | 'compra';
+
+/**
+ * La dirección se determina únicamente cuando el RUC de la empresa coincide
+ * con exactamente una de las partes de la factura. No asumir compra por descarte.
+ */
+export function clasificarDireccionFactura(
+  factura: Pick<XMLFacturaData, 'emisorRuc' | 'receptorRuc'>,
+  empresaRuc: string,
+): DireccionFactura | null {
+  const normalizarRuc = (valor: string | null | undefined) =>
+    String(valor || '').replace(/\\D/g, '');
+
+  const rucEmpresa = normalizarRuc(empresaRuc);
+  const rucEmisor = normalizarRuc(factura.emisorRuc);
+  const rucReceptor = normalizarRuc(factura.receptorRuc);
+  if (!rucEmpresa || !rucEmisor || !rucReceptor) return null;
+
+  const empresaEsEmisor = rucEmpresa === rucEmisor;
+  const empresaEsReceptor = rucEmpresa === rucReceptor;
+  if (empresaEsEmisor === empresaEsReceptor) return null;
+
+  return empresaEsEmisor ? 'venta' : 'compra';
+}
+
 export function resolverCuentaFactura(
   cuentas: CuentaContableEntity[],
   codigo: string,
@@ -226,8 +251,14 @@ export async function generarAsientoDesdeFacturaXML(
     return false;
   }
 
+  const direccion = clasificarDireccionFactura(factura, empresaRuc);
+  if (!direccion) {
+    console.warn('[AccountingEngine] Factura no contabilizada: el RUC de la empresa no coincide de forma única con emisor o receptor. Se requiere revisión manual.');
+    return false;
+  }
+
   const cuentas = await obtenerPlanCuentas(eid);
-  const esVenta = factura.emisorRuc === empresaRuc;
+  const esVenta = direccion === 'venta';
   const facturaNormalizada = {
     ...factura,
     origen: factura.origen,
