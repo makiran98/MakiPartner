@@ -697,7 +697,7 @@ function ModalPerfil({ emp, onClose, onEdit }: { emp: Empleado; onClose: () => v
 }
 
 // ─── Modal Editar Empleado ─────────────────────────────────────────────────────
-function ModalEditarEmpleado({ emp, onSave, onClose }: { emp: Empleado; onSave: (e: Empleado) => void; onClose: () => void }) {
+function ModalEditarEmpleado({ emp, empresas, onSave, onClose }: { emp: Empleado; empresas: Array<{ id: string | number; nombre: string }>; onSave: (e: Empleado) => void; onClose: () => void }) {
   const t = useT()
   const r = t.rrhh
   const [form, setForm] = useState({ ...emp })
@@ -737,6 +737,13 @@ function ModalEditarEmpleado({ emp, onSave, onClose }: { emp: Empleado; onSave: 
             </div>
           </div>
           <div>
+            <label style={LS}>Empresa asignada para nómina</label>
+            <select style={{ ...IS, cursor: 'pointer' }} value={form.empresaId || ''} onChange={e => set('empresaId', e.target.value)}>
+              <option value="">Sin empresa asignada — excluido de nómina</option>
+              {empresas.map(empresa => <option key={empresa.id} value={String(empresa.id)}>{empresa.nombre}</option>)}
+            </select>
+          </div>
+          <div>
             <label style={LS}>{r.contrato}</label>
             <label style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '10px 14px', background: 'rgba(0,170,255,0.04)', border: '1px dashed rgba(0,170,255,0.25)', borderRadius: 7, cursor: 'pointer', color: '#9ca3af', fontSize: 12 }}>
               <Upload size={15} style={{ color: '#00aaff' }} />
@@ -754,10 +761,10 @@ function ModalEditarEmpleado({ emp, onSave, onClose }: { emp: Empleado; onSave: 
 }
 
 // ─── Modal Nuevo Registro ──────────────────────────────────────────────────────
-function ModalNuevo({ tab, empleadosNombres, onSave, onClose }: { tab: RRHHTab; empleadosNombres: string[]; onSave: (data: any) => void; onClose: () => void }) {
+function ModalNuevo({ tab, empleadosNombres, empresas, empresaInicialId, onSave, onClose }: { tab: RRHHTab; empleadosNombres: string[]; empresas: Array<{ id: string | number; nombre: string }>; empresaInicialId: string; onSave: (data: any) => void; onClose: () => void }) {
   const t = useT()
   const r = t.rrhh
-  const [form, setForm] = useState<any>({ estado: 'Faltante', fase: 'postulantes', estado_emp: 'Activo' })
+  const [form, setForm] = useState<any>({ estado: 'Faltante', fase: 'postulantes', estado_emp: 'Activo', empresaId: empresaInicialId })
   const set = (k: string, v: any) => setForm((f: any) => ({ ...f, [k]: v }))
   return (
     <div style={{ position: 'fixed', inset: 0, zIndex: 9999, display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'rgba(0,0,0,0.7)', backdropFilter: 'blur(5px)' }}>
@@ -775,6 +782,13 @@ function ModalNuevo({ tab, empleadosNombres, onSave, onClose }: { tab: RRHHTab; 
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
                 <div><label style={LS}>{r.nombre} *</label><input style={IS} placeholder="Juan Pérez" onChange={e => set('nombre', e.target.value)} /></div>
                 <div><label style={LS}>{r.departamento}</label><input style={IS} placeholder="Contabilidad" onChange={e => set('departamento', e.target.value)} /></div>
+              </div>
+              <div>
+                <label style={LS}>Empresa asignada para nómina</label>
+                <select style={{ ...IS, cursor: 'pointer' }} value={form.empresaId || ''} onChange={e => set('empresaId', e.target.value)}>
+                  <option value="">Sin empresa asignada — excluido de nómina</option>
+                  {empresas.map(empresa => <option key={empresa.id} value={String(empresa.id)}>{empresa.nombre}</option>)}
+                </select>
               </div>
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
                 <div><label style={LS}>{r.salario}</label><input style={IS} placeholder="$800" onChange={e => set('salario', e.target.value)} /></div>
@@ -900,7 +914,13 @@ export default function RecursosHumanos() {
   const [editEmp, setEditEmp] = useState<Empleado | null>(null)
 
   const { team, addTeamMember } = useAuth()
-  const empleadosDB = useLiveQuery(() => db.empleadosCliente.toArray()) as Empleado[] || []
+  const { activeEmpresaId, empresas } = useEmpresas()
+  const empleadosDBTodos = useLiveQuery(() => db.empleadosCliente.toArray()) as Empleado[] || []
+  // Mostrar la empresa activa y empleados históricos sin asignación para
+  // poder vincularlos manualmente. No mezclar fichas de otras empresas.
+  const empleadosDB = empleadosDBTodos.filter(emp =>
+    !activeEmpresaId || !emp.empresaId || String(emp.empresaId) === String(activeEmpresaId)
+  )
   // Mapear símbolo de moneda en tiempo de renderizado
   const empleados = empleadosDB.map(emp => ({
     ...emp,
@@ -954,6 +974,7 @@ export default function RecursosHumanos() {
         estado: data.estado || 'Activo',
         avatar: (data.nombre || 'NN').substring(0, 2).toUpperCase(),
         email: generatedEmail,
+        empresaId: String(data.empresaId || activeEmpresaId || ''),
         telefono: data.telefono,
         contratoNombre: data.contratoNombre
       })
@@ -991,9 +1012,9 @@ export default function RecursosHumanos() {
     <div style={{ flex: 1, display: 'flex', width: '100%', background: '#0a0c10', position: 'relative', minHeight: 0 }}>
       {/* Modals */}
       <AnimatePresence>
-        {showModal && <ModalNuevo key="nuevo" tab={activeTab} empleadosNombres={empleadosNombres} onSave={handleSave} onClose={() => setShowModal(false)} />}
+        {showModal && <ModalNuevo key="nuevo" tab={activeTab} empleadosNombres={empleadosNombres} empresas={empresas} empresaInicialId={String(activeEmpresaId || '')} onSave={handleSave} onClose={() => setShowModal(false)} />}
         {perfilEmp && <ModalPerfil key="perfil" emp={perfilEmp} onClose={() => setPerfilEmp(null)} onEdit={() => { setEditEmp(perfilEmp); setPerfilEmp(null) }} />}
-        {editEmp && <ModalEditarEmpleado key="editar" emp={editEmp} onSave={handleSaveEdit} onClose={() => setEditEmp(null)} />}
+        {editEmp && <ModalEditarEmpleado key="editar" emp={editEmp} empresas={empresas} onSave={handleSaveEdit} onClose={() => setEditEmp(null)} />}
       </AnimatePresence>
 
       {/* Sidebar RRHH */}
