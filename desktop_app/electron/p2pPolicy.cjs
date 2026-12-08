@@ -4,8 +4,17 @@ const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
 
+const SYNCABLE_TABLES = new Set(['empresas', 'activosEstudio', 'empleadosCliente', 'inventarioCliente', 'eventosFiscales', 'vacacionesCliente', 'referenciasCliente', 'cuentasContables', 'asientosContables', 'cobrosPagos']);
+
 function createInviteToken(prefix = 'MP') {
   return `${prefix}-${crypto.randomBytes(16).toString('hex').toUpperCase()}`;
+}
+
+function isValidSyncMutation(mutation) {
+  if (!mutation || typeof mutation !== 'object' || !SYNCABLE_TABLES.has(mutation.table)) return false;
+  if (!['add', 'put', 'delete'].includes(mutation.action)) return false;
+  if (mutation.action !== 'delete' && (!mutation.obj || typeof mutation.obj !== 'object' || Array.isArray(mutation.obj))) return false;
+  try { return JSON.stringify(mutation).length <= 1024 * 1024; } catch { return false; }
 }
 
 function isPrivateNetworkAddress(address) {
@@ -114,4 +123,4 @@ function isPathInside(basePath, targetPath, fsImpl = fs) {
   }
 }
 
-module.exports = { createInviteToken, isPrivateNetworkAddress, isValidDeviceIdentity, isFolderAllowed, isFolderAccessible, isFolderVisible, isSafeFileName, isPathInside };
+module.exports = { SYNCABLE_TABLES, createInviteToken, isValidSyncMutation, isPrivateNetworkAddress, isValidDeviceIdentity, isFolderAllowed, isFolderAccessible, isFolderVisible, isSafeFileName, isPathInside };
