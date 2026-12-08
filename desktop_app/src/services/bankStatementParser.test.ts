@@ -11,6 +11,23 @@ const pdfItem = (str: string, x: number, y: number, width: number) => ({
 })
 
 describe('parsearEstadoCuentaBancario', () => {
+  it('detecta punto y coma aunque los importes tengan comas decimales y pocas columnas', async () => {
+    const csv = [
+      'Fecha;Descripción;Valor',
+      '01/07/2026;Depósito inicial;1.234,56',
+      '02/07/2026;Pago proveedor;25,50',
+      '03/07/2026;Comisión bancaria;10,00'
+    ].join('\n')
+
+    const file = new File([csv], 'extracto-simple.csv', { type: 'text/csv' })
+    const result = await parsearEstadoCuentaBancario(file)
+
+    expect(result.totalMovimientos).toBe(3)
+    expect(result.movimientos.map(item => item.monto)).toEqual([1234.56, -25.5, -10])
+    expect(result.totalCreditos).toBe(1234.56)
+    expect(result.totalDebitos).toBe(35.5)
+  })
+
   it('lee débitos y créditos de un CSV con formato decimal ecuatoriano', async () => {
     const csv = [
       'Fecha;Referencia;Descripción;Débito;Crédito;Saldo',
