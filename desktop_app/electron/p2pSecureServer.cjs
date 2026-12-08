@@ -156,12 +156,12 @@ function validateInviteToken(token) {
  */
 function getUserPermissions(userId) {
   return userPermissions.get(userId) || {
-    canDownload: true,
+    canDownload: false,
     canUpload: false,
     canDelete: false,
     canSyncDatabase: false,
     canModifyData: false,
-    allowedFolders: null,   // null = todas las carpetas permitidas
+    allowedFolders: [],   // Sin acceso a carpetas hasta aprobación explícita
   }
 }
 
