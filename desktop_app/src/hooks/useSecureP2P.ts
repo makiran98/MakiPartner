@@ -113,6 +113,16 @@ export function useSecureP2P() {
     }
   }
 
+  const revokeDevice = async (deviceId: string) => {
+    if (!p2pApi) return
+    try {
+      await p2pApi.revokeDevice(deviceId)
+      await fetchInfo()
+    } catch (err: any) {
+      setError(err.message)
+    }
+  }
+
   const setPermissions = async (userId: string, permissions: Record<string, any>) => {
     if (!p2pApi) return
     try {
@@ -141,6 +151,7 @@ export function useSecureP2P() {
     stopServer,
     rotateToken,
     authorizeDevice,
+    revokeDevice,
     setPermissions,
     fetchInfo,
     isAvailable: isElectron
