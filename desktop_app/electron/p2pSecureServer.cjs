@@ -24,7 +24,7 @@ const { validateExternalPin } = require('./p2pAuth.cjs')
 // ─── Constantes ──────────────────────────────────────────────────────────────
 const FILE_PORT = 7432         // Puerto del servidor de archivos seguro
 const HTTP_FILE_PORT = 8081    // Puerto del micro-servidor HTTP de archivos gigantes
-const TOKEN_TTL_MS = 30 * 24 * 60 * 60 * 1000  // Token válido 30 días (renovable con el botón)
+const TOKEN_TTL_MS = 10 * 60 * 1000  // Invitación temporal: 10 minutos
 const MAX_FAILED_ATTEMPTS = 5              // Intentos antes de bloqueo
 const BLOCK_DURATION_MS = 60 * 60 * 1000  // Bloqueo de 1 hora
 
@@ -48,6 +48,7 @@ const failedAttempts = new Map()
 
 /** @type {Map<string, {deviceId, userId, userName, lastSeen}>} Dispositivos autorizados */
 let authorizedDevices = new Map()
+const pendingDevices = new Map()
 
 /** @type {Map<string, {permissions}>} Permisos por usuario (cargados desde DB) */
 let userPermissions = new Map()
@@ -61,9 +62,8 @@ let onMessageCallback = null
  * Formato: MAKI-XXXX-XXXX-XXXX (letras y números)
  */
 function generateToken(prefix = 'MAKI') {
-  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
-  const segment = () => Array.from({ length: 4 }, () => chars[Math.floor(Math.random() * chars.length)]).join('')
-  return `${prefix}-${segment()}-${segment()}-${segment()}`
+  // Credencial generada con aleatoriedad criptográfica.
+  return `${prefix}-${crypto.randomBytes(12).toString('hex').toUpperCase()}`
 }
 
 /**
@@ -259,15 +259,21 @@ async function startSecureServer(mainWindow) {
     return getServerInfo()
   }
 
-  // 1. Generar token de invitación
-  generateInviteToken()
+  // Cargar lista blanca persistente; los dispositivos nuevos requieren aprobación.
+  try {
+    const stored = getConfig('p2p_authorized_devices')
+    const parsed = stored ? JSON.parse(stored) : []
+    authorizedDevices = new Map(parsed.filter(d => d && d.deviceId && d.userId).map(d => [d.deviceId, d]))
+  } catch (error) {
+    authorizedDevices = new Map()
+    console.error('[P2P Seguro] No se pudo leer la lista blanca local:', error.message)
+  }
 
-  // 2. Intentar UPnP en paralelo con el inicio del servidor
-  const [upnpResult, publicIPResult] = await Promise.all([
-    setupUPnP(),
-    fetchPublicIP()
-  ])
-  publicIP = publicIPResult
+  // Invitación temporal. El acceso remoto se realizará por WireGuard, nunca por UPnP.
+  generateInviteToken()
+  upnpMapped = false
+  publicIP = null
+  const upnpResult = false
 
   // 3. Generar token efímero HTTP
   httpToken = crypto.randomBytes(16).toString('hex')
@@ -363,7 +369,7 @@ async function startSecureServer(mainWindow) {
   // 5. Iniciar servidor WebSocket con manejo de puerto
   await new Promise((resolve) => {
     const tryWss = (port) => {
-      const server = new WebSocketServer({ port })
+      const server = new WebSocketServer({ port, host: '0.0.0.0', maxPayload: 2 * 1024 * 1024, perMessageDeflate: false })
       server.once('error', (err) => {
         if (err.code === 'EADDRINUSE') {
           console.warn(`[P2P Seguro] Puerto WS ${port} ocupado, intentando ${port + 1}...`)
@@ -408,7 +414,17 @@ async function startSecureServer(mainWindow) {
       }
     }, 10000)
 
+    let messageWindowStart = Date.now()
+    let messageCount = 0
     ws.on('message', (data) => {
+      const now = Date.now()
+      if (now - messageWindowStart >= 10000) { messageWindowStart = now; messageCount = 0 }
+      messageCount += 1
+      if (messageCount > 120) {
+        ws.close(1008, 'Límite de mensajes excedido')
+        registerFailedAttempt(clientIP)
+        return
+      }
       try {
         const msg = JSON.parse(data.toString())
         handleSecureMessage(ws, msg, clientIP, authTimeout)
@@ -523,6 +539,12 @@ function handleAuth(ws, msg, clientIP, authTimeout) {
   const { token, userId, userName, role, deviceId, pin } = msg
 
   const isOpenAuth = token === 'OPEN' || token === 'ANY'
+  if (isOpenAuth) {
+    registerFailedAttempt(clientIP)
+    ws.send(JSON.stringify({ type: 'auth_failed', reason: 'OPEN_AUTH_DISABLED' }))
+    ws.close(1008, 'Autenticación abierta deshabilitada; use invitación temporal')
+    return
+  }
 
   if (isOpenAuth) {
     // ── Modo externo: validar por PIN ──
@@ -548,10 +570,24 @@ function handleAuth(ws, msg, clientIP, authTimeout) {
     }
   }
 
-  // ── Verificar dispositivo en lista blanca ──
-  // Si el dispositivo nunca ha conectado, lo registramos automáticamente
+  // ── Verificar identidad y aprobación explícita del dispositivo ──
+  if (typeof deviceId !== 'string' || deviceId.length < 8 || deviceId.length > 128 ||
+      typeof userId !== 'string' || !userId.trim() || typeof userName !== 'string' || !userName.trim()) {
+    registerFailedAttempt(clientIP)
+    ws.send(JSON.stringify({ type: 'auth_failed', reason: 'IDENTITY_INVALID' }))
+    ws.close(1008, 'Identidad de dispositivo inválida')
+    return
+  }
   const knownDevice = authorizedDevices.get(deviceId)
-  if (knownDevice && knownDevice.userId !== userId) {
+  if (!knownDevice) {
+    const pending = { deviceId, userId, userName, requestedAt: new Date().toISOString(), ip: clientIP }
+    pendingDevices.set(deviceId, pending)
+    mainWindowRef?.webContents.send('p2p-device-approval-request', pending)
+    ws.send(JSON.stringify({ type: 'auth_failed', reason: 'DEVICE_PENDING_APPROVAL' }))
+    ws.close(1008, 'Dispositivo pendiente de aprobación')
+    return
+  }
+  if (knownDevice.userId !== userId) {
     // El deviceId pertenece a otro usuario — rechazar
     registerFailedAttempt(clientIP)
     ws.send(JSON.stringify({ type: 'auth_failed', reason: 'DEVICE_MISMATCH' }))
@@ -568,23 +604,19 @@ function handleAuth(ws, msg, clientIP, authTimeout) {
     ws,
     userId,
     userName,
-    role: role || 'empleado_full',
+    role: knownDevice.role || 'empleado_full',
     deviceId,
     sessionToken,
     ip: clientIP,
     connectedAt: Date.now(),
   }
   
-  const clientId = 'p2p-' + Date.now() + '-' + Math.random().toString(36).substr(2, 4)
+  const clientId = 'p2p-' + crypto.randomUUID()
   clients.set(clientId, clientEntry)
 
-  // Registrar dispositivo en lista blanca
-  authorizedDevices.set(deviceId, {
-    deviceId,
-    userId,
-    userName,
-    lastSeen: new Date().toISOString(),
-  })
+  // Actualizar actividad de un dispositivo previamente aprobado.
+  authorizedDevices.set(deviceId, { ...knownDevice, lastSeen: new Date().toISOString() })
+  persistAuthorizedDevices()
 
   console.log(`[P2P Seguro] ✅ ${userName} autenticado desde ${clientIP} (modo: ${isOpenAuth ? 'PIN externo' : 'token LAN'})`)
   
@@ -866,6 +898,7 @@ function getServerInfo() {
     tokenExpired: Date.now() > (inviteExpires || 0),
     clientCount: clients.size,
     authorizedDevices: Array.from(authorizedDevices.values()),
+    pendingDevices: Array.from(pendingDevices.values()),
     onlineUsers: Array.from(clients.values()).map(c => ({
       userId: c.userId,
       userName: c.userName,
@@ -881,8 +914,25 @@ function rotateToken() {
   return inviteToken
 }
 
+function persistAuthorizedDevices() {
+  try { require('./database.cjs').setConfig('p2p_authorized_devices', JSON.stringify(Array.from(authorizedDevices.values()))) }
+  catch (error) { console.error('[P2P Seguro] No se pudo guardar la lista blanca:', error.message) }
+}
+
+function authorizeDevice(deviceId) {
+  const pending = pendingDevices.get(deviceId)
+  if (!pending) return { ok: false, error: 'DISPOSITIVO_NO_PENDIENTE' }
+  authorizedDevices.set(deviceId, { ...pending, approvedAt: new Date().toISOString(), lastSeen: null, role: 'empleado_full' })
+  pendingDevices.delete(deviceId)
+  persistAuthorizedDevices()
+  mainWindowRef?.webContents.send('p2p-device-approved', { deviceId })
+  return { ok: true }
+}
+
 function revokeDevice(deviceId) {
   authorizedDevices.delete(deviceId)
+  pendingDevices.delete(deviceId)
+  persistAuthorizedDevices()
   // Desconectar si está activo
   for (const [id, client] of clients) {
     if (client.deviceId === deviceId) {
@@ -949,6 +999,7 @@ module.exports = {
   getUserPermissions,
   getServerInfo,
   rotateToken,
+  authorizeDevice,
   revokeDevice,
   setMessageCallback,
   sendDbSyncResponse,
