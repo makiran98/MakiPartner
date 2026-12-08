@@ -1,0 +1,227 @@
+import { describe, expect, it } from 'vitest'
+import {
+  parsearEstadoCuentaBancario,
+  parsearItemsPDF
+} from './bankStatementParser'
+
+const pdfItem = (str: string, x: number, y: number, width: number) => ({
+  str,
+  width,
+  transform: [1, 0, 0, 1, x, y]
+})
+
+describe('parsearEstadoCuentaBancario', () => {
+  it('lee débitos y créditos de un CSV con formato decimal ecuatoriano', async () => {
+    const csv = [
+      'Fecha;Referencia;Descripción;Débito;Crédito;Saldo',
+      '01/07/2026;DEP-100;Depósito en efectivo;0;1.500,00;1.500,00',
+      '08/07/2026;CHQ-055;Pago cheque;500,00;0;1.000,00',
+      '10/07/2026;TRF-889;Transferencia recibida;0;3.200,00;4.200,00',
+      '16/07/2026;COM-01;Comisión transferencias;5,50;0;4.194,50'
+    ].join('\n')
+
+    const file = new File([csv], 'extracto.csv', { type: 'text/csv' })
+    const result = await parsearEstadoCuentaBancario(file)
+
+    expect(result.ok).toBe(true)
+    expect(result.totalMovimientos).toBe(4)
+    expect(result.movimientos.map(item => item.monto)).toEqual([1500, -500, 3200, -5.5])
+    expect(result.movimientos[3].esGastoBancario).toBe(true)
+    expect(result.totalDebitos).toBe(505.5)
+    expect(result.totalCreditos).toBe(4700)
+  })
+
+  it('determina el signo desde tipo de operación cuando solo existe una columna valor', async () => {
+    const csv = [
+      'Fecha;Tipo;Descripción;Valor',
+      '01/07/2026;DÉBITO;RETIRO EN CAJERO;25,00',
+      '02/07/2026;CRÉDITO;DEPÓSITO EN EFECTIVO;100,00'
+    ].join('\n')
+
+    const file = new File([csv], 'movimientos.csv', { type: 'text/csv' })
+    const result = await parsearEstadoCuentaBancario(file)
+
+    expect(result.totalMovimientos).toBe(2)
+    expect(result.movimientos.map(item => item.monto)).toEqual([-25, 100])
+  })
+
+  it('admite archivos que solo contienen una columna de débitos', async () => {
+    const csv = [
+      'Fecha;Descripción;Débito',
+      '08/07/26;Pago cheque;500,00',
+      '09/07/26;Pago transferencia;-125,75'
+    ].join('\n')
+
+    const file = new File([csv], 'debitos.csv', { type: 'text/csv' })
+    const result = await parsearEstadoCuentaBancario(file)
+
+    expect(result.totalMovimientos).toBe(2)
+    expect(result.movimientos[0].fecha).toBe('08/07/2026')
+    expect(result.movimientos.map(item => item.monto)).toEqual([-500, -125.75])
+  })
+})
+
+describe('parsearEstadoCuentaBancario en modo libro', () => {
+  it('interpreta Cargo como salida y Abono como entrada en el Libro Mayor de demostración', async () => {
+    const csv = [
+      'Fecha,Concepto,Referencia,Cargo,Abono',
+      '2026-07-01,Cobro Factura 001,DEP-100,0,1500.00',
+      '2026-07-05,Pago Proveedor A (Cheque),CHQ-055,500.00,0',
+      '2026-07-10,Cobro Factura 002 (Transferencia),TRF-889,0,3200.00',
+      '2026-07-14,Pago Proveedor B (Cheque no cobrado aún),CHQ-056,800.00,0',
+      '2026-07-20,Cobro Factura 003,DEP-101,0,1200.00',
+      '2026-07-25,Pago Nómina,NOM-07,2500.00,0'
+    ].join('\n')
+
+    const file = new File([csv], 'libro-mayor.csv', { type: 'text/csv' })
+    const result = await parsearEstadoCuentaBancario(file, 'libro')
+
+    expect(result.totalMovimientos).toBe(6)
+    expect(result.movimientos.map(item => item.monto)).toEqual([1500, -500, 3200, -800, 1200, -2500])
+  })
+
+  it('interpreta Debe como entrada y Haber como salida en la cuenta bancaria', async () => {
+    const csv = [
+      'Fecha;Concepto;Referencia;Debe;Haber',
+      '01/07/2026;Cobro cliente;DEP-100;1500,00;0',
+      '05/07/2026;Pago proveedor;CHQ-055;0;500,00'
+    ].join('\n')
+
+    const file = new File([csv], 'mayor-debe-haber.csv', { type: 'text/csv' })
+    const result = await parsearEstadoCuentaBancario(file, 'libro')
+
+    expect(result.totalMovimientos).toBe(2)
+    expect(result.movimientos.map(item => item.monto)).toEqual([1500, -500])
+  })
+})
+
+describe('clasificación conservadora de cargos bancarios', () => {
+  it('no confunde pagos de cheques o compras con comisiones bancarias', async () => {
+    const csv = [
+      'Fecha;Descripción;Débito',
+      '10/07/2026;Emisión cheque proveedor;30,00',
+      '11/07/2026;Cargo por compra con tarjeta;12,00',
+      '12/07/2026;Mantenimiento cuenta corriente;5,00',
+      '13/07/2026;Comisión transferencias;1,00'
+    ].join('\n')
+
+    const file = new File([csv], 'cargos.csv', { type: 'text/csv' })
+    const result = await parsearEstadoCuentaBancario(file)
+
+    expect(result.totalMovimientos).toBe(4)
+    expect(result.movimientos.map(item => item.esGastoBancario)).toEqual([false, false, true, true])
+  })
+})
+
+describe('parsearItemsPDF', () => {
+  it('separa las filas y asigna el signo usando las columnas Retiros y Depósitos', () => {
+    const items = [
+      pdfItem('FECHA', 10, 700, 40),
+      pdfItem('DESCRIPCIÓN', 100, 700, 100),
+      pdfItem('RETIROS (-)', 300, 700, 60),
+      pdfItem('DEPÓSITOS (+)', 430, 700, 80),
+
+      pdfItem('01/07/2026', 10, 675, 55),
+      pdfItem('DEPOSITO EN EFECTIVO DEP-100', 100, 675, 190),
+      pdfItem('$1,500.00', 455, 675, 50),
+
+      pdfItem('08/07/2026', 10, 655, 55),
+      pdfItem('COBRO CHEQUE CHQ-055', 100, 655, 150),
+      pdfItem('$500.00', 310, 655, 50),
+
+      pdfItem('10/07/2026', 10, 635, 55),
+      pdfItem('TRANSFERENCIA RECIBIDA TRF-889', 100, 635, 190),
+      pdfItem('$3,200.00', 455, 635, 50),
+
+      pdfItem('15/07/2026', 10, 615, 55),
+      pdfItem('NOTA DE DEBITO MANTENIMIENTO', 100, 615, 190),
+      pdfItem('$25.00', 310, 615, 50),
+
+      pdfItem('16/07/2026', 10, 595, 55),
+      pdfItem('COMISION TRANSFERENCIAS COM-01', 100, 595, 190),
+      pdfItem('$5.50', 310, 595, 50),
+
+      pdfItem('21/07/2026', 10, 585, 55),
+      pdfItem('DEPOSITO CHEQUE DEP-101', 100, 585, 190),
+      pdfItem('$1,200.00', 455, 585, 50),
+
+      pdfItem('25/07/2026', 10, 575, 55),
+      pdfItem('TRANSFERENCIA PAGO NOMINA', 100, 575, 190),
+      pdfItem('$2,500.00', 310, 575, 50),
+
+      pdfItem('30/07/2026', 10, 565, 55),
+      pdfItem('TRANSFERENCIA DESCONOCIDA', 100, 565, 220),
+      pdfItem('$450.00', 455, 565, 50)
+    ]
+
+    const result = parsearItemsPDF(items, 1)
+
+    expect(result).toHaveLength(8)
+    expect(result.map(item => item.monto)).toEqual([1500, -500, 3200, -25, -5.5, 1200, -2500, 450])
+    expect(result[0].referencia).toBe('DEP-100')
+    expect(result[4].esGastoBancario).toBe(true)
+    expect(result[7].esGastoBancario).toBe(false)
+  })
+
+  it('conserva las columnas detectadas cuando la página siguiente omite la cabecera', () => {
+    const anchors: any = {}
+    const firstPage = [
+      pdfItem('FECHA', 10, 700, 40),
+      pdfItem('DESCRIPCIÓN', 100, 700, 100),
+      pdfItem('RETIROS (-)', 300, 700, 60),
+      pdfItem('DEPÓSITOS (+)', 430, 700, 80),
+      pdfItem('01/07/2026', 10, 675, 55),
+      pdfItem('DEPÓSITO EN EFECTIVO DEP-100', 100, 675, 190),
+      pdfItem('$1,500.00', 455, 675, 50)
+    ]
+    const secondPage = [
+      pdfItem('08/07/2026', 10, 700, 55),
+      pdfItem('PAGO CHEQUE CHQ-055', 100, 700, 170),
+      pdfItem('$500.00', 310, 700, 50)
+    ]
+
+    const first = parsearItemsPDF(firstPage, 1, anchors)
+    const second = parsearItemsPDF(secondPage, 2, anchors)
+
+    expect(first[0].monto).toBe(1500)
+    expect(second[0].monto).toBe(-500)
+  })
+
+  it('invierte Debe/Haber al leer un Libro Mayor en PDF', () => {
+    const items = [
+      pdfItem('FECHA', 10, 700, 40),
+      pdfItem('DESCRIPCIÓN', 100, 700, 100),
+      pdfItem('DEBE', 300, 700, 40),
+      pdfItem('HABER', 430, 700, 45),
+      pdfItem('01/07/2026', 10, 675, 55),
+      pdfItem('COBRO CLIENTE DEP-100', 100, 675, 160),
+      pdfItem('1.500,00', 300, 675, 55),
+      pdfItem('05/07/2026', 10, 655, 55),
+      pdfItem('PAGO PROVEEDOR CHQ-055', 100, 655, 160),
+      pdfItem('500,00', 430, 655, 55)
+    ]
+
+    const result = parsearItemsPDF(items, 1, {}, 'libro')
+
+    expect(result.map(item => item.monto)).toEqual([1500, -500])
+  })
+
+  it('reconoce un débito PDF con importe encerrado entre paréntesis', () => {
+    const items = [
+      pdfItem('FECHA', 10, 700, 40),
+      pdfItem('DESCRIPCIÓN', 100, 700, 100),
+      pdfItem('RETIROS (-)', 300, 700, 60),
+      pdfItem('DEPÓSITOS (+)', 430, 700, 80),
+      pdfItem('09/07/2026', 10, 675, 55),
+      pdfItem('COMISIÓN BANCARIA', 100, 675, 150),
+      pdfItem('($25.00)', 310, 675, 55)
+    ]
+
+    const result = parsearItemsPDF(items)
+
+    expect(result).toHaveLength(1)
+    expect(result[0].monto).toBe(-25)
+    expect(result[0].esGastoBancario).toBe(true)
+  })
+
+})
