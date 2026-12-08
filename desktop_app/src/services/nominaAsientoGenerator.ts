@@ -1,12 +1,11 @@
 /**
- * nominaAsientoGenerator.ts — Motor Autónomo de Contabilización de Nómina y Rol de Pagos
- * Genera asientos contables de provisión de nómina y beneficios sociales
- * cumpliendo la legislación laboral y tributaria de Ecuador (IESS/Código de Trabajo)
- * con balance exacto en partida doble (Debe === Haber).
+ * Motor de nómina contable.
+ * La nómina se separa por empresa y nunca se asientan empleados sin asignación.
+ * Los importes y cuentas se validan antes del guardado en Libro Diario.
  */
-
 import { db, type AsientoContableEntity } from '../db/database'
 import { asegurarPlanCuentas } from './planCuentasSeeder'
+import { obtenerEmpleadosDeEmpresa, parsearSalarioNomina } from './nominaEmployeeRules'
 
 export interface DetalleLiquidacionEmpleado {
   empleadoId: number | string
@@ -46,41 +45,45 @@ const NOMBRES_MESES = [
   'Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio',
   'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'
 ]
+const SBU_ECUADOR_2026 = 460
 
-const SBU_ECUADOR_2026 = 460 // Salario Básico Unificado
+const redondear = (valor: number) => Math.round((valor + Number.EPSILON) * 100) / 100
+const normalizarTexto = (valor: string) =>
+  (valor || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
 
-/**
- * Calcula la liquidación de nómina de los empleados activos de la empresa para un mes dado
- */
+/** Calcula exclusivamente empleados asignados a la empresa recibida. */
 export async function calcularLiquidacionNominaMes(
-  _empresaId: string | number,
+  empresaId: string | number,
   mes?: number,
   anio?: number
 ): Promise<ResumenNominaMes> {
+  const eid = String(empresaId || '').trim()
+  if (!eid) throw new Error('Selecciona una empresa antes de calcular la nómina.')
+
   const now = new Date()
   const m = mes !== undefined ? mes : now.getMonth() + 1
   const a = anio !== undefined ? anio : now.getFullYear()
+  if (!Number.isInteger(m) || m < 1 || m > 12 || !Number.isInteger(a) || a < 1900) {
+    throw new Error('El mes o año de nómina no es válido.')
+  }
 
-  // Obtener empleados de la base de datos
   const todosEmpleados = await db.empleadosCliente.toArray()
-  // Filtrar activos (o con salario > 0)
-  const empleadosActivos = todosEmpleados.filter(
-    emp => (emp.estado === 'Activo' || !emp.estado) && parseFloat(emp.salario || '0') > 0
-  )
+  const empleadosActivos = obtenerEmpleadosDeEmpresa(todosEmpleados, eid)
 
   const detalles: DetalleLiquidacionEmpleado[] = empleadosActivos.map(emp => {
-    const salario = Math.round(parseFloat(emp.salario || '0') * 100) / 100
-    // Provisiones Ecuador
-    const decimoTercero = Math.round((salario / 12) * 100) / 100
-    const decimoCuarto = Math.round((SBU_ECUADOR_2026 / 12) * 100) / 100
-    const vacaciones = Math.round((salario / 24) * 100) / 100
-    const fondosReserva = Math.round((salario * 0.0833) * 100) / 100
-    const aportePatronalIess = Math.round((salario * 0.1215) * 100) / 100
-    const aportePersonalIess = Math.round((salario * 0.0945) * 100) / 100
-    const sueldoNeto = Math.round((salario - aportePersonalIess) * 100) / 100
-    const costoTotalEmpleador = Math.round(
-      (salario + aportePatronalIess + decimoTercero + decimoCuarto + vacaciones) * 100
-    ) / 100
+    const salario = parsearSalarioNomina(emp.salario)
+    // Estas provisiones son estimaciones operativas; deben revisarse según
+    // fecha de ingreso, modalidad laboral y elegibilidad de cada colaborador.
+    const decimoTercero = redondear(salario / 12)
+    const decimoCuarto = redondear(SBU_ECUADOR_2026 / 12)
+    const vacaciones = redondear(salario / 24)
+    const fondosReserva = redondear(salario * 0.0833)
+    const aportePatronalIess = redondear(salario * 0.1215)
+    const aportePersonalIess = redondear(salario * 0.0945)
+    const sueldoNeto = redondear(salario - aportePersonalIess)
+    const costoTotalEmpleador = redondear(
+      salario + aportePatronalIess + decimoTercero + decimoCuarto + vacaciones
+    )
 
     return {
       empleadoId: emp.id || 0,
@@ -99,26 +102,27 @@ export async function calcularLiquidacionNominaMes(
     }
   })
 
-  const totalEmpleados = detalles.length
-  const totalSalariosBrutos = Math.round(detalles.reduce((acc, d) => acc + d.salario, 0) * 100) / 100
-  const totalAportePatronal = Math.round(detalles.reduce((acc, d) => acc + d.aportePatronalIess, 0) * 100) / 100
-  const totalAportePersonal = Math.round(detalles.reduce((acc, d) => acc + d.aportePersonalIess, 0) * 100) / 100
-  const totalIessPorPagar = Math.round((totalAportePatronal + totalAportePersonal) * 100) / 100
-  const totalDecimoTercero = Math.round(detalles.reduce((acc, d) => acc + d.decimoTercero, 0) * 100) / 100
-  const totalDecimoCuarto = Math.round(detalles.reduce((acc, d) => acc + d.decimoCuarto, 0) * 100) / 100
-  const totalVacaciones = Math.round(detalles.reduce((acc, d) => acc + d.vacaciones, 0) * 100) / 100
-  const totalFondosReserva = Math.round(detalles.reduce((acc, d) => acc + d.fondosReserva, 0) * 100) / 100
-  // Sueldo neto ajustado para cuadre exacto con IESS
-  const totalSueldoNeto = Math.round((totalSalariosBrutos - totalAportePersonal) * 100) / 100
-  const totalCostoEmpresa = Math.round(
-    (totalSalariosBrutos + totalAportePatronal + totalDecimoTercero + totalDecimoCuarto + totalVacaciones) * 100
-  ) / 100
+  const sumar = (selector: (detalle: DetalleLiquidacionEmpleado) => number) =>
+    redondear(detalles.reduce((acc, detalle) => acc + selector(detalle), 0))
+
+  const totalSalariosBrutos = sumar(d => d.salario)
+  const totalAportePatronal = sumar(d => d.aportePatronalIess)
+  const totalAportePersonal = sumar(d => d.aportePersonalIess)
+  const totalDecimoTercero = sumar(d => d.decimoTercero)
+  const totalDecimoCuarto = sumar(d => d.decimoCuarto)
+  const totalVacaciones = sumar(d => d.vacaciones)
+  const totalFondosReserva = sumar(d => d.fondosReserva)
+  const totalSueldoNeto = redondear(totalSalariosBrutos - totalAportePersonal)
+  const totalIessPorPagar = redondear(totalAportePatronal + totalAportePersonal)
+  const totalCostoEmpresa = redondear(
+    totalSalariosBrutos + totalAportePatronal + totalDecimoTercero + totalDecimoCuarto + totalVacaciones
+  )
 
   return {
     mes: m,
     anio: a,
-    nombreMes: NOMBRES_MESES[m - 1] || `Mes ${m}`,
-    totalEmpleados,
+    nombreMes: NOMBRES_MESES[m - 1],
+    totalEmpleados: detalles.length,
     totalSalariosBrutos,
     totalAportePatronal,
     totalAportePersonal,
@@ -129,13 +133,26 @@ export async function calcularLiquidacionNominaMes(
     totalFondosReserva,
     totalSueldoNeto,
     totalCostoEmpresa,
-    detalles
+    detalles,
   }
 }
 
+interface CuentaNominaEsperada {
+  codigo: string
+  tipo: 'gasto' | 'pasivo'
+  naturaleza: 'deudora' | 'acreedora'
+  tokens: string[]
+  debe: number
+  haber: number
+}
+
+function fallo(mensaje: string): { ok: false; mensaje: string } {
+  return { ok: false, mensaje }
+}
+
 /**
- * Genera y asienta automáticamente el asiento contable de nómina y provisiones
- * en el Libro Diario de la empresa seleccionada con partida doble garantizada
+ * Genera el rol de una sola empresa. Nunca reemplaza un asiento anterior ni
+ * fuerza un céntimo de diferencia en una cuenta de pasivo para ocultar errores.
  */
 export async function generarAsientoContableNomina(
   empresaId: string | number,
@@ -143,146 +160,104 @@ export async function generarAsientoContableNomina(
   anio?: number,
   autoAsentar = true
 ): Promise<{ ok: boolean; asiento?: AsientoContableEntity; mensaje: string }> {
-  const eid = String(empresaId)
-  if (!eid) {
-    return { ok: false, mensaje: 'Empresa no especificada.' }
-  }
+  const eid = String(empresaId || '').trim()
+  if (!eid) return fallo('Empresa no especificada.')
 
-  // Asegurar plan de cuentas
-  await asegurarPlanCuentas(eid)
+  try {
+    const nomina = await calcularLiquidacionNominaMes(eid, mes, anio)
+    if (nomina.totalEmpleados === 0 || nomina.totalSalariosBrutos <= 0) {
+      return fallo('No hay empleados activos con salario asignado a esta empresa y período.')
+    }
 
-  // Calcular nómina
-  const nomina = await calcularLiquidacionNominaMes(eid, mes, anio)
+    await asegurarPlanCuentas(eid)
+    const cuentas = await db.cuentasContables.where('empresaId').equals(eid).toArray()
+    const cuentasPorCodigo = new Map(cuentas.map(cuenta => [cuenta.codigo, cuenta]))
 
-  if (nomina.totalEmpleados === 0 || nomina.totalSalariosBrutos <= 0) {
+    const valores: CuentaNominaEsperada[] = [
+      { codigo: '6.1.01', tipo: 'gasto', naturaleza: 'deudora', tokens: ['sueldos'], debe: nomina.totalSalariosBrutos, haber: 0 },
+      { codigo: '6.1.02', tipo: 'gasto', naturaleza: 'deudora', tokens: ['aporte', 'patronal'], debe: nomina.totalAportePatronal, haber: 0 },
+      { codigo: '6.1.03', tipo: 'gasto', naturaleza: 'deudora', tokens: ['decimo', 'tercer'], debe: nomina.totalDecimoTercero, haber: 0 },
+      { codigo: '6.1.04', tipo: 'gasto', naturaleza: 'deudora', tokens: ['decimo', 'cuart'], debe: nomina.totalDecimoCuarto, haber: 0 },
+      { codigo: '6.1.05', tipo: 'gasto', naturaleza: 'deudora', tokens: ['vacacion'], debe: nomina.totalVacaciones, haber: 0 },
+      { codigo: '2.1.05', tipo: 'pasivo', naturaleza: 'acreedora', tokens: ['iess'], debe: 0, haber: nomina.totalIessPorPagar },
+      { codigo: '2.1.06', tipo: 'pasivo', naturaleza: 'acreedora', tokens: ['decimo', 'tercer'], debe: 0, haber: nomina.totalDecimoTercero },
+      { codigo: '2.1.07', tipo: 'pasivo', naturaleza: 'acreedora', tokens: ['decimo', 'cuart'], debe: 0, haber: nomina.totalDecimoCuarto },
+      { codigo: '2.1.08', tipo: 'pasivo', naturaleza: 'acreedora', tokens: ['vacacion'], debe: 0, haber: nomina.totalVacaciones },
+      { codigo: '2.1.04', tipo: 'pasivo', naturaleza: 'acreedora', tokens: ['sueldos'], debe: 0, haber: nomina.totalSueldoNeto },
+    ]
+
+    const lineas: AsientoContableEntity['lineas'] = []
+    for (const esperada of valores) {
+      const cuenta = cuentasPorCodigo.get(esperada.codigo)
+      if (!cuenta || !cuenta.id) {
+        return fallo(`Falta la cuenta ${esperada.codigo} en el plan de la empresa. No se guardó la nómina.`)
+      }
+      if (cuenta.tipo !== esperada.tipo || cuenta.naturaleza !== esperada.naturaleza) {
+        return fallo(`La cuenta ${esperada.codigo} tiene tipo o naturaleza incompatibles. No se guardó la nómina.`)
+      }
+      const nombre = normalizarTexto(cuenta.nombre)
+      if (!esperada.tokens.every(token => nombre.includes(token))) {
+        return fallo(`La cuenta ${esperada.codigo} está configurada como "${cuenta.nombre}" y no coincide con el uso de nómina esperado.`)
+      }
+      lineas.push({
+        cuentaId: String(cuenta.id),
+        cuentaCodigo: cuenta.codigo,
+        cuentaNombre: cuenta.nombre,
+        debe: esperada.debe,
+        haber: esperada.haber,
+      })
+    }
+
+    const sumaDebeCentavos = lineas.reduce((acc, linea) => acc + Math.round(linea.debe * 100), 0)
+    const sumaHaberCentavos = lineas.reduce((acc, linea) => acc + Math.round(linea.haber * 100), 0)
+    if (Math.abs(sumaDebeCentavos - sumaHaberCentavos) > 1 || sumaDebeCentavos <= 0) {
+      return fallo(
+        `La nómina no pasó partida doble: Debe $${(sumaDebeCentavos / 100).toFixed(2)} y Haber $${(sumaHaberCentavos / 100).toFixed(2)}. No se guardó.`
+      )
+    }
+
+    const docRef = `ROL-${nomina.anio}-${String(nomina.mes).padStart(2, '0')}`
+    const fechaCierre = new Date(Date.UTC(nomina.anio, nomina.mes, 0)).getUTCDate()
+    const fechaAsiento = `${nomina.anio}-${String(nomina.mes).padStart(2, '0')}-${String(fechaCierre).padStart(2, '0')}`
+    const nuevoAsiento: AsientoContableEntity = {
+      id: `asiento-nomina-${eid}-${nomina.anio}-${nomina.mes}-${Date.now()}`,
+      empresaId: eid,
+      fecha: fechaAsiento,
+      descripcion: `Nómina y provisiones sociales ${nomina.nombreMes} ${nomina.anio} (${nomina.totalEmpleados} colaboradores)`,
+      documentoRef: docRef,
+      lineas,
+      total: sumaDebeCentavos / 100,
+      estado: autoAsentar ? 'asentado' : 'borrador',
+    }
+
+    const guardado = await db.transaction('rw', db.asientosContables, async () => {
+      const existente = await db.asientosContables
+        .where('empresaId')
+        .equals(eid)
+        .and(asiento => asiento.documentoRef === docRef)
+        .first()
+      if (existente) return false
+      await db.asientosContables.add(nuevoAsiento)
+      return true
+    })
+
+    if (!guardado) {
+      return fallo(`Ya existe una nómina registrada para ${nomina.nombreMes} ${nomina.anio} en esta empresa. No se reemplazó el asiento anterior.`)
+    }
+
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('maki_db_reload', { detail: { source: 'nomina_contable' } }))
+      window.dispatchEvent(new Event('db_synced'))
+    }
+
     return {
-      ok: false,
-      mensaje: 'No hay empleados activos con salario registrado para contabilizar en este período.'
+      ok: true,
+      asiento: nuevoAsiento,
+      mensaje: `Nómina de ${nomina.nombreMes} ${nomina.anio} guardada como ${autoAsentar ? 'asentada' : 'borrador'} para ${nomina.totalEmpleados} colaboradores. Debe y Haber cuadran en $${(sumaDebeCentavos / 100).toFixed(2)}.`,
     }
-  }
-
-  const docRef = `ROL-${nomina.anio}-${String(nomina.mes).padStart(2, '0')}`
-
-  // Verificar si ya existe el asiento de este período
-  const asientoExistente = await db.asientosContables
-    .where('empresaId')
-    .equals(eid)
-    .filter(a => a.documentoRef === docRef)
-    .first()
-
-  const fechaAsiento = `${nomina.anio}-${String(nomina.mes).padStart(2, '0')}-28`
-
-  // Construir las líneas con cuentas estándar de planCuentasSeeder
-  const lineas: AsientoContableEntity['lineas'] = [
-    // ── DEBE (Gastos Operativos) ──
-    {
-      cuentaId: `${eid}-6.1.01`,
-      cuentaCodigo: '6.1.01',
-      cuentaNombre: 'Sueldos Personal Administrativo',
-      debe: nomina.totalSalariosBrutos,
-      haber: 0
-    },
-    {
-      cuentaId: `${eid}-6.1.02`,
-      cuentaCodigo: '6.1.02',
-      cuentaNombre: 'Aporte Patronal IESS Administrativo (12.15%)',
-      debe: nomina.totalAportePatronal,
-      haber: 0
-    },
-    {
-      cuentaId: `${eid}-6.1.03`,
-      cuentaCodigo: '6.1.03',
-      cuentaNombre: 'Provisión Décimo Tercer Sueldo (1/12)',
-      debe: nomina.totalDecimoTercero,
-      haber: 0
-    },
-    {
-      cuentaId: `${eid}-6.1.04`,
-      cuentaCodigo: '6.1.04',
-      cuentaNombre: 'Provisión Décimo Cuarto Sueldo (1/12 SBU)',
-      debe: nomina.totalDecimoCuarto,
-      haber: 0
-    },
-    {
-      cuentaId: `${eid}-6.1.05`,
-      cuentaCodigo: '6.1.05',
-      cuentaNombre: 'Provisión Vacaciones (1/24)',
-      debe: nomina.totalVacaciones,
-      haber: 0
-    },
-
-    // ── HABER (Pasivos por Pagar) ──
-    {
-      cuentaId: `${eid}-2.1.05`,
-      cuentaCodigo: '2.1.05',
-      cuentaNombre: 'IESS por Pagar (Aporte Personal + Patronal 21.60%)',
-      debe: 0,
-      haber: nomina.totalIessPorPagar
-    },
-    {
-      cuentaId: `${eid}-2.1.06`,
-      cuentaCodigo: '2.1.06',
-      cuentaNombre: 'Décimo Tercer Sueldo por Pagar',
-      debe: 0,
-      haber: nomina.totalDecimoTercero
-    },
-    {
-      cuentaId: `${eid}-2.1.07`,
-      cuentaCodigo: '2.1.07',
-      cuentaNombre: 'Décimo Cuarto Sueldo por Pagar',
-      debe: 0,
-      haber: nomina.totalDecimoCuarto
-    },
-    {
-      cuentaId: `${eid}-2.1.08`,
-      cuentaCodigo: '2.1.08',
-      cuentaNombre: 'Vacaciones por Pagar',
-      debe: 0,
-      haber: nomina.totalVacaciones
-    },
-    {
-      cuentaId: `${eid}-2.1.04`,
-      cuentaCodigo: '2.1.04',
-      cuentaNombre: 'Sueldos y Beneficios Líquidos por Pagar',
-      debe: 0,
-      haber: nomina.totalSueldoNeto
-    }
-  ]
-
-  const sumaDebe = Math.round(lineas.reduce((acc, l) => acc + l.debe, 0) * 100) / 100
-  const sumaHaber = Math.round(lineas.reduce((acc, l) => acc + l.haber, 0) * 100) / 100
-
-  // Ajuste fino de céntimo si hubiese redondeo flotante
-  const diff = Math.round((sumaDebe - sumaHaber) * 100) / 100
-  if (diff !== 0) {
-    const lineaAjuste = lineas.find(l => l.cuentaCodigo === '2.1.04')
-    if (lineaAjuste) {
-      lineaAjuste.haber = Math.round((lineaAjuste.haber + diff) * 100) / 100
-    }
-  }
-
-  const totalAsiento = Math.round(lineas.reduce((acc, l) => acc + l.debe, 0) * 100) / 100
-
-  const nuevoAsiento: AsientoContableEntity = {
-    id: asientoExistente?.id || `asiento-nomina-${eid}-${nomina.anio}-${nomina.mes}-${Date.now()}`,
-    empresaId: eid,
-    fecha: fechaAsiento,
-    descripcion: `Nómina y Provisiones Sociales ${nomina.nombreMes} ${nomina.anio} (${nomina.totalEmpleados} colaboradores)`,
-    documentoRef: docRef,
-    lineas,
-    total: totalAsiento,
-    estado: autoAsentar ? 'asentado' : 'borrador'
-  }
-
-  if (asientoExistente?.id) {
-    await db.asientosContables.put(nuevoAsiento)
-  } else {
-    await db.asientosContables.add(nuevoAsiento)
-  }
-
-  return {
-    ok: true,
-    asiento: nuevoAsiento,
-    mensaje: `Asiento de Nómina para ${nomina.nombreMes} ${nomina.anio} asentado con éxito ($${totalAsiento.toFixed(2)}).`
+  } catch (error) {
+    const detalle = error instanceof Error ? error.message : String(error)
+    console.error('[nominaAsientoGenerator] Error:', error)
+    return fallo(`No se guardó la nómina: ${detalle}`)
   }
 }
