@@ -345,6 +345,108 @@ export function reconstruirCeldasPdf(
   return columnas.map(columna => (celdas.get(columna.nombre) || []).join(' ').trim());
 }
 
+/**
+ * Convierte las cajas de palabras de Tesseract a las coordenadas PDF usadas
+ * por el reconstruidor de columnas. Tesseract usa origen arriba-izquierda;
+ * el parser PDF trabaja con origen abajo-izquierda.
+ */
+export function convertirPalabrasOcrEnLineasPdf(
+  palabras: Array<{
+    text?: string;
+    bbox?: { x0: number; y0: number; x1: number; y1: number };
+  }>,
+  altoPagina: number,
+): LineaTextoPdf[] {
+  if (!Number.isFinite(altoPagina) || altoPagina <= 0) return [];
+
+  const items = palabras.map(palabra => {
+    const bbox = palabra.bbox;
+    const texto = String(palabra.text || '').trim();
+    if (!bbox || !texto) return null;
+    if (![bbox.x0, bbox.y0, bbox.x1, bbox.y1].every(Number.isFinite)) return null;
+    if (bbox.x1 <= bbox.x0 || bbox.y1 <= bbox.y0) return null;
+
+    return {
+      str: texto,
+      width: bbox.x1 - bbox.x0,
+      transform: [1, 0, 0, 1, bbox.x0, altoPagina - bbox.y1],
+    };
+  }).filter(Boolean);
+
+  const toleranciaLinea = Math.max(8, Math.min(16, altoPagina * 0.006));
+  return agruparItemsTextoPdf(items, toleranciaLinea);
+}
+
+let trabajadorOcrPdf: Promise<any> | null = null;
+
+async function obtenerTrabajadorOcrPdf(): Promise<any> {
+  if (!trabajadorOcrPdf) {
+    trabajadorOcrPdf = (async () => {
+      if (typeof window === 'undefined' || typeof document === 'undefined') {
+        throw new Error('El OCR local requiere el entorno de escritorio.');
+      }
+
+      const { createWorker } = await import('tesseract.js');
+      const baseOcr = new URL(`${import.meta.env.BASE_URL}tesseract/`, window.location.href);
+      const workerPath = new URL('worker.min.js', baseOcr).href;
+      const corePath = new URL('core/', baseOcr).href.replace(/\\/$/, '');
+      const langPath = new URL('lang/', baseOcr).href.replace(/\\/$/, '');
+
+      // Todos los recursos apuntan al protocolo local maki:// o al servidor
+      // local de Vite. No se define ninguna URL CDN como alternativa.
+      return createWorker('spa', 1, {
+        workerPath,
+        corePath,
+        langPath,
+        workerBlobURL: false,
+        gzip: true,
+      });
+    })();
+  }
+
+  try {
+    return await trabajadorOcrPdf;
+  } catch (error) {
+    trabajadorOcrPdf = null;
+    throw error;
+  }
+}
+
+async function extraerLineasOcrPaginaPdf(
+  pagina: any,
+): Promise<{ lineas: LineaTextoPdf[]; confianza: number }> {
+  const viewportBase = pagina.getViewport({ scale: 1 });
+  const dimensionMayor = Math.max(viewportBase.width, viewportBase.height);
+  const escala = Math.min(2, 2800 / dimensionMayor);
+  const viewport = pagina.getViewport({ scale: escala });
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.ceil(viewport.width);
+  canvas.height = Math.ceil(viewport.height);
+
+  try {
+    const contexto = canvas.getContext('2d', { alpha: false });
+    if (!contexto) throw new Error('No se pudo crear el lienzo para leer el PDF.');
+    contexto.fillStyle = '#ffffff';
+    contexto.fillRect(0, 0, canvas.width, canvas.height);
+
+    await pagina.render({ canvasContext: contexto, viewport }).promise;
+    const worker = await obtenerTrabajadorOcrPdf();
+    const resultado = await worker.recognize(canvas);
+    const palabras = Array.isArray(resultado?.data?.words) ? resultado.data.words : [];
+
+    return {
+      lineas: convertirPalabrasOcrEnLineasPdf(palabras, canvas.height),
+      confianza: Number(resultado?.data?.confidence ?? 0),
+    };
+  } finally {
+    // Libera la memoria de páginas escaneadas grandes antes de continuar.
+    canvas.width = 0;
+    canvas.height = 0;
+  }
+}
+
+const MAX_PAGINAS_OCR_PDF = 30;
+
 type TipoColumnaPdf =
   | 'Fecha'
   | 'Referencia'
@@ -397,17 +499,39 @@ async function extraerFilasPdf(
   let columnasActuales: Array<{ nombre: TipoColumnaPdf; x: number }> = [];
   let textoCabecera = '';
   let paginasSinTexto = 0;
+  let paginasOcrAplicado = 0;
+  let paginasOcrBajaConfianza = 0;
+  let errorOcrLocal = '';
 
   try {
     for (let numeroPagina = 1; numeroPagina <= documento.numPages; numeroPagina++) {
       const pagina = await documento.getPage(numeroPagina);
       const contenido = await pagina.getTextContent();
-      const lineas = agruparItemsTextoPdf(contenido.items as any[]);
+      let lineas = agruparItemsTextoPdf(contenido.items as any[]);
 
+      // Solo rasteriza páginas sin texto seleccionable. El OCR se ejecuta
+      // localmente y nunca envía imágenes del estado bancario a un servidor.
       if (lineas.length === 0) {
-        paginasSinTexto++;
-        continue;
+        if (!errorOcrLocal && paginasOcrAplicado < MAX_PAGINAS_OCR_PDF) {
+          try {
+            const lecturaOcr = await extraerLineasOcrPaginaPdf(pagina);
+            lineas = lecturaOcr.lineas;
+            if (lineas.length > 0) {
+              paginasOcrAplicado++;
+              if (lecturaOcr.confianza < 50) paginasOcrBajaConfianza++;
+            } else {
+              paginasSinTexto++;
+            }
+          } catch (error) {
+            errorOcrLocal = error instanceof Error ? error.message : 'No se pudo iniciar el motor OCR local.';
+            paginasSinTexto++;
+          }
+        } else {
+          paginasSinTexto++;
+        }
       }
+
+      if (lineas.length === 0) continue;
 
       textoCabecera += ' ' + lineas.slice(0, 12).map(linea => linea.texto).join(' ');
       const indiceCabecera = lineas.findIndex(linea => {
@@ -452,15 +576,34 @@ async function extraerFilasPdf(
     await tareaPdf.destroy();
   }
 
-  if (paginasSinTexto > 0) {
+  if (paginasOcrAplicado > 0) {
     advertencias.push(
-      `${paginasSinTexto} página(s) del PDF no contienen texto seleccionable. El OCR local para documentos escaneados todavía no está habilitado.`,
+      `Se aplicó OCR local en ${paginasOcrAplicado} página(s) escaneada(s). Verifica manualmente fechas, referencias e importes antes de aprobar la conciliación.`,
+    );
+  }
+
+  if (paginasOcrBajaConfianza > 0) {
+    advertencias.push(
+      `El OCR informó confianza inferior al 50% en ${paginasOcrBajaConfianza} página(s). Revisa esas páginas directamente contra el documento original.`,
+    );
+  }
+
+  if (paginasSinTexto > 0) {
+    const detalleError = errorOcrLocal ? ` Motivo: ${errorOcrLocal}` : '';
+    advertencias.push(
+      `${paginasSinTexto} página(s) del PDF no pudieron leerse. Comprueba que los recursos OCR estén instalados y que el escaneo sea legible.${detalleError}`,
+    );
+  }
+
+  if (documento.numPages > MAX_PAGINAS_OCR_PDF && paginasOcrAplicado >= MAX_PAGINAS_OCR_PDF) {
+    advertencias.push(
+      `El OCR local está limitado a ${MAX_PAGINAS_OCR_PDF} páginas escaneadas por archivo para controlar el consumo de memoria.`,
     );
   }
 
   if (filas.length < 2) {
     advertencias.push(
-      'No se pudo reconstruir una tabla de movimientos desde el PDF. Comprueba que el documento tenga texto seleccionable y cabeceras de fecha e importe.',
+      'No se pudo reconstruir una tabla de movimientos desde el PDF. Comprueba que el documento incluya cabeceras de fecha e importe legibles.',
     );
   }
 
