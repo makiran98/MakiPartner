@@ -110,8 +110,16 @@ export async function procesarConsolidadoSRI(
   await asegurarPlanCuentas(eid)
 
   const empresas: EmpresaEntity[] = await db.empresas.toArray()
-  const empActual = empresas.find(e => String(e.id) === eid) || empresas[0]
+  const empActual = empresas.find(e => String(e.id) === eid)
   const rucEmpresa = (empActual?.ruc || '').trim()
+  if (!empActual || !/^\\d{13}$/.test(rucEmpresa.replace(/\\D/g, ''))) {
+    return {
+      ok: false, nombreArchivo: archivo.name, totalComprobantes: 0, nuevosAsentados: 0,
+      omitidosDuplicados: 0, omitidosTipoNoSoportado: 0, fantasmasDetectados: 0,
+      montoTotalProcesado: 0, comprobantes: [],
+      advertencias: ['No se encontró la empresa seleccionada o su RUC no tiene 13 dígitos. No se importó ningún comprobante.']
+    }
+  }
 
   const texto = await archivo.text()
   const lineas = texto.split(/\r?\n/).filter(l => l.trim().length > 0)
@@ -147,6 +155,8 @@ export async function procesarConsolidadoSRI(
   let colFecha = -1
   let colClave = -1
   let colTotal = -1
+  let colSubtotal = -1
+  let colIva = -1
 
   for (let r = 0; r < Math.min(lineas.length, 10); r++) {
     const cols = lineas[r].split(sep).map(c => normalizar(c.replace(/["']/g, '')))
@@ -158,7 +168,9 @@ export async function procesarConsolidadoSRI(
       if (colRucReceptor === -1 && (col.includes('receptor') || col.includes('cliente'))) colRucReceptor = i
       if (colFecha === -1 && (col.includes('fecha') || col.includes('emision'))) colFecha = i
       if (colClave === -1 && (col.includes('clave') || col.includes('autorizacion'))) colClave = i
-      if (colTotal === -1 && (col.includes('total') || col.includes('importe') || col.includes('valor'))) colTotal = i
+      if (colSubtotal === -1 && (col === 'subtotal' || col.includes('base imponible'))) colSubtotal = i
+      if (colIva === -1 && (col === 'iva' || col.includes('valor iva') || col.includes('iva total'))) colIva = i
+      if (colTotal === -1 && (col === 'total' || col.includes('importe total') || col.includes('total comprobante'))) colTotal = i
     })
 
     if (colRucEmisor !== -1 && (colTotal !== -1 || colSec !== -1)) {
@@ -201,7 +213,10 @@ export async function procesarConsolidadoSRI(
     if (rawCols.length < 3) continue
 
     const rucEmisor = colRucEmisor !== -1 ? rawCols[colRucEmisor] : ''
-    if (!rucEmisor || rucEmisor.length < 10) continue
+    if (!/^\\d{13}$/.test(rucEmisor.replace(/\\D/g, ''))) {
+      advertencias.push('Fila ' + (r + 1) + ': RUC emisor inválido; comprobante omitido.')
+      continue
+    }
 
     const razonSocialEmisor = colRazonEmisor !== -1 ? rawCols[colRazonEmisor] : 'PROVEEDOR SRI'
     const tipoComp = colTipo !== -1 ? (rawCols[colTipo] || '') : ''
@@ -210,6 +225,8 @@ export async function procesarConsolidadoSRI(
     const fechaEmision = colFecha !== -1 ? parseFechaISO(rawCols[colFecha]) : new Date().toISOString().split('T')[0]
     const rucReceptor = colRucReceptor !== -1 ? rawCols[colRucReceptor] : rucEmpresa
     const total = colTotal !== -1 ? parseMonto(rawCols[colTotal]) : 0
+    const subtotal = colSubtotal !== -1 ? parseMonto(rawCols[colSubtotal]) : NaN
+    const iva = colIva !== -1 ? parseMonto(rawCols[colIva]) : NaN
 
     // Nunca aplicar el asiento de factura a retenciones, notas de crédito,
     // liquidaciones u otros tipos. Se omiten hasta disponer de reglas propias.
@@ -220,6 +237,16 @@ export async function procesarConsolidadoSRI(
     }
 
     if (total <= 0) continue
+    if (!Number.isFinite(subtotal) || !Number.isFinite(iva)) {
+      omitidosTipoNoSoportado++
+      advertencias.push('Fila ' + (r + 1) + ': faltan subtotal e IVA explícitos; no se aplica una tarifa supuesta y el comprobante queda omitido.')
+      continue
+    }
+    if (subtotal < 0 || iva < 0 || Math.abs(Math.round((subtotal + iva - total) * 100) / 100) > 0.02) {
+      omitidosTipoNoSoportado++
+      advertencias.push('Fila ' + (r + 1) + ': subtotal + IVA no coincide con el total; comprobante omitido para revisión.')
+      continue
+    }
 
     // 1. Detección de duplicados
     const esDuplicado = refsExistentes.has(secuencial) || (claveAcceso && refsExistentes.has(claveAcceso))
@@ -234,8 +261,8 @@ export async function procesarConsolidadoSRI(
         fechaEmision,
         claveAcceso,
         total,
-        subtotal: Math.round((total / 1.15) * 100) / 100,
-        iva: Math.round((total - (total / 1.15)) * 100) / 100,
+        subtotal,
+        iva,
         esFantasma: false,
         esDuplicado: true
       })
@@ -250,9 +277,6 @@ export async function procesarConsolidadoSRI(
       advertencias.push(`🚨 ALERTA ROJA SRI: Proveedor ${razonSocialEmisor} (RUC: ${rucEmisor}) figura en Catastro de Empresas Fantasmas.`)
     }
 
-    // Cálculos tributarios estándar Ecuador (Tarifa IVA 15%)
-    const subtotal = Math.round((total / 1.15) * 100) / 100
-    const iva = Math.round((total - subtotal) * 100) / 100
     montoTotalProcesado += total
 
     // Determinar si es Venta o Compra
