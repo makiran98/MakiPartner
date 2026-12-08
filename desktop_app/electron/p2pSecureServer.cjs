@@ -77,14 +77,18 @@ function generateSessionId() {
  */
 function getLocalIP() {
   const interfaces = os.networkInterfaces()
+  const candidates = []
   for (const name of Object.keys(interfaces)) {
-    for (const iface of interfaces[name]) {
-      if (iface.family === 'IPv4' && !iface.internal) {
-        return iface.address
-      }
+    for (const iface of interfaces[name] || []) {
+      if (iface.family !== 'IPv4' || iface.internal) continue
+      candidates.push({ name, address: iface.address })
     }
   }
-  return '127.0.0.1'
+  // Priorizar la IP del túnel WireGuard MakiPartner (10.77.0.0/24).
+  const vpn = candidates.find(item =>
+    item.address.startsWith('10.77.0.') || /wireguard|wg[-_ ]?maki/i.test(item.name)
+  )
+  return (vpn || candidates[0])?.address || '127.0.0.1'
 }
 
 /**
