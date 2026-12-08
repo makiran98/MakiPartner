@@ -222,7 +222,7 @@ function ContabilizadorNomina() {
   const [loading, setLoading] = useState(false)
   const [asentando, setAsentando] = useState(false)
   const [notif, setNotif] = useState<{ tipo: 'ok' | 'err'; mensaje: string } | null>(null)
-  const [bancoCash, setBancoCash] = useState<BancoSoporteCash>('pichincha')
+  const [bancoCash, setBancoCash] = useState<BancoSoporteCash>('produbanco')
   const [cuentaDebitoEmpresa, setCuentaDebitoEmpresa] = useState('')
   const [descargandoCash, setDescargandoCash] = useState(false)
 
@@ -336,7 +336,7 @@ function ContabilizadorNomina() {
           <input
             value={cuentaDebitoEmpresa}
             onChange={e => setCuentaDebitoEmpresa(e.target.value.replace(/\D/g, '').slice(0, 20))}
-            placeholder="Cuenta origen real"
+            placeholder="Cuenta origen (máx. 11)"
             aria-label="Cuenta bancaria origen de la empresa"
             inputMode="numeric"
             style={{ width: 150, background: '#111320', border: '1px solid rgba(255,255,255,0.12)', borderRadius: 8, padding: '9px 10px', color: '#fff', fontSize: 12 }}
@@ -350,10 +350,13 @@ function ContabilizadorNomina() {
               onChange={e => setBancoCash(e.target.value as BancoSoporteCash)}
               style={{ background: 'transparent', border: 'none', color: '#fff', fontSize: 12, fontWeight: 700, outline: 'none', cursor: 'pointer', padding: '6px 0' }}
             >
-              <option value="pichincha" style={{ background: '#1a1d2d' }}>Pichincha (Cash)</option>
-              <option value="guayaquil" style={{ background: '#1a1d2d' }}>Guayaquil (MultiCash)</option>
-              <option value="produbanco" style={{ background: '#1a1d2d' }}>Produbanco (SPI)</option>
+              <option value="pichincha" disabled style={{ background: '#1a1d2d' }}>Pichincha — plantilla pendiente</option>
+              <option value="guayaquil" disabled style={{ background: '#1a1d2d' }}>Guayaquil — plantilla pendiente</option>
+              <option value="produbanco" style={{ background: '#1a1d2d' }}>Produbanco (Pagos Full TXT)</option>
             </select>
+          </div>
+          <div style={{ flexBasis: '100%', color: '#fbbf24', fontSize: 10, textAlign: 'right' }}>
+            Produbanco usa el formato Pagos Full verificado. Pichincha y Banco Guayaquil están bloqueados hasta integrar sus plantillas oficiales.
           </div>
 
           {/* Botón Descargar Cash Management */}
