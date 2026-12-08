@@ -329,6 +329,8 @@ function setupP2PIPC() {
 
   ipcMain.handle('p2p:rotateToken', () => p2p.rotateToken())
 
+  ipcMain.handle('p2p:authorizeDevice', (_, deviceId) => p2p.authorizeDevice(deviceId))
+
   ipcMain.handle('p2p:revokeDevice', (_, deviceId) => {
     p2p.revokeDevice(deviceId)
     return true
