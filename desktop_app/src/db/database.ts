@@ -315,7 +315,8 @@ export async function unlockDatabase(password: string) {
     vacacionesCliente: NON_INDEXED_FIELDS,
     referenciasCliente:NON_INDEXED_FIELDS,
     cuentasContables:  NON_INDEXED_FIELDS,
-    asientosContables: NON_INDEXED_FIELDS,\n    cobrosPagos: NON_INDEXED_FIELDS,
+    asientosContables: NON_INDEXED_FIELDS,
+    cobrosPagos: NON_INDEXED_FIELDS,
   }, async () => {});
 
   await db.open();
