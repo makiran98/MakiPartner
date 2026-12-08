@@ -90,7 +90,7 @@ function parseMonto(val: any): number {
 /**
  * Parsea fechas variadas a formato estándar YYYY-MM-DD
  */
-function parseFechaISO(val: any): string {
+export function parseFechaISO(val: any): string {
   if (!val) return ''
   const str = String(val).trim()
   if (/^\d{4}-\d{2}-\d{2}/.test(str)) {
