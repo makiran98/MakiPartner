@@ -105,6 +105,8 @@ export interface CobroPagoDocumentoEntity {
   metodo: 'efectivo' | 'transferencia' | 'cheque' | 'tarjeta' | 'otro';
   referencia: string;
   idempotencyKey: string;
+  asientoPagoId: string;
+  cuentaMovimientoCodigo: string;
   creadoEn: string;
 }
 
