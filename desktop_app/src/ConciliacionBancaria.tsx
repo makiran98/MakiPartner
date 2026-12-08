@@ -389,6 +389,7 @@ export default function ConciliacionBancaria() {
 
     const perfecto = resultados.filter(r => r.estado === 'perfecto').length
     const parcial = resultados.filter(r => r.estado === 'parcial').length
+    const porRevisar = resultados.filter(r => r.estado === 'por_revisar').length
     const faltante = resultados.filter(r => r.estado === 'no_registrado').length
     const totalIng = resultados.filter(r => r.monto > 0).reduce((s, r) => s + r.monto, 0)
     const totalEg = resultados.filter(r => r.monto < 0).reduce((s, r) => s + Math.abs(r.monto), 0)
@@ -403,6 +404,7 @@ export default function ConciliacionBancaria() {
     }
     mkRes('✓ VERIFICADOS (MATCH PERFECTO)', perfecto, 'Cruce exacto de monto y fecha entre banco y contabilidad', 'FF15803D', 'FF15803D')
     mkRes('⚠ PARCIALES (TOLERANCIA ≤3 DÍAS)', parcial, 'Monto coincide pero con diferencia de fechas permitida', 'FFB45309', 'FFB45309')
+    mkRes('⌕ COINCIDENCIAS POR REVISAR', porRevisar, 'Hay varios asientos posibles: el contador debe elegir uno', 'FF7C3AED', 'FF7C3AED')
     mkRes('✗ FALTANTES / NO REGISTRADOS', faltante, 'Sólo aparecen en un lado — requieren revisión contable', 'FFB91C1C', 'FFB91C1C')
 
     const totRow = sheet.addRow(['', '', '', '', '', `INGRESOS: $${totalIng.toLocaleString('es-EC',{minimumFractionDigits:2})}`, `EGRESOS: $${totalEg.toLocaleString('es-EC',{minimumFractionDigits:2})}`, `DIFERENCIA: $${(totalIng-totalEg).toLocaleString('es-EC',{minimumFractionDigits:2})}`, ''])
@@ -711,6 +713,7 @@ export default function ConciliacionBancaria() {
           <div style={{ fontSize: 13 }}><strong>Total Analizados:</strong> {resultados.length} registros</div>
           <div className="text-green" style={{ fontSize: 13 }}><strong>✓ Verificados:</strong> {resultados.filter(r=>r.estado==='perfecto').length}</div>
           <div className="text-orange" style={{ fontSize: 13 }}><strong>⚠ Parciales:</strong> {resultados.filter(r=>r.estado==='parcial').length}</div>
+          <div style={{ fontSize: 13, color: '#7c3aed' }}><strong>⌕ Por revisar:</strong> {resultados.filter(r=>r.estado==='por_revisar').length}</div>
           <div className="text-red" style={{ fontSize: 13 }}><strong>✗ Faltantes:</strong> {resultados.filter(r=>r.estado==='no_registrado').length}</div>
           <div style={{ marginLeft: 'auto', textAlign: 'right' }}>
             <span className="text-green" style={{ fontSize: 13, marginRight: 16 }}>
