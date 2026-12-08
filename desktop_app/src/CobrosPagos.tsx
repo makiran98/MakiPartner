@@ -61,7 +61,7 @@ export default function CobrosPagos({ empresaId }: { empresaId: string }) {
         if (venta === compra) return []
         const identidad = extraerIdentidadComprobanteFiscal(asiento.documentoRef)
         if (!identidad) return []
-        const operacion = venta ? 'venta' : 'compra'
+        const operacion: 'venta' | 'compra' = venta ? 'venta' : 'compra'
         const pagosFactura = pagos.filter(pago => pago.documentoRef === asiento.documentoRef)
         const saldo = calcularSaldoDocumento(asiento.total, pagosFactura.map(pago => pago.importeCentavos / 100))
         if (!saldo.valido) return []
@@ -197,7 +197,7 @@ export default function CobrosPagos({ empresaId }: { empresaId: string }) {
                 <div style={{ color: '#fbbf24', fontSize: 12, marginTop: 7 }}>Saldo pendiente: {moneda(seleccionada.saldo.pendienteCentavos)}</div>
               </div>
               <label style={{ display: 'block', color: '#cbd5e1', fontSize: 12, marginBottom: 5 }}>Importe (USD)</label>
-              <input type="number" min="0.01" step="0.01" value={importe} onChange={e => setImporte(e.target.value)} placeholder="0.00" style={{ width: '100%', boxSizing: 'border-box', background: '#0b1220', border: '1px solid #334155', borderRadius: 7, padding: 10, color: '#fff', marginBottom: 12 }} />
+              <input type="number" min="0.01" max={seleccionada.saldo.pendienteCentavos / 100} step="0.01" value={importe} onChange={e => setImporte(e.target.value)} placeholder="0.00" style={{ width: '100%', boxSizing: 'border-box', background: '#0b1220', border: '1px solid #334155', borderRadius: 7, padding: 10, color: '#fff', marginBottom: 12 }} />
               <label style={{ display: 'block', color: '#cbd5e1', fontSize: 12, marginBottom: 5 }}>Fecha</label>
               <input type="date" value={fecha} onChange={e => setFecha(e.target.value)} style={{ width: '100%', boxSizing: 'border-box', background: '#0b1220', border: '1px solid #334155', borderRadius: 7, padding: 10, color: '#fff', marginBottom: 12 }} />
               <label style={{ display: 'block', color: '#cbd5e1', fontSize: 12, marginBottom: 5 }}>Método</label>
@@ -211,7 +211,7 @@ export default function CobrosPagos({ empresaId }: { empresaId: string }) {
               </select>
               <label style={{ display: 'block', color: '#cbd5e1', fontSize: 12, marginBottom: 5 }}>Referencia del pago</label>
               <input value={referencia} onChange={e => setReferencia(e.target.value)} placeholder="N.º de transferencia, cheque, etc." style={{ width: '100%', boxSizing: 'border-box', background: '#0b1220', border: '1px solid #334155', borderRadius: 7, padding: 10, color: '#fff', marginBottom: 14 }} />
-              <button onClick={() => void registrar()} disabled={guardando || !importe || Number(importe) <= 0 || !cuentaCodigo || !fecha} style={{ width: '100%', border: 0, borderRadius: 8, padding: 11, background: guardando ? '#334155' : 'linear-gradient(90deg,#0891b2,#2563eb)', color: '#fff', fontWeight: 800, cursor: guardando ? 'wait' : 'pointer', display: 'flex', justifyContent: 'center', alignItems: 'center', gap: 8 }}>
+              <button onClick={() => void registrar()} disabled={guardando || seleccionada.saldo.pendienteCentavos <= 0 || !importe || Number(importe) <= 0 || Number(importe) * 100 > seleccionada.saldo.pendienteCentavos || !cuentaCodigo || !fecha} style={{ width: '100%', border: 0, borderRadius: 8, padding: 11, background: guardando ? '#334155' : 'linear-gradient(90deg,#0891b2,#2563eb)', color: '#fff', fontWeight: 800, cursor: guardando ? 'wait' : 'pointer', display: 'flex', justifyContent: 'center', alignItems: 'center', gap: 8 }}>
                 <Wallet size={16} /> {guardando ? 'Guardando...' : seleccionada.operacion === 'venta' ? 'Registrar cobro' : 'Registrar pago'}
               </button>
               <p style={{ color: '#64748b', fontSize: 10, lineHeight: 1.5, marginBottom: 0 }}>El movimiento se guarda junto con su asiento en el Diario. No se permiten pagos superiores al saldo pendiente.</p>
