@@ -133,3 +133,81 @@ describe('conciliarMovimientos', () => {
     )).toBe(true);
   });
 });
+
+
+describe('conciliaciones agrupadas', () => {
+  const banco = (id: string, fecha: string, monto: number) => ({ id, fecha, monto });
+  const contable = (id: string, fecha: string, monto: number) => ({ id, fecha, monto });
+
+  it('reconoce un movimiento bancario cubierto por dos líneas contables', () => {
+    const result = conciliarMovimientos(
+      [banco('b1', '01/07/2026', 300)],
+      [
+        contable('c1', '01/07/2026', 100),
+        contable('c2', '02/07/2026', 200),
+      ],
+    );
+
+    expect(result).toHaveLength(1);
+    expect(result[0].tipoCoincidencia).toBe('uno_a_varios');
+    expect(result[0].estado).toBe('parcial');
+    expect(result[0].contabilidadesRelacionadas?.map(item => item.id)).toEqual(['c1', 'c2']);
+  });
+
+  it('reconoce dos movimientos bancarios cubiertos por una línea contable', () => {
+    const result = conciliarMovimientos(
+      [
+        banco('b1', '01/07/2026', -100),
+        banco('b2', '02/07/2026', -200),
+      ],
+      [contable('c1', '02/07/2026', -300)],
+    );
+
+    expect(result).toHaveLength(1);
+    expect(result[0].tipoCoincidencia).toBe('varios_a_uno');
+    expect(result[0].estado).toBe('parcial');
+    expect(result[0].bancosRelacionados?.map(item => item.id)).toEqual(['b1', 'b2']);
+  });
+
+  it('permite agrupar hasta tres movimientos sin mezclar débitos y créditos', () => {
+    const result = conciliarMovimientos(
+      [banco('b1', '01/07/2026', 300)],
+      [
+        contable('c1', '01/07/2026', 100),
+        contable('c2', '01/07/2026', 100),
+        contable('c3', '01/07/2026', 100),
+      ],
+    );
+
+    expect(result).toHaveLength(1);
+    expect(result[0].contabilidadesRelacionadas).toHaveLength(3);
+    expect(result[0].tipoCoincidencia).toBe('uno_a_varios');
+  });
+
+  it('no fuerza un grupo cuando existen varias combinaciones exactas', () => {
+    const result = conciliarMovimientos(
+      [banco('b1', '01/07/2026', 300)],
+      [
+        contable('c1', '01/07/2026', 100),
+        contable('c2', '01/07/2026', 200),
+        contable('c3', '01/07/2026', 150),
+        contable('c4', '01/07/2026', 150),
+      ],
+    );
+
+    expect(result.every(item => item.estado !== 'perfecto')).toBe(true);
+    expect(result.some(item => item.estado === 'por_revisar')).toBe(true);
+  });
+
+  it('no mezcla movimientos con signos opuestos para completar un grupo', () => {
+    const result = conciliarMovimientos(
+      [banco('b1', '01/07/2026', 100)],
+      [
+        contable('c1', '01/07/2026', 150),
+        contable('c2', '01/07/2026', -50),
+      ],
+    );
+
+    expect(result.some(item => item.tipoCoincidencia === 'uno_a_varios')).toBe(false);
+  });
+});
