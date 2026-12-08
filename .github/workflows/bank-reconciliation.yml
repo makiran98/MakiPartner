@@ -34,6 +34,8 @@ on:
       - "mobile_app/tsconfig.app.json"
       - "desktop_app/src/ConciliacionBancaria.tsx"
       - "desktop_app/src/EstadosFinancieros.tsx"
+      - "desktop_app/src/services/invoiceSettlement.ts"
+      - "desktop_app/src/services/invoiceSettlement.test.ts"
       - "desktop_app/src/localAnalyzer.ts"
       - "desktop_app/src/services/bankStatementParser.ts"
       - "desktop_app/src/services/bankStatementParser.test.ts"
