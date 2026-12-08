@@ -1,5 +1,4 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { motion } from 'framer-motion'
 import {
   Upload, ChevronLeft, ChevronRight, CheckCircle2, AlertCircle,
   FileText, ZoomIn, ZoomOut, Download, Plus, Loader2
@@ -44,6 +43,7 @@ interface FacturaCola {
   advertencias: string[]
   error: string
   asientoId?: string
+  mensajeGuardado?: string
   confirmado: boolean
 }
 
@@ -107,6 +107,7 @@ export default function OCRFacturas() {
   const [zoom, setZoom] = useState(1)
   const [confirmando, setConfirmando] = useState(false)
   const fileRef = useRef<HTMLInputElement>(null)
+  const objectUrls = useRef<string[]>([])
 
   const empresaActiva = useMemo(
     () => empresas.find(empresa => empresa.id === activeEmpresaId) || null,
@@ -125,12 +126,14 @@ export default function OCRFacturas() {
   }, [files.facturasOCR])
 
   useEffect(() => () => {
-    cola.forEach(item => URL.revokeObjectURL(item.urlVisor))
+    objectUrls.current.forEach(url => URL.revokeObjectURL(url))
+    objectUrls.current = []
   }, [])
 
   const agregarArchivos = async (archivos: FileList | File[]) => {
     const nuevas = await Promise.all(Array.from(archivos).map(async (archivo, indice) => {
       const urlVisor = URL.createObjectURL(archivo)
+      objectUrls.current.push(urlVisor)
       const extension = archivo.name.split('.').pop()?.toLowerCase() || ''
       let detectados: Partial<Record<string, string>> = {}
 
@@ -171,14 +174,11 @@ export default function OCRFacturas() {
       } satisfies FacturaCola
     }))
 
-    setCola(prev => {
-      const inicio = prev.length
-      setIndiceActivo(inicio)
-      return [...prev, ...nuevas]
-    })
+    setIndiceActivo(cola.length)
+    setCola(prev => [...prev, ...nuevas])
   }
 
-  const actualizarCampo = (campo: keyof FacturaCola['datos'], valor: string) => {
+  const actualizarCampo = (campo: Exclude<keyof FacturaCola['datos'], 'tipo'>, valor: string) => {
     setCola(prev => prev.map((item, indice) => indice !== indiceActivo ? item : ({
       ...item,
       datos: { ...item.datos, [campo]: { valor, detectado: false } },
@@ -287,7 +287,8 @@ export default function OCRFacturas() {
       if (!resultado.ok || !resultado.asientoId) {
         setCola(prev => prev.map((item, indice) => indice !== indiceActivo ? item : ({
           ...item,
-          error: resultado.mensaje,
+          error: '',
+        mensajeGuardado: resultado.mensaje,
         })))
         return
       }
@@ -358,7 +359,10 @@ export default function OCRFacturas() {
 
   const eliminarFactura = (indice: number) => {
     const item = cola[indice]
-    if (item && !item.confirmado) URL.revokeObjectURL(item.urlVisor)
+    if (item && !item.confirmado) {
+      URL.revokeObjectURL(item.urlVisor)
+      objectUrls.current = objectUrls.current.filter(url => url !== item.urlVisor)
+    }
     setCola(prev => prev.filter((_, index) => index !== indice))
     setIndiceActivo(actual => Math.max(0, Math.min(actual >= indice ? actual - 1 : actual, cola.length - 2)))
   }
@@ -470,7 +474,7 @@ export default function OCRFacturas() {
                       {campo.detectado && <span style={{ color: '#22c55e', fontSize: 10 }}>OCR</span>}
                       {!campo.detectado && campo.valor && <span style={{ color: '#f59e0b', fontSize: 10 }}>Manual</span>}
                     </label>
-                    <input disabled={facturaActiva.confirmado} value={campo.valor} onChange={event => actualizarCampo(key as keyof FacturaCola['datos'], event.target.value)} style={{ width: '100%', background: 'rgba(255,255,255,0.04)', border: '1px solid rgba(255,255,255,0.1)', borderRadius: 8, padding: '8px 12px', color: '#e0e0e0', fontSize: 13, boxSizing: 'border-box' }} placeholder={`Ingresa ${label.toLowerCase()}...`} />
+                    <input disabled={facturaActiva.confirmado} value={campo.valor} onChange={event => actualizarCampo(key as Exclude<keyof FacturaCola['datos'], 'tipo'>, event.target.value)} style={{ width: '100%', background: 'rgba(255,255,255,0.04)', border: '1px solid rgba(255,255,255,0.1)', borderRadius: 8, padding: '8px 12px', color: '#e0e0e0', fontSize: 13, boxSizing: 'border-box' }} placeholder={`Ingresa ${label.toLowerCase()}...`} />
                   </div>
                 )
               })}
@@ -526,7 +530,7 @@ export default function OCRFacturas() {
 
               {facturaActiva.confirmado && (
                 <div style={{ padding: 10, borderRadius: 8, background: 'rgba(34,197,94,0.08)', border: '1px solid rgba(34,197,94,0.2)', color: '#86efac', fontSize: 11 }}>
-                  <CheckCircle2 size={14} style={{ display: 'inline', marginRight: 5 }} /> Borrador guardado en Libro Diario: {facturaActiva.asientoId}
+                  <CheckCircle2 size={14} style={{ display: 'inline', marginRight: 5 }} /> {facturaActiva.mensajeGuardado || `Borrador guardado en Libro Diario: ${facturaActiva.asientoId}`}
                 </div>
               )}
 
