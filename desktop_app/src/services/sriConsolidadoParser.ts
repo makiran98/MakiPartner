@@ -48,7 +48,7 @@ export function esFacturaSRI(tipoComprobante: string): boolean {
   const tipo = normalizar(tipoComprobante).replace(/[._-]+/g, ' ').trim()
   // El consolidado puede informar el código SRI 01 o el nombre del documento.
   // No se infiere factura cuando el tipo está vacío o no se reconoce.
-  return /^(?:01(?:\\s|$)|factura(?:\\s|$))/.test(tipo)
+  return /^(?:01(?:\s|$)|factura(?:\s|$))/.test(tipo)
 }
 
 function normalizar(str: string): string {
