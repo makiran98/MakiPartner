@@ -229,3 +229,100 @@ export function construirLineasAsientoFactura(
     advertencias,
   }
 }
+
+
+export interface DatosFacturaMovil {
+  tipoComprobante: string
+  numeroComprobante: string
+  fechaEmision: string
+  emisorRuc: string
+  subtotal: number
+  iva: number
+  total: number
+  notas?: string
+}
+
+/**
+ * Convierte metadatos del escáner móvil en un asiento provisional.
+ * El escáner no extrae líneas de detalle ni moneda, por eso:
+ * - solo acepta Factura Compra / Factura Venta con RUC emisor identificable;
+ * - usa la cuenta provisional sugerida y deja advertencia de revisión;
+ * - nunca auto-asienta: el consumidor debe guardar como borrador.
+ */
+export function construirLineasAsientoMovil(
+  datos: DatosFacturaMovil,
+  rucEmpresaActiva: string
+): ResultadoLineasFactura {
+  const tipo = normalizarTexto(datos.tipoComprobante || '')
+  const esCompra = tipo === 'factura compra'
+  const esVenta = tipo === 'factura venta'
+  if (!esCompra && !esVenta) {
+    return resultadoError(`El escáner móvil registró "${datos.tipoComprobante || 'tipo desconocido'}". Este tipo de documento necesita reglas propias y quedó pendiente de revisión.`)
+  }
+
+  const limpiarRuc = (valor: string) => (valor || '').replace(/\D/g, '')
+  const rucEmpresa = limpiarRuc(rucEmpresaActiva)
+  const rucEmisor = limpiarRuc(datos.emisorRuc || '')
+  if (!/^\d{13}$/.test(rucEmpresa) || !/^\d{13}$/.test(rucEmisor)) {
+    return resultadoError('Se necesita el RUC de 13 dígitos de la empresa y del emisor para clasificar el comprobante móvil.')
+  }
+  if (esCompra && rucEmisor === rucEmpresa) {
+    return resultadoError('El tipo indica compra, pero el RUC emisor coincide con la empresa seleccionada. Revisa empresa o tipo de comprobante.')
+  }
+  if (esVenta && rucEmisor !== rucEmpresa) {
+    return resultadoError('El tipo indica venta, pero el RUC emisor no coincide con la empresa seleccionada. Revisa empresa o tipo de comprobante.')
+  }
+
+  const numero = (datos.numeroComprobante || '').trim()
+  if (!numero || /^MOB[-_]/i.test(numero)) {
+    return resultadoError('El número de comprobante no fue capturado de forma fiable. Corrígelo antes de contabilizar.')
+  }
+
+  const fecha = normalizarFechaFactura(datos.fechaEmision)
+  if (!fecha) return resultadoError('La fecha del comprobante móvil no es válida.')
+
+  const subtotal = redondearCentavos(Number(datos.subtotal))
+  const iva = redondearCentavos(Number(datos.iva))
+  const total = redondearCentavos(Number(datos.total))
+  if (![subtotal, iva, total].every(Number.isFinite) || subtotal < 0 || iva < 0 || total <= 0) {
+    return resultadoError('Los importes del comprobante móvil están vacíos o no son válidos.')
+  }
+  const esperado = redondearCentavos(subtotal + iva)
+  if (Math.abs(esperado - total) > 0.02) {
+    return resultadoError(`Los importes del comprobante móvil no cuadran: subtotal + IVA = $${esperado.toFixed(2)} y el total informado es $${total.toFixed(2)}.`)
+  }
+
+  const lineas: LineaSugeridaFactura[] = []
+  const advertencias = [
+    'El escáner móvil no envía moneda ni detalle fiscal por línea; se interpreta en USD por el plan contable Ecuador.',
+    'El asiento se guarda como BORRADOR. El contador debe revisar clasificación, tarifa de IVA y soporte antes de aprobarlo.',
+  ]
+
+  if (esCompra) {
+    const cuentaCompra = cuentaGastoPorDescripcion(datos.notas || '')
+    lineas.push({ ...cuentaCompra, debe: subtotal, haber: 0 })
+    if (iva > 0) lineas.push({ ...CUENTAS.IVA_COMPRAS, debe: iva, haber: 0 })
+    lineas.push({ ...CUENTAS.PROVEEDORES, debe: 0, haber: total })
+    advertencias.push('La cuenta del gasto se sugirió a partir de las notas del escaneo; confirma su naturaleza antes de aprobar.')
+  } else {
+    lineas.push({ ...CUENTAS.CLIENTES, debe: total, haber: 0 })
+    lineas.push({ ...CUENTAS.VENTAS, debe: 0, haber: subtotal })
+    if (iva > 0) lineas.push({ ...CUENTAS.IVA_VENTAS, debe: 0, haber: iva })
+    advertencias.push('La venta se asignó provisionalmente a 4.1.01; confirma bienes/servicios y tarifa 0%/15% antes de aprobar.')
+  }
+
+  const debe = redondearCentavos(lineas.reduce((suma, linea) => suma + linea.debe, 0))
+  const haber = redondearCentavos(lineas.reduce((suma, linea) => suma + linea.haber, 0))
+  if (debe !== haber) return resultadoError(`El asiento móvil no está balanceado: Debe $${debe.toFixed(2)} y Haber $${haber.toFixed(2)}.`)
+
+  return {
+    ok: true,
+    tipoOperacion: esCompra ? 'compra' : 'venta',
+    fecha,
+    subtotal,
+    iva,
+    total,
+    lineas,
+    advertencias,
+  }
+}
