@@ -368,7 +368,8 @@ async function extraerFilasPdf(
   ).toString();
 
   const buffer = await file.arrayBuffer();
-  const documento = await pdfjsLib.getDocument({ data: buffer }).promise;
+  const tareaPdf = pdfjsLib.getDocument({ data: buffer });
+  const documento = await tareaPdf.promise;
   const filas: any[][] = [];
   let columnasActuales: Array<{ nombre: TipoColumnaPdf; x: number }> = [];
   let textoCabecera = '';
@@ -425,7 +426,7 @@ async function extraerFilasPdf(
       }
     }
   } finally {
-    await documento.destroy();
+    await tareaPdf.destroy();
   }
 
   if (paginasSinTexto > 0) {
