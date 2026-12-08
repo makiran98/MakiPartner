@@ -495,10 +495,12 @@ export default function ConciliacionBancaria() {
           .filter(asiento => asiento.estado === 'asentado')
           .flatMap(asiento =>
             (asiento.lineas || []).flatMap((linea, indice) => {
+              const codigoLinea = String(linea.cuentaCodigo || '').trim();
               const esCuentaBanco =
-                codigosBanco.has(linea.cuentaCodigo) ||
                 idsBanco.has(linea.cuentaId) ||
-                /^1\.1\.(01|02)(?:\.|$)/.test(linea.cuentaCodigo || '');
+                Array.from(codigosBanco).some(codigo =>
+                  codigoLinea === codigo || codigoLinea.startsWith(`${codigo}.`)
+                );
               if (!esCuentaBanco) return [];
 
               const debe = Number(linea.debe || 0);
