@@ -16,7 +16,7 @@ const fs = require('fs')
 const path = require('path')
 const crypto = require('crypto')
 const http = require('http')
-const { getConfig } = require('./database.cjs')
+const { getConfig, getUserById } = require('./database.cjs')
 const { SYNCABLE_TABLES, createInviteToken, isValidSyncMutation, isPrivateNetworkAddress, isValidDeviceIdentity, isFolderAllowed, isFolderAccessible, isFolderVisible, isSafeFileName, isPathInside: isPathSafelyInside } = require('./p2pPolicy.cjs')
 
 // ─── Constantes ──────────────────────────────────────────────────────────────
@@ -546,16 +546,28 @@ function handleAuth(ws, msg, clientIP, authTimeout) {
     ws.close(1008, 'Identidad de dispositivo inválida')
     return
   }
+
+  // Verificar que el usuario existe y está activo en la base local de esta computadora.
+  const account = getUserById(userId)
+  if (!account || account.error || !account.id) {
+    registerFailedAttempt(clientIP)
+    ws.send(JSON.stringify({ type: 'auth_failed', reason: account?.error === 'locked' ? 'AUTH_DB_LOCKED' : 'USER_NOT_FOUND' }))
+    ws.close(1008, 'Usuario local inexistente, inactivo o base bloqueada')
+    return
+  }
+  const normalizedUserId = String(account.id)
+  const trustedUserName = String(account.nombre || account.email || 'Usuario MakiPartner')
+  const trustedRole = String(account.role || 'empleado_lectura')
   const knownDevice = authorizedDevices.get(deviceId)
   if (!knownDevice) {
-    const pending = { deviceId, userId, userName, requestedAt: new Date().toISOString(), ip: clientIP }
+    const pending = { deviceId, userId: normalizedUserId, userName: trustedUserName, role: trustedRole, requestedAt: new Date().toISOString(), ip: clientIP }
     pendingDevices.set(deviceId, pending)
     mainWindowRef?.webContents.send('p2p-device-approval-request', pending)
     ws.send(JSON.stringify({ type: 'auth_failed', reason: 'DEVICE_PENDING_APPROVAL' }))
     ws.close(1008, 'Dispositivo pendiente de aprobación')
     return
   }
-  if (knownDevice.userId !== userId) {
+  if (String(knownDevice.userId) !== normalizedUserId) {
     // El deviceId pertenece a otro usuario — rechazar
     registerFailedAttempt(clientIP)
     ws.send(JSON.stringify({ type: 'auth_failed', reason: 'DEVICE_MISMATCH' }))
@@ -571,9 +583,9 @@ function handleAuth(ws, msg, clientIP, authTimeout) {
   const clientHttpToken = crypto.randomBytes(32).toString('hex')
   const clientEntry = {
     ws,
-    userId,
-    userName,
-    role: knownDevice.role || 'empleado_lectura',
+    userId: normalizedUserId,
+    userName: trustedUserName,
+    role: trustedRole || knownDevice.role || 'empleado_lectura',
     deviceId,
     sessionToken,
     httpToken: clientHttpToken,
@@ -583,7 +595,7 @@ function handleAuth(ws, msg, clientIP, authTimeout) {
   
   const clientId = 'p2p-' + crypto.randomUUID()
   clients.set(clientId, clientEntry)
-  httpTokens.set(clientHttpToken, { userId, expiresAt: Date.now() + 60 * 60 * 1000 })
+  httpTokens.set(clientHttpToken, { userId: normalizedUserId, expiresAt: Date.now() + 60 * 60 * 1000 })
 
   // Actualizar actividad de un dispositivo previamente aprobado.
   authorizedDevices.set(deviceId, { ...knownDevice, lastSeen: new Date().toISOString() })
@@ -594,13 +606,13 @@ function handleAuth(ws, msg, clientIP, authTimeout) {
   inviteExpires = null
   mainWindowRef?.webContents.send('p2p-token-rotated', getServerInfo())
 
-  console.log(`[P2P Seguro] ✅ ${userName} autenticado desde ${clientIP} (invitación temporal de un solo uso)`)
+  console.log(`[P2P Seguro] ✅ ${trustedUserName} autenticado desde ${clientIP} (invitación temporal de un solo uso)`)
   
   // Notificar al Jefe
   try {
     mainWindowRef?.webContents.send('p2p-user-joined', {
-      userId,
-      userName,
+      userId: normalizedUserId,
+      userName: trustedUserName,
       deviceId,
       ip: clientIP,
     })
@@ -611,7 +623,7 @@ function handleAuth(ws, msg, clientIP, authTimeout) {
     type: 'auth_ok',
     sessionToken,
     serverName: 'Jefe Despacho',
-    permissions: getUserPermissions(userId),
+    permissions: getUserPermissions(normalizedUserId),
     hasFolder: !!activeFolderPath,
     licenseStatus: 'active',
     licensePlan: 'Pro (Vitalicio)',
@@ -907,7 +919,7 @@ function persistAuthorizedDevices() {
 function authorizeDevice(deviceId) {
   const pending = pendingDevices.get(deviceId)
   if (!pending) return { ok: false, error: 'DISPOSITIVO_NO_PENDIENTE' }
-  authorizedDevices.set(deviceId, { ...pending, approvedAt: new Date().toISOString(), lastSeen: null, role: 'empleado_lectura' })
+  authorizedDevices.set(deviceId, { ...pending, approvedAt: new Date().toISOString(), lastSeen: null, role: pending.role || 'empleado_lectura' })
   pendingDevices.delete(deviceId)
   persistAuthorizedDevices()
   mainWindowRef?.webContents.send('p2p-device-approved', { deviceId })
