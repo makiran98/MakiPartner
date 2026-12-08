@@ -293,6 +293,34 @@ export function agruparItemsTextoPdf(items: any[], toleranciaY = 2.5): LineaText
     .sort((a, b) => b.y - a.y);
 }
 
+/**
+ * Asigna fragmentos de una línea PDF a las columnas conocidas por su
+ * proximidad horizontal. Esta función pura permite probar la reconstrucción
+ * sin abrir un documento PDF real.
+ */
+export function reconstruirCeldasPdf(
+  linea: LineaTextoPdf,
+  columnas: Array<{ nombre: string; x: number }>,
+): string[] {
+  const celdas = new Map<string, string[]>();
+  for (const fragmento of linea.fragmentos) {
+    let columnaCercana = columnas[0];
+    if (!columnaCercana) return [];
+    let menorDistancia = Math.abs(fragmento.x - columnaCercana.x);
+    for (const columna of columnas.slice(1)) {
+      const distancia = Math.abs(fragmento.x - columna.x);
+      if (distancia < menorDistancia) {
+        menorDistancia = distancia;
+        columnaCercana = columna;
+      }
+    }
+    const lista = celdas.get(columnaCercana.nombre) || [];
+    lista.push(fragmento.texto);
+    celdas.set(columnaCercana.nombre, lista);
+  }
+  return columnas.map(columna => (celdas.get(columna.nombre) || []).join(' ').trim());
+}
+
 type TipoColumnaPdf =
   | 'Fecha'
   | 'Referencia'
@@ -386,25 +414,7 @@ async function extraerFilasPdf(
           continue;
         }
 
-        const celdas = new Map<TipoColumnaPdf, string[]>();
-        for (const fragmento of linea.fragmentos) {
-          let columnaCercana = columnasActuales[0];
-          let menorDistancia = Math.abs(fragmento.x - columnaCercana.x);
-          for (const columna of columnasActuales.slice(1)) {
-            const distancia = Math.abs(fragmento.x - columna.x);
-            if (distancia < menorDistancia) {
-              menorDistancia = distancia;
-              columnaCercana = columna;
-            }
-          }
-          const lista = celdas.get(columnaCercana.nombre) || [];
-          lista.push(fragmento.texto);
-          celdas.set(columnaCercana.nombre, lista);
-        }
-
-        const valores = columnasActuales.map(columna =>
-          (celdas.get(columna.nombre) || []).join(' ').trim()
-        );
+        const valores = reconstruirCeldasPdf(linea, columnasActuales);
         const indiceFecha = columnasActuales.findIndex(columna => columna.nombre === 'Fecha');
         const fechaTexto = indiceFecha >= 0 ? valores[indiceFecha] : '';
         if (!fechaTexto || !/^\d{1,2}[/-]\d{1,2}[/-]\d{2,4}$|^\d{4}-\d{1,2}-\d{1,2}$/.test(fechaTexto)) {
