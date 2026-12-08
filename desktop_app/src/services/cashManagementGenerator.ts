@@ -88,7 +88,7 @@ export function generarArchivoBancoGuayaquil(
  * Este archivo corresponde a pagos locales con crédito a cuenta (CTA), no
  * a un mensaje SPI genérico del Banco Central.
  */
-export function generarArchivoProdubancoSPI(
+export function generarArchivoProdubancoPagosFull(
   items: ItemPagoCash[],
   cuentaDebitoEmpresa: string
 ): string {
@@ -162,6 +162,9 @@ export function generarArchivoProdubancoSPI(
 
   return lineas.join('\r\n')
 }
+
+/** @deprecated El archivo generado es Pagos Full local; no es un mensaje SPI. */
+export const generarArchivoProdubancoSPI = generarArchivoProdubancoPagosFull
 
 /**
  * Prepara pagos bancarios con datos reales del beneficiario.
@@ -282,7 +285,7 @@ export function descargarArchivoCash(
     contenido = generarArchivoBancoGuayaquil(items, cuentaDebito)
     extension = 'txt'
   } else {
-    contenido = generarArchivoProdubancoSPI(items, cuentaDebito)
+    contenido = generarArchivoProdubancoPagosFull(items, cuentaDebito)
     extension = 'txt'
   }
 
