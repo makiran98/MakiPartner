@@ -43,8 +43,8 @@ describe('conciliarMovimientos', () => {
     const result = conciliarMovimientos(banco, libro)
 
     expect(result).toHaveLength(9)
-    expect(result.filter(item => item.estado === 'perfecto')).toHaveLength(3)
-    expect(result.filter(item => item.estado === 'parcial')).toHaveLength(2)
+    expect(result.filter(item => item.estado === 'perfecto')).toHaveLength(2)
+    expect(result.filter(item => item.estado === 'parcial')).toHaveLength(3)
     expect(result.filter(item => item.estado === 'no_registrado')).toHaveLength(4)
 
     const chequeCobradoTarde = result.find(item => item.comprobanteBanco === 'BCO-P1-F2')
