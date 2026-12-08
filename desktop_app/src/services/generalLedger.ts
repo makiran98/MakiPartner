@@ -1,5 +1,6 @@
 import type { AsientoContableEntity, CuentaContableEntity } from '../db/database';
 import { validarAsientoContable } from './accountingValidation';
+import { normalizarFechaConciliacion } from './bankReconciliationEngine';
 
 export interface MovimientoLibroMayor {
   id: string;
@@ -43,12 +44,16 @@ export function construirLibroMayor(
           asientoValido: validacion.valido,
         }));
     })
-    .sort((a, b) =>
-      a.asiento.fecha.localeCompare(b.asiento.fecha) ||
-      String(a.asiento.documentoRef || '').localeCompare(String(b.asiento.documentoRef || '')) ||
-      String(a.asiento.id || '').localeCompare(String(b.asiento.id || '')) ||
-      a.indice - b.indice,
-    );
+    .sort((a, b) => {
+      const fechaA = normalizarFechaConciliacion(a.asiento.fecha);
+      const fechaB = normalizarFechaConciliacion(b.asiento.fecha);
+      if (fechaA && fechaB && fechaA !== fechaB) return fechaA.localeCompare(fechaB);
+      if (fechaA && !fechaB) return -1;
+      if (!fechaA && fechaB) return 1;
+      return String(a.asiento.documentoRef || '').localeCompare(String(b.asiento.documentoRef || '')) ||
+        String(a.asiento.id || '').localeCompare(String(b.asiento.id || '')) ||
+        a.indice - b.indice;
+    });
 
   let saldoNaturalCentavos = 0;
   return filas.map(({ asiento, linea, indice, asientoValido }) => {
