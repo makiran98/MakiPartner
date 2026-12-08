@@ -284,6 +284,11 @@ export class MakiDatabase extends Dexie {
     this.version(10).stores({
       empleadosCliente: '++id, estado, departamento, empresaId'
     });
+
+    // Esquema versión 11: registro persistente e idempotente de cobros y pagos.
+    this.version(11).stores({
+      cobrosPagos: 'id, empresaId, documentoRef, tipoOperacion, terceroRuc, fecha, idempotencyKey, [empresaId+idempotencyKey], [empresaId+documentoRef]'
+    });
   }
 }
 
