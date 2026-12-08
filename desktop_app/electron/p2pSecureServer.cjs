@@ -377,34 +377,31 @@ async function startSecureServer(mainWindow) {
 
   activeHttpPort = await tryListen(httpServer, HTTP_FILE_PORT, 'Servidor HTTP de descargas')
 
-  // 5. Iniciar servidor WebSocket con manejo de puerto
-  await new Promise((resolve) => {
+  // 5. Iniciar servidor WebSocket con límite de reintentos.
+  await new Promise((resolve, reject) => {
     const tryWss = (port) => {
       const server = new WebSocketServer({ port, host: '0.0.0.0', maxPayload: 2 * 1024 * 1024, perMessageDeflate: false })
       server.once('error', (err) => {
-        if (err.code === 'EADDRINUSE') {
+        if (err.code === 'EADDRINUSE' && port < FILE_PORT + 10) {
           console.warn(`[P2P Seguro] Puerto WS ${port} ocupado, intentando ${port + 1}...`)
           tryWss(port + 1)
         } else {
           console.error('[P2P Seguro] Error WebSocket:', err.message)
-          resolve()
+          reject(err)
         }
       })
       server.once('listening', () => {
         wss = server
         activeP2PPort = server.address()?.port || port
         const localIP = getLocalIP()
-        console.log(`[P2P Seguro] ✅ Servidor WebSocket iniciado en puerto ${port}`)
-        console.log(`[P2P Seguro] IP Local: ${localIP}`)
-        console.log(`[P2P Seguro] IP Pública: ${publicIP || 'No detectada'}`)
-        console.log(`[P2P Seguro] UPnP: ${upnpResult ? '✅ Activo' : '❌ No disponible (solo LAN)'}`)
+        console.log(`[P2P Seguro] Servidor WebSocket iniciado en puerto ${activeP2PPort}`)
+        console.log(`[P2P Seguro] IP de acceso local/VPN: ${localIP}`)
         mainWindow?.webContents.send('p2p-server-ready', getServerInfo())
         resolve()
       })
     }
     tryWss(FILE_PORT)
   })
-
 
   wss.on('connection', (ws, req) => {
     const clientIP = req.socket.remoteAddress?.replace('::ffff:', '') || 'unknown'
