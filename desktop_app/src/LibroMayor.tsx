@@ -11,7 +11,11 @@ const fmt = (n: number) => `$${n.toLocaleString('es-EC', { minimumFractionDigits
 export default function LibroMayor() {
   const { activeEmpresaId } = useEmpresas()
   
-  const [asientos, setAsientos] = useState<AsientoContableEntity[]>([])\n  const [cuentas, setCuentas] = useState<CuentaContableEntity[]>([])\n  const [vista, setVista] = useState<'diario' | 'mayor'>('diario')\n  const [cuentaSeleccionada, setCuentaSeleccionada] = useState('')\n  const [busqueda, setBusqueda] = useState('')
+  const [asientos, setAsientos] = useState<AsientoContableEntity[]>([])
+  const [cuentas, setCuentas] = useState<CuentaContableEntity[]>([])
+  const [vista, setVista] = useState<'diario' | 'mayor'>('diario')
+  const [cuentaSeleccionada, setCuentaSeleccionada] = useState('')
+  const [busqueda, setBusqueda] = useState('')
 
   useEffect(() => {
     if (!activeEmpresaId) {
@@ -178,7 +182,7 @@ export default function LibroMayor() {
       {/* Main Content */}
       <div style={{ flex: 1, overflowY: 'auto', padding: 28, display: 'flex', flexDirection: 'column', gap: 24 }}>
         
-        {vista === 'diario' ? (\n        {/* Lista de Asientos */}
+        {vista === 'diario' ? (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
           <h3 style={{ color: '#fff', fontSize: 16, margin: 0, display: 'flex', alignItems: 'center', gap: 8 }}>
             <Calendar size={18} style={{ color: '#f59e0b' }} /> Transacciones Recientes ({asientosFiltrados.length})
