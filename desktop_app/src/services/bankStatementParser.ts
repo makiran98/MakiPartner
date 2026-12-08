@@ -736,7 +736,6 @@ export async function parsearLibroMayorBancario(file: File): Promise<ParseBankSt
     const codigo = (movimiento.cuentaCodigo || '').trim();
     const nombre = normalizar(movimiento.cuentaNombre || '');
     return (
-      codigo.startsWith('1.1.01') ||
       codigo.startsWith('1.1.02') ||
       nombre.includes('banco') ||
       nombre.includes('institucion financiera')
@@ -754,6 +753,29 @@ export async function parsearLibroMayorBancario(file: File): Promise<ParseBankSt
       advertencias: [
         ...resultado.advertencias,
         'No se encontraron cuentas bancarias en el libro mayor. Revisa el código y nombre de la cuenta exportada.',
+      ],
+    };
+  }
+
+  const cuentasUnicas = new Map<string, string>();
+  for (const movimiento of movimientosBanco) {
+    const codigo = (movimiento.cuentaCodigo || '').trim();
+    const nombre = (movimiento.cuentaNombre || '').trim();
+    const llave = codigo ? `codigo:${codigo}` : `nombre:${normalizar(nombre)}`;
+    cuentasUnicas.set(llave, nombre || codigo || 'Cuenta bancaria sin nombre');
+  }
+
+  if (cuentasUnicas.size > 1) {
+    return {
+      ...resultado,
+      ok: false,
+      totalMovimientos: 0,
+      totalDebitos: 0,
+      totalCreditos: 0,
+      movimientos: [],
+      advertencias: [
+        ...resultado.advertencias,
+        `El libro mayor contiene ${cuentasUnicas.size} cuentas bancarias (${Array.from(cuentasUnicas.values()).join(', ')}). Exporta únicamente la cuenta bancaria que deseas conciliar; no se mezclaron cuentas distintas.`,
       ],
     };
   }
