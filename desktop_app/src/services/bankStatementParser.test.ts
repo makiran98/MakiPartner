@@ -34,15 +34,16 @@ describe('parsearEstadoCuentaBancario', () => {
   it('admite archivos que solo contienen una columna de débitos', async () => {
     const csv = [
       'Fecha;Descripción;Débito',
-      '08/07/26;Pago cheque;500,00'
+      '08/07/26;Pago cheque;500,00',
+      '09/07/26;Pago transferencia;-125,75'
     ].join('\n')
 
     const file = new File([csv], 'debitos.csv', { type: 'text/csv' })
     const result = await parsearEstadoCuentaBancario(file)
 
-    expect(result.totalMovimientos).toBe(1)
+    expect(result.totalMovimientos).toBe(2)
     expect(result.movimientos[0].fecha).toBe('08/07/2026')
-    expect(result.movimientos[0].monto).toBe(-500)
+    expect(result.movimientos.map(item => item.monto)).toEqual([-500, -125.75])
   })
 })
 
