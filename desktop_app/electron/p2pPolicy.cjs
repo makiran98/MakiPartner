@@ -32,7 +32,7 @@ function isPrivateNetworkAddress(address) {
 
 function isValidDeviceIdentity(deviceId, userId, userName) {
   return typeof deviceId === 'string' && deviceId.length >= 8 && deviceId.length <= 128 &&
-    typeof userId === 'string' && userId.trim().length > 0 && userId.length <= 128 &&
+    (typeof userId === 'string' || typeof userId === 'number') && String(userId).trim().length > 0 && String(userId).length <= 128 &&
     typeof userName === 'string' && userName.trim().length > 0 && userName.length <= 128;
 }
 
