@@ -3,7 +3,8 @@ import {
   conciliarMovimientos,
   convertirACentavos,
   filtrarMovimientosAlPeriodoBancario,
-  normalizarFechaConciliacion,\n  validarGrupoConciliacion,
+  normalizarFechaConciliacion,
+  validarGrupoConciliacion,
 } from './bankReconciliationEngine';
 
 describe('normalizarFechaConciliacion', () => {
