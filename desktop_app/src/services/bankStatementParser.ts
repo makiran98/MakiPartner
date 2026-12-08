@@ -389,8 +389,8 @@ async function obtenerTrabajadorOcrPdf(): Promise<any> {
       const { createWorker } = await import('tesseract.js');
       const baseOcr = new URL(`${import.meta.env.BASE_URL}tesseract/`, window.location.href);
       const workerPath = new URL('worker.min.js', baseOcr).href;
-      const corePath = new URL('core/', baseOcr).href.replace(/\\/$/, '');
-      const langPath = new URL('lang/', baseOcr).href.replace(/\\/$/, '');
+      const corePath = new URL('core/', baseOcr).href.slice(0, -1);
+      const langPath = new URL('lang/', baseOcr).href.slice(0, -1);
 
       // Todos los recursos apuntan al protocolo local maki:// o al servidor
       // local de Vite. No se define ninguna URL CDN como alternativa.
