@@ -94,6 +94,49 @@ export interface AsientoContableEntity {
   estado: 'borrador' | 'asentado';
 }
 
+export interface ConciliacionBancariaDetalleEntity {
+  id: string;
+  comprobanteBanco: string;
+  comprobanteContable: string;
+  fechaBanco: string;
+  fechaContable: string;
+  descripcion: string;
+  monto: number;
+  estado: 'perfecto' | 'parcial' | 'no_registrado' | 'por_revisar';
+  detalles: string;
+  candidatosContables?: Array<{
+    id: string;
+    referencia: string;
+    fecha: string;
+    descripcion: string;
+    monto: number;
+  }>;
+}
+
+export interface ConciliacionBancariaResumenEntity {
+  cantidadMovimientosBanco: number;
+  cantidadMovimientosContables: number;
+  ingresosBanco: number;
+  egresosBanco: number;
+  netoBanco: number;
+  ingresosContables: number;
+  egresosContables: number;
+  netoContable: number;
+  diferenciaNeta: number;
+}
+
+export interface ConciliacionBancariaEntity {
+  id: string;
+  empresaId: string;
+  fechaCreacion: string;
+  estado: 'borrador' | 'aprobada';
+  archivosBanco: string[];
+  archivosContables: string[];
+  validacionesSaldos: string[];
+  resumen: ConciliacionBancariaResumenEntity;
+  resultados: ConciliacionBancariaDetalleEntity[];
+}
+
 export interface EmpleadoClienteEntity {
   id?: number;
   nombre: string;
@@ -187,7 +230,7 @@ export class MakiDatabase extends Dexie {
   vacacionesCliente!: Table<VacacionEntity, number>;
   referenciasCliente!: Table<ReferenciaEntity, number>;
   cuentasContables!: Table<CuentaContableEntity, string>;
-  asientosContables!: Table<AsientoContableEntity, string>;
+  asientosContables!: Table<AsientoContableEntity, string>;\n  conciliacionesBancarias!: Table<ConciliacionBancariaEntity, string>;
 
   constructor() {
     super('MakiPartnerDB');
@@ -257,6 +300,11 @@ export class MakiDatabase extends Dexie {
     this.version(9).stores({
       asientosContables: 'id, empresaId, fecha, documentoRef, estado'
     });
+
+    // Esquema versión 10: historial local de conciliaciones bancarias.
+    this.version(10).stores({
+      conciliacionesBancarias: 'id, empresaId, fechaCreacion, estado'
+    });
   }
 }
 
@@ -283,7 +331,7 @@ export async function unlockDatabase(password: string) {
     vacacionesCliente: NON_INDEXED_FIELDS,
     referenciasCliente:NON_INDEXED_FIELDS,
     cuentasContables:  NON_INDEXED_FIELDS,
-    asientosContables: NON_INDEXED_FIELDS,
+    asientosContables: NON_INDEXED_FIELDS,\n    conciliacionesBancarias: NON_INDEXED_FIELDS,
   }, async () => {});
 
   await db.open();
