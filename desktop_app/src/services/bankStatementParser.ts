@@ -181,7 +181,7 @@ export async function parsearEstadoCuentaBancario(file: File): Promise<ParseBank
     const counts = {
       ';': (firstSample.match(/;/g) || []).length,
       ',': (firstSample.match(/,/g) || []).length,
-      '\\t': (firstSample.match(/\\t/g) || []).length,
+      '\t': (firstSample.match(/\t/g) || []).length,
       '|': (firstSample.match(/\|/g) || []).length,
     }
     const sep = Object.entries(counts).sort((a, b) => b[1] - a[1])[0][0]
@@ -211,7 +211,8 @@ export async function parsearEstadoCuentaBancario(file: File): Promise<ParseBank
     })
   }
 
-  fullTextHeader += ' ' + rawRows.slice(0, 5).flat().join(' ')\n  const bancoDetectado = detectarBanco(fullTextHeader)
+  fullTextHeader += ' ' + rawRows.slice(0, 5).flat().join(' ')
+  const bancoDetectado = detectarBanco(fullTextHeader)
 
   // Encontrar fila de encabezados
   let headerIndex = -1
