@@ -770,7 +770,7 @@ export default function ConciliacionBancaria() {
                 <div style={{ color: '#fff', fontWeight: 800, fontSize: 12, marginBottom: 9 }}>Diagnóstico de lectura por archivo</div>
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
                   {resumenLecturaArchivos.map((item, indice) => (
-                    <div key={indice} style={{ display: 'grid', gridTemplateColumns: 'minmax(130px, 1.4fr) minmax(100px, 1fr) repeat(3, minmax(85px, 0.7fr))', gap: 10, padding: '8px 0', borderTop: '1px solid rgba(255,255,255,0.05)', alignItems: 'center' }}>
+                    <div key={indice} style={{ display: 'grid', gridTemplateColumns: 'minmax(130px, 1.4fr) minmax(100px, 1fr) repeat(2, minmax(85px, 0.7fr))', gap: 10, padding: '8px 0', borderTop: '1px solid rgba(255,255,255,0.05)', alignItems: 'center' }}>
                       <div style={{ minWidth: 0 }}>
                         <div style={{ color: item.origen === 'Banco' ? '#38bdf8' : '#86efac', fontSize: 10, fontWeight: 800 }}>{item.origen}</div>
                         <div style={{ color: '#e5e7eb', fontSize: 11, overflowWrap: 'anywhere' }}>{item.archivo}</div>
