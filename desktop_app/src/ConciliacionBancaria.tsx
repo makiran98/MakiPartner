@@ -14,6 +14,20 @@ import { parsearEstadoCuentaBancario, parsearLibroMayorBancario } from './servic
 import { conciliarMovimientos, normalizarFechaConciliacion } from './services/bankReconciliationEngine'
 
 // ─── Tipos y Datos ────────────────────────────────────────────────────────────
+interface ResumenConciliacion {
+  archivosBanco: string[];
+  archivosContables: string[];
+  cantidadMovimientosBanco: number;
+  cantidadMovimientosContables: number;
+  ingresosBanco: number;
+  egresosBanco: number;
+  netoBanco: number;
+  ingresosContables: number;
+  egresosContables: number;
+  netoContable: number;
+  diferenciaNeta: number;
+}
+
 interface MatchResult {
   id: string
   comprobanteBanco: string
@@ -136,6 +150,7 @@ export default function ConciliacionBancaria() {
   const [isAgentScanning, setIsAgentScanning] = useState(false)
   const [resultados, setResultados] = useState<MatchResult[]>([])
   const [validacionesSaldos, setValidacionesSaldos] = useState<string[]>([])
+  const [resumenConciliacion, setResumenConciliacion] = useState<ResumenConciliacion | null>(null)
   const dirInputRef = useRef<HTMLInputElement>(null)
 
   const handleAgentScan = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -322,6 +337,29 @@ export default function ConciliacionBancaria() {
       clearInterval(tick);
       setProgress(100);
 
+      const sumarPositivos = (movimientos: Array<{ monto: number }>) =>
+        movimientos.reduce((total, movimiento) => total + Math.max(0, Number(movimiento.monto) || 0), 0);
+      const sumarNegativos = (movimientos: Array<{ monto: number }>) =>
+        movimientos.reduce((total, movimiento) => total + Math.abs(Math.min(0, Number(movimiento.monto) || 0)), 0);
+      const ingresosBanco = sumarPositivos(movimientosBanco);
+      const egresosBanco = sumarNegativos(movimientosBanco);
+      const ingresosContables = sumarPositivos(movimientosContables);
+      const egresosContables = sumarNegativos(movimientosContables);
+      const resumen = {
+        archivosBanco: filesBanco.map(archivo => archivo.name),
+        archivosContables: filesContable.map(archivo => archivo.name),
+        cantidadMovimientosBanco: movimientosBanco.length,
+        cantidadMovimientosContables: movimientosContables.length,
+        ingresosBanco,
+        egresosBanco,
+        netoBanco: ingresosBanco - egresosBanco,
+        ingresosContables,
+        egresosContables,
+        netoContable: ingresosContables - egresosContables,
+        diferenciaNeta: (ingresosBanco - egresosBanco) - (ingresosContables - egresosContables),
+      };
+      setResumenConciliacion(resumen);
+
       const cruces = conciliarMovimientos(movimientosBanco, movimientosContables, 3);
       const nuevosResultados: MatchResult[] = cruces.map(resultado => {
         const banco = resultado.banco;
@@ -447,8 +485,8 @@ export default function ConciliacionBancaria() {
     const parcial = resultados.filter(r => r.estado === 'parcial').length
     const porRevisar = resultados.filter(r => r.estado === 'por_revisar').length
     const faltante = resultados.filter(r => r.estado === 'no_registrado').length
-    const totalIng = resultados.filter(r => r.monto > 0).reduce((s, r) => s + r.monto, 0)
-    const totalEg = resultados.filter(r => r.monto < 0).reduce((s, r) => s + Math.abs(r.monto), 0)
+    const totalIng = resumenConciliacion?.ingresosBanco ?? 0
+    const totalEg = resumenConciliacion?.egresosBanco ?? 0
 
     const mkRes = (label: string, qty: number, note: string, bg: string, fg: string) => {
       const rw = sheet.addRow([label, qty, note, '', '', '', '', '', ''])
@@ -483,6 +521,17 @@ export default function ConciliacionBancaria() {
     totRow.getCell(7).font = { bold: true, color: { argb: 'FFB91C1C' }, size: 11 }
     totRow.getCell(8).font = { bold: true, color: { argb: (totalIng - totalEg) >= 0 ? 'FF15803D' : 'FFB91C1C' }, size: 11 }
     totRow.height = 24
+    const mayorRow = sheet.addRow([
+      '', '', '', '', '',
+      `INGRESOS MAYOR: ${(resumenConciliacion?.ingresosContables ?? 0).toLocaleString('es-EC',{minimumFractionDigits:2})}`,
+      `EGRESOS MAYOR: ${(resumenConciliacion?.egresosContables ?? 0).toLocaleString('es-EC',{minimumFractionDigits:2})}`,
+      `DIF. NETO: ${(resumenConciliacion?.diferenciaNeta ?? 0).toLocaleString('es-EC',{minimumFractionDigits:2})}`,
+      '',
+    ])
+    mayorRow.font = { bold: true, size: 10 }
+    mayorRow.getCell(6).font = { bold: true, color: { argb: 'FF15803D' } }
+    mayorRow.getCell(7).font = { bold: true, color: { argb: 'FFB91C1C' } }
+    mayorRow.getCell(8).font = { bold: true, color: { argb: (resumenConciliacion?.diferenciaNeta ?? 0) === 0 ? 'FF15803D' : 'FFB91C1C' } }
 
     // TABLA DETALLADA
     sheet.addRow([])
@@ -790,7 +839,13 @@ export default function ConciliacionBancaria() {
               <strong>Ingresos: </strong>${resultados.filter(r=>r.monto>0).reduce((s,r)=>s+r.monto,0).toLocaleString('es-EC',{minimumFractionDigits:2})}
             </span>
             <span className="text-red" style={{ fontSize: 13 }}>
-              <strong>Egresos: </strong>${resultados.filter(r=>r.monto<0).reduce((s,r)=>s+Math.abs(r.monto),0).toLocaleString('es-EC',{minimumFractionDigits:2})}
+              <strong>Egresos banco: </strong>${(resumenConciliacion?.egresosBanco ?? 0).toLocaleString('es-EC',{minimumFractionDigits:2})}
+            </span>
+            <span style={{ fontSize: 13 }}>
+              <strong>Neto mayor: </strong>${(resumenConciliacion?.netoContable ?? 0).toLocaleString('es-EC',{minimumFractionDigits:2})}
+            </span>
+            <span style={{ fontSize: 13 }}>
+              <strong>Diferencia neta: </strong>${(resumenConciliacion?.diferenciaNeta ?? 0).toLocaleString('es-EC',{minimumFractionDigits:2})}
             </span>
           </div>
         </div>
