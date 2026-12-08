@@ -1,12 +1,12 @@
 /**
  * remoteConciliator.ts — Motor Satélite de Conciliación para Desktop
  * ─────────────────────────────────────────────────────────────────
- * Escucha solicitudes de conciliación enviadas desde el celular
- * (Libro Mayor + Estado de Cuenta Bancario), ejecuta el cruce
- * heurístico y genera el archivo Excel profesional para el móvil.
+ * Escucha solicitudes de conciliación enviadas desde el celular.
+ * La ejecución remota queda detenida hasta integrar la descarga y el análisis
+ * de los dos archivos reales; no debe publicar partidas simuladas.
  */
 
-import { firestore, storage } from '../firebase/config'
+import { firestore } from '../firebase/config'
 import {
   collection,
   doc,
