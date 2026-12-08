@@ -43,11 +43,11 @@ export const ScannerScreen: React.FC<ScannerScreenProps> = ({
 
   // Campos del comprobante extraídos o editables
   const [selectedEmpresaId, setSelectedEmpresaId] = useState<string>(empresas[0]?.id || '');
-  const [tipoComprobante, setTipoComprobante] = useState<EscaneoMobile['tipoComprobante']>('Factura Compra');
+  const [tipoComprobante, setTipoComprobante] = useState<EscaneoMobile['tipoComprobante'] | ''>('');
   const [numeroComprobante, setNumeroComprobante] = useState('');
   const [emisorRuc, setEmisorRuc] = useState('');
   const [emisorNombre, setEmisorNombre] = useState('');
-  const [fechaEmision, setFechaEmision] = useState(new Date().toISOString().split('T')[0]);
+  const [fechaEmision, setFechaEmision] = useState('');
   const [subtotal, setSubtotal] = useState<number>(0);
   const [iva, setIva] = useState<number>(0);
   const [total, setTotal] = useState<number>(0);
@@ -133,8 +133,47 @@ export const ScannerScreen: React.FC<ScannerScreenProps> = ({
       ruc: '9999999999999'
     };
 
-    if (total <= 0 && !numeroComprobante) {
-      setErrorMessage('Por favor ingrese al menos el número de comprobante o el valor total.');
+    if (!tipoComprobante) {
+      setErrorMessage('Selecciona el tipo de documento antes de enviarlo.');
+      return;
+    }
+
+    if (tipoComprobante === 'Factura Compra' || tipoComprobante === 'Factura Venta') {
+      const rucEmpresa = (empresa.ruc || '').replace(/\D/g, '');
+      const rucEmisor = emisorRuc.replace(/\D/g, '');
+      if (!/^[0-9]{13}$/.test(rucEmpresa) || !/^[0-9]{13}$/.test(rucEmisor)) {
+        setErrorMessage('Para una factura se requiere el RUC de 13 dígitos de la empresa y del emisor.');
+        return;
+      }
+      if (!numeroComprobante.trim() || /^MOB[-_]/i.test(numeroComprobante.trim())) {
+        setErrorMessage('Ingresa el número real de la factura; no se aceptan números provisionales.');
+        return;
+      }
+      if (!fechaEmision) {
+        setErrorMessage('Confirma la fecha real de emisión antes de enviar la factura.');
+        return;
+      }
+      if (tipoComprobante === 'Factura Compra' && rucEmisor === rucEmpresa) {
+        setErrorMessage('El emisor coincide con la empresa seleccionada. Revisa si el documento es una venta.');
+        return;
+      }
+      if (tipoComprobante === 'Factura Venta' && rucEmisor !== rucEmpresa) {
+        setErrorMessage('Para una venta, el RUC emisor debe coincidir con el RUC de la empresa seleccionada.');
+        return;
+      }
+      const subtotalValido = Number(subtotal);
+      const ivaValido = Number(iva);
+      const totalValido = Number(total);
+      if (
+        ![subtotalValido, ivaValido, totalValido].every(Number.isFinite) ||
+        subtotalValido < 0 || ivaValido < 0 || totalValido <= 0 ||
+        Math.abs(subtotalValido + ivaValido - totalValido) > 0.02
+      ) {
+        setErrorMessage('Revisa los importes: subtotal + IVA debe coincidir con el total (tolerancia de $0,02).');
+        return;
+      }
+    } else if (total <= 0 && !numeroComprobante.trim()) {
+      setErrorMessage('Ingresa al menos el número o el total del documento para enviarlo a revisión manual.');
       return;
     }
 
@@ -195,7 +234,10 @@ export const ScannerScreen: React.FC<ScannerScreenProps> = ({
         setImagePreview(null);
         setImageBlob(null);
         setNumeroComprobante('');
+        setTipoComprobante('');
+        setEmisorRuc('');
         setEmisorNombre('');
+        setFechaEmision('');
         setEmisorRuc('');
         setSubtotal(0);
         setIva(0);
@@ -216,6 +258,14 @@ export const ScannerScreen: React.FC<ScannerScreenProps> = ({
     setImagePreview(null);
     setImageBlob(null);
     setOcrSource(null);
+    setNumeroComprobante('');
+    setEmisorRuc('');
+    setEmisorNombre('');
+    setFechaEmision('');
+    setSubtotal(0);
+    setIva(0);
+    setTotal(0);
+    setNotas('');
     setSuccessMessage(null);
     setErrorMessage(null);
   };
@@ -415,8 +465,9 @@ export const ScannerScreen: React.FC<ScannerScreenProps> = ({
                 <select
                   className="input-field"
                   value={tipoComprobante}
-                  onChange={(e) => setTipoComprobante(e.target.value as any)}
+                  onChange={(e) => setTipoComprobante(e.target.value as EscaneoMobile['tipoComprobante'] | '')}
                 >
+                  <option value="" disabled style={{ background: '#0e121d' }}>Selecciona tipo...</option>
                   <option value="Factura Compra" style={{ background: '#0e121d' }}>Factura Compra</option>
                   <option value="Factura Venta" style={{ background: '#0e121d' }}>Factura Venta</option>
                   <option value="Nota de Venta" style={{ background: '#0e121d' }}>Nota de Venta</option>
