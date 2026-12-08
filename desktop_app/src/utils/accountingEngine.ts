@@ -79,9 +79,9 @@ export function resolverCuentaFactura(
  * cuenta y rechaza impuestos o bases que el parser no haya desglosado.
  */
 export function construirLineasFactura(
-  empresaId: string,
   factura: XMLFacturaData,
   cuentas: CuentaContableEntity[],
+  esVenta: boolean,
 ): ResultadoConstruccionFactura {
   if (factura.origen !== 'sri_ecuador' || factura.moneda !== 'USD') {
     return {
@@ -142,9 +142,6 @@ export function construirLineasFactura(
     }
   }
 
-  const esVenta = factura.emisorRuc === factura.receptorRuc
-    ? true
-    : factura.emisorRuc === factura.emisorRuc; // La dirección real se valida en el llamador con el RUC de la empresa.
   const lineas: AsientoContableEntity['lineas'] = [];
   const agregar = (
     codigo: string,
@@ -237,7 +234,6 @@ export async function generarAsientoDesdeFacturaXML(
     moneda: factura.moneda,
   };
   const resultado = construirLineasFactura(
-    eid,
     facturaNormalizada,
     cuentas,
     esVenta,
