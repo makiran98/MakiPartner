@@ -416,17 +416,33 @@ export async function parsearEstadoCuentaBancario(
       return { ok: false, banco: 'Desconocido', totalMovimientos: 0, totalDebitos: 0, totalCreditos: 0, movimientos: [], advertencias: ['El archivo de texto está vacío.'] }
     }
 
-    const firstSample = lineas.slice(0, 5).join('\n')
-    let sep = ','
-    const counts = {
-      ';': (firstSample.match(/;/g) || []).length,
-      ',': (firstSample.match(/,/g) || []).length,
-      '\t': (firstSample.match(/\t/g) || []).length,
-      '|': (firstSample.match(/\|/g) || []).length,
+    // Detectar delimitador contando solo caracteres fuera de comillas.
+    // Las comas decimales (1.234,56) no deben competir con el separador CSV.
+    const muestras = lineas.slice(0, 10)
+    const candidatos = [',', ';', '\t', '|']
+    const puntuacion = (delimitador: string): number => {
+      const conteos = muestras.map(linea => {
+        let comillas = false
+        let total = 0
+        for (let i = 0; i < linea.length; i++) {
+          const caracter = linea[i]
+          if (caracter === '"') {
+            if (comillas && linea[i + 1] === '"') { i++; continue }
+            comillas = !comillas
+          } else if (caracter === delimitador && !comillas) {
+            total++
+          }
+        }
+        return total
+      }).filter(total => total > 0)
+      if (conteos.length === 0) return 0
+      const promedio = conteos.reduce((suma, n) => suma + n, 0) / conteos.length
+      const variacion = conteos.reduce((suma, n) => suma + Math.abs(n - promedio), 0) / conteos.length
+      return promedio - variacion * 0.5
     }
-    if (counts[';'] > counts[','] && counts[';'] > counts['\t']) sep = ';'
-    else if (counts['\t'] > counts[',']) sep = '\t'
-    else if (counts['|'] > counts[',']) sep = '|'
+    const sep = candidatos
+      .map(delimitador => ({ delimitador, score: puntuacion(delimitador) }))
+      .sort((a, b) => b.score - a.score)[0].delimitador
 
     rawRows = lineas.map(line => {
       // Split básico respetando comillas
