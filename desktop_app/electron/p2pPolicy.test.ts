@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 
 const require = createRequire(import.meta.url);
-const { createInviteToken, isPrivateNetworkAddress, isValidDeviceIdentity, isFolderAllowed, isFolderVisible, isSafeFileName, isPathInside } = require('./p2pPolicy.cjs');
+const { createInviteToken, isPrivateNetworkAddress, isValidDeviceIdentity, isFolderAllowed, isFolderAccessible, isFolderVisible, isSafeFileName, isPathInside } = require('./p2pPolicy.cjs');
 
 describe('políticas P2P', () => {
   it('genera invitaciones criptográficamente aleatorias y con formato inequívoco', () => {
@@ -36,6 +36,8 @@ describe('políticas P2P', () => {
   it('aplica permisos de carpeta por límites de segmento, no por prefijo parcial', () => {
     expect(isFolderAllowed(['facturas'], 'facturas/2026/enero')).toBe(true);
     expect(isFolderAllowed(['facturas'], 'facturas-secretas')).toBe(false);
+    expect(isFolderAllowed(['facturas/2026'], 'facturas')).toBe(false);
+    expect(isFolderAccessible(['facturas/2026'], 'facturas')).toBe(true);
     expect(isFolderAllowed(['facturas'], '../privado')).toBe(false);
     expect(isFolderAllowed([], 'facturas')).toBe(false);
     expect(isFolderAllowed(null, 'cualquier-carpeta')).toBe(true);
