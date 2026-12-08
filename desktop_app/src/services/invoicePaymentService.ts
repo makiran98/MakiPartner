@@ -136,7 +136,6 @@ export async function registrarPagoDocumento(datos: NuevoPagoDocumento): Promise
       }
       const pago: CobroPagoDocumentoEntity = {
         id: pagoId,
-${empresaId}-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`,
         empresaId,
         documentoRef,
         tipoOperacion: datos.tipoOperacion,
