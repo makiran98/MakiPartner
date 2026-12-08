@@ -297,6 +297,7 @@ function setupP2PIPC() {
     try {
       return await p2p.startSecureServer(mainWindow)
     } catch (e) {
+      try { p2p.stopSecureServer() } catch {}
       console.error('[P2P] startSecureServer error:', e.message)
       throw e
     }
