@@ -14,6 +14,7 @@ export interface P2PInfo {
   tokenExpired: boolean
   clientCount: number
   authorizedDevices: any[]
+  pendingDevices: any[]
   onlineUsers: any[]
 }
 
@@ -100,6 +101,17 @@ export function useSecureP2P() {
     }
   }
 
+  const authorizeDevice = async (deviceId: string) => {
+    if (!p2pApi) return
+    try {
+      const result = await p2pApi.authorizeDevice(deviceId)
+      if (!result?.ok) throw new Error(result?.error || 'No se pudo autorizar el dispositivo')
+      await fetchInfo()
+    } catch (err: any) {
+      setError(err.message)
+    }
+  }
+
   const rotateToken = async () => {
     if (!p2pApi) return
     try {
@@ -116,6 +128,7 @@ export function useSecureP2P() {
     startServer,
     stopServer,
     rotateToken,
+    authorizeDevice,
     fetchInfo,
     isAvailable: isElectron
   }
