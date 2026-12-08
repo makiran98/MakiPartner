@@ -340,7 +340,7 @@ async function startSecureServer(mainWindow) {
   // 5. Iniciar servidor WebSocket con límite de reintentos.
   await new Promise((resolve, reject) => {
     const tryWss = (port) => {
-      const server = new WebSocketServer({ port, host: '0.0.0.0', maxPayload: 16 * 1024 * 1024, perMessageDeflate: false })
+      const server = new WebSocketServer({ port, host: '0.0.0.0', maxPayload: 24 * 1024 * 1024, perMessageDeflate: false })
       server.once('error', (err) => {
         if (err.code === 'EADDRINUSE' && port < FILE_PORT + 10) {
           console.warn(`[P2P Seguro] Puerto WS ${port} ocupado, intentando ${port + 1}...`)
