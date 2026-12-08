@@ -6,6 +6,11 @@ on:
       - fix/fase1-conciliacion-bancaria
       - fix/fase1-motor-asientos-cuentas
     paths:
+      - "desktop_app/src/services/mobileRelay.ts"
+      - "mobile_app/src/screens/ScannerScreen.tsx"
+      - "mobile_app/package.json"
+      - "mobile_app/package-lock.json"
+      - "mobile_app/tsconfig.app.json"
       - "desktop_app/src/ConciliacionBancaria.tsx"
       - "desktop_app/src/localAnalyzer.ts"
       - "desktop_app/src/services/bankStatementParser.ts"
@@ -27,6 +32,11 @@ on:
     branches:
       - main
     paths:
+      - "desktop_app/src/services/mobileRelay.ts"
+      - "mobile_app/src/screens/ScannerScreen.tsx"
+      - "mobile_app/package.json"
+      - "mobile_app/package-lock.json"
+      - "mobile_app/tsconfig.app.json"
       - "desktop_app/src/services/mobileInvoiceAccounting.ts"
       - "desktop_app/src/App.tsx"
       - "desktop_app/src/ConciliacionBancaria.tsx"
@@ -69,4 +79,23 @@ jobs:
       - name: Run tests
         run: npm test
       - name: Build application
+        run: npm run build
+
+  validate-mobile:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: mobile_app
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: mobile_app/package-lock.json
+      - name: Install mobile dependencies
+        run: npm ci
+      - name: Build mobile application
         run: npm run build
