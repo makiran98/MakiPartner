@@ -399,6 +399,20 @@ export function conciliarMovimientos(
 
   const resultados: ResultadoConciliacion[] = [...resultadosInvalidos];
   const contablesReservadosPorAmbiguedad = new Set<number>();
+  for (const bancoIndex of indicesAmbiguos) {
+    const candidatos = candidatosPorBanco[bancoIndex];
+    const disponibles = candidatos.filter(c => !contablesUsados.has(c.contableIndex));
+    disponibles.forEach(c => contablesReservadosPorAmbiguedad.add(c.contableIndex));
+    resultados.push({
+      id: `revision-${bancoValidos[bancoIndex].original.id}`,
+      banco: bancoValidos[bancoIndex].original,
+      estado: 'por_revisar',
+      confianza: 'baja',
+      observacion: 'Hay más de un movimiento contable posible con el mismo importe y una puntuación similar. Seleccione la coincidencia manualmente.',
+      candidatosContables: disponibles.map(c => contablesValidos[c.contableIndex].original.id),
+    });
+  }
+
   const bancosAgrupados = new Set<number>();
   const gruposContablesPorBanco = new Map<number, number[]>();
   const gruposBancosPorContable = new Map<number, number[]>();
@@ -492,20 +506,6 @@ export function conciliarMovimientos(
       estado: 'parcial',
       confianza: 'media',
       observacion: `La suma exacta de ${relacionadas.length} movimientos bancarios coincide con el importe contable. Verifique los comprobantes antes de aprobar.`,
-    });
-  }
-
-  for (const bancoIndex of indicesAmbiguos) {
-    const candidatos = candidatosPorBanco[bancoIndex];
-    const disponibles = candidatos.filter(c => !contablesUsados.has(c.contableIndex));
-    disponibles.forEach(c => contablesReservadosPorAmbiguedad.add(c.contableIndex));
-    resultados.push({
-      id: `revision-${bancoValidos[bancoIndex].original.id}`,
-      banco: bancoValidos[bancoIndex].original,
-      estado: 'por_revisar',
-      confianza: 'baja',
-      observacion: 'Hay más de un movimiento contable posible con el mismo importe y una puntuación similar. Seleccione la coincidencia manualmente.',
-      candidatosContables: disponibles.map(c => contablesValidos[c.contableIndex].original.id),
     });
   }
 
