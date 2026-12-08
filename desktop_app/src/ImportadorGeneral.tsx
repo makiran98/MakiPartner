@@ -31,6 +31,8 @@ export interface TransaccionImportada {
   iva?: number
   descripcion?: string
   proveedor_cliente?: string
+  estadoContable?: 'borrador_creado' | 'pendiente_revision' | 'no_generado'
+  observacionContable?: string
   raw: Record<string, string>
 }
 
@@ -340,8 +342,9 @@ export default function ImportadorGeneral({ onResultado, configReglas=CONFIG_DEF
     for (let i = 0; i < filesToProcess.length; i++) {
       try {
         const xmlData = await parsearFacturaXML(filesToProcess[i])
-        // Crear transacción a partir de XML (saltando el mapeo)
-        txs.push({
+        // Crear la fila de importación primero: leer el XML no significa que
+        // el asiento contable haya sido generado o aprobado.
+        const transaccion: TransaccionImportada = {
           id: `tx-xml-${i}`,
           numero_doc: xmlData.numeroDoc,
           fecha: xmlData.fechaEmision ? normalizarFecha(xmlData.fechaEmision) : undefined,
@@ -355,12 +358,23 @@ export default function ImportadorGeneral({ onResultado, configReglas=CONFIG_DEF
             Total: xmlData.total.toString(),
             RUC_RFC: xmlData.emisorRuc || xmlData.receptorRuc
           }
-        })
-        
-        // --- Integración con Mega Backend Contable ---
-        if (activeEmpresa) {
-           await generarAsientoDesdeFacturaXML(activeEmpresa.id!.toString(), activeEmpresa.ruc, xmlData)
         }
+
+        if (activeEmpresa?.id) {
+          const borradorCreado = await generarAsientoDesdeFacturaXML(
+            activeEmpresa.id.toString(),
+            activeEmpresa.ruc,
+            xmlData,
+          );
+          transaccion.estadoContable = borradorCreado ? 'borrador_creado' : 'pendiente_revision';
+          transaccion.observacionContable = borradorCreado
+            ? 'Borrador contable guardado. Requiere revisión y aprobación del contador; todavía no está asentado.'
+            : 'No se creó el borrador contable. Revisa el país/moneda, el plan de cuentas, el desglose de IVA, la referencia duplicada y los importes.';
+        } else {
+          transaccion.estadoContable = 'no_generado';
+          transaccion.observacionContable = 'XML leído, pero no se creó asiento porque no hay una empresa activa seleccionada.';
+        }
+        txs.push(transaccion);
 
       } catch(e) {
         console.error('Error parseando XML:', filesToProcess[i].name, e)
@@ -544,6 +558,7 @@ export default function ImportadorGeneral({ onResultado, configReglas=CONFIG_DEF
                       <thead>
                         <tr style={{ background:'rgba(0,0,0,0.2)' }}>
                           <th style={{ padding:'8px 12px', textAlign:'left', color:'#6b7280', fontWeight:700, borderBottom:'1px solid rgba(255,255,255,0.06)' }}>#</th>
+                          <th style={{ padding:'8px 12px', textAlign:'left', color:'#6b7280', fontWeight:700, borderBottom:'1px solid rgba(255,255,255,0.06)', whiteSpace:'nowrap' }}>Estado contable</th>
                           {mapeo.filter(m=>m.campo!=='ignorar').map(m=>(
                             <th key={m.indice} style={{ padding:'8px 12px', textAlign:'left', color:'#6b7280', fontWeight:700, borderBottom:'1px solid rgba(255,255,255,0.06)', whiteSpace:'nowrap' }}>{CAMPO_LABEL[m.campo]}</th>
                           ))}
@@ -553,6 +568,26 @@ export default function ImportadorGeneral({ onResultado, configReglas=CONFIG_DEF
                         {resultado.transacciones.slice(0,50).map((tx,i)=>(
                           <tr key={tx.id} style={{ borderBottom:'1px solid rgba(255,255,255,0.03)' }}>
                             <td style={{ padding:'7px 12px', color:'#4b5563' }}>{i+2}</td>
+                            <td style={{ padding:'7px 12px', minWidth:190 }}>
+                              <div style={{
+                                color: tx.estadoContable === 'borrador_creado' ? '#86efac' : tx.estadoContable === 'pendiente_revision' ? '#fbbf24' : '#9ca3af',
+                                fontSize: 11,
+                                fontWeight: 800,
+                              }}>
+                                {tx.estadoContable === 'borrador_creado'
+                                  ? 'Borrador creado'
+                                  : tx.estadoContable === 'pendiente_revision'
+                                    ? 'Revisión requerida'
+                                    : tx.estadoContable === 'no_generado'
+                                      ? 'Sin empresa activa'
+                                      : 'No aplica'}
+                              </div>
+                              {tx.observacionContable && (
+                                <div style={{ color:'#9ca3af', fontSize:10, marginTop:4, maxWidth:280, whiteSpace:'normal' }}>
+                                  {tx.observacionContable}
+                                </div>
+                              )}
+                            </td>
                             {mapeo.filter(m=>m.campo!=='ignorar').map(m=>{
                               const val=(tx as any)[m.campo]
                               return <td key={m.indice} style={{ padding:'7px 12px', color:'#d1d5db', maxWidth:200, overflow:'hidden', textOverflow:'ellipsis', whiteSpace:'nowrap' }}>{m.campo==='monto'||m.campo==='iva'?(val!==undefined?`$${Number(val).toFixed(2)}`:'—'):(val||'—')}</td>
