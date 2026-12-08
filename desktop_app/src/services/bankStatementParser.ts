@@ -253,10 +253,10 @@ export async function parsearEstadoCuentaBancario(file: File): Promise<ParseBank
       if (colSaldo === -1 && cell.includes('saldo')) {
         colSaldo = c
       }
-      if (colCuentaCodigo === -1 && (cell.includes('codigo cuenta') || cell.includes('codigo contable') || cell === 'cod cuenta' || cell === 'codigo')) {
+      if (colCuentaCodigo === -1 && (cell.includes('codigo cuenta') || cell.includes('codigo de cuenta') || cell.includes('cuenta codigo') || cell.includes('codigo contable') || cell === 'cod cuenta' || cell === 'codigo')) {
         colCuentaCodigo = c
       }
-      if (colCuentaNombre === -1 && (cell === 'cuenta' || cell.includes('nombre cuenta') || cell.includes('cuenta contable'))) {
+      if (colCuentaNombre === -1 && (cell === 'cuenta' || cell.includes('nombre cuenta') || cell.includes('nombre de cuenta') || cell.includes('cuenta contable'))) {
         colCuentaNombre = c
       }
     }
@@ -413,16 +413,24 @@ export async function parsearLibroMayorBancario(file: File): Promise<ParseBankSt
     };
   }
 
+  // El parser base interpreta Débito/Cargo como salida bancaria.
+  // En el mayor, Debe aumenta una cuenta de activo y Haber la disminuye:
+  // se invierte el signo para usar la misma convención que el estado bancario.
+  const movimientosConSignoBancario = movimientosBanco.map(movimiento => ({
+    ...movimiento,
+    monto: -movimiento.monto,
+  }));
+
   return {
     ...resultado,
     ok: true,
-    totalMovimientos: movimientosBanco.length,
+    totalMovimientos: movimientosConSignoBancario.length,
     totalDebitos: Math.round(
-      movimientosBanco.filter(m => m.monto < 0).reduce((total, m) => total + Math.abs(m.monto), 0) * 100,
+      movimientosConSignoBancario.filter(m => m.monto < 0).reduce((total, m) => total + Math.abs(m.monto), 0) * 100,
     ) / 100,
     totalCreditos: Math.round(
-      movimientosBanco.filter(m => m.monto > 0).reduce((total, m) => total + m.monto, 0) * 100,
+      movimientosConSignoBancario.filter(m => m.monto > 0).reduce((total, m) => total + m.monto, 0) * 100,
     ) / 100,
-    movimientos: movimientosBanco,
+    movimientos: movimientosConSignoBancario,
   };
 }
