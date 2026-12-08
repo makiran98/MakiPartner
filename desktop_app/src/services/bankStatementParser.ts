@@ -542,6 +542,16 @@ export async function parsearLibroMayorBancario(file: File): Promise<ParseBankSt
     monto: -movimiento.monto,
   }));
 
+  const validacionSaldos = validarContinuidadSaldos(movimientosConSignoBancario);
+  const advertencias = resultado.advertencias.filter(
+    advertencia => !advertencia.includes('continuidad de saldos'),
+  );
+  if (validacionSaldos && !validacionSaldos.consistente) {
+    advertencias.push(
+      `Se encontraron ${validacionSaldos.discrepancias.length} inconsistencia(s) en la continuidad de saldos del libro mayor.`,
+    );
+  }
+
   return {
     ...resultado,
     ok: true,
@@ -553,6 +563,7 @@ export async function parsearLibroMayorBancario(file: File): Promise<ParseBankSt
       movimientosConSignoBancario.filter(m => m.monto > 0).reduce((total, m) => total + m.monto, 0) * 100,
     ) / 100,
     movimientos: movimientosConSignoBancario,
-    validacionSaldos: validarContinuidadSaldos(movimientosConSignoBancario),
+    advertencias,
+    validacionSaldos,
   };
 }
