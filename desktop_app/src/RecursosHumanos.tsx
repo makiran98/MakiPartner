@@ -207,10 +207,15 @@ function ContabilizadorNomina() {
   const [asentando, setAsentando] = useState(false)
   const [notif, setNotif] = useState<{ tipo: 'ok' | 'err'; mensaje: string } | null>(null)
   const [bancoCash, setBancoCash] = useState<BancoSoporteCash>('pichincha')
+  const [cuentaDebitoEmpresa, setCuentaDebitoEmpresa] = useState('')
   const [descargandoCash, setDescargandoCash] = useState(false)
 
   const handleDescargarCash = async () => {
     if (!activeEmpresaId) return
+    if (!/^\\d{6,20}$/.test(cuentaDebitoEmpresa.replace(/\\D/g, ''))) {
+      setNotif({ tipo: 'err', mensaje: 'Ingresa la cuenta bancaria real desde la que esta empresa pagará la nómina (6 a 20 dígitos).' })
+      return
+    }
     setDescargandoCash(true)
     try {
       const { items } = await prepararItemsNominaParaBanco(activeEmpresaId, mes, anio)
@@ -219,7 +224,7 @@ function ContabilizadorNomina() {
         return
       }
       const periodoStr = `${String(mes).padStart(2, '0')}_${anio}`
-      descargarArchivoCash(bancoCash, items, '2100000000', true, periodoStr)
+      descargarArchivoCash(bancoCash, items, cuentaDebitoEmpresa, true, periodoStr)
       setNotif({ tipo: 'ok', mensaje: `✅ Archivo Cash Management de ${bancoCash.toUpperCase()} generado para ${items.length} colaboradores.` })
     } catch (e: any) {
       setNotif({ tipo: 'err', mensaje: `Error generando archivo bancario: ${e.message}` })
@@ -311,6 +316,16 @@ function ContabilizadorNomina() {
             ))}
           </select>
 
+          {/* Cuenta bancaria real de débito de la empresa */}
+          <input
+            value={cuentaDebitoEmpresa}
+            onChange={e => setCuentaDebitoEmpresa(e.target.value.replace(/\\D/g, '').slice(0, 20))}
+            placeholder="Cuenta origen real"
+            aria-label="Cuenta bancaria origen de la empresa"
+            inputMode="numeric"
+            style={{ width: 150, background: '#111320', border: '1px solid rgba(255,255,255,0.12)', borderRadius: 8, padding: '9px 10px', color: '#fff', fontSize: 12 }}
+          />
+
           {/* Selector de Banco Cash Management */}
           <div style={{ display: 'flex', alignItems: 'center', background: '#111320', border: '1px solid rgba(0,229,255,0.3)', borderRadius: 8, padding: '2px 8px' }}>
             <span style={{ fontSize: 11, color: '#00e5ff', fontWeight: 700, marginRight: 6 }}>BANCO:</span>
@@ -328,7 +343,7 @@ function ContabilizadorNomina() {
           {/* Botón Descargar Cash Management */}
           <button
             onClick={handleDescargarCash}
-            disabled={descargandoCash || !resumen || resumen.totalEmpleados === 0}
+            disabled={descargandoCash || !resumen || resumen.totalEmpleados === 0 || !/^\\d{6,20}$/.test(cuentaDebitoEmpresa)}
             title="Genera el archivo plano oficial de transferencias para pagar la nómina desde la banca web empresarial"
             style={{
               background: 'rgba(0,229,255,0.12)',
