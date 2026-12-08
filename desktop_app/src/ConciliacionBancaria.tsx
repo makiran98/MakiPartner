@@ -946,6 +946,36 @@ export default function ConciliacionBancaria() {
                         <div style={{ display: 'inline-block', padding: '4px 8px', borderRadius: 6, background: `${color}15`, border: `1px solid ${color}30`, color, fontSize: 10, fontWeight: 700, marginBottom: 8 }}>
                           {row.detalles}
                         </div>
+                        {(row.bancosRelacionados || []).length > 1 && (
+                          <div style={{ padding: 8, marginBottom: 8, borderRadius: 6, background: 'rgba(255,255,255,0.03)', border: '1px solid rgba(255,255,255,0.08)' }}>
+                            <div style={{ color: '#93c5fd', fontSize: 10, fontWeight: 800, marginBottom: 5 }}>PARTIDAS DEL BANCO</div>
+                            {row.bancosRelacionados?.map(item => (
+                              <div key={item.id} style={{ display: 'flex', justifyContent: 'space-between', gap: 8, fontSize: 10, color: '#cbd5e1', padding: '2px 0' }}>
+                                <span>{item.fecha} · {item.referencia} · {item.descripcion}</span>
+                                <strong>{fmtMonto(item.monto)}</strong>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                        {(row.contabilidadesRelacionadas || []).length > 1 && (
+                          <div style={{ padding: 8, marginBottom: 8, borderRadius: 6, background: 'rgba(255,255,255,0.03)', border: '1px solid rgba(255,255,255,0.08)' }}>
+                            <div style={{ color: '#86efac', fontSize: 10, fontWeight: 800, marginBottom: 5 }}>PARTIDAS DEL LIBRO MAYOR</div>
+                            {row.contabilidadesRelacionadas?.map(item => (
+                              <div key={item.id} style={{ display: 'flex', justifyContent: 'space-between', gap: 8, fontSize: 10, color: '#cbd5e1', padding: '2px 0' }}>
+                                <span>{item.fecha} · {item.referencia} · {item.descripcion}</span>
+                                <strong>{fmtMonto(item.monto)}</strong>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                        {row.estado === 'parcial' && row.tipoCoincidencia && (
+                          <button
+                            onClick={() => confirmarGrupoManual(row.id)}
+                            style={{ background: 'rgba(34,197,94,0.09)', color: '#86efac', border: '1px solid rgba(34,197,94,0.32)', padding: '5px 8px', borderRadius: 6, cursor: 'pointer', fontSize: 10, fontWeight: 800, marginBottom: 6 }}
+                          >
+                            Confirmar grupo revisado
+                          </button>
+                        )}
                         {isReview && row.candidatosContables && row.candidatosContables.length > 0 ? (
                           <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
                             <select
