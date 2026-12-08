@@ -1,0 +1,83 @@
+import { describe, expect, it } from 'vitest'
+import { conciliarMovimientos, type MovimientoParaConciliar } from './bankReconciliationEngine'
+
+const fecha = (value: string) => new Date(value + 'T00:00:00').getTime()
+
+const movimiento = (
+  fechaRaw: string,
+  montoNum: number,
+  comprobante: string,
+  desc: string,
+  esGastoBancario = false
+): MovimientoParaConciliar => ({
+  fechaRaw,
+  fechaTime: fecha(fechaRaw),
+  montoNum,
+  comprobante,
+  desc,
+  esGastoBancario
+})
+
+describe('conciliarMovimientos', () => {
+  it('concilia el extracto y el Libro Mayor de demostración sin inventar registros', () => {
+    const banco = [
+      movimiento('2026-07-01', 1500, 'DEP-100', 'DEPOSITO EN EFECTIVO DEP-100'),
+      movimiento('2026-07-08', -500, 'BCO-P1-F2', 'COBRO CHEQUE 055'),
+      movimiento('2026-07-10', 3200, 'TRF-889', 'TRANSFERENCIA RECIBIDA TRF-889'),
+      movimiento('2026-07-15', -25, 'BCO-P1-F5', 'NOTA DE DEBITO - MANTENIMIENTO', true),
+      movimiento('2026-07-16', -5.5, 'BCO-P1-F6', 'COMISION TRANSFERENCIAS', true),
+      movimiento('2026-07-21', 1200, 'DEP-101', 'DEPOSITO CHEQUE DEP-101'),
+      movimiento('2026-07-25', -2500, 'BCO-P1-F8', 'TRANSFERENCIA PAGO NOMINA'),
+      movimiento('2026-07-30', 450, 'BCO-P1-F9', 'TRANSFERENCIA DESCONOCIDA')
+    ]
+
+    const libro = [
+      movimiento('2026-07-01', 1500, 'DEP-100', 'Cobro Factura 001'),
+      movimiento('2026-07-05', -500, 'CHQ-055', 'Pago Proveedor A'),
+      movimiento('2026-07-10', 3200, 'TRF-889', 'Cobro Factura 002'),
+      movimiento('2026-07-14', -800, 'CHQ-056', 'Pago Proveedor B - Cheque en tránsito'),
+      movimiento('2026-07-20', 1200, 'DEP-101', 'Cobro Factura 003'),
+      movimiento('2026-07-25', -2500, 'NOM-07', 'Pago Nómina')
+    ]
+
+    const result = conciliarMovimientos(banco, libro)
+
+    expect(result).toHaveLength(9)
+    expect(result.filter(item => item.estado === 'perfecto')).toHaveLength(3)
+    expect(result.filter(item => item.estado === 'parcial')).toHaveLength(2)
+    expect(result.filter(item => item.estado === 'no_registrado')).toHaveLength(4)
+
+    const chequeCobradoTarde = result.find(item => item.comprobanteBanco === 'BCO-P1-F2')
+    expect(chequeCobradoTarde?.estado).toBe('parcial')
+    expect(chequeCobradoTarde?.comprobanteContable).toBe('CHQ-055')
+    expect(chequeCobradoTarde?.detalles).toContain('3 día(s)')
+
+    const chequeEnTransito = result.find(item => item.comprobanteContable === 'CHQ-056')
+    expect(chequeEnTransito?.comprobanteBanco).toBe('---')
+    expect(chequeEnTransito?.estado).toBe('no_registrado')
+
+    const cargosBancarios = result.filter(item => item.esGastoBancario)
+    expect(cargosBancarios).toHaveLength(2)
+    expect(cargosBancarios.map(item => item.monto)).toEqual([-25, -5.5])
+  })
+
+  it('no cruza montos iguales si las fechas superan la tolerancia', () => {
+    const banco = [movimiento('2026-07-01', 100, 'DEP-1', 'Depósito')]
+    const libro = [movimiento('2026-07-06', 100, 'DEP-1', 'Cobro')]
+
+    const result = conciliarMovimientos(banco, libro, { toleranciaDias: 3 })
+
+    expect(result).toHaveLength(2)
+    expect(result.every(item => item.estado === 'no_registrado')).toBe(true)
+  })
+
+  it('no cruza movimientos con signo contrario', () => {
+    const banco = [movimiento('2026-07-01', -125, 'TR-1', 'Pago')]
+    const libro = [movimiento('2026-07-01', 125, 'TR-1', 'Depósito')]
+
+    const result = conciliarMovimientos(banco, libro)
+
+    expect(result).toHaveLength(2)
+    expect(result.every(item => item.estado === 'no_registrado')).toBe(true)
+  })
+})
