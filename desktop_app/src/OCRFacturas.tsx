@@ -399,7 +399,7 @@ export default function OCRFacturas() {
               </div>
             ))}
             <button onClick={() => fileRef.current?.click()} style={{ padding: 8, borderRadius: 8, border: '1px dashed rgba(255,255,255,0.1)', background: 'transparent', color: '#6b7280', fontSize: 11, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 6, justifyContent: 'center' }}>
-              <Plus size={12} /> {t.common?.agregarMas || 'Agregar más'}
+              <Plus size={12} /> Agregar más
             </button>
           </div>
 
