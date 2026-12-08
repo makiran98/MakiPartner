@@ -80,4 +80,47 @@ describe('conciliarMovimientos', () => {
     expect(result).toHaveLength(2)
     expect(result.every(item => item.estado === 'no_registrado')).toBe(true)
   })
+  it('no marca como perfecta una coincidencia de fecha e importe sin la misma referencia', () => {
+    const banco = [movimiento('2026-07-01', -100, 'BCO-1', 'Pago proveedor')]
+    const libro = [movimiento('2026-07-01', -100, 'CHQ-100', 'Pago proveedor')]
+
+    const result = conciliarMovimientos(banco, libro)
+
+    expect(result).toHaveLength(1)
+    expect(result[0].estado).toBe('parcial')
+    expect(result[0].detalles).toContain('referencia distinta')
+  })
+
+  it('deja sin conciliar movimientos ambiguos con igual fecha e importe', () => {
+    const banco = [movimiento('2026-07-01', -100, 'BCO-99', 'Pago en lote')]
+    const libro = [
+      movimiento('2026-07-01', -100, 'CHQ-101', 'Pago proveedor A'),
+      movimiento('2026-07-01', -100, 'CHQ-102', 'Pago proveedor B'),
+    ]
+
+    const result = conciliarMovimientos(banco, libro)
+
+    expect(result).toHaveLength(3)
+    expect(result[0].estado).toBe('no_registrado')
+    expect(result[0].comprobanteContable).toBe('---')
+    expect(result[0].detalles).toContain('Coincidencia ambigua')
+    expect(result.filter(item => item.comprobanteBanco === '---')).toHaveLength(2)
+  })
+
+  it('usa la referencia coincidente para resolver dos movimientos del mismo importe', () => {
+    const banco = [movimiento('2026-07-01', -100, 'CHQ-102', 'Pago en lote')]
+    const libro = [
+      movimiento('2026-07-01', -100, 'CHQ-101', 'Pago proveedor A'),
+      movimiento('2026-07-01', -100, 'CHQ-102', 'Pago proveedor B'),
+    ]
+
+    const result = conciliarMovimientos(banco, libro)
+
+    expect(result).toHaveLength(2)
+    expect(result[0].estado).toBe('perfecto')
+    expect(result[0].comprobanteContable).toBe('CHQ-102')
+    expect(result[1].comprobanteContable).toBe('CHQ-101')
+    expect(result[1].estado).toBe('no_registrado')
+  })
+
 })
