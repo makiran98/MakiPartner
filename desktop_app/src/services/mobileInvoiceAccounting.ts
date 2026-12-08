@@ -1,6 +1,7 @@
 import { db, type AsientoContableEntity } from '../db/database'
 import { asegurarPlanCuentas } from './planCuentasSeeder'
 import { construirLineasAsientoMovil } from './invoiceJournalBuilder'
+import { coincideComprobanteFiscal } from './invoiceDocumentIdentity'
 import type { MobileScanItem } from './mobileRelay'
 
 export interface ResultadoAsientoMovil {
@@ -113,7 +114,7 @@ export async function registrarBorradorEscaneoMovil(scan: MobileScanItem): Promi
       const existente = await db.asientosContables
         .where('empresaId')
         .equals(empresaId)
-        .and(item => item.documentoRef === documentoRef)
+        .and(item => coincideComprobanteFiscal(item.documentoRef, numero, emisorRuc))
         .first()
 
       if (existente) {
