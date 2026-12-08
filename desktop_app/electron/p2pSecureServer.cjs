@@ -19,7 +19,6 @@ const crypto = require('crypto')
 const https = require('https')
 const http = require('http')
 const { getConfig } = require('./database.cjs')
-const { validateExternalPin } = require('./p2pAuth.cjs')
 const { createInviteToken, isValidDeviceIdentity, isPathInside: isPathSafelyInside } = require('./p2pPolicy.cjs')
 
 // ─── Constantes ──────────────────────────────────────────────────────────────
@@ -536,38 +535,19 @@ function handleSecureMessage(ws, msg, clientIP, authTimeout) {
  *   - PIN abierto (túnel externo): token = 'OPEN' o 'ANY' — valida el PIN del empleado
  */
 function handleAuth(ws, msg, clientIP, authTimeout) {
-  const { token, userId, userName, role, deviceId, pin } = msg
+  const { token, userId, userName, deviceId } = msg
 
-  const isOpenAuth = token === 'OPEN' || token === 'ANY'
-  if (isOpenAuth) {
+  if (token === 'OPEN' || token === 'ANY') {
     registerFailedAttempt(clientIP)
     ws.send(JSON.stringify({ type: 'auth_failed', reason: 'OPEN_AUTH_DISABLED' }))
     ws.close(1008, 'Autenticación abierta deshabilitada; use invitación temporal')
     return
   }
-
-  if (isOpenAuth) {
-    // ── Modo externo: validar por PIN ──
-    // Si el Jefe tiene configurado un PIN en la BD, compararlo con el enviado
-    const serverPin = getConfig('server_pin') || getConfig('host_pin')
-    const pinValidation = validateExternalPin(serverPin, pin)
-    if (!pinValidation.ok) {
-      registerFailedAttempt(clientIP)
-      ws.send(JSON.stringify({ type: 'auth_failed', reason: pinValidation.reason }))
-      ws.close(1008, 'Autenticación PIN requerida')
-      console.warn(`[P2P Seguro] Autenticación externa rechazada (${pinValidation.reason}) desde ${clientIP}`)
-      return
-    }
-    console.log(`[P2P Seguro] Acceso por PIN externo validado desde ${clientIP} — userId: ${userId}`)
-  } else {
-    // ── Modo LAN: validar token de invitación ──
-    if (!validateInviteToken(token)) {
-      registerFailedAttempt(clientIP)
-      ws.send(JSON.stringify({ type: 'auth_failed', reason: 'TOKEN_INVALID' }))
-      ws.close(1008, 'Token inválido')
-      console.warn(`[P2P Seguro] Autenticación fallida (token) desde ${clientIP}`)
-      return
-    }
+  if (!validateInviteToken(token)) {
+    registerFailedAttempt(clientIP)
+    ws.send(JSON.stringify({ type: 'auth_failed', reason: 'TOKEN_INVALID' }))
+    ws.close(1008, 'Token inválido o expirado')
+    return
   }
 
   // ── Verificar identidad y aprobación explícita del dispositivo ──
@@ -617,7 +597,12 @@ function handleAuth(ws, msg, clientIP, authTimeout) {
   authorizedDevices.set(deviceId, { ...knownDevice, lastSeen: new Date().toISOString() })
   persistAuthorizedDevices()
 
-  console.log(`[P2P Seguro] ✅ ${userName} autenticado desde ${clientIP} (modo: ${isOpenAuth ? 'PIN externo' : 'token LAN'})`)
+  // La invitación se consume tras autenticar un dispositivo ya aprobado.
+  inviteToken = null
+  inviteExpires = null
+  mainWindowRef?.webContents.send('p2p-token-rotated', getServerInfo())
+
+  console.log(`[P2P Seguro] ✅ ${userName} autenticado desde ${clientIP} (invitación temporal de un solo uso)`)
   
   // Notificar al Jefe
   try {
