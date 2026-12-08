@@ -298,12 +298,16 @@ export default function ConciliacionBancaria() {
 
         // Intentar parseo estructurado universal de estados de cuenta (CSV / XLSX / TXT)
         let parsedBanco: any[] = []
+        const advertenciasLecturaBanco: string[] = []
         try {
           const structuredItems: any[] = []
           for (const f of filesBanco) {
             const ext = f.name.split('.').pop()?.toLowerCase() || ''
             if (['csv', 'xlsx', 'xls', 'txt', 'pdf'].includes(ext)) {
               const res = await parsearEstadoCuentaBancario(f)
+              if (res.advertencias?.length) {
+                advertenciasLecturaBanco.push(f.name + ': ' + res.advertencias.join(' '))
+              }
               if (res.ok && res.movimientos.length > 0) {
                 for (const m of res.movimientos) {
                   structuredItems.push({
@@ -322,7 +326,8 @@ export default function ConciliacionBancaria() {
           if (structuredItems.length > 0) {
             parsedBanco = structuredItems
           }
-        } catch (e) {
+        } catch (e: any) {
+          advertenciasLecturaBanco.push('Error al leer el estado de cuenta: ' + (e?.message || 'error desconocido'))
           console.warn('[Conciliacion] Falló parseo estructurado, usando fallback regex:', e)
         }
 
@@ -333,6 +338,16 @@ export default function ConciliacionBancaria() {
         const parsedContable = movimientosContablesBD !== null
           ? movimientosContablesBD
           : lineasContable.map(l => parseLineaData(l, true)).filter(x => x !== null) as any[]
+
+        if (parsedBanco.length === 0) {
+          setResultados([])
+          const detalle = advertenciasLecturaBanco.length
+            ? '\\n' + advertenciasLecturaBanco.join('\\n')
+            : ''
+          alert('No se pudo extraer ningún movimiento del estado de cuenta. No se generó una conciliación para evitar resultados incorrectos.' + detalle + '\\nSi el PDF es una imagen escaneada, todavía requiere OCR.')
+          setStep(1)
+          return
+        }
 
         // 3. Algoritmo de Cruce Matemático Bidireccional
         const matchContable = new Set<number>()
