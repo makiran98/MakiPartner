@@ -134,6 +134,20 @@ export default function P2PPanel() {
                           const perms = info.userPermissions?.[device.userId] || {}
                           const syncEnabled = perms.canSyncDatabase === true
                           const writeEnabled = perms.canModifyData === true
+                          const downloadEnabled = perms.canDownload === true
+                          const uploadEnabled = perms.canUpload === true
+                          const applyPermissions = (patch: Record<string, any>) => {
+                            const next = { canDownload: false, canUpload: false, canDelete: false, canSyncDatabase: false, canModifyData: false, allowedFolders: [], ...perms, ...patch }
+                            if (!next.canSyncDatabase) next.canModifyData = false
+                            if (patch.canDownload !== undefined || patch.canUpload !== undefined) {
+                              if (next.canDownload || next.canUpload) {
+                                if (!Array.isArray(next.allowedFolders) || next.allowedFolders.length === 0) next.allowedFolders = null
+                              } else {
+                                next.allowedFolders = []
+                              }
+                            }
+                            setPermissions(device.userId, next)
+                          }
                           return (
                             <div key={device.deviceId} style={{ padding: '8px 0', borderTop: '1px solid rgba(255,255,255,0.06)' }}>
                               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
@@ -146,10 +160,16 @@ export default function P2PPanel() {
                                 </button>
                               </div>
                               <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 8 }}>
-                                <button onClick={() => setPermissions(device.userId, { canDownload: perms.canDownload ?? true, canUpload: perms.canUpload ?? false, canDelete: perms.canDelete ?? false, canSyncDatabase: !syncEnabled, canModifyData: writeEnabled, allowedFolders: perms.allowedFolders ?? null })} style={{ background: syncEnabled ? 'rgba(34,197,94,0.16)' : 'rgba(255,255,255,0.08)', color: syncEnabled ? '#4ade80' : '#d1d5db', border: '1px solid rgba(255,255,255,0.12)', borderRadius: 6, padding: '6px 8px', cursor: 'pointer', fontSize: 10 }}>
+                                <button onClick={() => applyPermissions({ canDownload: !downloadEnabled })} style={{ background: downloadEnabled ? 'rgba(34,197,94,0.16)' : 'rgba(255,255,255,0.08)', color: downloadEnabled ? '#4ade80' : '#d1d5db', border: '1px solid rgba(255,255,255,0.12)', borderRadius: 6, padding: '6px 8px', cursor: 'pointer', fontSize: 10 }}>
+                                  Descargar {downloadEnabled ? 'permitido' : 'bloqueado'}
+                                </button>
+                                <button onClick={() => applyPermissions({ canUpload: !uploadEnabled })} style={{ background: uploadEnabled ? 'rgba(34,197,94,0.16)' : 'rgba(255,255,255,0.08)', color: uploadEnabled ? '#4ade80' : '#d1d5db', border: '1px solid rgba(255,255,255,0.12)', borderRadius: 6, padding: '6px 8px', cursor: 'pointer', fontSize: 10 }}>
+                                  Subir {uploadEnabled ? 'permitido' : 'bloqueado'}
+                                </button>
+                                <button onClick={() => applyPermissions({ canSyncDatabase: !syncEnabled })} style={{ background: syncEnabled ? 'rgba(34,197,94,0.16)' : 'rgba(255,255,255,0.08)', color: syncEnabled ? '#4ade80' : '#d1d5db', border: '1px solid rgba(255,255,255,0.12)', borderRadius: 6, padding: '6px 8px', cursor: 'pointer', fontSize: 10 }}>
                                   Sincronización {syncEnabled ? 'activada' : 'desactivada'}
                                 </button>
-                                <button disabled={!syncEnabled} onClick={() => setPermissions(device.userId, { canDownload: perms.canDownload ?? true, canUpload: perms.canUpload ?? false, canDelete: perms.canDelete ?? false, canSyncDatabase: true, canModifyData: !writeEnabled, allowedFolders: perms.allowedFolders ?? null })} style={{ background: writeEnabled ? 'rgba(245,158,11,0.16)' : 'rgba(255,255,255,0.08)', color: writeEnabled ? '#fbbf24' : '#d1d5db', border: '1px solid rgba(255,255,255,0.12)', borderRadius: 6, padding: '6px 8px', cursor: syncEnabled ? 'pointer' : 'not-allowed', opacity: syncEnabled ? 1 : 0.45, fontSize: 10 }}>
+                                <button disabled={!syncEnabled} onClick={() => applyPermissions({ canModifyData: !writeEnabled })} style={{ background: writeEnabled ? 'rgba(245,158,11,0.16)' : 'rgba(255,255,255,0.08)', color: writeEnabled ? '#fbbf24' : '#d1d5db', border: '1px solid rgba(255,255,255,0.12)', borderRadius: 6, padding: '6px 8px', cursor: syncEnabled ? 'pointer' : 'not-allowed', opacity: syncEnabled ? 1 : 0.45, fontSize: 10 }}>
                                   Modificación {writeEnabled ? 'permitida' : 'bloqueada'}
                                 </button>
                               </div>
