@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   conciliarMovimientos,
   convertirACentavos,
+  filtrarMovimientosAlPeriodoBancario,
   normalizarFechaConciliacion,
 } from './bankReconciliationEngine';
 
@@ -37,6 +38,70 @@ describe('convertirACentavos', () => {
   it('no convierte texto vacío o inválido en cero', () => {
     expect(convertirACentavos('')).toBeNull();
     expect(convertirACentavos('no es un importe')).toBeNull();
+  });
+});
+
+describe('filtrarMovimientosAlPeriodoBancario', () => {
+  const movimiento = (id: string, fecha: string, monto = 10) => ({
+    id, fecha, monto, referencia: id, descripcion: id,
+  });
+
+  it('usa el período bancario más una tolerancia de tres días', () => {
+    const resultado = filtrarMovimientosAlPeriodoBancario(
+      [
+        movimiento('b1', '10/07/2026'),
+        movimiento('b2', '25/07/2026'),
+      ],
+      [
+        movimiento('c-4-dias-antes', '06/07/2026'),
+        movimiento('c-3-dias-antes', '07/07/2026'),
+        movimiento('c-dentro', '15/07/2026'),
+        movimiento('c-3-dias-despues', '28/07/2026'),
+        movimiento('c-4-dias-despues', '29/07/2026'),
+      ],
+    );
+
+    expect(resultado.periodoDesde).toBe('2026-07-10');
+    expect(resultado.periodoHasta).toBe('2026-07-25');
+    expect(resultado.fechaMinimaPermitida).toBe('2026-07-07');
+    expect(resultado.fechaMaximaPermitida).toBe('2026-07-28');
+    expect(resultado.movimientosIncluidos.map(item => item.id)).toEqual([
+      'c-3-dias-antes',
+      'c-dentro',
+      'c-3-dias-despues',
+    ]);
+    expect(resultado.movimientosFueraDePeriodo.map(item => item.id)).toEqual([
+      'c-4-dias-antes',
+      'c-4-dias-despues',
+    ]);
+  });
+
+  it('conserva movimientos contables sin fecha para revisión manual', () => {
+    const resultado = filtrarMovimientosAlPeriodoBancario(
+      [movimiento('b1', '10/07/2026')],
+      [
+        movimiento('c1', '10/07/2026'),
+        movimiento('sin-fecha', 'fecha desconocida'),
+      ],
+    );
+
+    expect(resultado.movimientosIncluidos.map(item => item.id)).toEqual(['c1', 'sin-fecha']);
+    expect(resultado.movimientosFueraDePeriodo).toHaveLength(0);
+  });
+
+  it('no excluye movimientos si el estado bancario no contiene fechas interpretables', () => {
+    const ledger = [
+      movimiento('c1', '01/01/2026'),
+      movimiento('c2', '01/07/2026'),
+    ];
+    const resultado = filtrarMovimientosAlPeriodoBancario(
+      [movimiento('b1', 'fecha desconocida')],
+      ledger,
+    );
+
+    expect(resultado.periodoDesde).toBeNull();
+    expect(resultado.movimientosIncluidos).toEqual(ledger);
+    expect(resultado.movimientosFueraDePeriodo).toHaveLength(0);
   });
 });
 
