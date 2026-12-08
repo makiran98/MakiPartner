@@ -5,8 +5,8 @@ describe('crearRutasOcrOffline', () => {
   it('genera rutas locales relativas al directorio de la aplicación', () => {
     const rutas = crearRutasOcrOffline('file:///C:/Tecont/resources/app/dist/');
     expect(rutas.workerPath).toBe('file:///C:/Tecont/resources/app/dist/tesseract/worker.min.js');
-    expect(rutas.corePath).toBe('file:///C:/Tecont/resources/app/dist/tesseract/core/');
-    expect(rutas.langPath).toBe('file:///C:/Tecont/resources/app/dist/tesseract/lang/');
+    expect(rutas.corePath).toBe('file:///C:/Tecont/resources/app/dist/tesseract/core');
+    expect(rutas.langPath).toBe('file:///C:/Tecont/resources/app/dist/tesseract/lang');
     expect(rutas.workerBlobURL).toBe(false);
     expect(rutas.gzip).toBe(true);
   });
@@ -19,6 +19,6 @@ describe('crearRutasOcrOffline', () => {
 
   it('admite base sin barra final', () => {
     const rutas = crearRutasOcrOffline('file:///app/dist');
-    expect(rutas.langPath).toBe('file:///app/dist/tesseract/lang/');
+    expect(rutas.langPath).toBe('file:///app/dist/tesseract/lang');
   });
 });
