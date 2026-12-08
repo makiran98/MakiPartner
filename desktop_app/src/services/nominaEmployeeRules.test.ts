@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { obtenerEmpleadosDeEmpresa, parsearSalarioNomina } from './nominaEmployeeRules'
+import { calcularAportesIess, obtenerEmpleadosDeEmpresa, parsearSalarioNomina } from './nominaEmployeeRules'
 
 describe('nominaEmployeeRules', () => {
   it('filtra empleados por empresa sin mezclar nóminas', () => {
@@ -35,5 +35,17 @@ describe('nominaEmployeeRules', () => {
     expect(parsearSalarioNomina('S/ 2.500')).toBe(2500)
     expect(parsearSalarioNomina('800')).toBe(800)
     expect(parsearSalarioNomina('Por definir')).toBe(0)
+  })
+})
+
+describe('calcularAportesIess', () => {
+  it('usa los porcentajes del IESS para relación de dependencia privada', () => {
+    expect(calcularAportesIess(1000)).toEqual({ personal: 94.5, patronal: 111.5 })
+    expect(calcularAportesIess(482)).toEqual({ personal: 45.55, patronal: 53.74 })
+  })
+
+  it('rechaza una remuneración negativa o no numérica', () => {
+    expect(() => calcularAportesIess(-1)).toThrow(/remuneración/i)
+    expect(() => calcularAportesIess(Number.NaN)).toThrow(/remuneración/i)
   })
 })
