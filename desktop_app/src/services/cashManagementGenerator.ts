@@ -9,7 +9,7 @@
  */
 
 import { type EmpleadoClienteEntity, db } from '../db/database'
-import { calcularLiquidacionNominaMes, type DetalleLiquidacionEmpleado } from './nominaAsientoGenerator'
+import { calcularLiquidacionNominaMes } from './nominaAsientoGenerator'
 
 export type BancoSoporteCash = 'pichincha' | 'guayaquil' | 'produbanco'
 
@@ -190,11 +190,11 @@ export async function prepararItemsNominaParaBanco(
     const errores: string[] = []
     if (!/^\d{10}$|^\d{13}$/.test(doc)) errores.push('cédula/RUC de pago inválido')
     if (!/^\d{2,4}$/.test(banco)) errores.push('código de banco faltante o inválido')
-    if (tipoCuenta !== 'AHO' && tipoCuenta !== 'CTE') errores.push('tipo de cuenta no seleccionado')
     if (!/^\d{6,20}$/.test(numeroCuenta)) errores.push('número de cuenta faltante o inválido')
     if (empCalc.sueldoNeto <= 0 || !Number.isFinite(empCalc.sueldoNeto)) errores.push('sueldo neto no pagable')
 
-    if (errores.length) {
+    if (errores.length || (tipoCuenta !== 'AHO' && tipoCuenta !== 'CTE')) {
+      if (tipoCuenta !== 'AHO' && tipoCuenta !== 'CTE') errores.push('tipo de cuenta no seleccionado')
       faltantes.push(`${empCalc.nombre}: ${errores.join(', ')}`)
       continue
     }
