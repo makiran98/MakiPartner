@@ -98,7 +98,7 @@ function parseMonto(val: any): number {
   const num = Number(str);
   if (!Number.isFinite(num)) return 0;
   const redondeado = Math.round(num * 100) / 100;
-  return negativoParentesis || negativoFinal ? -Math.abs(redondeado) : redondeado;
+  return negativoParentesis || negativoInicial || negativoFinal ? -Math.abs(redondeado) : redondeado;
 }
 
 /**
@@ -775,7 +775,7 @@ export async function parsearLibroMayorBancario(file: File): Promise<ParseBankSt
       movimientos: [],
       advertencias: [
         ...resultado.advertencias,
-        `El libro mayor contiene ${cuentasUnicas.size} cuentas bancarias (${Array.from(cuentasUnicas.values()).join(', ')}). Exporta únicamente la cuenta bancaria que deseas conciliar; no se mezclaron cuentas distintas.`,
+        `El libro mayor contiene ${cuentasUnicas.size} cuentas bancarias (${Array.from(cuentasUnicas.values()).join(', ')}). Selecciona y exporta una sola cuenta bancaria para esta conciliación; no se mezclaron cuentas distintas.`,
       ],
     };
   }
