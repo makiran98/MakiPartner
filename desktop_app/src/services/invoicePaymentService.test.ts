@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { convertirImporteACentavos, normalizarFechaPago, validarLineaControlFactura } from './invoicePaymentService'
+import { convertirImporteACentavos, normalizarFechaPago, validarLineaControlFactura, validarAsientoFacturaParaPago } from './invoicePaymentService'
 
 describe('validaciones de cobros y pagos', () => {
   it('acepta fechas reales en formato ISO', () => {
@@ -45,5 +45,34 @@ describe('integridad de la cuenta de control de factura', () => {
     expect(validarLineaControlFactura(0, 'venta', { debe: 0, haber: 0 })).toBe(false)
     expect(validarLineaControlFactura(100, 'venta', undefined)).toBe(false)
     expect(validarLineaControlFactura(100, 'compra', { debe: Number.NaN, haber: 100 })).toBe(false)
+  })
+})
+
+describe('integridad completa del asiento antes de aplicar pagos', () => {
+  const venta = {
+    total: 115,
+    lineas: [
+      { cuentaId: '1.1.05', cuentaCodigo: '1.1.05', cuentaNombre: 'Clientes', debe: 115, haber: 0 },
+      { cuentaId: '4.1.01', cuentaCodigo: '4.1.01', cuentaNombre: 'Ventas', debe: 0, haber: 100 },
+      { cuentaId: '2.1.03', cuentaCodigo: '2.1.03', cuentaNombre: 'IVA por pagar', debe: 0, haber: 15 },
+    ],
+  }
+
+  it('acepta una factura de venta cuadrada con Clientes por el total', () => {
+    expect(validarAsientoFacturaParaPago(venta, 'venta')).toBe(true)
+  })
+
+  it('rechaza asientos descuadrados o con total distinto', () => {
+    expect(validarAsientoFacturaParaPago({ ...venta, total: 100 }, 'venta')).toBe(false)
+    expect(validarAsientoFacturaParaPago({ ...venta, lineas: venta.lineas.map((linea, i) => i === 2 ? { ...linea, haber: 14 } : linea) }, 'venta')).toBe(false)
+  })
+
+  it('rechaza líneas con debe y haber simultáneos y cuentas de control duplicadas', () => {
+    expect(validarAsientoFacturaParaPago({ ...venta, lineas: venta.lineas.map((linea, i) => i === 0 ? { ...linea, haber: 1 } : linea) }, 'venta')).toBe(false)
+    expect(validarAsientoFacturaParaPago({ ...venta, lineas: [...venta.lineas, venta.lineas[0]] }, 'venta')).toBe(false)
+  })
+
+  it('rechaza factura de venta cuando se intenta aplicar como compra', () => {
+    expect(validarAsientoFacturaParaPago(venta, 'compra')).toBe(false)
   })
 })
