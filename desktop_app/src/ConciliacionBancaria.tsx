@@ -11,7 +11,7 @@ import ExcelJS from 'exceljs'
 import { db, type ConciliacionBancariaEntity } from './db/database'
 import { useEmpresas } from './context/EmpresasContext'
 import { parsearEstadoCuentaBancario, parsearLibroMayorBancario } from './services/bankStatementParser'
-import { conciliarMovimientos, normalizarFechaConciliacion, validarGrupoConciliacion } from './services/bankReconciliationEngine'
+import { conciliarMovimientos, filtrarMovimientosAlPeriodoBancario, normalizarFechaConciliacion, validarGrupoConciliacion } from './services/bankReconciliationEngine'
 
 // ─── Tipos y Datos ────────────────────────────────────────────────────────────
 interface ResumenConciliacion {
@@ -19,6 +19,9 @@ interface ResumenConciliacion {
   archivosContables: string[];
   cantidadMovimientosBanco: number;
   cantidadMovimientosContables: number;
+  periodoDesde: string | null;
+  periodoHasta: string | null;
+  cantidadMovimientosContablesFueraPeriodo: number;
   ingresosBanco: number;
   egresosBanco: number;
   netoBanco: number;
@@ -208,6 +211,9 @@ export default function ConciliacionBancaria() {
           egresosContables: resumenConciliacion.egresosContables,
           netoContable: resumenConciliacion.netoContable,
           diferenciaNeta: resumenConciliacion.diferenciaNeta,
+          periodoDesde: resumenConciliacion.periodoDesde,
+          periodoHasta: resumenConciliacion.periodoHasta,
+          cantidadMovimientosContablesFueraPeriodo: resumenConciliacion.cantidadMovimientosContablesFueraPeriodo,
         },
         resultados: resultados.map(resultado => ({
           id: resultado.id,
@@ -272,6 +278,9 @@ export default function ConciliacionBancaria() {
       egresosContables: registro.resumen.egresosContables,
       netoContable: registro.resumen.netoContable,
       diferenciaNeta: registro.resumen.diferenciaNeta,
+      periodoDesde: registro.resumen.periodoDesde ?? null,
+      periodoHasta: registro.resumen.periodoHasta ?? null,
+      cantidadMovimientosContablesFueraPeriodo: registro.resumen.cantidadMovimientosContablesFueraPeriodo ?? 0,
     });
     setFilesBanco([]);
     setFilesContable([]);
@@ -511,6 +520,19 @@ export default function ConciliacionBancaria() {
         throw new Error('No se extrajeron movimientos del estado bancario. No se generó ningún resultado.');
       }
 
+      const filtroPeriodo = filtrarMovimientosAlPeriodoBancario(
+        movimientosBanco,
+        movimientosContables,
+        3,
+      );
+      const cantidadMovimientosContablesFueraPeriodo = filtroPeriodo.movimientosFueraDePeriodo.length;
+      movimientosContables = filtroPeriodo.movimientosIncluidos;
+      if (cantidadMovimientosContablesFueraPeriodo > 0) {
+        advertencias.push(
+          `${cantidadMovimientosContablesFueraPeriodo} movimiento(s) del libro mayor quedaron fuera del período bancario ${filtroPeriodo.periodoDesde || 'sin fecha'} a ${filtroPeriodo.periodoHasta || 'sin fecha'} (tolerancia de 3 días). No se compararon ni se marcaron como faltantes.`,
+        );
+      }
+
       clearInterval(tick);
       setProgress(100);
 
@@ -527,6 +549,9 @@ export default function ConciliacionBancaria() {
         archivosContables: filesContable.map(archivo => archivo.name),
         cantidadMovimientosBanco: movimientosBanco.length,
         cantidadMovimientosContables: movimientosContables.length,
+        periodoDesde: filtroPeriodo.periodoDesde,
+        periodoHasta: filtroPeriodo.periodoHasta,
+        cantidadMovimientosContablesFueraPeriodo,
         ingresosBanco,
         egresosBanco,
         netoBanco: ingresosBanco - egresosBanco,
@@ -662,6 +687,14 @@ export default function ConciliacionBancaria() {
     dateCell.font = { size: 10, color: { argb: 'FF6B7280' } }
     dateCell.alignment = { horizontal: 'right' }
     sheet.getRow(3).height = 18
+
+    // PERÍODO ANALIZADO Y CONTROL DE ALCANCE
+    sheet.mergeCells('A4:I4')
+    const periodoCell = sheet.getCell('A4')
+    periodoCell.value = `Período bancario: ${resumenConciliacion?.periodoDesde || 'No determinado'} a ${resumenConciliacion?.periodoHasta || 'No determinado'} | Movimientos del mayor fuera del período no comparados: ${resumenConciliacion?.cantidadMovimientosContablesFueraPeriodo ?? 0}`
+    periodoCell.font = { size: 9, color: { argb: 'FF475569' }, italic: true }
+    periodoCell.alignment = { vertical: 'middle', horizontal: 'left' }
+    sheet.getRow(4).height = 18
 
     // RESUMEN EJECUTIVO
     sheet.addRow([])
@@ -911,6 +944,17 @@ export default function ConciliacionBancaria() {
               </div>
             </div>
 
+            {resumenConciliacion && (
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 18, padding: '12px 18px', borderRadius: 10, background: 'rgba(255,255,255,0.03)', border: '1px solid rgba(255,255,255,0.08)' }}>
+                <div style={{ color: '#d1d5db', fontSize: 12 }}>
+                  <strong>Período bancario:</strong> {resumenConciliacion.periodoDesde || 'No determinado'} — {resumenConciliacion.periodoHasta || 'No determinado'}
+                </div>
+                <div style={{ color: resumenConciliacion.cantidadMovimientosContablesFueraPeriodo > 0 ? '#fbbf24' : '#9ca3af', fontSize: 12 }}>
+                  <strong>{resumenConciliacion.cantidadMovimientosContablesFueraPeriodo}</strong> movimientos del mayor fuera del período no se compararon ni se marcaron como faltantes
+                </div>
+              </div>
+            )}
+
             {/* Tabla de Resultados */}
             <div style={{ background: 'rgba(26,29,45,0.9)', border: '1px solid rgba(255,255,255,0.05)', borderRadius: 12, overflow: 'hidden' }}>
               <div style={{ display: 'grid', gridTemplateColumns: '50px 1fr 1fr 100px 180px', gap: 16, padding: '14px 20px', borderBottom: '1px solid rgba(255,255,255,0.05)', fontSize: 10, color: '#9ca3af', letterSpacing: '0.15em', textTransform: 'uppercase', fontWeight: 700 }}>
@@ -1134,6 +1178,11 @@ export default function ConciliacionBancaria() {
             </span>
           </div>
         )}
+
+        <div className="summary-box" style={{ marginBottom: 16, fontSize: 11 }}>
+          <strong>Período del estado bancario:</strong> {resumenConciliacion?.periodoDesde || 'No determinado'} — {resumenConciliacion?.periodoHasta || 'No determinado'}
+          <span style={{ marginLeft: 16 }}>Movimientos del mayor fuera del período no comparados: {resumenConciliacion?.cantidadMovimientosContablesFueraPeriodo ?? 0}</span>
+        </div>
 
         {/* RESUMEN EJECUTIVO */}
         <div className="summary-box" style={{ display: 'flex', gap: 24, marginBottom: 20, flexWrap: 'wrap' }}>
