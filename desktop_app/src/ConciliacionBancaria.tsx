@@ -617,8 +617,8 @@ export default function ConciliacionBancaria() {
         {step === 1 && (
           <motion.div key="step1" initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -10 }} style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 24 }}>
             <div style={{ display: 'flex', gap: 24, marginBottom: 24 }}>
-              <FileDropZone title={"1. Comprobantes de Banco (PDF/CSV)"} files={filesBanco} setFiles={setFilesBanco} accept=".csv,.xlsx,.pdf,.txt" />
-              <FileDropZone title={filesContable.length === 0 ? "2. Libro Mayor (Opcional - Usa BD Local si está vacío)" : "2. Libro Mayor (Excel/CSV)"} files={filesContable} setFiles={setFilesContable} accept=".csv,.xlsx,.pdf,.txt" />
+              <FileDropZone title={"1. Comprobantes de Banco (PDF/CSV)"} files={filesBanco} setFiles={setFilesBanco} accept=".csv,.xlsx,.xls,.pdf,.txt" />
+              <FileDropZone title={filesContable.length === 0 ? "2. Libro Mayor (Opcional - Usa BD Local si está vacío)" : "2. Libro Mayor (Excel/CSV)"} files={filesContable} setFiles={setFilesContable} accept=".csv,.xlsx,.xls,.pdf,.txt" />
             </div>
 
             <div style={{ display: 'flex', gap: 16, justifyContent: 'center' }}>
