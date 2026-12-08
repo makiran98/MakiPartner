@@ -55,8 +55,8 @@ export async function registrarPagoDocumento(datos: NuevoPagoDocumento): Promise
   if (!empresaId) return { ok: false, error: 'Selecciona una empresa válida.' }
   if (!documentoRef || !/^\d{13}$/.test(terceroRuc)) return { ok: false, error: 'La factura y el RUC de 13 dígitos son obligatorios.' }
   if (!idempotencyKey || idempotencyKey.length > 200) return { ok: false, error: 'Se requiere una clave única del pago (máximo 200 caracteres) para impedir duplicados.' }
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(datos.fecha) || Number.isNaN(Date.parse(datos.fecha))) {
-    return { ok: false, error: 'La fecha del pago debe tener formato AAAA-MM-DD.' }
+  if (normalizarFechaPago(datos.fecha) !== datos.fecha) {
+    return { ok: false, error: 'La fecha del pago debe ser una fecha real con formato AAAA-MM-DD.' }
   }
   if (!importeCentavos) return { ok: false, error: 'El importe del pago debe ser mayor que cero y válido en centavos.' }
   if (!['efectivo', 'transferencia', 'cheque', 'tarjeta', 'otro'].includes(datos.metodo)) return { ok: false, error: 'El método de pago no es válido.' }
