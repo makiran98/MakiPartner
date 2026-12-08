@@ -60,3 +60,20 @@ export function obtenerEmpleadosDeEmpresa<T extends EmpleadoNominaBase>(
 
   return activosConSalario.filter(empleado => String(empleado.empresaId) === eid)
 }
+
+export interface AportesIess {
+  personal: number
+  patronal: number
+}
+
+/** Porcentajes IESS para trabajador privado bajo relación de dependencia. */
+export function calcularAportesIess(remuneracion: number): AportesIess {
+  const base = Number(remuneracion)
+  if (!Number.isFinite(base) || base < 0) {
+    throw new Error('La remuneración para calcular IESS debe ser un valor no negativo.')
+  }
+  return {
+    personal: Math.round(base * 0.0945 * 100) / 100,
+    patronal: Math.round(base * 0.1115 * 100) / 100,
+  }
+}
