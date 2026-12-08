@@ -11,6 +11,7 @@ import ExcelJS from 'exceljs'
 import { db } from './db/database'
 import { useEmpresas } from './context/EmpresasContext'
 import { parsearEstadoCuentaBancario } from './services/bankStatementParser'
+import { conciliarMovimientos } from './services/bankReconciliationEngine'
 
 // ─── Tipos y Datos ────────────────────────────────────────────────────────────
 interface MatchResult {
@@ -278,86 +279,10 @@ export default function ConciliacionBancaria() {
         return
       }
 
-              // 3. Algoritmo de Cruce Matemático Bidireccional
-        const matchContable = new Set<number>()
-
-        parsedBanco.forEach((bItem, bIdx) => {
-          // Buscar coincidencia en contabilidad
-          let mejorMatchIdx = -1
-          let menorDiffDias = Infinity
-          let menorDiffMonto = Infinity
-          let mejorPuntuacion = Infinity
-
-          for (let i = 0; i < parsedContable.length; i++) {
-            if (matchContable.has(i)) continue
-            const diffMonto = Math.abs(Number(parsedContable[i].montoNum) - Number(bItem.montoNum))
-            if (diffMonto > 0.01) continue
-
-            const fechaBanco = Number(bItem.fechaTime)
-            const fechaLibro = Number(parsedContable[i].fechaTime)
-            if (!Number.isFinite(fechaBanco) || !Number.isFinite(fechaLibro) || !fechaBanco || !fechaLibro) continue
-            const diffDias = Math.floor(Math.abs(fechaLibro - fechaBanco) / (1000 * 60 * 60 * 24))
-            if (diffDias > 3) continue
-
-            const refBanco = String(bItem.comprobante || '').toUpperCase().trim()
-            const refLibro = String(parsedContable[i].comprobante || '').toUpperCase().trim()
-            const mismaReferencia = refBanco && refLibro && refBanco !== '---' && refBanco === refLibro
-            const puntuacion = diffDias * 100 + diffMonto * 10 - (mismaReferencia ? 1000 : 0)
-            if (puntuacion < mejorPuntuacion) {
-              mejorMatchIdx = i
-              menorDiffDias = diffDias
-              menorDiffMonto = diffMonto
-              mejorPuntuacion = puntuacion
-            }
-          }
-
-          const compBanco = bItem.comprobante && bItem.comprobante !== '---' ? bItem.comprobante : `L${bIdx+1}`
-
-          if (mejorMatchIdx !== -1) {
-            // Match encontrado
-            matchContable.add(mejorMatchIdx)
-            const cItem = parsedContable[mejorMatchIdx]
-            const coincidenciaExacta = menorDiffDias === 0 && menorDiffMonto < 0.005
-            nuevosResultados.push({
-              id: `B${bIdx}`,
-              comprobanteBanco: compBanco,
-              comprobanteContable: cItem.comprobante || 'ASIENTO',
-              fechaBanco: bItem.fechaRaw,
-              fechaContable: cItem.fechaRaw,
-              descripcion: bItem.desc,
-              monto: bItem.montoNum,
-              estado: coincidenciaExacta ? 'perfecto' : 'parcial',
-              detalles: coincidenciaExacta
-                ? 'Coincidencia exacta de fecha e importe'
-                : `Diferencia de ${menorDiffDias} día(s) y $ ${menorDiffMonto.toFixed(2)}`
-            })
-          } else {
-            // Faltante en contabilidad (Analizar heurística)
-            const descLower = bItem.desc.toLowerCase()
-            let obs = c.soloEnBanco
-            if (bItem.esGastoBancario) obs = 'Cargo / Comisión Bancaria detectada automáticamente'
-            else if (descLower.includes('comision') || descLower.includes('comisión')) obs = 'Comisión bancaria'
-            else if (descLower.includes('mantenimiento') || descLower.includes('debito')) obs = 'Cargo bancario no registrado'
-            
-            nuevosResultados.push({
-              id: `B${bIdx}`, comprobanteBanco: compBanco, comprobanteContable: '---',
-              fechaBanco: bItem.fechaRaw, fechaContable: '---',
-              descripcion: bItem.desc, monto: bItem.montoNum,
-              estado: 'no_registrado', detalles: obs,
-              esGastoBancario: !!bItem.esGastoBancario
-            })
-          }
-        })
-
-        parsedContable.forEach((cItem, cIdx) => {
-          if (!matchContable.has(cIdx)) {
-            nuevosResultados.push({
-              id: `C${cIdx}`, comprobanteBanco: '---', comprobanteContable: cItem.comprobante,
-              fechaBanco: '---', fechaContable: cItem.fechaRaw,
-              descripcion: cItem.desc, monto: cItem.montoNum,
-              estado: 'no_registrado', detalles: 'Solo en contabilidad (Tránsito/Cheque no cobrado)'
-            })
-          }
+        // 3. Ejecutar motor determinista de conciliación (monto, fecha y referencia).
+        nuevosResultados = conciliarMovimientos(parsedBanco, parsedContable, {
+          toleranciaDias: 3,
+          toleranciaMonto: 0.01
         })
 
       }
