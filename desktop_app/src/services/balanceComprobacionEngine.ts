@@ -24,6 +24,8 @@ export interface ResultadoBalanceEngine {
   cuadraSaldoInicial: boolean
   cuadraMovimientos: boolean
   cuadraSaldoFinal: boolean
+  cuadraIntegridadCuentas: boolean
+  cuentasNoEncontradas: string[]
   cuadra: boolean
   utilidadPerdida: number
   generadoEn: string
@@ -78,6 +80,7 @@ export function construirBalanceComprobacion(
   }
 
   const acumulados = new Map<string, AcumuladoCuenta>()
+  const cuentasNoEncontradas = new Set<string>()
   let totalDebitosCentavos = 0
   let totalHaberesCentavos = 0
   let utilidadCentavos = 0
@@ -96,7 +99,11 @@ export function construirBalanceComprobacion(
       const clave = linea.cuentaCodigo || linea.cuentaId
       if (!clave) continue
 
-      const cuenta = cuentaPorClave.get(clave) || {
+      const cuentaEncontrada = cuentaPorClave.get(clave)
+      if (!cuentaEncontrada) {
+        cuentasNoEncontradas.add(linea.cuentaCodigo || linea.cuentaId || clave)
+      }
+      const cuenta = cuentaEncontrada || {
         codigo: linea.cuentaCodigo || clave,
         nombre: linea.cuentaNombre || 'Cuenta no encontrada en el plan',
         tipo: 'sin_clasificar',
@@ -162,7 +169,8 @@ export function construirBalanceComprobacion(
   const cuadraSaldoInicial = Math.abs(totalInicialDeudor - totalInicialAcreedor) <= 1
   const cuadraMovimientos = Math.abs(totalDebitosCentavos - totalHaberesCentavos) <= 1
   const cuadraSaldoFinal = Math.abs(totalFinalDeudor - totalFinalAcreedor) <= 1
-  const cuadra = cuadraSaldoInicial && cuadraMovimientos && cuadraSaldoFinal
+  const cuadraIntegridadCuentas = cuentasNoEncontradas.size === 0
+  const cuadra = cuadraSaldoInicial && cuadraMovimientos && cuadraSaldoFinal && cuadraIntegridadCuentas
 
   return {
     periodo: `${nombreMeses[mes - 1]} ${anio}`,
@@ -176,6 +184,8 @@ export function construirBalanceComprobacion(
     cuadraSaldoInicial,
     cuadraMovimientos,
     cuadraSaldoFinal,
+    cuadraIntegridadCuentas,
+    cuentasNoEncontradas: [...cuentasNoEncontradas].sort(),
     cuadra,
     utilidadPerdida: desdeCentavos(utilidadCentavos),
     generadoEn,
