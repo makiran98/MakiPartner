@@ -290,9 +290,9 @@ export async function parsearEstadoCuentaBancario(file: File): Promise<ParseBank
     if (colDebito !== -1 && colCredito !== -1) {
       const d = parseMonto(row[colDebito])
       const c = parseMonto(row[colCredito])
-      if (d > 0) {
+      if (d !== 0) {
         monto = -Math.abs(d)
-      } else if (c > 0) {
+      } else if (c !== 0) {
         monto = Math.abs(c)
       } else {
         continue
