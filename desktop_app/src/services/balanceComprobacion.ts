@@ -126,7 +126,14 @@ export async function exportarBalanceExcel(resultado: ResultadoBalance, nombreEm
     '',
     `Saldo final: ${resultado.cuadraSaldoFinal ? 'Cuadra' : 'No cuadra'}`,
   ])
-  ws.addRow(['', `Utilidad / Pérdida del periodo: $${resultado.utilidadPerdida.toFixed(2)}`])
+  ws.addRow([
+    '',
+    `Integridad del plan de cuentas: ${resultado.cuadraIntegridadCuentas ? 'Correcta' : 'REVISAR CUENTAS NO EXISTENTES'}`,
+  ])
+  if (!resultado.cuadraIntegridadCuentas) {
+    ws.addRow(['', `Cuentas no encontradas en el plan: ${resultado.cuentasNoEncontradas.join(', ')}`])
+  }
+    ws.addRow(['', `Utilidad / Pérdida del periodo: ${resultado.utilidadPerdida.toFixed(2)}`])
 
   const buf = await wb.xlsx.writeBuffer()
   const blob = new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' })
