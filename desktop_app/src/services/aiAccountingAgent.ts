@@ -49,7 +49,7 @@ export async function generarAsientoDesdeComprobante(
   if (!eid) return fallo('No se especificó la empresa a la que pertenece el asiento.')
 
   const construccion = construirLineasAsientoFactura(comprobante, rucEmpresaActiva)
-  if (!construccion.ok || !construccion.fecha || !construccion.total) {
+  if (!construccion.ok || !construccion.tipoOperacion || !construccion.fecha || !construccion.total) {
     return fallo(construccion.error || 'No se pudo construir un asiento válido.', construccion.advertencias)
   }
 
