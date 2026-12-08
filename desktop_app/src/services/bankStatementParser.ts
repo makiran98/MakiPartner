@@ -172,8 +172,8 @@ function esImportePDF(item: PdfTextItem): boolean {
   const token = item.str.replace(/\s+/g, '')
   if (!token || /^\d{1,2}[/-]\d{1,2}[/-]\d{2,4}$/.test(token)) return false
   if (/^[$€£]$/.test(token)) return false
-  // También admite importes enteros, frecuentes en extractos sin centavos.
-  return /^(?:[$€£])?[-+]?\d[\d.,]*(?:\d)?-?$/.test(token)
+  // Admite importes con moneda, signo final y negativos entre paréntesis.
+  return /^(?:[$€£])?(?:\([-+]?(?:[$€£])?\d[\d.,]*\)|[-+]?\d[\d.,]*-?)$/.test(token)
 }
 
 function posicionColumnaPDF(row: PdfTextRow, pattern: RegExp): number | undefined {
@@ -200,10 +200,10 @@ export function parsearItemsPDF(
     const headerText = normalizar(header.items.map(item => item.str).join(' '))
     sharedAnchors.libroDebeHaber = modo === 'libro' && /\bdebe\b/.test(headerText) && /\bhaber\b/.test(headerText)
     sharedAnchors.debitX = posicionColumnaPDF(header, modo === 'libro' && sharedAnchors.libroDebeHaber
-      ? /^debe\\b/
+      ? /^debe\b/
       : /(retiro|debito|cargo|egreso|debe)/)
     sharedAnchors.creditX = posicionColumnaPDF(header, modo === 'libro' && sharedAnchors.libroDebeHaber
-      ? /^haber\\b/
+      ? /^haber\b/
       : /(deposito|abono|credito|ingreso|haber)/)
     sharedAnchors.amountX = posicionColumnaPDF(header, /^(monto|importe|valor|amount)$/)
     sharedAnchors.balanceX = posicionColumnaPDF(header, /(saldo|balance)/)
