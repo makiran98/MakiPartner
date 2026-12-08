@@ -421,6 +421,7 @@ export function MakiBridgeProvider({ children }: { children: ReactNode }) {
             if (msg.type === 'auth_ok') {
               clearTimeout(timeout)
               localStorage.removeItem('maki_lan_token')
+              window.dispatchEvent(new CustomEvent('p2p_permissions', { detail: msg.permissions || {} }))
               wsClientRef.current = ws
               setupWsClientListeners(ws)
               if (msg.permissions?.canSyncDatabase) ws.send(JSON.stringify({ type: 'db_sync_request' }))
