@@ -31,6 +31,20 @@ describe('parsearEstadoCuentaBancario', () => {
     expect(result.totalCreditos).toBe(4700)
   })
 
+  it('determina el signo desde tipo de operación cuando solo existe una columna valor', async () => {
+    const csv = [
+      'Fecha;Tipo;Descripción;Valor',
+      '01/07/2026;DÉBITO;RETIRO EN CAJERO;25,00',
+      '02/07/2026;CRÉDITO;DEPÓSITO EN EFECTIVO;100,00'
+    ].join('\n')
+
+    const file = new File([csv], 'movimientos.csv', { type: 'text/csv' })
+    const result = await parsearEstadoCuentaBancario(file)
+
+    expect(result.totalMovimientos).toBe(2)
+    expect(result.movimientos.map(item => item.monto)).toEqual([-25, 100])
+  })
+
   it('admite archivos que solo contienen una columna de débitos', async () => {
     const csv = [
       'Fecha;Descripción;Débito',
