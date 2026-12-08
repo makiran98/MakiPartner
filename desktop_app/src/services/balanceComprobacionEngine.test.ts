@@ -108,4 +108,23 @@ describe('balanceComprobacionEngine', () => {
     expect(result.cuadra).toBe(false)
   })
 
+  it('ignora fechas imposibles o con formato inválido para no contaminar el período', () => {
+    const asientos = [
+      asiento('fecha-imposible', '2026-02-30', 'asentado', [
+        { cuentaId: 'empresa-1.1.01', cuentaCodigo: '1.1.01', cuentaNombre: 'Caja General', debe: 900, haber: 0 },
+      ]),
+      asiento('fecha-mal-formada', '2026-2-05', 'asentado', [
+        { cuentaId: 'empresa-1.1.01', cuentaCodigo: '1.1.01', cuentaNombre: 'Caja General', debe: 800, haber: 0 },
+      ]),
+      asiento('fecha-valida', '2026-02-05', 'asentado', [
+        { cuentaId: 'empresa-1.1.01', cuentaCodigo: '1.1.01', cuentaNombre: 'Caja General', debe: 100, haber: 0 },
+        { cuentaId: 'empresa-2.1.01', cuentaCodigo: '2.1.01', cuentaNombre: 'Proveedores', debe: 0, haber: 100 },
+      ]),
+    ]
+    const result = construirBalanceComprobacion(cuentas, asientos, 2026, 2)
+    expect(result.totalDebitos).toBe(100)
+    expect(result.totalHaberes).toBe(100)
+    expect(result.lineas.find(linea => linea.codigo === '1.1.01')?.movimientoDebe).toBe(100)
+  })
+
 })
