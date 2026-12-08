@@ -51,25 +51,32 @@ function normalizar(str: string): string {
  * Limpia y parsea números en formato latino (1.250,50) o anglosajón (1,250.50)
  */
 function parseMonto(val: any): number {
-  if (typeof val === 'number') return isNaN(val) ? 0 : val
-  if (!val) return 0
-  let str = String(val).trim()
-  // Eliminar signos de moneda o espacios
-  str = str.replace(/[$€£\s]/g, '')
+  if (typeof val === 'number') return Number.isFinite(val) ? Math.round(val * 100) / 100 : 0;
+  if (val === null || val === undefined || val === '') return 0;
 
-  // Si tiene formato latino: 1.250,50 -> reemplazar '.' por '' y ',' por '.'
+  let str = String(val).trim();
+  const negativoParentesis = /^\(.*\)$/.test(str);
+  const negativoFinal = str.endsWith('-');
+  str = str.replace(/[()$€£\s-]/g, '');
+
   if (str.includes(',') && str.includes('.')) {
     if (str.lastIndexOf(',') > str.lastIndexOf('.')) {
-      str = str.replace(/\./g, '').replace(',', '.')
+      str = str.replace(/\./g, '').replace(',', '.');
     } else {
-      str = str.replace(/,/g, '')
+      str = str.replace(/,/g, '');
     }
   } else if (str.includes(',')) {
-    str = str.replace(',', '.')
+    const decimales = str.length - str.lastIndexOf(',') - 1;
+    str = decimales === 3 ? str.replace(/,/g, '') : str.replace(',', '.');
+  } else if (str.includes('.')) {
+    const decimales = str.length - str.lastIndexOf('.') - 1;
+    if (decimales === 3) str = str.replace(/\./g, '');
   }
 
-  const num = parseFloat(str)
-  if (isNaN(num)) return 0\n  const redondeado = Math.round(num * 100) / 100\n  return negativoParentesis || negativoFinal ? -Math.abs(redondeado) : redondeado
+  const num = Number(str);
+  if (!Number.isFinite(num)) return 0;
+  const redondeado = Math.round(num * 100) / 100;
+  return negativoParentesis || negativoFinal ? -Math.abs(redondeado) : redondeado;
 }
 
 /**
