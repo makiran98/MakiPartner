@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { agruparItemsTextoPdf, parsearEstadoCuentaBancario, validarContinuidadSaldos } from './bankStatementParser';
+import { agruparItemsTextoPdf, reconstruirCeldasPdf, parsearEstadoCuentaBancario, validarContinuidadSaldos } from './bankStatementParser';
 
 function file(nombre: string, contenido: string): File {
   return new File([contenido], nombre, { type: 'text/csv' });
@@ -184,5 +184,35 @@ describe('reconstrucción geométrica de texto PDF', () => {
 
     expect(lineas).toHaveLength(1);
     expect(lineas[0].fragmentos).toHaveLength(1);
+  });
+});
+
+ 
+describe('reconstrucción de columnas PDF', () => {
+  it('asigna fragmentos a las columnas usando sus posiciones horizontales', () => {
+    const linea = agruparItemsTextoPdf([
+      { str: '150,00', width: 35, transform: [1, 0, 0, 1, 450, 700] },
+      { str: 'Transferencia', width: 55, transform: [1, 0, 0, 1, 180, 700] },
+      { str: '01/07/2026', width: 50, transform: [1, 0, 0, 1, 20, 700] },
+      { str: 'recibida', width: 30, transform: [1, 0, 0, 1, 240, 700] },
+    ])[0];
+
+    const celdas = reconstruirCeldasPdf(linea, [
+      { nombre: 'Fecha', x: 20 },
+      { nombre: 'Descripción', x: 180 },
+      { nombre: 'Monto', x: 450 },
+    ]);
+
+    expect(celdas).toEqual(['01/07/2026', 'Transferencia recibida', '150,00']);
+  });
+
+  it('retorna columnas vacías sin inventar valores si no llegan fragmentos', () => {
+    const linea = { y: 700, fragmentos: [], texto: '' };
+    const celdas = reconstruirCeldasPdf(linea, [
+      { nombre: 'Fecha', x: 20 },
+      { nombre: 'Monto', x: 450 },
+    ]);
+
+    expect(celdas).toEqual(['', '']);
   });
 });
