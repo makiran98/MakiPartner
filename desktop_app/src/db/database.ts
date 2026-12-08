@@ -1,4 +1,5 @@
 import Dexie, { type Table } from 'dexie';
+import { validarAsientoContable } from '../services/accountingValidation';
 
 // ─── Interfaces Principales ───────────────────────────────────────────────────
 
@@ -327,6 +328,31 @@ export class MakiDatabase extends Dexie {
     // Esquema versión 10: historial local de conciliaciones bancarias.
     this.version(10).stores({
       conciliacionesBancarias: 'id, empresaId, fechaCreacion, estado'
+    });
+
+    // Garantía central: ningún asiento puede quedar asentado si no cuadra.
+    this.asientosContables.hook('creating', (_primKey, asiento) => {
+      if (asiento.estado !== 'asentado') return;
+      const validacion = validarAsientoContable(asiento);
+      if (!validacion.valido) {
+        throw new Error(`No se puede asentar el asiento contable: ${validacion.errores.join(' ')}`);
+      }
+    });
+
+    // Los asientos asentados son inmutables; cualquier corrección debe registrarse
+    // mediante un nuevo asiento de reversión/ajuste, nunca sobrescribiendo el original.
+    this.asientosContables.hook('updating', (modificaciones, _primKey, asientoAnterior) => {
+      if (asientoAnterior.estado === 'asentado') {
+        throw new Error('No se puede modificar un asiento ya asentado. Registra un asiento de reversión o ajuste para conservar la trazabilidad.');
+      }
+
+      const asientoSiguiente = { ...asientoAnterior, ...modificaciones };
+      if (asientoSiguiente.estado === 'asentado') {
+        const validacion = validarAsientoContable(asientoSiguiente);
+        if (!validacion.valido) {
+          throw new Error(`No se puede asentar el asiento contable: ${validacion.errores.join(' ')}`);
+        }
+      }
     });
   }
 }
