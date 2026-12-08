@@ -419,6 +419,7 @@ export async function parsearEstadoCuentaBancario(file: File): Promise<ParseBank
   let colCredito = -1
   let colMonto = -1
   let colSaldo = -1
+  let colTipo = -1
 
   for (let r = 0; r < Math.min(rawRows.length, 25); r++) {
     const row = rawRows[r]
@@ -442,8 +443,11 @@ export async function parsearEstadoCuentaBancario(file: File): Promise<ParseBank
       if (colMonto === -1 && (cell === 'monto' || cell === 'valor' || cell === 'importe' || cell === 'amount')) {
         colMonto = c
       }
-      if (colSaldo === -1 && cell.includes('saldo')) {
+      if (colSaldo === -1 && (cell.includes('saldo') || cell.includes('balance'))) {
         colSaldo = c
+      }
+      if (colTipo === -1 && (cell === 'tipo' || cell.includes('tipo movimiento') || cell.includes('naturaleza') || cell === 'operacion' || cell === 'operación')) {
+        colTipo = c
       }
     }
 
@@ -494,6 +498,15 @@ export async function parsearEstadoCuentaBancario(file: File): Promise<ParseBank
     } else if (colMonto !== -1) {
       monto = parseMonto(row[colMonto])
       if (monto === 0) continue
+
+      const textoOperacion = normalizar([
+        colTipo !== -1 ? String(row[colTipo] || '') : '',
+        descripcion
+      ].join(' '))
+      const esDebito = /(retiro|pago|debito|cargo|cheque|egreso|compra|consumo|comision|mantenimiento|nota de debito|transferencia enviada)/.test(textoOperacion)
+      const esCredito = /(deposito|abono|credito|recibido|recibida|cobro|ingreso|acreditacion|transferencia recibida)/.test(textoOperacion)
+      if (monto > 0 && esDebito && !esCredito) monto = -Math.abs(monto)
+      else if (esCredito) monto = Math.abs(monto)
     } else {
       continue
     }
