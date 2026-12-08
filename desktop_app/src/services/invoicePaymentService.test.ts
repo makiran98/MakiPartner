@@ -4,10 +4,13 @@ import { convertirImporteACentavos, normalizarFechaPago } from './invoicePayment
 describe('validaciones de cobros y pagos', () => {
   it('acepta fechas reales en formato ISO', () => {
     expect(normalizarFechaPago('2026-12-08')).toBe('2026-12-08')
+    expect(normalizarFechaPago('2024-02-29')).toBe('2024-02-29')
   })
 
   it('rechaza fechas imposibles y formatos ambiguos', () => {
     expect(normalizarFechaPago('2026-02-31')).toBeNull()
+    expect(normalizarFechaPago('2025-02-29')).toBeNull()
+    expect(normalizarFechaPago('2026-13-01')).toBeNull()
     expect(normalizarFechaPago('08/12/2026')).toBeNull()
     expect(normalizarFechaPago('')).toBeNull()
   })
