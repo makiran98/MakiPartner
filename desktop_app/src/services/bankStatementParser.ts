@@ -469,6 +469,12 @@ async function extraerLineasOcrPaginaPdf(
 
 const MAX_PAGINAS_OCR_PDF = 30;
 
+/** Evita procesar más de N páginas escaneadas, incluso si el OCR no reconoce texto. */
+export function puedeProcesarPaginaConOcr(intentos: number, maximo = MAX_PAGINAS_OCR_PDF): boolean {
+  if (!Number.isFinite(intentos) || !Number.isFinite(maximo)) return false;
+  return Math.floor(intentos) >= 0 && Math.floor(intentos) < Math.max(0, Math.floor(maximo));
+}
+
 type TipoColumnaPdf =
   | 'Fecha'
   | 'Referencia'
@@ -521,6 +527,7 @@ async function extraerFilasPdf(
   let columnasActuales: Array<{ nombre: TipoColumnaPdf; x: number }> = [];
   let textoCabecera = '';
   let paginasSinTexto = 0;
+  let paginasOcrIntentadas = 0;
   let paginasOcrAplicado = 0;
   let paginasOcrBajaConfianza = 0;
   let errorOcrLocal = '';
@@ -534,7 +541,8 @@ async function extraerFilasPdf(
       // Solo rasteriza páginas sin texto seleccionable. El OCR se ejecuta
       // localmente y nunca envía imágenes del estado bancario a un servidor.
       if (lineas.length === 0) {
-        if (!errorOcrLocal && paginasOcrAplicado < MAX_PAGINAS_OCR_PDF) {
+        if (!errorOcrLocal && puedeProcesarPaginaConOcr(paginasOcrIntentadas)) {
+          paginasOcrIntentadas++;
           try {
             const lecturaOcr = await extraerLineasOcrPaginaPdf(pagina);
             lineas = lecturaOcr.lineas;
@@ -617,7 +625,7 @@ async function extraerFilasPdf(
     );
   }
 
-  if (documento.numPages > MAX_PAGINAS_OCR_PDF && paginasOcrAplicado >= MAX_PAGINAS_OCR_PDF) {
+  if (documento.numPages > MAX_PAGINAS_OCR_PDF && paginasOcrIntentadas >= MAX_PAGINAS_OCR_PDF) {
     advertencias.push(
       `El OCR local está limitado a ${MAX_PAGINAS_OCR_PDF} páginas escaneadas por archivo para controlar el consumo de memoria.`,
     );
