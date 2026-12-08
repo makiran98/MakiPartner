@@ -42,6 +42,7 @@ interface MatchResult {
   monto: number
   estado: 'perfecto' | 'parcial' | 'no_registrado' | 'por_revisar'
   detalles: string
+  bancoId?: string
   contableId?: string
   grupoConfirmadoManualmente?: boolean
   tipoCoincidencia?: 'uno_a_uno' | 'uno_a_varios' | 'varios_a_uno'
@@ -227,6 +228,7 @@ export default function ConciliacionBancaria() {
           monto: resultado.monto,
           estado: resultado.estado,
           detalles: resultado.detalles,
+          bancoId: resultado.bancoId,
           contableId: resultado.contableId,
           grupoConfirmadoManualmente: resultado.grupoConfirmadoManualmente,
           tipoCoincidencia: resultado.tipoCoincidencia,
@@ -385,7 +387,10 @@ export default function ConciliacionBancaria() {
       const idsContables = new Set(contabilidades.map(item => item.id));
       const yaAsignado = prev.some(otro => {
         if (otro.id === resultadoId || (otro.estado !== 'perfecto' && otro.estado !== 'parcial')) return false;
-        const otrosBancos = new Set((otro.bancosRelacionados || []).map(item => item.id));
+        const otrosBancos = new Set([
+          otro.bancoId || '',
+          ...(otro.bancosRelacionados || []).map(item => item.id),
+        ]);
         const otrosContables = new Set([
           otro.contableId || '',
           ...(otro.contabilidadesRelacionadas || []).map(item => item.id),
@@ -608,6 +613,7 @@ export default function ConciliacionBancaria() {
             : banco?.monto !== undefined ? Number(banco.monto) : Number(contable?.monto || 0),
           estado: resultado.estado,
           detalles: [resultado.observacion, detalleGrupo].filter(Boolean).join(' · '),
+          bancoId: bancosRelacionados.length === 1 ? bancosRelacionados[0].id : undefined,
           contableId: esGrupoContable ? undefined : contable?.id,
           tipoCoincidencia: resultado.tipoCoincidencia,
           tipoIncidencia: resultado.tipoIncidencia,
