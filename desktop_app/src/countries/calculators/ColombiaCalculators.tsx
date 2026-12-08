@@ -28,7 +28,7 @@ function CalcIVAColombia() {
   return (
     <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 24 }}>
       <div>
-        <SectionTitle><BarChart3 size={16} style={{ color: '#00e5ff' }} /> Declaración IVA (19%)</SectionTitle>
+        <SectionTitle><BarChart3 size={16} style={{ color: '#00aaff' }} /> Declaración IVA (19%)</SectionTitle>
         <div style={{ background: 'rgba(26,29,45,0.8)', border: '1px solid rgba(255,255,255,0.06)', borderRadius: 12, padding: 20, display: 'flex', flexDirection: 'column', gap: 12 }}>
           {[
             { l: 'Total Ventas Gravadas (Base)', v: ventas, set: setVentas },
@@ -54,7 +54,7 @@ function CalcIVAColombia() {
             <span>IVA Descontable (19%)</span><span style={{ color: '#ff003c', fontWeight: 700 }}>- {fmt(ivaCompras)}</span>
           </div>
           <div style={{ display: 'flex', justifyContent: 'space-between', color: '#fff', fontSize: 14, fontWeight: 800, padding: '8px 0', borderTop: '1px solid rgba(255,255,255,0.1)' }}>
-            <span>Impuesto a Cargo</span><span style={{ color: '#00e5ff' }}>{fmt(ivaBruto)}</span>
+            <span>Impuesto a Cargo</span><span style={{ color: '#00aaff' }}>{fmt(ivaBruto)}</span>
           </div>
         </div>
 
@@ -109,7 +109,7 @@ function CalcRetefuente() {
 }
 
 const TABS: { id: ColombiaCalcTab; label: string; icon: React.ReactNode; color: string }[] = [
-  { id: 'iva', label: 'IVA (19%)', icon: <BarChart3 size={15} />, color: '#00e5ff' },
+  { id: 'iva', label: 'IVA (19%)', icon: <BarChart3 size={15} />, color: '#00aaff' },
   { id: 'retefuente', label: 'Retefuente', icon: <Percent size={15} />, color: '#f97316' },
 ]
 

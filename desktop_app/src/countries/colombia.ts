@@ -110,6 +110,10 @@ export const ColombiaModule: CountryModule = {
     if (textUpper.includes('BANCOLOMBIA')) detalles.push({ tipo: 'success', titulo: 'Bancolombia', desc: 'Formato reconocido.' })
     else if (textUpper.includes('DAVIVIENDA')) detalles.push({ tipo: 'success', titulo: 'Davivienda', desc: 'Formato reconocido.' })
     else if (textUpper.includes('BOGOTA')) detalles.push({ tipo: 'success', titulo: 'Banco de Bogotá', desc: 'Formato reconocido.' })
+    else if (textUpper.includes('OCCIDENTE')) detalles.push({ tipo: 'success', titulo: 'Banco de Occidente', desc: 'Formato reconocido.' })
+    else if (textUpper.includes('POPULAR')) detalles.push({ tipo: 'success', titulo: 'Banco Popular', desc: 'Formato reconocido.' })
+    else if (textUpper.includes('VILLAS')) detalles.push({ tipo: 'success', titulo: 'Banco AV Villas', desc: 'Formato reconocido.' })
+    else if (textUpper.includes('CAJA SOCIAL')) detalles.push({ tipo: 'success', titulo: 'Banco Caja Social', desc: 'Formato reconocido.' })
 
     return { tipo: 'banco', titulo: 'Extracto Bancario', estado: 'exito', resumen: 'Análisis completado.', detalles, textoExtraido: texto }
   },

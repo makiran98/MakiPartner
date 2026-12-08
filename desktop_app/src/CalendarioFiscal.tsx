@@ -1,10 +1,13 @@
 import { useState, useMemo, useEffect, useRef } from 'react'
+import { useLiveQuery } from 'dexie-react-hooks'
+import { db } from './db/database'
 import {
   ChevronLeft, ChevronRight,
   Filter, AlertTriangle, Clock,
   CheckCircle2, X,
-  UploadCloud, FileText, Loader2, Bot
+  UploadCloud, FileText, Loader2, Bot, Calendar
 } from 'lucide-react'
+import { syncTaxEventsToGoogleCalendar, getGoogleAccessToken } from './services/googleCalendar'
 import { motion, AnimatePresence } from 'framer-motion'
 import { useEmpresas } from './context/EmpresasContext'
 import { getActiveModule } from './localAnalyzer'
@@ -21,9 +24,9 @@ interface Client {
 
 // TYPE_COLORS is generic; labels are overridden per-country below
 const TYPE_COLORS: Record<TaxEventType, { bg: string, border: string, text: string, label: string }> = {
-  principal: { bg: 'rgba(0, 229, 255, 0.1)', border: 'rgba(0, 229, 255, 0.3)', text: '#00e5ff', label: 'Impuesto Principal' },
+  principal: { bg: 'rgba(0, 229, 255, 0.1)', border: 'rgba(0, 229, 255, 0.3)', text: '#00aaff', label: 'Impuesto Principal' },
   social:    { bg: 'rgba(34, 197, 94, 0.1)', border: 'rgba(34, 197, 94, 0.3)', text: '#22c55e', label: 'Seguridad Social' },
-  reporting: { bg: 'rgba(138, 43, 226, 0.1)', border: 'rgba(138, 43, 226, 0.3)', text: '#8a2be2', label: 'Reportes / Anexos' },
+  reporting: { bg: 'rgba(138, 43, 226, 0.1)', border: 'rgba(138, 43, 226, 0.3)', text: '#0055ff', label: 'Reportes / Anexos' },
   income:    { bg: 'rgba(245, 158, 11, 0.1)', border: 'rgba(245, 158, 11, 0.3)', text: '#f59e0b', label: 'Renta / Anual' },
   payroll:   { bg: 'rgba(255, 0, 60, 0.1)', border: 'rgba(255, 0, 60, 0.3)', text: '#ff003c', label: 'Nómina / Retenciones' },
   custom:    { bg: 'rgba(255, 255, 255, 0.1)', border: 'rgba(255, 255, 255, 0.3)', text: '#ffffff', label: 'Especial' }
@@ -79,31 +82,49 @@ export default function CalendarioFiscal() {
             config.pais === 'colombia' ? 'Pago PILA' : 'IESS / Planilla',
     reporting: isUSA    ? 'Annual Returns' :
                isMexico ? 'DIOT' :
-               config.pais === 'colombia' ? 'Info. Exógena' : 'Anexo ATS',
+               config.pais === 'colombia' ? (t.calendarioFiscal?.infoExogena || 'Info. Exógena') : (t.calendarioFiscal?.anexoAts || 'Anexo ATS'),
     income: isUSA    ? 'Form 1040 / 1120' :
             isMexico ? 'ISR Anual' :
             config.pais === 'colombia' ? 'Renta (DIAN)' :
             config.pais === 'peru' ? 'Renta Anual (SUNAT)' : 'IR',
     payroll: isUSA    ? 'W-2 / 1099' :
-             isMexico ? 'PTU / Nómina' : 'Nómina / Retenciones',
+             isMexico ? (t.calendarioFiscal?.ptuNomina || 'PTU / Nómina') : (t.calendarioFiscal?.nominaRetenciones || 'Nómina / Retenciones'),
     custom: isUSA ? 'Special' : 'Personalizado'
   }
 
   const weekDays = isUSA
     ? ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
-    : ['Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado', 'Domingo']
+    : (t.calendarioFiscal?.dias || ['Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado', 'Domingo'])
 
   const [currentDate, setCurrentDate] = useState(new Date())
   const [filterType, setFilterType] = useState<TaxEventType | 'all'>('all')
   const [filterClient, setFilterClient] = useState<string>(activeEmpresaId ? String(activeEmpresaId) : 'all')
+  // Notificación de fechas próximas (se calcula cada vez que cambia filterClient)
+  const [notifDismissed, setNotifDismissed] = useState<Record<string, boolean>>({})
 
   const nextMonth = () => setCurrentDate(new Date(currentDate.getFullYear(), currentDate.getMonth() + 1, 1))
   const prevMonth = () => setCurrentDate(new Date(currentDate.getFullYear(), currentDate.getMonth() - 1, 1))
   const goToday = () => setCurrentDate(new Date())
 
+  // ─── Fix: Sincronizar filterClient cuando la empresa activa cambia (bug de RUC) ──
+  const [refreshTick, setRefreshTick] = useState(0)
+
   useEffect(() => {
-    if (activeEmpresaId) setFilterClient(String(activeEmpresaId))
-    else setFilterClient('all')
+    const handleFiscalRefresh = () => {
+      setRefreshTick(t => t + 1)
+    }
+    window.addEventListener('calendario_fiscal_refresh', handleFiscalRefresh)
+    return () => window.removeEventListener('calendario_fiscal_refresh', handleFiscalRefresh)
+  }, [])
+
+  useEffect(() => {
+    if (activeEmpresaId) {
+      setFilterClient(String(activeEmpresaId))
+      // Refrescar la vista al mes actual cuando cambia la empresa
+      setCurrentDate(new Date())
+    } else {
+      setFilterClient('all')
+    }
   }, [activeEmpresaId])
 
   const handleFilterClientChange = (val: string) => {
@@ -112,10 +133,30 @@ export default function CalendarioFiscal() {
     else setActiveEmpresaId(null)
   }
   
-  const [eventosDeclarados, setEventosDeclarados] = useState<string[]>([])
+  // Cargar eventos declarados desde Dexie (persiste entre sesiones)
+  const eventosDeclaradosDexie = useLiveQuery(() =>
+    db.eventosFiscales.toArray().then(rows => rows.map(r => r.id!))
+  ) || []
+  const eventosDeclarados = eventosDeclaradosDexie
   const [selectedEvent, setSelectedEvent] = useState<TaxEvent | null>(null)
   
+  // Cargar normativas (calendario) persistentes para el país activo
   const [customVencimientos, setCustomVencimientos] = useState<Record<number, number> | null>(null)
+  const currentYear = new Date().getFullYear();
+
+  useLiveQuery(async () => {
+    const norm = await db.normativasFiscales.get(`${config.pais}-${currentYear}`);
+    if (norm && norm.reglas) {
+      try {
+        setCustomVencimientos(JSON.parse(norm.reglas));
+      } catch (e) {
+        setCustomVencimientos(null);
+      }
+    } else {
+      setCustomVencimientos(null);
+    }
+  }, [config.pais, currentYear]);
+
   const [extraObligations, setExtraObligations] = useState<{title: string, date: Date}[]>([])
 
   const [showImport, setShowImport] = useState(false)
@@ -124,6 +165,34 @@ export default function CalendarioFiscal() {
   const [sriResult, setSriResult] = useState<{ msg: string; events: string[] } | null>(null)
   const [sriDrag, setSriDrag] = useState(false)
   const sriInputRef = useRef<HTMLInputElement>(null)
+
+  // Visor de PDFs importados
+  const [pdfViewerUrl, setPdfViewerUrl] = useState<string | null>(null)
+  const [pdfViewerNombre, setPdfViewerNombre] = useState<string>('')
+
+  // Listar todas las normativas guardadas para el país activo
+  const normativasGuardadas = useLiveQuery(
+    () => db.normativasFiscales.where('pais').equals(config.pais).toArray(),
+    [config.pais]
+  ) ?? []
+
+  const abrirPdf = (blob: Blob, nombre: string) => {
+    if (pdfViewerUrl) URL.revokeObjectURL(pdfViewerUrl)
+    const url = URL.createObjectURL(blob)
+    setPdfViewerUrl(url)
+    setPdfViewerNombre(nombre)
+  }
+
+  const cerrarPdf = () => {
+    if (pdfViewerUrl) URL.revokeObjectURL(pdfViewerUrl)
+    setPdfViewerUrl(null)
+    setPdfViewerNombre('')
+  }
+
+  const eliminarNormativa = async (id: string) => {
+    await db.normativasFiscales.delete(id)
+    cerrarPdf()
+  }
 
 
 
@@ -172,6 +241,19 @@ export default function CalendarioFiscal() {
          isTableUpdated = true
       }
 
+      // ── Siempre guardar el archivo original en Dexie para visualización ──
+      // Si se extrajeron reglas, se sobreescriben; si no, se conserva reglas previas
+      const normativaExistente = await db.normativasFiscales.get(`${config.pais}-${currentYear}`)
+      await db.normativasFiscales.put({
+        id: `${config.pais}-${currentYear}`,
+        pais: config.pais,
+        anio: currentYear,
+        reglas: isTableUpdated ? JSON.stringify(newRules) : (normativaExistente?.reglas || '{}'),
+        fechaImportacion: new Date().toISOString(),
+        pdfBlob: file,
+        pdfNombre: file.name
+      })
+
       const extra: {title: string, date: Date}[] = []
       if (!isTableUpdated && foundDates.length > 0 && obligaciones.length > 0) {
          const dStr = foundDates[0]
@@ -192,7 +274,7 @@ export default function CalendarioFiscal() {
 
       if (!isTableUpdated && extra.length === 0) {
         if (obligaciones.length === 0 && foundDates.length === 0) {
-          throw new Error(`No se encontró normativa de ${entidadTributaria} en el archivo.`)
+          msgBase = `Documento guardado. No se detectaron reglas automáticas de ${entidadTributaria} — puedes consultarlo en "Ver PDFs".`
         } else {
           msgBase = `Fechas encontradas: ${foundDates.slice(0,3).join(', ')}`
         }
@@ -212,7 +294,7 @@ export default function CalendarioFiscal() {
 
   const allEvents = useMemo(() => 
     activeModule.generateEvents(realClients, currentDate, eventosDeclarados, customVencimientos, extraObligations), 
-  [realClients, currentDate, eventosDeclarados, customVencimientos, extraObligations, activeModule])
+  [realClients, currentDate, eventosDeclarados, customVencimientos, extraObligations, activeModule, empresas, refreshTick])
   
   const events = allEvents.filter(e => {
     if (filterType !== 'all' && e.type !== filterType) return false
@@ -243,31 +325,223 @@ export default function CalendarioFiscal() {
   const countProximas = allEvents.filter(e => e.status === 'due_soon').length
   const countDeclaradas = allEvents.filter(e => e.status === 'done').length
 
-  const handleToggleEvent = (id: string) => {
-    setEventosDeclarados(prev => prev.includes(id) ? prev.filter(x => x !== id) : [...prev, id])
+  const handleToggleEvent = async (id: string) => {
+    const existente = await db.eventosFiscales.get(id)
+    if (existente) {
+      await db.eventosFiscales.delete(id)
+    } else {
+      await db.eventosFiscales.add({
+        id,
+        fecha: new Date().toISOString().slice(0, 10),
+        titulo: id, // el id contiene info del evento
+        tipo: 'custom',
+        descripcion: 'Declarado',
+        clientesIds: ['all'],
+        declaradoPor: {}
+      })
+    }
     setSelectedEvent(null)
   }
 
+  // ─── Sincronización con Google Calendar ────────────────────────────────────
+  const [syncingGoogle, setSyncingGoogle] = useState(false)
+  const [syncProgress, setSyncProgress] = useState('')
+  const [googleFeedback, setGoogleFeedback] = useState<{ msg: string; type: 'success' | 'warning' | 'error' } | null>(null)
 
+  const handleSyncGoogle = async () => {
+    const token = getGoogleAccessToken()
+    if (!token) {
+      setGoogleFeedback({
+        msg: 'Para sincronizar con Google Calendar, inicia sesión con Google en MakiPartner.',
+        type: 'warning'
+      })
+      setTimeout(() => setGoogleFeedback(null), 6000)
+      return
+    }
+
+    setSyncingGoogle(true)
+    setSyncProgress('Sincronizando...')
+    setGoogleFeedback(null)
+
+    try {
+      const res = await syncTaxEventsToGoogleCalendar(allEvents, (curr, tot) => {
+        setSyncProgress(`Sincronizando ${curr}/${tot}...`)
+      })
+
+      if (res.needAuth) {
+        setGoogleFeedback({
+          msg: 'Tu permiso de Google expiró. Vuelve a iniciar sesión con Google para renovar el token de calendario.',
+          type: 'warning'
+        })
+      } else if (res.synced > 0) {
+        setGoogleFeedback({
+          msg: `¡Sincronización exitosa! Se añadieron ${res.synced} vencimientos fiscales a tu Google Calendar.`,
+          type: 'success'
+        })
+      } else {
+        setGoogleFeedback({
+          msg: 'Todos los vencimientos pendientes ya están sincronizados en tu Google Calendar.',
+          type: 'success'
+        })
+      }
+    } catch (err: any) {
+      setGoogleFeedback({
+        msg: 'Error al conectar con Google Calendar: ' + (err.message || 'Error de red'),
+        type: 'error'
+      })
+    } finally {
+      setSyncingGoogle(false)
+      setSyncProgress('')
+      setTimeout(() => setGoogleFeedback(null), 7000)
+    }
+  }
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 20, flex: 1, minHeight: 0 }}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: 12 }}>
         <div>
           <h1 style={{ color: '#fff', fontSize: 24, fontWeight: 800, margin: 0 }}>{cal.titulo}</h1>
           <p style={{ color: '#6b7280', fontSize: 13, margin: '6px 0 0' }}>
             {cal.subtitulo.replace('{entidad}', entidadTributaria)}
           </p>
         </div>
-        <div style={{ display: 'flex', gap: 10 }}>
+        <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+          {/* Botón: Sincronizar Google Calendar */}
+          <button
+            onClick={handleSyncGoogle}
+            disabled={syncingGoogle}
+            style={{
+              ...btnStyle,
+              background: 'linear-gradient(90deg, rgba(66,133,244,0.15), rgba(52,168,83,0.15))',
+              color: '#38bdf8',
+              borderColor: 'rgba(66,133,244,0.35)',
+              cursor: syncingGoogle ? 'not-allowed' : 'pointer'
+            }}
+          >
+            {syncingGoogle ? (
+              <Loader2 size={15} style={{ animation: 'spin 1s linear infinite' }} />
+            ) : (
+              <Calendar size={15} style={{ color: '#4285F4' }} />
+            )}
+            <span>{syncingGoogle ? syncProgress : 'Sincronizar con Google Calendar'}</span>
+          </button>
+
+          {/* Badge: PDFs guardados */}
+          {normativasGuardadas.length > 0 && (
+            <button
+              onClick={() => setShowImport(true)}
+              style={{ ...btnStyle, background: 'rgba(245,158,11,0.1)', color: '#f59e0b', borderColor: 'rgba(245,158,11,0.3)', position: 'relative' }}
+            >
+              <FileText size={15} />
+              Mis Normativas
+              <span style={{
+                position: 'absolute', top: -6, right: -6,
+                background: '#f59e0b', color: '#000', borderRadius: '50%',
+                width: 18, height: 18, fontSize: 10, fontWeight: 800,
+                display: 'flex', alignItems: 'center', justifyContent: 'center'
+              }}>
+                {normativasGuardadas.length}
+              </span>
+            </button>
+          )}
           <button
             onClick={() => setShowImport(v => !v)}
-            style={{ ...btnStyle, background: showImport ? 'rgba(0,229,255,0.2)' : 'rgba(0,229,255,0.08)', color: '#00e5ff', borderColor: 'rgba(0,229,255,0.3)' }}
+            style={{ ...btnStyle, background: showImport ? 'rgba(0,170,255,0.2)' : 'rgba(0,170,255,0.08)', color: '#00aaff', borderColor: 'rgba(0,170,255,0.3)' }}
           >
             <UploadCloud size={15} /> {cal.importarNormativa.replace('{entidad}', entidadTributaria)}
           </button>
         </div>
       </div>
+
+      {/* Banner de Feedback de Sincronización Google */}
+      {googleFeedback && (
+        <motion.div
+          initial={{ opacity: 0, y: -8 }}
+          animate={{ opacity: 1, y: 0 }}
+          exit={{ opacity: 0 }}
+          style={{
+            padding: '10px 16px',
+            borderRadius: 10,
+            fontSize: 13,
+            fontWeight: 600,
+            display: 'flex',
+            alignItems: 'center',
+            gap: 10,
+            background: googleFeedback.type === 'success' ? 'rgba(34,197,94,0.1)' :
+                        googleFeedback.type === 'warning' ? 'rgba(245,158,11,0.1)' : 'rgba(255,0,60,0.1)',
+            border: `1px solid ${
+              googleFeedback.type === 'success' ? 'rgba(34,197,94,0.3)' :
+              googleFeedback.type === 'warning' ? 'rgba(245,158,11,0.3)' : 'rgba(255,0,60,0.3)'
+            }`,
+            color: googleFeedback.type === 'success' ? '#22c55e' :
+                   googleFeedback.type === 'warning' ? '#f59e0b' : '#ff4d4f'
+          }}
+        >
+          {googleFeedback.type === 'success' ? <CheckCircle2 size={16} /> : <AlertTriangle size={16} />}
+          <span>{googleFeedback.msg}</span>
+        </motion.div>
+      )}
+
+      {/* ─── Banner de Notificaciones Proactivas de Fechas Próximas ─────────────── */}
+      {urgentEvents.filter(ev => !notifDismissed[ev.id]).length > 0 && (
+        <motion.div
+          initial={{ opacity: 0, y: -10 }}
+          animate={{ opacity: 1, y: 0 }}
+          style={{
+            background: countVencidas > 0 ? 'rgba(255,0,60,0.08)' : 'rgba(245,158,11,0.08)',
+            border: `1px solid ${countVencidas > 0 ? 'rgba(255,0,60,0.35)' : 'rgba(245,158,11,0.35)'}`,
+            borderRadius: 12, padding: '12px 18px',
+            display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 14
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'flex-start', gap: 12, flex: 1 }}>
+            <motion.div
+              animate={{ scale: [1, 1.2, 1], opacity: [1, 0.7, 1] }}
+              transition={{ repeat: Infinity, duration: 1.5 }}
+              style={{ color: countVencidas > 0 ? '#ff003c' : '#f59e0b', marginTop: 1, flexShrink: 0 }}
+            >
+              <AlertTriangle size={18} />
+            </motion.div>
+            <div style={{ flex: 1 }}>
+              <div style={{ color: countVencidas > 0 ? '#ff003c' : '#f59e0b', fontWeight: 800, fontSize: 13, marginBottom: 6 }}>
+                {countVencidas > 0
+                  ? `⚠️ ${countVencidas} declaración${countVencidas > 1 ? 'es' : ''} VENCIDA${countVencidas > 1 ? 'S' : ''} — Requiere acción inmediata`
+                  : `🔔 ${countProximas} declaración${countProximas > 1 ? 'es' : ''} próxima${countProximas > 1 ? 's' : ''} (en los próximos 7 días)`
+                }
+              </div>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+                {urgentEvents.filter(ev => !notifDismissed[ev.id]).slice(0, 4).map(ev => (
+                  <span key={ev.id} style={{
+                    fontSize: 11, fontWeight: 700,
+                    background: ev.status === 'overdue' ? 'rgba(255,0,60,0.12)' : 'rgba(245,158,11,0.12)',
+                    color: ev.status === 'overdue' ? '#ff4d4f' : '#f59e0b',
+                    border: `1px solid ${ev.status === 'overdue' ? 'rgba(255,0,60,0.3)' : 'rgba(245,158,11,0.3)'}`,
+                    borderRadius: 6, padding: '3px 8px'
+                  }}>
+                    {ev.title} · {ev.client.nombre} ({new Date(ev.date).toLocaleDateString(locale, { day:'2-digit', month:'short' })})
+                  </span>
+                ))}
+                {urgentEvents.filter(ev => !notifDismissed[ev.id]).length > 4 && (
+                  <span style={{ fontSize: 11, color: '#9ca3af', alignSelf: 'center' }}>
+                    +{urgentEvents.filter(ev => !notifDismissed[ev.id]).length - 4} más...
+                  </span>
+                )}
+              </div>
+            </div>
+          </div>
+          <button
+            onClick={() => {
+              const dismissed: Record<string, boolean> = {}
+              urgentEvents.forEach(ev => { dismissed[ev.id] = true })
+              setNotifDismissed(dismissed)
+            }}
+            style={{ background: 'none', border: 'none', color: '#6b7280', cursor: 'pointer', flexShrink: 0, padding: 4, marginTop: -2 }}
+            title="Cerrar notificación"
+          >
+            <X size={16} />
+          </button>
+        </motion.div>
+      )}
 
       <AnimatePresence>
         {showImport && (
@@ -278,7 +552,7 @@ export default function CalendarioFiscal() {
             style={{ overflow: 'hidden' }}
           >
             <div style={{ background: 'rgba(26,29,45,0.6)', border: '1px solid rgba(0, 229, 255, 0.2)', borderRadius: 12, padding: 20 }}>
-              <h3 style={{ color: '#00e5ff', fontSize: 14, margin: '0 0 10px', display: 'flex', alignItems: 'center', gap: 8 }}>
+              <h3 style={{ color: '#00aaff', fontSize: 14, margin: '0 0 10px', display: 'flex', alignItems: 'center', gap: 8 }}>
                 <Bot size={15} /> {cal.agenteLocal.replace('{entidad}', entidadTributaria)}
               </h3>
               
@@ -296,27 +570,27 @@ export default function CalendarioFiscal() {
                 onDragLeave={() => setSriDrag(false)}
                 onDrop={e => { e.preventDefault(); setSriDrag(false); if (e.dataTransfer.files[0]) handleSriFile(e.dataTransfer.files[0]) }}
                 style={{
-                  border: `2px dashed ${sriDrag ? '#00e5ff' : 'rgba(0,229,255,0.4)'}`,
+                  border: `2px dashed ${sriDrag ? '#00aaff' : 'rgba(0,170,255,0.4)'}`,
                   borderRadius: 10, padding: '20px 10px', textAlign: 'center', cursor: 'pointer',
-                  background: sriDrag ? 'rgba(0,229,255,0.1)' : 'transparent',
+                  background: sriDrag ? 'rgba(0,170,255,0.1)' : 'transparent',
                   transition: 'all 0.2s', marginBottom: 12
                 }}
               >
                 {sriFile ? (
                   <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8 }}>
-                    <FileText size={18} style={{ color: '#00e5ff' }} />
+                    <FileText size={18} style={{ color: '#00aaff' }} />
                     <span style={{ color: '#fff', fontSize: 12, fontWeight: 600 }}>{sriFile.name}</span>
                   </div>
                 ) : (
                   <>
-                    <UploadCloud size={24} style={{ color: 'rgba(0,229,255,0.6)', marginBottom: 6 }} />
+                    <UploadCloud size={24} style={{ color: 'rgba(0,170,255,0.6)', marginBottom: 6 }} />
                     <div style={{ color: '#9ca3af', fontSize: 12 }}>{cal.arrastrarDocumento}</div>
                   </>
                 )}
               </div>
 
               {sriScanning && (
-                <div style={{ display: 'flex', alignItems: 'center', gap: 10, color: '#00e5ff', fontSize: 13, padding: '10px 0' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 10, color: '#00aaff', fontSize: 13, padding: '10px 0' }}>
                   <Loader2 size={16} className="animate-spin" /> {cal.analizando}
                 </div>
               )}
@@ -329,13 +603,113 @@ export default function CalendarioFiscal() {
                   <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
                     {sriResult.events.map((ev, i) => (
                       <div key={i} style={{ display: 'flex', alignItems: 'flex-start', gap: 6, fontSize: 11, color: '#d1d5db' }}>
-                        <span style={{ color: '#00e5ff', flexShrink: 0 }}>✓</span> {ev}
+                        <span style={{ color: '#00aaff', flexShrink: 0 }}>✓</span> {ev}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {/* ── Panel: Documentos Importados ── */}
+              {normativasGuardadas.length > 0 && (
+                <div style={{ marginTop: 16, borderTop: '1px solid rgba(255,255,255,0.06)', paddingTop: 16 }}>
+                  <div style={{ color: '#9ca3af', fontSize: 11, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.08em', marginBottom: 10 }}>
+                    📁 Documentos importados ({normativasGuardadas.length})
+                  </div>
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                    {normativasGuardadas.map(norm => (
+                      <div key={norm.id} style={{
+                        display: 'flex', alignItems: 'center', justifyContent: 'space-between',
+                        background: 'rgba(0,0,0,0.25)', border: '1px solid rgba(0,170,255,0.15)',
+                        borderRadius: 8, padding: '10px 14px'
+                      }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 10, overflow: 'hidden' }}>
+                          <FileText size={16} style={{ color: '#00aaff', flexShrink: 0 }} />
+                          <div>
+                            <div style={{ color: '#fff', fontSize: 12, fontWeight: 600, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: 220 }}>
+                              {norm.pdfNombre || `Normativa ${norm.pais} ${norm.anio}`}
+                            </div>
+                            <div style={{ color: '#6b7280', fontSize: 10 }}>
+                              Importado: {new Date(norm.fechaImportacion).toLocaleDateString('es-EC')} · Año {norm.anio}
+                            </div>
+                          </div>
+                        </div>
+                        <div style={{ display: 'flex', gap: 6, flexShrink: 0 }}>
+                          {norm.pdfBlob && (
+                            <button
+                              onClick={() => abrirPdf(norm.pdfBlob!, norm.pdfNombre || 'documento.pdf')}
+                              style={{ background: 'rgba(0,170,255,0.12)', border: '1px solid rgba(0,170,255,0.3)', color: '#00aaff', padding: '4px 10px', borderRadius: 6, fontSize: 11, fontWeight: 700, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 4 }}
+                            >
+                              <FileText size={12} /> Ver PDF
+                            </button>
+                          )}
+                          <button
+                            onClick={() => eliminarNormativa(norm.id!)}
+                            style={{ background: 'rgba(255,0,60,0.1)', border: '1px solid rgba(255,0,60,0.25)', color: '#ff6b6b', padding: '4px 8px', borderRadius: 6, fontSize: 11, cursor: 'pointer' }}
+                          >
+                            <X size={12} />
+                          </button>
+                        </div>
                       </div>
                     ))}
                   </div>
                 </div>
               )}
             </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* ── Visor PDF Modal ── */}
+      <AnimatePresence>
+        {pdfViewerUrl && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            style={{
+              position: 'fixed', inset: 0, zIndex: 9999,
+              background: 'rgba(0,0,0,0.85)',
+              display: 'flex', flexDirection: 'column',
+              alignItems: 'center', justifyContent: 'center',
+              padding: 24
+            }}
+          >
+            {/* Header del visor */}
+            <div style={{
+              width: '100%', maxWidth: 960, display: 'flex', justifyContent: 'space-between',
+              alignItems: 'center', marginBottom: 12
+            }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                <FileText size={18} style={{ color: '#00aaff' }} />
+                <span style={{ color: '#fff', fontWeight: 700, fontSize: 14 }}>{pdfViewerNombre}</span>
+              </div>
+              <div style={{ display: 'flex', gap: 8 }}>
+                <a
+                  href={pdfViewerUrl}
+                  download={pdfViewerNombre}
+                  style={{ background: 'rgba(34,197,94,0.15)', border: '1px solid rgba(34,197,94,0.35)', color: '#22c55e', padding: '6px 14px', borderRadius: 8, fontSize: 12, fontWeight: 700, textDecoration: 'none', display: 'flex', alignItems: 'center', gap: 6 }}
+                >
+                  ⬇ Descargar
+                </a>
+                <button
+                  onClick={cerrarPdf}
+                  style={{ background: 'rgba(255,0,60,0.12)', border: '1px solid rgba(255,0,60,0.3)', color: '#ff6b6b', padding: '6px 14px', borderRadius: 8, fontSize: 12, fontWeight: 700, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 6 }}
+                >
+                  <X size={14} /> Cerrar
+                </button>
+              </div>
+            </div>
+            {/* iFrame del PDF */}
+            <iframe
+              src={pdfViewerUrl}
+              style={{
+                width: '100%', maxWidth: 960, height: '80vh',
+                border: 'none', borderRadius: 12,
+                background: '#fff'
+              }}
+              title={pdfViewerNombre}
+            />
           </motion.div>
         )}
       </AnimatePresence>
@@ -351,7 +725,7 @@ export default function CalendarioFiscal() {
         {/* Sidebar */}
         <div style={{ display: 'flex', flexDirection: 'column', gap: 20, overflowY: 'auto', paddingRight: 8 }}>
           <div style={{ background: 'rgba(26,29,45,0.6)', border: '1px solid rgba(255,255,255,0.06)', borderRadius: 12, padding: 20 }}>
-            <h3 style={{ color: '#fff', fontSize: 14, margin: '0 0 14px', display: 'flex', alignItems: 'center', gap: 8 }}><Filter size={15} style={{ color: '#00e5ff' }} /> {cal.filtros}</h3>
+            <h3 style={{ color: '#fff', fontSize: 14, margin: '0 0 14px', display: 'flex', alignItems: 'center', gap: 8 }}><Filter size={15} style={{ color: '#00aaff' }} /> {cal.filtros}</h3>
             <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
               <div>
                 <select value={filterClient} onChange={e => handleFilterClientChange(e.target.value)} style={{ width: '100%', background: 'rgba(0,0,0,0.3)', border: '1px solid rgba(255,255,255,0.1)', padding: '8px 12px', color: '#fff', borderRadius: 8, outline: 'none' }}>
@@ -403,7 +777,7 @@ export default function CalendarioFiscal() {
               <h2 style={{ color: '#fff', fontSize: 18, fontWeight: 700, margin: 0, textTransform: 'capitalize', width: 150, textAlign: 'center' }}>{monthName}</h2>
               <button onClick={nextMonth} style={{ background: 'rgba(255,255,255,0.05)', border: 'none', color: '#fff', padding: 6, borderRadius: 6, cursor: 'pointer' }}><ChevronRight size={18} /></button>
             </div>
-            <button onClick={goToday} style={{ background: 'rgba(0,229,255,0.1)', color: '#00e5ff', border: '1px solid rgba(0,229,255,0.2)', padding: '6px 14px', borderRadius: 6, fontSize: 12, fontWeight: 700, cursor: 'pointer' }}>{cal.hoy}</button>
+            <button onClick={goToday} style={{ background: 'rgba(0,170,255,0.1)', color: '#00aaff', border: '1px solid rgba(0,170,255,0.2)', padding: '6px 14px', borderRadius: 6, fontSize: 12, fontWeight: 700, cursor: 'pointer' }}>{cal.hoy}</button>
           </div>
 
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7, 1fr)', borderBottom: '1px solid rgba(255,255,255,0.05)', background: 'rgba(0,0,0,0.2)' }}>
@@ -418,11 +792,11 @@ export default function CalendarioFiscal() {
               const dayEvents = day ? events.filter(e => e.date.getDate() === day) : []
 
               return (
-                <div key={i} style={{ borderRight: '1px solid rgba(255,255,255,0.03)', borderBottom: '1px solid rgba(255,255,255,0.03)', padding: '4px 6px', background: isToday ? 'rgba(0,229,255,0.04)' : 'transparent', display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
+                <div key={i} style={{ borderRight: '1px solid rgba(255,255,255,0.03)', borderBottom: '1px solid rgba(255,255,255,0.03)', padding: '4px 6px', background: isToday ? 'rgba(0,170,255,0.04)' : 'transparent', display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
                   {day ? (
                     <>
                       <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: 4 }}>
-                        <div style={{ color: isToday ? '#00e5ff' : '#9ca3af', fontSize: 11, fontWeight: isToday ? 800 : 600, width: 20, height: 20, display: 'flex', alignItems: 'center', justifyContent: 'center', background: isToday ? 'rgba(0,229,255,0.1)' : 'transparent', borderRadius: '50%' }}>{day}</div>
+                        <div style={{ color: isToday ? '#00aaff' : '#9ca3af', fontSize: 11, fontWeight: isToday ? 800 : 600, width: 20, height: 20, display: 'flex', alignItems: 'center', justifyContent: 'center', background: isToday ? 'rgba(0,170,255,0.1)' : 'transparent', borderRadius: '50%' }}>{day}</div>
                       </div>
                       <div style={{ display: 'flex', flexDirection: 'column', gap: 2, flex: 1 }}>
                         {dayEvents.slice(0, 4).map(e => {
@@ -448,7 +822,7 @@ export default function CalendarioFiscal() {
       <AnimatePresence>
         {selectedEvent && (
           <div style={{ position: 'fixed', inset: 0, zIndex: 9999, display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'rgba(0,0,0,0.7)', backdropFilter: 'blur(5px)' }}>
-            <motion.div initial={{ scale: 0.96, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} exit={{ scale: 0.96, opacity: 0 }} style={{ background: '#1a1d2d', border: '1px solid rgba(0,229,255,0.2)', borderRadius: 16, width: 400, overflow: 'hidden', boxShadow: '0 40px 80px rgba(0,0,0,0.6)' }}>
+            <motion.div initial={{ scale: 0.96, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} exit={{ scale: 0.96, opacity: 0 }} style={{ background: '#1a1d2d', border: '1px solid rgba(0,170,255,0.2)', borderRadius: 16, width: 400, overflow: 'hidden', boxShadow: '0 40px 80px rgba(0,0,0,0.6)' }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '16px 20px', borderBottom: '1px solid rgba(255,255,255,0.06)' }}>
                 <h3 style={{ color: '#fff', fontWeight: 700, fontSize: 15, margin: 0 }}>{cal.gestionObligacion}</h3>
                 <button onClick={() => setSelectedEvent(null)} style={{ background: 'transparent', border: 'none', color: '#9ca3af', cursor: 'pointer' }}><X size={18} /></button>

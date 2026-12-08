@@ -30,7 +30,7 @@ function CalcIGV() {
   return (
     <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 24 }}>
       <div>
-        <SectionTitle><BarChart3 size={16} style={{ color: '#00e5ff' }} /> Declaración Mensual IGV (18%)</SectionTitle>
+        <SectionTitle><BarChart3 size={16} style={{ color: '#00aaff' }} /> Declaración Mensual IGV (18%)</SectionTitle>
         <div style={{ background: 'rgba(26,29,45,0.8)', border: '1px solid rgba(255,255,255,0.06)', borderRadius: 12, padding: 20, display: 'flex', flexDirection: 'column', gap: 12 }}>
           {[
             { l: 'Base Imponible Ventas Netas', v: ventas, set: setVentas },
@@ -57,7 +57,7 @@ function CalcIGV() {
             <span>IGV Compras (Crédito Fiscal)</span><span style={{ color: '#ff003c', fontWeight: 700 }}>- {fmt(igvCompras)}</span>
           </div>
           <div style={{ display: 'flex', justifyContent: 'space-between', color: '#fff', fontSize: 14, fontWeight: 800, padding: '8px 0', borderTop: '1px solid rgba(255,255,255,0.1)' }}>
-            <span>Impuesto Resultante</span><span style={{ color: '#00e5ff' }}>{fmt(igvBruto)}</span>
+            <span>Impuesto Resultante</span><span style={{ color: '#00aaff' }}>{fmt(igvBruto)}</span>
           </div>
           <div style={{ display: 'flex', justifyContent: 'space-between', color: '#d1d5db', fontSize: 12, padding: '5px 0' }}>
             <span>(-) Saldo Anterior / Percep / Retenc</span><span>- {fmt(perc + ret + saldoAnt)}</span>
@@ -151,7 +151,7 @@ function CalcDetracciones() {
 }
 
 const TABS: { id: PeruCalcTab; label: string; icon: React.ReactNode; color: string }[] = [
-  { id: 'igv', label: 'IGV (18%)', icon: <BarChart3 size={15} />, color: '#00e5ff' },
+  { id: 'igv', label: 'IGV (18%)', icon: <BarChart3 size={15} />, color: '#00aaff' },
   { id: 'renta_mype', label: 'Renta MYPE', icon: <Calculator size={15} />, color: '#f97316' },
   { id: 'detracciones', label: 'Detracciones (SPOT)', icon: <Percent size={15} />, color: '#22c55e' }
 ]

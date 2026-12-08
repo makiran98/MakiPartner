@@ -91,7 +91,7 @@ const labelStyle: React.CSSProperties = {
   marginBottom: 5, textTransform: 'uppercase' as const, letterSpacing: '0.06em'
 }
 
-function ResultBox({ label, value, color = '#00e5ff', sub }: { label: string; value: string; color?: string; sub?: string }) {
+function ResultBox({ label, value, color = '#00aaff', sub }: { label: string; value: string; color?: string; sub?: string }) {
   const [copied, setCopied] = useState(false)
   return (
     <div style={{ background: `${color}08`, border: `1px solid ${color}25`, borderRadius: 10, padding: '14px 18px', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
@@ -110,8 +110,8 @@ function ResultBox({ label, value, color = '#00e5ff', sub }: { label: string; va
 
 function InfoCard({ text }: { text: string }) {
   return (
-    <div style={{ background: 'rgba(0,229,255,0.04)', border: '1px solid rgba(0,229,255,0.1)', borderRadius: 8, padding: '10px 14px', display: 'flex', gap: 8, alignItems: 'flex-start' }}>
-      <Info size={14} style={{ color: '#00e5ff', flexShrink: 0, marginTop: 1 }} />
+    <div style={{ background: 'rgba(0,170,255,0.04)', border: '1px solid rgba(0,170,255,0.1)', borderRadius: 8, padding: '10px 14px', display: 'flex', gap: 8, alignItems: 'flex-start' }}>
+      <Info size={14} style={{ color: '#00aaff', flexShrink: 0, marginTop: 1 }} />
       <span style={{ color: '#6b7280', fontSize: 12, lineHeight: 1.6 }}>{text}</span>
     </div>
   )
@@ -144,7 +144,7 @@ function CalcRetenciones() {
     <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 24 }}>
       {/* Tabla de selección */}
       <div>
-        <SectionTitle><Percent size={16} style={{ color: '#00e5ff' }} /> Tabla de Retenciones 2026</SectionTitle>
+        <SectionTitle><Percent size={16} style={{ color: '#00aaff' }} /> Tabla de Retenciones 2026</SectionTitle>
         <div style={{ position: 'relative', marginBottom: 12 }}>
           <input type="text" placeholder="Buscar concepto de retención..."
             value={busqueda} onChange={e => setBusqueda(e.target.value)}
@@ -155,7 +155,7 @@ function CalcRetenciones() {
           {categoriasFiltradas.map(cat => (
             <div key={cat.categoria}>
               <button onClick={() => setOpenCat(openCat === cat.categoria ? null : cat.categoria)}
-                style={{ width: '100%', display: 'flex', justifyContent: 'space-between', alignItems: 'center', background: 'rgba(0,229,255,0.05)', border: '1px solid rgba(0,229,255,0.1)', borderRadius: 8, padding: '9px 14px', cursor: 'pointer', color: '#00e5ff', fontWeight: 700, fontSize: 12 }}>
+                style={{ width: '100%', display: 'flex', justifyContent: 'space-between', alignItems: 'center', background: 'rgba(0,170,255,0.05)', border: '1px solid rgba(0,170,255,0.1)', borderRadius: 8, padding: '9px 14px', cursor: 'pointer', color: '#00aaff', fontWeight: 700, fontSize: 12 }}>
                 {cat.categoria}
                 {openCat === cat.categoria ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
               </button>
@@ -169,8 +169,8 @@ function CalcRetenciones() {
                           onClick={() => { setPct(item.porcentaje); setConcepto(item.concepto) }}
                           style={{
                             width: '100%', textAlign: 'left', display: 'flex', justifyContent: 'space-between', alignItems: 'center',
-                            padding: '9px 14px', background: pct === item.porcentaje && concepto === item.concepto ? 'rgba(0,229,255,0.08)' : 'rgba(26,29,45,0.8)',
-                            border: `1px solid ${pct === item.porcentaje && concepto === item.concepto ? 'rgba(0,229,255,0.3)' : 'rgba(255,255,255,0.05)'}`,
+                            padding: '9px 14px', background: pct === item.porcentaje && concepto === item.concepto ? 'rgba(0,170,255,0.08)' : 'rgba(26,29,45,0.8)',
+                            border: `1px solid ${pct === item.porcentaje && concepto === item.concepto ? 'rgba(0,170,255,0.3)' : 'rgba(255,255,255,0.05)'}`,
                             borderRadius: 7, cursor: 'pointer', transition: 'all 0.15s'
                           }}>
                           <span style={{ color: '#d1d5db', fontSize: 12, lineHeight: 1.4 }}>{item.concepto}</span>
@@ -190,14 +190,14 @@ function CalcRetenciones() {
 
       {/* Calculadora */}
       <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-        <SectionTitle><Calculator size={16} style={{ color: '#8a2be2' }} /> Calcular Retención</SectionTitle>
+        <SectionTitle><Calculator size={16} style={{ color: '#0055ff' }} /> Calcular Retención</SectionTitle>
 
         <div style={{ background: 'rgba(26,29,45,0.8)', border: '1px solid rgba(255,255,255,0.06)', borderRadius: 12, padding: 20 }}>
           {pct !== null ? (
-            <div style={{ background: 'rgba(0,229,255,0.05)', border: '1px solid rgba(0,229,255,0.15)', borderRadius: 8, padding: '10px 14px', marginBottom: 16 }}>
+            <div style={{ background: 'rgba(0,170,255,0.05)', border: '1px solid rgba(0,170,255,0.15)', borderRadius: 8, padding: '10px 14px', marginBottom: 16 }}>
               <div style={{ color: '#9ca3af', fontSize: 10, textTransform: 'uppercase' }}>Concepto seleccionado</div>
               <div style={{ color: '#fff', fontSize: 13, fontWeight: 600, marginTop: 3 }}>{concepto}</div>
-              <div style={{ color: '#00e5ff', fontWeight: 800, fontSize: 18, marginTop: 4 }}>{pct}%</div>
+              <div style={{ color: '#00aaff', fontWeight: 800, fontSize: 18, marginTop: 4 }}>{pct}%</div>
             </div>
           ) : (
             <InfoCard text="← Selecciona un concepto de la tabla para calcular la retención automáticamente." />
@@ -278,7 +278,7 @@ function CalcIVA() {
       <div style={{ display: 'flex', gap: 8 }}>
         {[{ id: 'saldo', label: 'Saldo IVA a Pagar / Favor' }, { id: 'credito', label: 'Crédito Tributario Proporcional' }].map(m => (
           <button key={m.id} onClick={() => setModo(m.id as typeof modo)}
-            style={{ flex: 1, padding: '10px 16px', borderRadius: 8, border: `1px solid ${modo === m.id ? 'rgba(0,229,255,0.4)' : 'rgba(255,255,255,0.08)'}`, background: modo === m.id ? 'rgba(0,229,255,0.08)' : 'transparent', color: modo === m.id ? '#00e5ff' : '#6b7280', fontWeight: 700, fontSize: 13, cursor: 'pointer' }}>
+            style={{ flex: 1, padding: '10px 16px', borderRadius: 8, border: `1px solid ${modo === m.id ? 'rgba(0,170,255,0.4)' : 'rgba(255,255,255,0.08)'}`, background: modo === m.id ? 'rgba(0,170,255,0.08)' : 'transparent', color: modo === m.id ? '#00aaff' : '#6b7280', fontWeight: 700, fontSize: 13, cursor: 'pointer' }}>
             {m.label}
           </button>
         ))}
@@ -287,7 +287,7 @@ function CalcIVA() {
       {modo === 'saldo' && (
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 24 }}>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-            <SectionTitle><BarChart3 size={16} style={{ color: '#00e5ff' }} /> Datos del Período</SectionTitle>
+            <SectionTitle><BarChart3 size={16} style={{ color: '#00aaff' }} /> Datos del Período</SectionTitle>
             <div style={{ background: 'rgba(26,29,45,0.8)', border: '1px solid rgba(255,255,255,0.06)', borderRadius: 12, padding: 20, display: 'flex', flexDirection: 'column', gap: 12 }}>
               <div>
                 <label style={labelStyle}>IVA en Ventas del período (IVA cobrado)</label>
@@ -357,7 +357,7 @@ function CalcIVA() {
           <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
             <SectionTitle>Resultado del Crédito Proporcional</SectionTitle>
             <div style={{ background: 'rgba(26,29,45,0.8)', border: '1px solid rgba(255,255,255,0.06)', borderRadius: 12, padding: 20, display: 'flex', flexDirection: 'column', gap: 12 }}>
-              <ResultBox label="Proporción de Ventas Gravadas" value={fmtPct(proporcion * 100)} color="#00e5ff" />
+              <ResultBox label="Proporción de Ventas Gravadas" value={fmtPct(proporcion * 100)} color="#00aaff" />
               <ResultBox label="Crédito Tributario Aplicable" value={fmt(creditoTrib)} color="#22c55e" sub={`${fmtPct(proporcion * 100)} × ${fmt(ivaCP)}`} />
               <ResultBox label="IVA No Deducible (Costo/Gasto)" value={fmt(noDeducible)} color="#f59e0b" sub="Se registra como gasto del período" />
             </div>
@@ -405,7 +405,7 @@ function CalcAnticipoIR() {
       <div style={{ display: 'flex', gap: 8 }}>
         {[{ id: 'sociedad', label: 'Sociedad (Fórmula 4 variables)' }, { id: 'pn', label: 'Persona Natural' }].map(t => (
           <button key={t.id} onClick={() => setTipo(t.id as typeof tipo)}
-            style={{ flex: 1, padding: '10px 16px', borderRadius: 8, border: `1px solid ${tipo === t.id ? 'rgba(138,43,226,0.4)' : 'rgba(255,255,255,0.08)'}`, background: tipo === t.id ? 'rgba(138,43,226,0.08)' : 'transparent', color: tipo === t.id ? '#8a2be2' : '#6b7280', fontWeight: 700, fontSize: 13, cursor: 'pointer' }}>
+            style={{ flex: 1, padding: '10px 16px', borderRadius: 8, border: `1px solid ${tipo === t.id ? 'rgba(0,85,255,0.4)' : 'rgba(255,255,255,0.08)'}`, background: tipo === t.id ? 'rgba(0,85,255,0.08)' : 'transparent', color: tipo === t.id ? '#0055ff' : '#6b7280', fontWeight: 700, fontSize: 13, cursor: 'pointer' }}>
             {t.label}
           </button>
         ))}
@@ -424,7 +424,7 @@ function CalcAnticipoIR() {
                 { label: 'Retenciones en la Fuente recibidas (año anterior)', val: retencionesAnt, set: setRetencionesAnt, pct: '—' },
               ].map(f => (
                 <div key={f.label}>
-                  <label style={labelStyle}>{f.label} <span style={{ color: '#00e5ff' }}>({f.pct})</span></label>
+                  <label style={labelStyle}>{f.label} <span style={{ color: '#00aaff' }}>({f.pct})</span></label>
                   <input type="number" placeholder="0.00" value={f.val} onChange={e => f.set(e.target.value)} style={inputStyle} min={0} />
                 </div>
               ))}
@@ -441,23 +441,23 @@ function CalcAnticipoIR() {
                 { label: '0.4% × Ingresos Gravables', val: ing * 0.004 },
               ].map(r => (
                 <div key={r.label} style={{ display: 'flex', justifyContent: 'space-between', color: '#d1d5db', fontSize: 13, padding: '6px 0', borderBottom: '1px solid rgba(255,255,255,0.04)' }}>
-                  <span>{r.label}</span><span style={{ color: '#00e5ff', fontWeight: 700 }}>{fmt(r.val)}</span>
+                  <span>{r.label}</span><span style={{ color: '#00aaff', fontWeight: 700 }}>{fmt(r.val)}</span>
                 </div>
               ))}
               <div style={{ display: 'flex', justifyContent: 'space-between', color: '#d1d5db', fontSize: 13, padding: '6px 0', borderBottom: '1px solid rgba(255,255,255,0.04)' }}>
                 <span>(-) Retenciones recibidas</span><span style={{ color: '#ff003c', fontWeight: 700 }}>- {fmt(ret)}</span>
               </div>
               <div style={{ height: 1, background: 'rgba(255,255,255,0.08)', margin: '6px 0' }} />
-              <ResultBox label="Anticipo IR Total" value={fmt(anticipoSoc)} color="#8a2be2" />
+              <ResultBox label="Anticipo IR Total" value={fmt(anticipoSoc)} color="#0055ff" />
               <ResultBox label="Saldo a pagar (Anticipo - Retenciones)" value={fmt(Math.max(saldoSoc, 0))} color="#f59e0b" />
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8, marginTop: 4 }}>
-                <div style={{ background: 'rgba(0,229,255,0.05)', border: '1px solid rgba(0,229,255,0.15)', borderRadius: 8, padding: '12px 14px' }}>
+                <div style={{ background: 'rgba(0,170,255,0.05)', border: '1px solid rgba(0,170,255,0.15)', borderRadius: 8, padding: '12px 14px' }}>
                   <div style={{ color: '#6b7280', fontSize: 10, textTransform: 'uppercase' }}>1ª Cuota — Julio</div>
-                  <div style={{ color: '#00e5ff', fontSize: 18, fontWeight: 800, marginTop: 4 }}>{fmt(cuota1Soc)}</div>
+                  <div style={{ color: '#00aaff', fontSize: 18, fontWeight: 800, marginTop: 4 }}>{fmt(cuota1Soc)}</div>
                 </div>
-                <div style={{ background: 'rgba(138,43,226,0.05)', border: '1px solid rgba(138,43,226,0.15)', borderRadius: 8, padding: '12px 14px' }}>
+                <div style={{ background: 'rgba(0,85,255,0.05)', border: '1px solid rgba(0,85,255,0.15)', borderRadius: 8, padding: '12px 14px' }}>
                   <div style={{ color: '#6b7280', fontSize: 10, textTransform: 'uppercase' }}>2ª Cuota — Sep.</div>
-                  <div style={{ color: '#8a2be2', fontSize: 18, fontWeight: 800, marginTop: 4 }}>{fmt(cuota2Soc)}</div>
+                  <div style={{ color: '#0055ff', fontSize: 18, fontWeight: 800, marginTop: 4 }}>{fmt(cuota2Soc)}</div>
                 </div>
               </div>
             </div>
@@ -486,21 +486,21 @@ function CalcAnticipoIR() {
             <SectionTitle>Cálculo</SectionTitle>
             <div style={{ background: 'rgba(26,29,45,0.8)', border: '1px solid rgba(255,255,255,0.06)', borderRadius: 12, padding: 20, display: 'flex', flexDirection: 'column', gap: 10 }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', color: '#d1d5db', fontSize: 13, padding: '6px 0' }}>
-                <span>50% del IR Causado</span><span style={{ color: '#00e5ff', fontWeight: 700 }}>{fmt(irPrev * 0.5)}</span>
+                <span>50% del IR Causado</span><span style={{ color: '#00aaff', fontWeight: 700 }}>{fmt(irPrev * 0.5)}</span>
               </div>
               <div style={{ display: 'flex', justifyContent: 'space-between', color: '#d1d5db', fontSize: 13, padding: '6px 0' }}>
                 <span>(-) Retenciones recibidas</span><span style={{ color: '#ff003c', fontWeight: 700 }}>- {fmt(retPN)}</span>
               </div>
-              <ResultBox label="Anticipo a Pagar" value={fmt(Math.max(anticipoPN, 0))} color="#8a2be2" />
+              <ResultBox label="Anticipo a Pagar" value={fmt(Math.max(anticipoPN, 0))} color="#0055ff" />
               {anticipoPN > 0 && (
                 <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
-                  <div style={{ background: 'rgba(0,229,255,0.05)', border: '1px solid rgba(0,229,255,0.15)', borderRadius: 8, padding: '12px 14px' }}>
+                  <div style={{ background: 'rgba(0,170,255,0.05)', border: '1px solid rgba(0,170,255,0.15)', borderRadius: 8, padding: '12px 14px' }}>
                     <div style={{ color: '#6b7280', fontSize: 10, textTransform: 'uppercase' }}>1ª Cuota — Jul</div>
-                    <div style={{ color: '#00e5ff', fontSize: 18, fontWeight: 800, marginTop: 4 }}>{fmt(cuotaPN1)}</div>
+                    <div style={{ color: '#00aaff', fontSize: 18, fontWeight: 800, marginTop: 4 }}>{fmt(cuotaPN1)}</div>
                   </div>
-                  <div style={{ background: 'rgba(138,43,226,0.05)', border: '1px solid rgba(138,43,226,0.15)', borderRadius: 8, padding: '12px 14px' }}>
+                  <div style={{ background: 'rgba(0,85,255,0.05)', border: '1px solid rgba(0,85,255,0.15)', borderRadius: 8, padding: '12px 14px' }}>
                     <div style={{ color: '#6b7280', fontSize: 10, textTransform: 'uppercase' }}>2ª Cuota — Sep</div>
-                    <div style={{ color: '#8a2be2', fontSize: 18, fontWeight: 800, marginTop: 4 }}>{fmt(cuotaPN1)}</div>
+                    <div style={{ color: '#0055ff', fontSize: 18, fontWeight: 800, marginTop: 4 }}>{fmt(cuotaPN1)}</div>
                   </div>
                 </div>
               )}
@@ -579,7 +579,7 @@ function CalcISD() {
             <span>Tasa ISD</span><span style={{ color: '#f59e0b', fontWeight: 700 }}>5%</span>
           </div>
           <ResultBox label={exento ? '✅ ISD — EXENTO' : '⚠️ Valor ISD a Pagar'} value={fmt(isd)} color={exento ? '#22c55e' : '#f59e0b'} sub={exento ? `Exento: ${tipoExencion || 'motivo no especificado'}` : 'Retener y declarar en formulario 109'} />
-          <ResultBox label="Monto neto transferido" value={fmt(val - isd)} color="#00e5ff" />
+          <ResultBox label="Monto neto transferido" value={fmt(val - isd)} color="#00aaff" />
         </div>
         <InfoCard text="El ISD grava transferencias, traslados, envíos o retiros de divisas al exterior. Tasa: 5%. Debe declararse en el formulario 109 de forma mensual." />
 
@@ -626,7 +626,7 @@ function CalcRDEP() {
   return (
     <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 24 }}>
       <div>
-        <SectionTitle><Users size={16} style={{ color: '#00e5ff' }} /> Datos del Empleado (RDEP)</SectionTitle>
+        <SectionTitle><Users size={16} style={{ color: '#00aaff' }} /> Datos del Empleado (RDEP)</SectionTitle>
         <div style={{ background: 'rgba(26,29,45,0.8)', border: '1px solid rgba(255,255,255,0.06)', borderRadius: 12, padding: 20, display: 'flex', flexDirection: 'column', gap: 12 }}>
           <div>
             <label style={labelStyle}>Ingreso mensual bruto ($)</label>
@@ -665,10 +665,10 @@ function CalcRDEP() {
             </div>
           ))}
           <div style={{ display: 'flex', justifyContent: 'space-between', color: '#fff', fontSize: 13, fontWeight: 800, padding: '8px 0', borderTop: '1px solid rgba(255,255,255,0.1)' }}>
-            <span>Base Imponible</span><span style={{ color: '#00e5ff' }}>{fmt(baseImponible)}</span>
+            <span>Base Imponible</span><span style={{ color: '#00aaff' }}>{fmt(baseImponible)}</span>
           </div>
           {tramo && (
-            <div style={{ background: 'rgba(0,229,255,0.04)', border: '1px solid rgba(0,229,255,0.1)', borderRadius: 6, padding: '8px 12px', fontSize: 11, color: '#6b7280' }}>
+            <div style={{ background: 'rgba(0,170,255,0.04)', border: '1px solid rgba(0,170,255,0.1)', borderRadius: 6, padding: '8px 12px', fontSize: 11, color: '#6b7280' }}>
               Tramo IR: {fmtPct(tramo.porcentaje)} sobre el excedente de {fmt(tramo.fraccionBasica)}
             </div>
           )}
@@ -686,8 +686,8 @@ function CalcRDEP() {
 // ══════════════════════════════════════════════════════════════════════════════
 const TABS: { id: CalcTab; label: string; icon: React.ReactNode; color: string }[] = [
   { id: 'retenciones',    label: 'Retenciones',    icon: <Percent size={15} />,    color: '#ff003c' },
-  { id: 'iva',            label: 'IVA',             icon: <BarChart3 size={15} />,  color: '#00e5ff' },
-  { id: 'anticipo',       label: 'Anticipo IR',     icon: <Calculator size={15} />, color: '#8a2be2' },
+  { id: 'iva',            label: 'IVA',             icon: <BarChart3 size={15} />,  color: '#00aaff' },
+  { id: 'anticipo',       label: 'Anticipo IR',     icon: <Calculator size={15} />, color: '#0055ff' },
   { id: 'isd',            label: 'ISD',             icon: <Globe size={15} />,      color: '#f59e0b' },
   { id: 'rdep',           label: 'RDEP',            icon: <Users size={15} />,      color: '#22c55e' },
   { id: 'conciliacion_pn', label: 'Conciliación PN', icon: <FileText size={15} />, color: '#f97316' },
@@ -744,9 +744,9 @@ function CalcConciliacionPN() {
             </div>
           ))}
           <div style={{ display: 'flex', justifyContent: 'space-between', color: '#fff', fontSize: 13, fontWeight: 800, padding: '8px 0', borderTop: '1px solid rgba(255,255,255,0.1)' }}>
-            <span>Base Imponible</span><span style={{ color: '#00e5ff' }}>{fmt(baseImp)}</span>
+            <span>Base Imponible</span><span style={{ color: '#00aaff' }}>{fmt(baseImp)}</span>
           </div>
-          {tramo && <div style={{ background: 'rgba(0,229,255,0.04)', border: '1px solid rgba(0,229,255,0.1)', borderRadius: 6, padding: '8px 12px', fontSize: 11, color: '#6b7280' }}>Tramo: {fmtPct(tramo.porcentaje)} | Base: {fmt(tramo.fraccionBasica)} | Imp. base: {fmt(tramo.basaImp)}</div>}
+          {tramo && <div style={{ background: 'rgba(0,170,255,0.04)', border: '1px solid rgba(0,170,255,0.1)', borderRadius: 6, padding: '8px 12px', fontSize: 11, color: '#6b7280' }}>Tramo: {fmtPct(tramo.porcentaje)} | Base: {fmt(tramo.fraccionBasica)} | Imp. base: {fmt(tramo.basaImp)}</div>}
         </div>
         <ResultBox label="IR Causado" value={fmt(irCausado)} color="#f97316" />
         <ResultBox label="(-) Retenciones + Anticipo" value={fmt(ret + ant)} color="#6b7280" />

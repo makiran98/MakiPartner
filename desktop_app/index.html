@@ -1,10 +1,18 @@
 <!doctype html>
-<html lang="en">
+<html lang="es">
   <head>
     <meta charset="UTF-8" />
     <link rel="icon" type="image/png" href="/icon.png" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>MakiPartner</title>
+    <title>Tecont — Tu contabilidad, tu mejor defensa</title>
+    <script>
+      window.onerror = function(message, source, lineno, colno, error) {
+        console.log("FATAL ERROR: " + message + " at " + source + ":" + lineno);
+      };
+      window.addEventListener('unhandledrejection', function(event) {
+        console.log("UNHANDLED PROMISE: " + event.reason);
+      });
+    </script>
   </head>
   <body>
     <div id="root"></div>

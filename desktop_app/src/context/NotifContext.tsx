@@ -39,7 +39,7 @@ export function NotifProvider({ children }: { children: ReactNode }) {
     {
       id: '1',
       type: 'sistema',
-      title: 'Bienvenido a MakiPartner',
+      title: 'Bienvenido a Tecont',
       message: 'El sistema está activo. Navega a Inventario para ver alertas de mantenimiento.',
       time: new Date(Date.now() - 5 * 60000),
       read: false,

@@ -1,4 +1,7 @@
+// @ts-nocheck
 import { useState } from 'react'
+import { useLiveQuery } from 'dexie-react-hooks'
+import { db } from './db/database'
 import {
   Monitor, Plus, Search, AlertCircle, Laptop, Printer, Package,
   X, ChevronRight, AlertTriangle, Edit3, Trash2, Check,
@@ -28,13 +31,7 @@ interface ActivoEstudio {
   descripcion: string
 }
 
-// ─── Data inicial ───────────────────────────────────────────────────────────
-const ACTIVOS_INIT: ActivoEstudio[] = [
-  { id: 'a1', nombre: 'Laptop del Director', categoria: 'Laptop', marca: 'Dell', modelo: 'XPS 15 9520', serial: 'DXP15-001', estado: 'Óptimo', valorCompra: 1850, cantidad: 1, vidaUtilAnios: 5, fechaAdquisicion: '2022-03-15', ultimoMantenimiento: '2026-01-10', proximoMantenimiento: new Date(Date.now() + 15 * 86400000).toISOString().slice(0, 10), descripcion: 'RAM 32GB, SSD 1TB. Equipo principal del director.' },
-  { id: 'a2', nombre: 'Sillas Ergonómicas', categoria: 'Mobiliario', marca: 'Herman Miller', modelo: 'Aeron', serial: 'N/A', estado: 'Óptimo', valorCompra: 850, cantidad: 4, vidaUtilAnios: 10, fechaAdquisicion: '2023-05-20', ultimoMantenimiento: null, proximoMantenimiento: null, descripcion: 'Sillas para el equipo contable principal.' },
-  { id: 'a4', nombre: 'Impresora Multifunción', categoria: 'Impresora', marca: 'Epson', modelo: 'L3150', serial: 'EPS-004', estado: 'En uso', valorCompra: 340, cantidad: 1, vidaUtilAnios: 5, fechaAdquisicion: '2023-01-08', ultimoMantenimiento: '2026-03-01', proximoMantenimiento: new Date(Date.now() - 5 * 86400000).toISOString().slice(0, 10), descripcion: 'Impresora tanque de tinta para reportes.' },
-  { id: 'a6', nombre: 'Suscripción ERP Contable', categoria: 'Software', marca: 'Odoo', modelo: 'Enterprise', serial: 'SUB-001', estado: 'Óptimo', valorCompra: 1200, cantidad: 1, vidaUtilAnios: 1, fechaAdquisicion: '2026-01-01', ultimoMantenimiento: null, proximoMantenimiento: null, descripcion: 'Licencia anual del sistema contable.' },
-]
+// ─── Data inicial eliminada (ahora en inicializarDB de database.ts) ───────────
 
 // ─── Helpers ────────────────────────────────────────────────────────────────
 const CAT_ICON: Record<CategoriaActivo, React.ReactNode> = {
@@ -42,11 +39,11 @@ const CAT_ICON: Record<CategoriaActivo, React.ReactNode> = {
   'Software': <Package size={16} />, 'Mobiliario': <Tag size={16} />, 'Otro': <Package size={16} />,
 }
 const CAT_COLOR: Record<CategoriaActivo, string> = {
-  'Laptop': '#8a2be2', 'Escritorio': '#00e5ff', 'Impresora': '#f59e0b', 'Software': '#22c55e', 'Mobiliario': '#ff9500', 'Otro': '#9ca3af'
+  'Laptop': '#0055ff', 'Escritorio': '#00aaff', 'Impresora': '#f59e0b', 'Software': '#22c55e', 'Mobiliario': '#ff9500', 'Otro': '#9ca3af'
 }
 const ESTADO_STYLE: Record<EstadoActivo, { color: string; bg: string }> = {
   'Óptimo':       { color: '#22c55e', bg: 'rgba(34,197,94,0.12)'  },
-  'En uso':       { color: '#00e5ff', bg: 'rgba(0,229,255,0.12)'  },
+  'En uso':       { color: '#00aaff', bg: 'rgba(0,170,255,0.12)'  },
   'Mantenimiento':{ color: '#f59e0b', bg: 'rgba(245,158,11,0.12)' },
   'Obsoleto':     { color: '#ff003c', bg: 'rgba(255,0,60,0.12)'   },
 }
@@ -77,7 +74,7 @@ function ModalDetalle({ activo, onSave, onClose }: { activo: ActivoEstudio; onSa
   return (
     <div style={{ position: 'fixed', inset: 0, zIndex: 9999, display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'rgba(0,0,0,0.75)', backdropFilter: 'blur(6px)' }}>
       <motion.div initial={{ scale: 0.95, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} exit={{ scale: 0.95, opacity: 0 }}
-        style={{ background: '#1a1d2d', border: '1px solid rgba(0,229,255,0.2)', borderRadius: 16, width: 560, maxHeight: '88vh', overflow: 'hidden', display: 'flex', flexDirection: 'column', boxShadow: '0 40px 80px rgba(0,0,0,0.6)' }}>
+        style={{ background: '#1a1d2d', border: '1px solid rgba(0,170,255,0.2)', borderRadius: 16, width: 560, maxHeight: '88vh', overflow: 'hidden', display: 'flex', flexDirection: 'column', boxShadow: '0 40px 80px rgba(0,0,0,0.6)' }}>
 
         {/* Header */}
         <div style={{ padding: '18px 24px', borderBottom: '1px solid rgba(255,255,255,0.06)', display: 'flex', justifyContent: 'space-between', alignItems: 'center', background: 'rgba(0,0,0,0.2)' }}>
@@ -95,7 +92,7 @@ function ModalDetalle({ activo, onSave, onClose }: { activo: ActivoEstudio; onSa
             </div>
           </div>
           <div style={{ display: 'flex', gap: 8 }}>
-            <button onClick={() => setEditMode(!editMode)} style={{ background: editMode ? 'rgba(0,229,255,0.1)' : 'rgba(255,255,255,0.05)', border: `1px solid ${editMode ? 'rgba(0,229,255,0.3)' : 'rgba(255,255,255,0.1)'}`, color: editMode ? '#00e5ff' : '#9ca3af', borderRadius: 7, padding: '7px 14px', cursor: 'pointer', fontSize: 12, fontWeight: 600, display: 'flex', alignItems: 'center', gap: 6 }}>
+            <button onClick={() => setEditMode(!editMode)} style={{ background: editMode ? 'rgba(0,170,255,0.1)' : 'rgba(255,255,255,0.05)', border: `1px solid ${editMode ? 'rgba(0,170,255,0.3)' : 'rgba(255,255,255,0.1)'}`, color: editMode ? '#00aaff' : '#9ca3af', borderRadius: 7, padding: '7px 14px', cursor: 'pointer', fontSize: 12, fontWeight: 600, display: 'flex', alignItems: 'center', gap: 6 }}>
               <Edit3 size={13} /> {editMode ? i.viendo : i.editar}
             </button>
             <button onClick={onClose} style={{ background: 'transparent', border: 'none', color: '#9ca3af', cursor: 'pointer' }}><X size={18} /></button>
@@ -128,7 +125,7 @@ function ModalDetalle({ activo, onSave, onClose }: { activo: ActivoEstudio; onSa
             {[
               { label: i.valorCompra, value: `$${form.valorCompra.toLocaleString()}`, color: '#f59e0b', icon: <DollarSign size={14} /> },
               { label: i.valorActual, value: `$${valorActual.toFixed(0)}`, color: '#22c55e', icon: <DollarSign size={14} /> },
-              { label: i.proxMant, value: diasMant === null ? i.noProg : diasMant < 0 ? i.vencido : i.enDias.replace('{num}', diasMant.toString()), color: diasMant !== null && diasMant < 0 ? '#ff003c' : '#00e5ff', icon: <Wrench size={14} /> },
+              { label: i.proxMant, value: diasMant === null ? i.noProg : diasMant < 0 ? i.vencido : i.enDias.replace('{num}', diasMant.toString()), color: diasMant !== null && diasMant < 0 ? '#ff003c' : '#00aaff', icon: <Wrench size={14} /> },
             ].map((m, idx) => (
               <div key={idx} style={{ background: 'rgba(15,17,26,0.8)', border: `1px solid ${m.color}20`, borderRadius: 8, padding: '12px 14px' }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 6, color: m.color, marginBottom: 6, opacity: 0.8 }}>{m.icon}<span style={{ fontSize: 10 }}>{m.label}</span></div>
@@ -162,7 +159,7 @@ function ModalDetalle({ activo, onSave, onClose }: { activo: ActivoEstudio; onSa
                 <div><label style={labelStyle}>{i.proxMant}</label><input type="date" style={inputStyle} value={form.proximoMantenimiento || ''} onChange={e => set('proximoMantenimiento', e.target.value)} /></div>
               </div>
               <div><label style={labelStyle}>{t.activos.modalNuevo?.descripcion || 'Descripción'}</label><textarea style={{ ...inputStyle, resize: 'none', minHeight: 72 }} value={form.descripcion} onChange={e => set('descripcion', e.target.value)} /></div>
-              <button onClick={() => { onSave(form); setEditMode(false) }} style={{ width: '100%', padding: '12px', background: 'linear-gradient(90deg, #00e5ff, #8a2be2)', color: '#000', border: 'none', borderRadius: 8, fontSize: 14, fontWeight: 700, cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8 }}>
+              <button onClick={() => { onSave(form); setEditMode(false) }} style={{ width: '100%', padding: '12px', background: 'linear-gradient(90deg, #00aaff, #0055ff)', color: '#000', border: 'none', borderRadius: 8, fontSize: 14, fontWeight: 700, cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8 }}>
                 <Check size={16} /> {i.guardarCambios}
               </button>
             </div>
@@ -172,7 +169,7 @@ function ModalDetalle({ activo, onSave, onClose }: { activo: ActivoEstudio; onSa
                 { key: 'marca', label: i.marca, value: activo.marca },
                 { key: 'modelo', label: i.modelo, value: activo.modelo },
                 { key: 'serial', label: i.numSerie, value: activo.serial },
-                { key: 'cat', label: i.categoria, value: activo.categoria },
+                { key: 'cat', label: i.categoria, value: activo.categoria === 'Laptop' ? t.activos.categorias.Laptop : activo.categoria === 'Escritorio' ? t.activos.categorias.Escritorio : activo.categoria === 'Impresora' ? t.activos.categorias.Impresora : activo.categoria === 'Software' ? t.activos.categorias.Software : activo.categoria === 'Mobiliario' ? t.activos.categorias.Mobiliario : t.activos.categorias.Otro },
                 { key: 'fecha', label: i.fechaAdquisicion, value: new Date(activo.fechaAdquisicion).toLocaleDateString(t.common?.locale || 'es-EC', { day: '2-digit', month: 'long', year: 'numeric' }) },
                 { key: 'vida', label: i.vidaEstimada, value: i.anios.replace('{num}', activo.vidaUtilAnios.toString()) },
                 { key: 'mant', label: i.ultimoMant, value: activo.ultimoMantenimiento ? new Date(activo.ultimoMantenimiento).toLocaleDateString(t.common?.locale || 'es-EC') : i.sinRegistro },
@@ -219,10 +216,10 @@ function ModalNuevoActivo({ onSave, onClose }: { onSave: (a: ActivoEstudio) => v
   return (
     <div style={{ position: 'fixed', inset: 0, zIndex: 9999, display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'rgba(0,0,0,0.75)', backdropFilter: 'blur(6px)' }}>
       <motion.div initial={{ scale: 0.95, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} exit={{ scale: 0.95, opacity: 0 }}
-        style={{ background: '#1a1d2d', border: '1px solid rgba(0,229,255,0.2)', borderRadius: 16, width: 520, maxHeight: '88vh', overflow: 'hidden', display: 'flex', flexDirection: 'column', boxShadow: '0 40px 80px rgba(0,0,0,0.6)' }}>
+        style={{ background: '#1a1d2d', border: '1px solid rgba(0,170,255,0.2)', borderRadius: 16, width: 520, maxHeight: '88vh', overflow: 'hidden', display: 'flex', flexDirection: 'column', boxShadow: '0 40px 80px rgba(0,0,0,0.6)' }}>
         <div style={{ padding: '18px 24px', borderBottom: '1px solid rgba(255,255,255,0.06)', display: 'flex', justifyContent: 'space-between', alignItems: 'center', background: 'rgba(0,0,0,0.2)' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-            <div style={{ width: 34, height: 34, borderRadius: 8, background: 'rgba(0,229,255,0.1)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#00e5ff' }}><Plus size={18} /></div>
+            <div style={{ width: 34, height: 34, borderRadius: 8, background: 'rgba(0,170,255,0.1)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#00aaff' }}><Plus size={18} /></div>
             <div>
               <h3 style={{ color: '#fff', fontSize: 15, fontWeight: 700 }}>{i.titulo}</h3>
               <p style={{ color: '#6b7280', fontSize: 11, marginTop: 1 }}>{i.subtitulo}</p>
@@ -267,7 +264,7 @@ function ModalNuevoActivo({ onSave, onClose }: { onSave: (a: ActivoEstudio) => v
             <div><label style={labelStyle}>{i.proxMant}</label><input type="date" style={inputStyle} onChange={e => set('proximoMantenimiento', e.target.value)} /></div>
           </div>
           <div><label style={labelStyle}>{i.descripcion}</label><textarea style={{ ...inputStyle, resize: 'none', minHeight: 60 }} placeholder={i.descPlaceholder} onChange={e => set('descripcion', e.target.value)} /></div>
-          <button onClick={handleSave} style={{ width: '100%', padding: '13px', background: 'linear-gradient(90deg, #00e5ff, #8a2be2)', color: '#000', border: 'none', borderRadius: 8, fontSize: 14, fontWeight: 700, cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8 }}>
+          <button onClick={handleSave} style={{ width: '100%', padding: '13px', background: 'linear-gradient(90deg, #00aaff, #0055ff)', color: '#000', border: 'none', borderRadius: 8, fontSize: 14, fontWeight: 700, cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8 }}>
             <Check size={16} /> {i.registrar}
           </button>
         </div>
@@ -280,23 +277,23 @@ function ModalNuevoActivo({ onSave, onClose }: { onSave: (a: ActivoEstudio) => v
 export default function ActivosEstudio() {
   const t = useT()
   const i = t.activos
-  const [activos, setActivos] = useState<ActivoEstudio[]>(ACTIVOS_INIT)
+  const activos = useLiveQuery(() => db.activosEstudio.toArray()) || []
   const [busqueda, setBusqueda] = useState('')
   const [filtroEstado, setFiltroEstado] = useState<EstadoActivo | 'Todos'>('Todos')
   const [seleccionado, setSeleccionado] = useState<ActivoEstudio | null>(null)
   const [showNuevo, setShowNuevo] = useState(false)
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null)
 
-  const handleSave = (a: ActivoEstudio) => {
-    setActivos(prev => prev.map(x => x.id === a.id ? a : x))
+  const handleSave = async (a: ActivoEstudio) => {
+    await db.activosEstudio.put(a)
     setSeleccionado(a)
   }
-  const handleNuevo = (a: ActivoEstudio) => {
-    setActivos(prev => [...prev, a])
+  const handleNuevo = async (a: ActivoEstudio) => {
+    await db.activosEstudio.add(a)
     setShowNuevo(false)
   }
-  const handleDelete = (id: string) => {
-    setActivos(prev => prev.filter(a => a.id !== id))
+  const handleDelete = async (id: string) => {
+    await db.activosEstudio.delete(id)
     setConfirmDelete(null)
     if (seleccionado?.id === id) setSeleccionado(null)
   }
@@ -318,9 +315,9 @@ export default function ActivosEstudio() {
         {showNuevo && <ModalNuevoActivo key="nuevo" onSave={handleNuevo} onClose={() => setShowNuevo(false)} />}
       </AnimatePresence>
 
-      <div style={{ background: 'rgba(26,29,45,0.9)', border: '1px solid rgba(138,43,226,0.2)', borderRadius: 12, overflow: 'hidden' }}>
+      <div style={{ background: 'rgba(26,29,45,0.9)', border: '1px solid rgba(0,85,255,0.2)', borderRadius: 12, overflow: 'hidden' }}>
         {/* Header */}
-        <div style={{ padding: '16px 20px', borderBottom: '1px solid rgba(138,43,226,0.1)', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12 }}>
+        <div style={{ padding: '16px 20px', borderBottom: '1px solid rgba(0,85,255,0.1)', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12 }}>
           <div>
             <h2 style={{ color: '#fff', fontWeight: 700, fontSize: 14 }}>{i.titulo}</h2>
             <p style={{ color: '#6b7280', fontSize: 11, marginTop: 2 }}>{i.subtitulo}</p>
@@ -329,7 +326,7 @@ export default function ActivosEstudio() {
             {alertasMant > 0 && <span style={{ fontSize: 10, color: '#f59e0b', background: 'rgba(245,158,11,0.12)', border: '1px solid rgba(245,158,11,0.3)', padding: '3px 8px', borderRadius: 12, fontWeight: 700, display: 'flex', alignItems: 'center', gap: 4 }}><AlertTriangle size={10} />{i.alertasMant.replace('{num}', alertasMant.toString())}</span>}
             {alertasVida > 0 && <span style={{ fontSize: 10, color: '#ff003c', background: 'rgba(255,0,60,0.1)', border: '1px solid rgba(255,0,60,0.25)', padding: '3px 8px', borderRadius: 12, fontWeight: 700, display: 'flex', alignItems: 'center', gap: 4 }}><AlertCircle size={10} />{i.alertasVida.replace('{num}', alertasVida.toString())}</span>}
             <span style={{ fontSize: 10, color: '#22c55e', background: 'rgba(34,197,94,0.08)', border: '1px solid rgba(34,197,94,0.2)', padding: '3px 8px', borderRadius: 12, fontWeight: 700 }}>{i.valorTotal.replace('{num}', totalValor.toLocaleString())}</span>
-            <button onClick={() => setShowNuevo(true)} style={{ display: 'flex', alignItems: 'center', gap: 6, background: 'linear-gradient(90deg, #00e5ff, #8a2be2)', color: '#000', border: 'none', borderRadius: 7, padding: '7px 14px', cursor: 'pointer', fontSize: 12, fontWeight: 700, flexShrink: 0 }}>
+            <button onClick={() => setShowNuevo(true)} style={{ display: 'flex', alignItems: 'center', gap: 6, background: 'linear-gradient(90deg, #00aaff, #0055ff)', color: '#000', border: 'none', borderRadius: 7, padding: '7px 14px', cursor: 'pointer', fontSize: 12, fontWeight: 700, flexShrink: 0 }}>
               <Plus size={14} /> {i.registrarActivo}
             </button>
           </div>
@@ -344,7 +341,7 @@ export default function ActivosEstudio() {
           </div>
           {(['Todos', 'Óptimo', 'En uso', 'Mantenimiento', 'Obsoleto'] as const).map(e => (
             <button key={e} onClick={() => setFiltroEstado(e)}
-              style={{ padding: '5px 12px', borderRadius: 6, border: `1px solid ${filtroEstado === e ? 'rgba(0,229,255,0.4)' : 'rgba(255,255,255,0.08)'}`, background: filtroEstado === e ? 'rgba(0,229,255,0.1)' : 'transparent', color: filtroEstado === e ? '#00e5ff' : '#9ca3af', fontSize: 11, fontWeight: filtroEstado === e ? 700 : 500, cursor: 'pointer', whiteSpace: 'nowrap' }}>
+              style={{ padding: '5px 12px', borderRadius: 6, border: `1px solid ${filtroEstado === e ? 'rgba(0,170,255,0.4)' : 'rgba(255,255,255,0.08)'}`, background: filtroEstado === e ? 'rgba(0,170,255,0.1)' : 'transparent', color: filtroEstado === e ? '#00aaff' : '#9ca3af', fontSize: 11, fontWeight: filtroEstado === e ? 700 : 500, cursor: 'pointer', whiteSpace: 'nowrap' }}>
               {e === 'Todos' ? i.estados.Todos : e === 'Óptimo' ? i.estados.Optimo : e === 'En uso' ? i.estados['En uso'] : e === 'Mantenimiento' ? i.estados.Mantenimiento : i.estados.Obsoleto}
             </button>
           ))}
@@ -364,7 +361,7 @@ export default function ActivosEstudio() {
             return (
               <div key={a.id} style={{ display: 'flex', alignItems: 'center', gap: 14, padding: '13px 16px', borderBottom: '1px solid rgba(255,255,255,0.03)', transition: 'background 0.15s', cursor: 'pointer' }}
                 onClick={() => setSeleccionado(a)}
-                onMouseEnter={e => e.currentTarget.style.background = 'rgba(138,43,226,0.04)'}
+                onMouseEnter={e => e.currentTarget.style.background = 'rgba(0,85,255,0.04)'}
                 onMouseLeave={e => e.currentTarget.style.background = 'transparent'}>
                 <div style={{ width: 36, height: 36, borderRadius: 8, background: `${CAT_COLOR[a.categoria]}18`, border: `1px solid ${CAT_COLOR[a.categoria]}35`, display: 'flex', alignItems: 'center', justifyContent: 'center', color: CAT_COLOR[a.categoria], flexShrink: 0 }}>
                   {CAT_ICON[a.categoria]}
@@ -373,7 +370,7 @@ export default function ActivosEstudio() {
                   <div style={{ color: '#fff', fontWeight: 600, fontSize: 13, marginBottom: 2 }}>{a.nombre}</div>
                   <div style={{ color: '#6b7280', fontSize: 11 }}>{a.marca} {a.modelo} · S/N: {a.serial}</div>
                 </div>
-                <span style={{ ...ESTADO_STYLE[a.estado], padding: '3px 10px', borderRadius: 20, fontSize: 11, fontWeight: 700, flexShrink: 0 }}>{a.estado}</span>
+                <span style={{ ...ESTADO_STYLE[a.estado], padding: '3px 10px', borderRadius: 20, fontSize: 11, fontWeight: 700, flexShrink: 0 }}>{a.estado === 'Óptimo' ? i.estados.Optimo : a.estado === 'En uso' ? i.estados['En uso'] : a.estado === 'Mantenimiento' ? i.estados.Mantenimiento : i.estados.Obsoleto}</span>
                 <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 3, minWidth: 130 }}>
                   {diasMant !== null && (
                     <span style={{ fontSize: 11, color: mantColor, fontWeight: 600, display: 'flex', alignItems: 'center', gap: 4 }}>
@@ -383,7 +380,7 @@ export default function ActivosEstudio() {
                   )}
                   {alertaVida && (
                     <span style={{ fontSize: 10, color: '#f59e0b', display: 'flex', alignItems: 'center', gap: 3 }}>
-                      <AlertTriangle size={10} /> Vida útil: {diasVida < 0 ? i.vidaUtilVencida : i.vidaUtilDias.replace('{num}', diasVida.toString())}
+                      <AlertTriangle size={10} /> {t.activos.modalDetalle?.vidaEstimada || 'Vida útil'}: {diasVida < 0 ? i.vidaUtilVencida : i.vidaUtilDias.replace('{num}', diasVida.toString())}
                     </span>
                   )}
                   {!alertaMant && !alertaVida && diasMant === null && (
@@ -391,7 +388,7 @@ export default function ActivosEstudio() {
                   )}
                 </div>
                 <div style={{ display: 'flex', gap: 6 }} onClick={e => e.stopPropagation()}>
-                  <button onClick={() => setSeleccionado(a)} style={{ background: 'rgba(0,229,255,0.06)', border: '1px solid rgba(0,229,255,0.15)', color: '#00e5ff', borderRadius: 6, padding: '5px 9px', cursor: 'pointer', fontSize: 11, display: 'flex', alignItems: 'center', gap: 4 }}><Edit3 size={12} /></button>
+                  <button onClick={() => setSeleccionado(a)} style={{ background: 'rgba(0,170,255,0.06)', border: '1px solid rgba(0,170,255,0.15)', color: '#00aaff', borderRadius: 6, padding: '5px 9px', cursor: 'pointer', fontSize: 11, display: 'flex', alignItems: 'center', gap: 4 }}><Edit3 size={12} /></button>
                   {confirmDelete === a.id
                     ? <button onClick={() => handleDelete(a.id)} style={{ background: 'rgba(255,0,60,0.15)', border: '1px solid rgba(255,0,60,0.4)', color: '#ff003c', borderRadius: 6, padding: '5px 9px', cursor: 'pointer', fontSize: 11, fontWeight: 700 }}>{i.eliminar}</button>
                     : <button onClick={() => setConfirmDelete(a.id)} style={{ background: 'rgba(255,0,60,0.05)', border: '1px solid rgba(255,0,60,0.12)', color: '#ff003c', borderRadius: 6, padding: '5px 9px', cursor: 'pointer', fontSize: 11, display: 'flex', alignItems: 'center', gap: 4 }}><Trash2 size={12} /></button>}

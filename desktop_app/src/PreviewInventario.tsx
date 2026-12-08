@@ -95,10 +95,10 @@ export default function PreviewInventario({ activos, onClose }: { activos: any[]
 
   return (
     <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.85)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1000, padding: 20 }}>
-      <motion.div initial={{ scale: 0.96, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} style={{ background: '#e0e0e0', borderRadius: 12, width: '100%', maxWidth: 900, height: '90vh', display: 'flex', flexDirection: 'column', overflow: 'hidden', boxShadow: '0 0 50px rgba(0,229,255,0.2)' }}>
+      <motion.div initial={{ scale: 0.96, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} style={{ background: '#e0e0e0', borderRadius: 12, width: '100%', maxWidth: 900, height: '90vh', display: 'flex', flexDirection: 'column', overflow: 'hidden', boxShadow: '0 0 50px rgba(0,170,255,0.2)' }}>
         
         {/* Toolbar */}
-        <div style={{ background: '#1a1d2d', padding: '16px 24px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '1px solid rgba(0,229,255,0.2)' }}>
+        <div style={{ background: '#1a1d2d', padding: '16px 24px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '1px solid rgba(0,170,255,0.2)' }}>
           <h2 style={{ color: '#fff', fontSize: 18, fontWeight: 700, margin: 0 }}>{inv.vistaPrevia || 'Vista Previa de Reporte'}</h2>
           <div style={{ display: 'flex', gap: 12 }}>
             <button onClick={exportPDF} style={{ display: 'flex', alignItems: 'center', gap: 6, background: '#ff003c', border: 'none', color: '#fff', padding: '8px 16px', borderRadius: 6, fontWeight: 600, cursor: 'pointer' }}>
@@ -117,7 +117,7 @@ export default function PreviewInventario({ activos, onClose }: { activos: any[]
         <div style={{ flex: 1, overflowY: 'auto', padding: '40px', display: 'flex', justifyContent: 'center', background: '#374151' }}>
           <div style={{ background: '#fff', width: '210mm', minHeight: '297mm', padding: '20mm', boxShadow: '0 10px 30px rgba(0,0,0,0.3)', color: '#000' }}>
             
-            <div style={{ borderBottom: '2px solid #00e5ff', paddingBottom: 16, marginBottom: 24, display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end' }}>
+            <div style={{ borderBottom: '2px solid #00aaff', paddingBottom: 16, marginBottom: 24, display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end' }}>
               <div>
                 <h1 style={{ margin: 0, color: '#1a1d2d', fontSize: 24, fontWeight: 900, textTransform: 'uppercase', letterSpacing: '-0.5px' }}>MakiPartner</h1>
                 <div style={{ color: '#6b7280', fontSize: 12, marginTop: 4 }}>{inv.reporteInventario || 'Reporte de Inventario de Activos'}</div>

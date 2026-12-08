@@ -1,99 +1,360 @@
-/* eslint-disable react-refresh/only-export-components */
-/* eslint-disable react/only-export-components */
-import { createContext, useContext, useState, type ReactNode } from 'react'
+import { createContext, useContext, useState, useEffect, type ReactNode } from 'react'
+import { useLiveQuery } from 'dexie-react-hooks'
+import { db, inicializarDB } from '../db/database'
+import type { EmpresaEntity } from '../db/database'
 
-// ─── Tipos (espejados de Empresas.tsx para no crear dependencia circular) ─────
-export type CategoriaNegocio = string
+import { useAuth } from './AuthContext'
+import { EmpresaSchema } from '../schemas/empresaSchema'
 
-export interface Empresa {
-  id: number
-  nombre: string
-  ruc: string
-  tipo: string
-  sector: string
-  categoriaNegocio: string
-  responsable: string
-  email: string
-  telefono: string
-  ciudad: string
-  fechaInicio: string
-  estado: string
-  salud: number
-  pendientes: number
-  completados: number
-  ultimaActividad: string
-  regimen: string
-  obligadoContabilidad: boolean
-}
-
-// ─── Datos iniciales (fuente única de verdad) ─────────────────────────────────
-const EMPRESAS_INIT: Empresa[] = [
-  {
-    id: 1, nombre: 'Tech Solutions S.A.', ruc: '1792451230001',
-    tipo: 'S.A.', sector: 'Tecnología', categoriaNegocio: 'Contribuyente Especial', responsable: 'Carlos Vera', email: 'cvera@techsol.ec',
-    telefono: '02 234 5678', ciudad: 'Quito', fechaInicio: '2021-03-15',
-    estado: 'Al día', salud: 92, pendientes: 5, completados: 48,
-    ultimaActividad: 'Hace 2 horas', regimen: 'Régimen General', obligadoContabilidad: true
-  },
-  {
-    id: 2, nombre: 'Importadora Delta Cía. Ltda.', ruc: '0990834761001',
-    tipo: 'Cía. Ltda.', sector: 'Comercio', categoriaNegocio: 'Sociedad', responsable: 'Ana Bermúdez', email: 'abermudez@delta.ec',
-    telefono: '04 256 8901', ciudad: 'Guayaquil', fechaInicio: '2020-07-01',
-    estado: 'Pendiente', salud: 61, pendientes: 18, completados: 31,
-    ultimaActividad: 'Ayer', regimen: 'Régimen General', obligadoContabilidad: true
-  },
-  {
-    id: 3, nombre: 'Grupo Inversiones Norte', ruc: '1791234560001',
-    tipo: 'S.A.', sector: 'Finanzas', categoriaNegocio: 'Contribuyente Especial', responsable: 'Roberto Pinto', email: 'rpinto@ginorte.ec',
-    telefono: '06 301 2234', ciudad: 'Ibarra', fechaInicio: '2022-01-10',
-    estado: 'Al día', salud: 88, pendientes: 2, completados: 57,
-    ultimaActividad: 'Hace 3 días', regimen: 'Régimen General', obligadoContabilidad: true
-  },
-  {
-    id: 4, nombre: 'Distribuidora Andes S.A.', ruc: '0690112340001',
-    tipo: 'S.A.', sector: 'Distribución', categoriaNegocio: 'Sociedad', responsable: 'Lucía Moreno', email: 'lmoreno@andes.ec',
-    telefono: '07 145 6789', ciudad: 'Cuenca', fechaInicio: '2019-11-20',
-    estado: 'Urgente', salud: 34, pendientes: 47, completados: 14,
-    ultimaActividad: 'Hace 1 hora', regimen: 'Régimen General', obligadoContabilidad: true
-  },
-  {
-    id: 5, nombre: 'Comercial El Prado', ruc: '1790987650001',
-    tipo: 'Persona Natural', sector: 'Retail', categoriaNegocio: 'Persona Natural Obligada', responsable: 'Tomás Hidalgo', email: 'thidalgo@elprado.ec',
-    telefono: '02 567 8910', ciudad: 'Quito', fechaInicio: '2023-04-05',
-    estado: 'Al día', salud: 76, pendientes: 9, completados: 42,
-    ultimaActividad: 'Hace 5 días', regimen: 'RIMPE - Emprendedor', obligadoContabilidad: true
-  },
-  {
-    id: 6, nombre: 'Panadería San Miguel', ruc: '1756789010001',
-    tipo: 'Persona Natural', sector: 'Alimentación', categoriaNegocio: 'Persona Natural No Obligada', responsable: 'Miguel Castillo', email: 'mcastillo@sanmiguel.ec',
-    telefono: '099 876 5432', ciudad: 'Ambato', fechaInicio: '2023-09-01',
-    estado: 'Pendiente', salud: 55, pendientes: 12, completados: 8,
-    ultimaActividad: 'Hace 1 semana', regimen: 'RIMPE - Negocio Popular', obligadoContabilidad: false
-  },
-]
+// ─── Tipos ────────────────────────────────────────────────────────────────────
+// Alias para mantener compatibilidad con el código existente
+export type Empresa = EmpresaEntity;
 
 // ─── Contexto ─────────────────────────────────────────────────────────────────
 interface EmpresasContextType {
   empresas: Empresa[]
   activeEmpresaId: number | null
   setActiveEmpresaId: (id: number | null) => void
-  addEmpresa: (e: Empresa) => void
-  updateEmpresa: (e: Empresa) => void
-  removeEmpresa: (id: number) => void
+  addEmpresa: (e: Omit<Empresa, 'id'>) => Promise<void>
+  updateEmpresa: (e: Empresa) => Promise<void>
+  removeEmpresa: (id: number) => Promise<void>
+  toggleLock: (id: number) => Promise<void>
+  isLoading: boolean
 }
 
 const EmpresasContext = createContext<EmpresasContextType | undefined>(undefined)
 
-export function EmpresasProvider({ children }: { children: ReactNode }) {
-  const [empresas, setEmpresas] = useState<Empresa[]>(EMPRESAS_INIT)
-  const [activeEmpresaId, setActiveEmpresaId] = useState<number | null>(EMPRESAS_INIT.length > 0 ? EMPRESAS_INIT[0].id : null)
+// ─── Helper: enviar mutación al Jefe por cualquier canal activo (Bridge/P2P/WS) ───
+function sendMutationToHost(action: 'put' | 'add' | 'delete', obj: any, key?: any, senderId?: string) {
+  const mutation = { table: 'empresas', action, obj, key, senderId }
+  let sent = false
 
-  const addEmpresa = (e: Empresa) => setEmpresas(prev => [...prev, e])
-  const updateEmpresa = (e: Empresa) => setEmpresas(prev => prev.map(x => x.id === e.id ? e : x))
-  const removeEmpresa = (id: number) => setEmpresas(prev => prev.filter(x => x.id !== id))
+  // 1. Canal Universal: MakiBridge MQTT
+  try {
+    window.dispatchEvent(new CustomEvent('bridge-send-mutation', { detail: mutation }))
+    sent = true
+  } catch (err) {
+    console.warn('[Empresas] Error enviando via bridge-send-mutation:', err)
+  }
+
+  // 2. Canal Electron Host (si es el Jefe, retransmitir por IPC a los clientes del túnel y bridge)
+  try {
+    const p2pApi = (window as any).makiElectron?.p2p
+    if (p2pApi?.broadcastLocalDbMutation) {
+      p2pApi.broadcastLocalDbMutation(mutation).catch(() => {})
+      sent = true
+    }
+  } catch {}
+
+  // 3. Canal LAN: WebSocket
+  const ws = (window as any).globalWSClient
+  if (ws && ws.readyState === WebSocket.OPEN) {
+    try {
+      ws.send(JSON.stringify({ type: 'db_mutation', mutation }))
+      sent = true
+    } catch {}
+  }
+
+  // 3. Canal P2P: WebRTC
+  const conn = (window as any).globalP2PConn
+  if (conn && conn.open) {
+    try {
+      conn.send({ type: 'db_mutation', mutation })
+      sent = true
+    } catch {}
+  }
+
+  return sent
+}
+
+export function EmpresasProvider({ children }: { children: ReactNode }) {
+  const { currentUser, isHost } = useAuth()
+
+  // Inicializamos la BD la primera vez
+  useEffect(() => {
+    inicializarDB();
+  }, []);
+
+  // useLiveQuery se suscribe automáticamente a los cambios de db.empresas
+  const rawEmpresas = useLiveQuery(() => db.empresas.toArray()) || [];
+  const empresas = currentUser ? rawEmpresas : [];
+  // isLoading: verdadero sólo mientras useLiveQuery todavía no ha resuelto su primera promesa
+  // (rawEmpresas será undefined antes de resolver, y [] después)
+  const isLoading = currentUser ? (rawEmpresas as any) === undefined : false;
+
+  const [activeEmpresaId, setActiveEmpresaId] = useState<number | null>(null);
+
+  // Si se cierra la sesión, limpiar selección activa inmediatamente
+  useEffect(() => {
+    if (!currentUser) {
+      setActiveEmpresaId(null)
+    }
+  }, [currentUser])
+
+  // Auto-seleccionar la primera empresa cuando carguen los datos si no hay ninguna seleccionada o la actual fue eliminada
+  useEffect(() => {
+    if (empresas.length > 0) {
+      if (activeEmpresaId === null || !empresas.some(e => e.id === activeEmpresaId)) {
+        setActiveEmpresaId(empresas[0].id!);
+      }
+    } else if (empresas.length === 0 && activeEmpresaId !== null) {
+      setActiveEmpresaId(null);
+    }
+  }, [empresas, activeEmpresaId]);
+
+  // Manejo de eventos de sincronización de BD sin forzar reseteos visuales molestos
+  useEffect(() => {
+    const handleDbSynced = () => {
+      console.log('[Empresas] db_synced — sincronización completada');
+    }
+    const handleDbReload = async () => {
+      console.log('[Empresas] maki_db_reload — datos actualizados');
+    }
+    window.addEventListener('db_synced', handleDbSynced)
+    window.addEventListener('maki_db_reload', handleDbReload)
+    return () => {
+      window.removeEventListener('db_synced', handleDbSynced)
+      window.removeEventListener('maki_db_reload', handleDbReload)
+    }
+  }, [])
+
+  // ─── Restauración desde SQLite (sólo al montar, una única vez) ──────────────
+  // Asegura que las empresas jamás se pierdan ni se borren al cerrar sesión.
+  // Nota: sin dependencia en currentUser para no re-ejecutarse en cada login/logout.
+  useEffect(() => {
+    let cancelled = false
+    async function restoreFromSQLite() {
+      try {
+        const electronDB = (window as any).makiElectron?.db;
+        if (!electronDB?.getEmpresas) return;
+
+        // Verificar si Dexie ya tiene datos antes de intentar restaurar
+        const dexieCount = await db.empresas.count();
+        const sqliteList = await electronDB.getEmpresas();
+        if (!Array.isArray(sqliteList) || sqliteList.length === 0) return;
+        if (cancelled) return;
+
+        // Si Dexie ya tiene la misma cantidad o más, omitir (datos ya presentes)
+        if (dexieCount >= sqliteList.length) return;
+
+        const currentDexie = await db.empresas.toArray();
+        const dexieRucs = new Set(currentDexie.map(e => (e.ruc || '').trim()));
+        const dexieIds = new Set(currentDexie.map(e => String(e.id)));
+
+        for (const item of sqliteList) {
+          if (cancelled) break;
+          const ruc = (item.ruc || '').trim();
+          const idMatch = dexieIds.has(String(item.id));
+          const rucMatch = ruc && dexieRucs.has(ruc);
+
+          if (!idMatch && !rucMatch) {
+            console.log('[Empresas] Restaurando empresa desde SQLite permanente a Dexie:', item.nombre);
+            const entity = {
+              id: Number(item.id) || Date.now() + Math.floor(Math.random() * 1000),
+              nombre: item.nombre || 'Empresa',
+              ruc: item.ruc || '',
+              tipo: item.tipo || 'cliente',
+              sector: item.sector || '',
+              categoriaNegocio: item.categoriaNegocio || 'Sociedad',
+              responsable: item.responsable || item.contacto || '',
+              email: item.email || '',
+              telefono: item.telefono || '',
+              ciudad: item.ciudad || item.direccion || '',
+              fechaInicio: item.fechaInicio || new Date().toISOString().split('T')[0],
+              estado: item.estado || 'Al día',
+              salud: item.salud ?? 100,
+              pendientes: item.pendientes ?? 0,
+              completados: item.completados ?? 0,
+              ultimaActividad: item.ultimaActividad || 'Ahora',
+              regimen: item.regimen || 'Régimen General',
+              obligadoContabilidad: Boolean(item.obligadoContabilidad),
+              is_locked: item.is_locked ? 1 : 0
+            };
+            await db.empresas.put(entity as any);
+          }
+        }
+      } catch (err) {
+        console.warn('[Empresas] Error en restauración de empresas desde SQLite:', err);
+      }
+    }
+
+    // Esperar 500ms para no interferir con el arranque inicial del renderer
+    const timer = setTimeout(() => { restoreFromSQLite() }, 500)
+    return () => { cancelled = true; clearTimeout(timer) }
+  // Sin dependencias: sólo se ejecuta una vez al montar el contexto
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // ─── Funciones de escritura: soporta tanto Empleado como Jefe ────
+  const addEmpresa = async (e: Omit<Empresa, 'id'>) => {
+    try {
+      const id = (e as any).id || Date.now();
+      const entity = { ...e, id };
+      const validated = EmpresaSchema.parse(entity);
+
+      // Si es Empleado (no es host): enviar al Jefe y aplicar optimista localmente
+      if (!isHost || currentUser?.role !== 'jefe') {
+        sendMutationToHost('add', validated, id, currentUser?.id);
+        try {
+          await db.empresas.put(validated as Empresa);
+          const { sembrarCalendarioFiscal } = await import('../services/calendarioAutoSeeder')
+          const tieneEmpleados = await db.empleadosCliente.where('estado').equals('Activo').count() > 0
+          await sembrarCalendarioFiscal(
+            String(id),
+            validated.ruc || '0000000001',
+            validated.nombre,
+            new Date().getFullYear(),
+            tieneEmpleados
+          )
+          window.dispatchEvent(new CustomEvent('calendario_fiscal_refresh', { detail: { empresaId: id, ruc: validated.ruc } }))
+        } catch (dexieErr) {
+          console.warn('[Empresas] Guardado optimista local en Dexie:', dexieErr);
+        }
+        return;
+      }
+
+      // Si es el Jefe: escribir directamente en Dexie y en SQLite si está disponible
+      await db.empresas.put(validated as Empresa);
+
+      // 📅 Auto-sembrar Calendario Fiscal con todos los vencimientos del año
+      try {
+        const { sembrarCalendarioFiscal } = await import('../services/calendarioAutoSeeder')
+        const tieneEmpleados = await db.empleadosCliente.where('estado').equals('Activo').count() > 0
+        await sembrarCalendarioFiscal(
+          String(id),
+          validated.ruc || '0000000001',
+          validated.nombre,
+          new Date().getFullYear(),
+          tieneEmpleados
+        )
+      } catch (calErr) {
+        console.warn('[Empresas] Error sembrando calendario fiscal:', calErr)
+      }
+
+      const electronDB = (window as any).makiElectron?.db;
+      if (electronDB?.addEmpresa) {
+        try {
+          await electronDB.addEmpresa(validated);
+        } catch (sqlErr) {
+          console.warn('[Empresas] Guardado en SQLite (Jefe):', sqlErr);
+        }
+      }
+      // Broadcast en tiempo real a todos los empleados conectados
+      sendMutationToHost('put', validated, validated.id, currentUser?.id);
+    } catch (err: any) {
+      alert("Error al registrar empresa: " + (err.errors?.[0]?.message || err.message));
+      throw err;
+    }
+  }
+
+  const updateEmpresa = async (e: Empresa) => {
+    if (e.id !== undefined) {
+      try {
+        const validated = EmpresaSchema.parse(e);
+        if (!isHost || currentUser?.role !== 'jefe') {
+          sendMutationToHost('put', validated, e.id, currentUser?.id);
+          try {
+            await db.empresas.put(validated as Empresa);
+            const { sembrarCalendarioFiscal } = await import('../services/calendarioAutoSeeder')
+            const tieneEmpleados = await db.empleadosCliente.where('estado').equals('Activo').count() > 0
+            await sembrarCalendarioFiscal(
+              String(e.id),
+              validated.ruc || '0000000001',
+              validated.nombre,
+              new Date().getFullYear(),
+              tieneEmpleados
+            )
+            window.dispatchEvent(new CustomEvent('calendario_fiscal_refresh', { detail: { empresaId: e.id, ruc: validated.ruc } }))
+          } catch (dexieErr) {
+            console.warn('[Empresas] Guardado optimista local en Dexie:', dexieErr);
+          }
+          return;
+        }
+
+        await db.empresas.put(validated as Empresa);
+
+        // 📅 Auto-actualizar Calendario Fiscal con todos los vencimientos del año
+        try {
+          const { sembrarCalendarioFiscal } = await import('../services/calendarioAutoSeeder')
+          const tieneEmpleados = await db.empleadosCliente.where('estado').equals('Activo').count() > 0
+          await sembrarCalendarioFiscal(
+            String(e.id),
+            validated.ruc || '0000000001',
+            validated.nombre,
+            new Date().getFullYear(),
+            tieneEmpleados
+          )
+          window.dispatchEvent(new CustomEvent('calendario_fiscal_refresh', { detail: { empresaId: e.id, ruc: validated.ruc } }))
+        } catch (calErr) {
+          console.warn('[Empresas] Error actualizando calendario fiscal:', calErr)
+        }
+
+        const electronDB = (window as any).makiElectron?.db;
+        if (electronDB?.updateEmpresa) {
+          try {
+            await electronDB.updateEmpresa(String(e.id), validated);
+          } catch (sqlErr) {
+            console.warn('[Empresas] Actualización en SQLite (Jefe):', sqlErr);
+          }
+        }
+        // Broadcast en tiempo real a todos los empleados conectados
+        sendMutationToHost('put', validated, e.id, currentUser?.id);
+      } catch (err: any) {
+        alert("Error al actualizar empresa: " + (err.errors?.[0]?.message || err.message));
+        throw err;
+      }
+    }
+  }
+
+  const removeEmpresa = async (id: number) => {
+    if (!isHost || currentUser?.role !== 'jefe') {
+      sendMutationToHost('delete', null, id, currentUser?.id);
+      try { await db.empresas.delete(id) } catch {}
+      if (activeEmpresaId === id) setActiveEmpresaId(null);
+      return;
+    }
+
+    await db.empresas.delete(id);
+    const electronDB = (window as any).makiElectron?.db;
+    if (electronDB?.deleteEmpresa) {
+      try {
+        await electronDB.deleteEmpresa(String(id));
+      } catch (sqlErr) {
+        console.warn('[Empresas] Eliminación en SQLite:', sqlErr);
+      }
+    }
+    // Broadcast en tiempo real a todos los empleados conectados
+    sendMutationToHost('delete', null, id, currentUser?.id);
+    if (activeEmpresaId === id) {
+      setActiveEmpresaId(null);
+    }
+  }
+
+  const toggleLock = async (id: number) => {
+    const emp = await db.empresas.get(id);
+    if (emp) {
+      const updated = { ...emp, is_locked: emp.is_locked === 1 ? 0 : 1 }
+      if (!isHost || currentUser?.role !== 'jefe') {
+        sendMutationToHost('put', updated, id, currentUser?.id);
+        try { await db.empresas.update(id, { is_locked: updated.is_locked }) } catch {}
+        return;
+      }
+      await db.empresas.update(id, { is_locked: updated.is_locked });
+      sendMutationToHost('put', updated, id, currentUser?.id);
+    }
+  }
 
   return (
-    <EmpresasContext.Provider value={{ empresas, activeEmpresaId, setActiveEmpresaId, addEmpresa, updateEmpresa, removeEmpresa }}>
+    <EmpresasContext.Provider value={{ 
+      empresas, 
+      activeEmpresaId, 
+      setActiveEmpresaId, 
+      addEmpresa, 
+      updateEmpresa, 
+      removeEmpresa,
+      toggleLock,
+      isLoading
+    }}>
       {children}
     </EmpresasContext.Provider>
   )
@@ -104,3 +365,4 @@ export function useEmpresas() {
   if (!ctx) throw new Error('useEmpresas must be used within EmpresasProvider')
   return ctx
 }
+

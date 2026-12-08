@@ -28,8 +28,9 @@ export const PeruModule: CountryModule = {
 
     clients.forEach(c => {
       // Regla de Perú: ÚLTIMO dígito del RUC
-      const ultimoDigito = c.ruc.length > 0 ? parseInt(c.ruc.charAt(c.ruc.length - 1)) : 0
-      const diaSUNAT = vencimientos[ultimoDigito] || 25
+      const cleanRuc = (c.ruc || '').replace(/\D/g, '')
+      const ultimoDigito = cleanRuc.length > 0 ? parseInt(cleanRuc.charAt(cleanRuc.length - 1), 10) : 0
+      const diaSUNAT = vencimientos[isNaN(ultimoDigito) ? 0 : ultimoDigito] || 25
 
       const createEvent = (type: TaxEventType, title: string, d: Date): TaxEvent => {
         const diffTime = d.getTime() - today.getTime()
@@ -112,6 +113,10 @@ export const PeruModule: CountryModule = {
     if (textUpper.includes('BCP')) detalles.push({ tipo: 'success', titulo: 'Banco de Crédito (BCP)', desc: 'Formato reconocido.' })
     else if (textUpper.includes('BBVA')) detalles.push({ tipo: 'success', titulo: 'BBVA Continental', desc: 'Formato reconocido.' })
     else if (textUpper.includes('INTERBANK')) detalles.push({ tipo: 'success', titulo: 'Interbank', desc: 'Formato reconocido.' })
+    else if (textUpper.includes('SCOTIABANK')) detalles.push({ tipo: 'success', titulo: 'Scotiabank', desc: 'Formato reconocido.' })
+    else if (textUpper.includes('BANBIF')) detalles.push({ tipo: 'success', titulo: 'BanBif', desc: 'Formato reconocido.' })
+    else if (textUpper.includes('PICHINCHA')) detalles.push({ tipo: 'success', titulo: 'Banco Pichincha Perú', desc: 'Formato reconocido.' })
+    else if (textUpper.includes('MIBANCO')) detalles.push({ tipo: 'success', titulo: 'MiBanco', desc: 'Formato reconocido.' })
 
     detalles.push({ tipo: 'info', titulo: 'Soles (PEN)', desc: 'Revisar tipo de cambio si hay transacciones en dólares.' })
 

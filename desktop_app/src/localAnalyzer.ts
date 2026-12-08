@@ -8,6 +8,7 @@ import { EcuadorModule } from './countries/ecuador'
 import { PeruModule } from './countries/peru'
 import { ColombiaModule } from './countries/colombia'
 import { USAModule } from './countries/usa'
+import { EspanaModule } from './countries/espana'
 import { MexicoModule } from './countries/mexico'
 import type { ResultadoAnalisis } from './countries/types'
 export type { ResultadoAnalisis }
@@ -55,6 +56,20 @@ export async function extraerTexto(file: File): Promise<string> {
     return result.value
   }
 
+  if (['jpg', 'jpeg', 'png'].includes(ext)) {
+    try {
+      const Tesseract = await import('tesseract.js')
+      // Utilizamos el worker por defecto de Tesseract (eng+spa recomendados para facturas en latam)
+      const result = await Tesseract.recognize(file, 'spa+eng', {
+        logger: m => console.log(m)
+      })
+      return result.data.text
+    } catch (e) {
+      console.error('Error OCR en imagen:', e)
+      return 'Error al extraer texto de la imagen.'
+    }
+  }
+
   return 'No se pudo extraer texto. Formato no soportado.'
 }
 
@@ -76,6 +91,7 @@ export function getActiveModule(countryOverride?: string) {
   if (country === 'colombia') return ColombiaModule
   if (country === 'usa') return USAModule
   if (country === 'mexico') return MexicoModule
+  if (country === 'espana') return EspanaModule
   return EcuadorModule
 }
 

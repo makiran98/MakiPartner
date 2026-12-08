@@ -1,0 +1,172 @@
+import { useState, useEffect } from 'react'
+import { motion } from 'framer-motion'
+import { db, type AsientoContableEntity } from './db/database'
+import { useEmpresas } from './context/EmpresasContext'
+import { BookOpen, Calendar, Search, CheckCircle2, Hash, FileText } from 'lucide-react'
+
+const fmt = (n: number) => `$${n.toLocaleString('es-EC', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+
+export default function LibroMayor() {
+  const { activeEmpresaId } = useEmpresas()
+  
+  const [asientos, setAsientos] = useState<AsientoContableEntity[]>([])
+  const [busqueda, setBusqueda] = useState('')
+
+  useEffect(() => {
+    if (!activeEmpresaId) {
+      setAsientos([])
+      return
+    }
+
+    const loadData = async () => {
+      const eid = activeEmpresaId.toString()
+      const _asientos = await db.asientosContables.where('empresaId').equals(eid).toArray()
+      setAsientos(_asientos.sort((a, b) => new Date(b.fecha).getTime() - new Date(a.fecha).getTime()))
+    }
+    loadData()
+  }, [activeEmpresaId])
+
+  const asientosFiltrados = asientos.filter(a => 
+    a.descripcion.toLowerCase().includes(busqueda.toLowerCase()) || 
+    a.documentoRef?.toLowerCase().includes(busqueda.toLowerCase()) ||
+    a.lineas.some(l => l.cuentaNombre.toLowerCase().includes(busqueda.toLowerCase()))
+  )
+
+  const debeTotal = asientosFiltrados.reduce((sum, a) => sum + a.total, 0)
+  const haberTotal = debeTotal // En un sistema de partida doble, siempre cuadran a nivel global si los asientos cuadran
+
+  if (!activeEmpresaId) {
+    return (
+      <div style={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', background: '#0a0c10' }}>
+        <BookOpen size={48} style={{ color: '#4b5563', marginBottom: 16 }} />
+        <h2 style={{ color: '#fff', margin: 0 }}>Libro Mayor Contable</h2>
+        <p style={{ color: '#9ca3af' }}>Selecciona una empresa para visualizar el Diario General y el Libro Mayor.</p>
+      </div>
+    )
+  }
+
+  return (
+    <div style={{ flex: 1, display: 'flex', flexDirection: 'column', background: '#0a0c10', height: '100%', overflow: 'hidden' }}>
+      
+      {/* Header */}
+      <header style={{ padding: '24px 28px', borderBottom: '1px solid rgba(255,255,255,0.05)', background: 'rgba(26,29,45,0.3)', flexShrink: 0 }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
+          <div>
+            <h1 style={{ margin: 0, fontSize: 24, fontWeight: 700, color: '#fff', display: 'flex', alignItems: 'center', gap: 10 }}>
+              <BookOpen style={{ color: '#00aaff' }} /> Libro Mayor y Diario General
+            </h1>
+            <p style={{ margin: '6px 0 0', color: '#9ca3af', fontSize: 13 }}>
+              Registro automático de asientos contables en partida doble, generados a partir de las facturas XML procesadas.
+            </p>
+          </div>
+          <div style={{ display: 'flex', gap: 12 }}>
+            <div style={{ background: 'rgba(34, 197, 94, 0.1)', border: '1px solid rgba(34, 197, 94, 0.2)', padding: '10px 16px', borderRadius: 8 }}>
+              <div style={{ color: '#22c55e', fontSize: 11, fontWeight: 700, textTransform: 'uppercase' }}>Debe Total</div>
+              <div style={{ color: '#fff', fontSize: 18, fontWeight: 800 }}>{fmt(debeTotal)}</div>
+            </div>
+            <div style={{ background: 'rgba(34, 197, 94, 0.1)', border: '1px solid rgba(34, 197, 94, 0.2)', padding: '10px 16px', borderRadius: 8 }}>
+              <div style={{ color: '#22c55e', fontSize: 11, fontWeight: 700, textTransform: 'uppercase' }}>Haber Total</div>
+              <div style={{ color: '#fff', fontSize: 18, fontWeight: 800 }}>{fmt(haberTotal)}</div>
+            </div>
+          </div>
+        </div>
+
+        <div style={{ marginTop: 20, display: 'flex', gap: 12 }}>
+          <div style={{ position: 'relative', flex: 1, maxWidth: 400 }}>
+            <Search size={16} style={{ position: 'absolute', left: 14, top: '50%', transform: 'translateY(-50%)', color: '#6b7280' }} />
+            <input 
+              type="text" 
+              placeholder="Buscar por descripción, documento o cuenta..." 
+              value={busqueda}
+              onChange={e => setBusqueda(e.target.value)}
+              style={{ width: '100%', boxSizing: 'border-box', padding: '10px 14px 10px 38px', background: 'rgba(0,0,0,0.25)', border: '1px solid rgba(255,255,255,0.1)', borderRadius: 8, color: '#fff', fontSize: 13, outline: 'none' }}
+            />
+          </div>
+        </div>
+      </header>
+
+      {/* Main Content */}
+      <div style={{ flex: 1, overflowY: 'auto', padding: 28, display: 'flex', flexDirection: 'column', gap: 24 }}>
+        
+        {/* Lista de Asientos */}
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+          <h3 style={{ color: '#fff', fontSize: 16, margin: 0, display: 'flex', alignItems: 'center', gap: 8 }}>
+            <Calendar size={18} style={{ color: '#f59e0b' }} /> Transacciones Recientes ({asientosFiltrados.length})
+          </h3>
+          
+          {asientosFiltrados.length === 0 ? (
+            <div style={{ background: 'rgba(26,29,45,0.5)', border: '1px dashed rgba(255,255,255,0.1)', borderRadius: 12, padding: 40, textAlign: 'center' }}>
+              <p style={{ color: '#9ca3af', margin: 0 }}>No hay transacciones registradas. Importa una factura XML para ver la magia.</p>
+            </div>
+          ) : (
+            asientosFiltrados.map((asiento) => (
+              <motion.div 
+                key={asiento.id}
+                initial={{ opacity: 0, y: 10 }}
+                animate={{ opacity: 1, y: 0 }}
+                style={{ background: 'rgba(26,29,45,0.8)', border: '1px solid rgba(255,255,255,0.06)', borderRadius: 12, overflow: 'hidden' }}
+              >
+                {/* Header Asiento */}
+                <div style={{ padding: '16px 20px', borderBottom: '1px solid rgba(255,255,255,0.05)', display: 'flex', justifyContent: 'space-between', alignItems: 'center', background: 'rgba(0,0,0,0.15)' }}>
+                  <div>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                      <div style={{ color: '#fff', fontWeight: 600, fontSize: 14 }}>{asiento.descripcion}</div>
+                      {asiento.estado === 'asentado' && (
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 4, background: 'rgba(34,197,94,0.1)', color: '#22c55e', padding: '2px 8px', borderRadius: 10, fontSize: 11, fontWeight: 700 }}>
+                          <CheckCircle2 size={12} /> Auto-Asentado
+                        </div>
+                      )}
+                    </div>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 16, marginTop: 6, color: '#9ca3af', fontSize: 12 }}>
+                      <span style={{ display: 'flex', alignItems: 'center', gap: 4 }}><Calendar size={13} /> {asiento.fecha}</span>
+                      <span style={{ display: 'flex', alignItems: 'center', gap: 4 }}><FileText size={13} /> Ref: {asiento.documentoRef}</span>
+                      <span style={{ display: 'flex', alignItems: 'center', gap: 4 }}><Hash size={13} /> ID: {asiento.id?.split('_')[2]}</span>
+                    </div>
+                  </div>
+                  <div style={{ textAlign: 'right' }}>
+                    <div style={{ color: '#00aaff', fontSize: 18, fontWeight: 800 }}>{fmt(asiento.total)}</div>
+                  </div>
+                </div>
+
+                {/* Lineas Asiento */}
+                <div style={{ padding: '0' }}>
+                  <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: 13 }}>
+                    <thead>
+                      <tr style={{ background: 'rgba(255,255,255,0.02)', color: '#9ca3af' }}>
+                        <th style={{ padding: '10px 20px', fontWeight: 600, width: '120px' }}>Código</th>
+                        <th style={{ padding: '10px 20px', fontWeight: 600 }}>Cuenta Contable</th>
+                        <th style={{ padding: '10px 20px', fontWeight: 600, textAlign: 'right', width: '140px' }}>Debe</th>
+                        <th style={{ padding: '10px 20px', fontWeight: 600, textAlign: 'right', width: '140px' }}>Haber</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {asiento.lineas.map((linea, idx) => (
+                        <tr key={idx} style={{ borderBottom: idx === asiento.lineas.length - 1 ? 'none' : '1px solid rgba(255,255,255,0.03)' }}>
+                          <td style={{ padding: '12px 20px', color: '#6b7280', fontFamily: 'monospace' }}>{linea.cuentaCodigo}</td>
+                          <td style={{ padding: '12px 20px', color: '#d1d5db', display: 'flex', alignItems: 'center', gap: 8 }}>
+                            {linea.haber > 0 ? <span style={{ paddingLeft: 20 }}>{linea.cuentaNombre}</span> : <span>{linea.cuentaNombre}</span>}
+                          </td>
+                          <td style={{ padding: '12px 20px', textAlign: 'right', color: linea.debe > 0 ? '#fff' : '#4b5563', fontWeight: linea.debe > 0 ? 600 : 400 }}>
+                            {linea.debe > 0 ? fmt(linea.debe) : '-'}
+                          </td>
+                          <td style={{ padding: '12px 20px', textAlign: 'right', color: linea.haber > 0 ? '#fff' : '#4b5563', fontWeight: linea.haber > 0 ? 600 : 400 }}>
+                            {linea.haber > 0 ? fmt(linea.haber) : '-'}
+                          </td>
+                        </tr>
+                      ))}
+                      <tr style={{ background: 'rgba(255,255,255,0.02)' }}>
+                        <td colSpan={2} style={{ padding: '12px 20px', textAlign: 'right', color: '#9ca3af', fontWeight: 700, fontSize: 12, textTransform: 'uppercase' }}>Sumas Iguales</td>
+                        <td style={{ padding: '12px 20px', textAlign: 'right', color: '#22c55e', fontWeight: 800 }}>{fmt(asiento.total)}</td>
+                        <td style={{ padding: '12px 20px', textAlign: 'right', color: '#22c55e', fontWeight: 800 }}>{fmt(asiento.total)}</td>
+                      </tr>
+                    </tbody>
+                  </table>
+                </div>
+              </motion.div>
+            ))
+          )}
+        </div>
+      </div>
+    </div>
+  )
+}

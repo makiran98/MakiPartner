@@ -1,4 +1,4 @@
-﻿import { translations } from '../i18n/translations'
+import { translations } from '../i18n/translations'
 import { useConfig } from './ConfigContext'
 
 /**
@@ -7,6 +7,6 @@ import { useConfig } from './ConfigContext'
  */
 export function useT() {
   const { config } = useConfig()
-  const lang = config.pais === 'usa' ? 'en' : 'es'
+  const lang = config.idioma === 'en' ? 'en' : 'es'
   return translations[lang]
 }

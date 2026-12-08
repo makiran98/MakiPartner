@@ -8,7 +8,7 @@ import { useT } from './context/i18nContext'
 
 const TYPE_COLORS = {
   archivo:    { bg: 'rgba(59,130,246,0.1)',  border: 'rgba(59,130,246,0.2)',  dot: '#3b82f6' },
-  chat:       { bg: 'rgba(0,229,255,0.08)', border: 'rgba(0,229,255,0.2)',  dot: '#00e5ff' },
+  chat:       { bg: 'rgba(0,170,255,0.08)', border: 'rgba(0,170,255,0.2)',  dot: '#00aaff' },
   sistema:    { bg: 'rgba(245,158,11,0.08)', border: 'rgba(245,158,11,0.2)', dot: '#f59e0b' },
   p2p:        { bg: 'rgba(34,197,94,0.08)', border: 'rgba(34,197,94,0.2)',  dot: '#22c55e' },
   inventario: { bg: 'rgba(255,0,60,0.08)',  border: 'rgba(255,0,60,0.25)',  dot: '#ff003c' },
@@ -37,10 +37,10 @@ export default function NotifPanel({ open, onClose }: NotifPanelProps) {
       <button
         onClick={open ? onClose : onClose /* toggle handled in parent */}
         style={{
-          position: 'relative', background: open ? 'rgba(0,229,255,0.1)' : 'rgba(255,255,255,0.04)',
-          border: `1px solid ${open ? 'rgba(0,229,255,0.4)' : 'rgba(255,255,255,0.08)'}`,
+          position: 'relative', background: open ? 'rgba(0,170,255,0.1)' : 'rgba(255,255,255,0.04)',
+          border: `1px solid ${open ? 'rgba(0,170,255,0.4)' : 'rgba(255,255,255,0.08)'}`,
           borderRadius: 10, width: 38, height: 38, display: 'flex', alignItems: 'center',
-          justifyContent: 'center', cursor: 'pointer', color: open ? '#00e5ff' : '#9ca3af',
+          justifyContent: 'center', cursor: 'pointer', color: open ? '#00aaff' : '#9ca3af',
           transition: 'all 0.2s'
         }}
       >
@@ -67,14 +67,14 @@ export default function NotifPanel({ open, onClose }: NotifPanelProps) {
             style={{
               position: 'absolute', top: 60, right: 0, zIndex: 600,
               width: 380, maxHeight: 560,
-              background: '#0d0f1a', border: '1px solid rgba(0,229,255,0.15)',
+              background: '#0d0f1a', border: '1px solid rgba(0,170,255,0.15)',
               borderRadius: 16, overflow: 'hidden',
               boxShadow: '0 24px 80px rgba(0,0,0,0.9)',
               display: 'flex', flexDirection: 'column'
             }}
           >
             {/* Header */}
-            <div style={{ padding: '16px 20px', borderBottom: '1px solid rgba(255,255,255,0.06)', display: 'flex', justifyContent: 'space-between', alignItems: 'center', background: 'rgba(0,229,255,0.04)' }}>
+            <div style={{ padding: '16px 20px', borderBottom: '1px solid rgba(255,255,255,0.06)', display: 'flex', justifyContent: 'space-between', alignItems: 'center', background: 'rgba(0,170,255,0.04)' }}>
               <div>
                 <span style={{ color: '#fff', fontWeight: 800, fontSize: 15 }}>{i.titulo}</span>
                 {unreadCount > 0 && (
@@ -85,7 +85,7 @@ export default function NotifPanel({ open, onClose }: NotifPanelProps) {
               </div>
               <div style={{ display: 'flex', gap: 8 }}>
                 {unreadCount > 0 && (
-                  <button onClick={markAllRead} title={i.marcarLeidas} style={{ background: 'rgba(0,229,255,0.08)', border: '1px solid rgba(0,229,255,0.2)', borderRadius: 8, padding: '5px 8px', color: '#00e5ff', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 4, fontSize: 11 }}>
+                  <button onClick={markAllRead} title={i.marcarLeidas} style={{ background: 'rgba(0,170,255,0.08)', border: '1px solid rgba(0,170,255,0.2)', borderRadius: 8, padding: '5px 8px', color: '#00aaff', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 4, fontSize: 11 }}>
                     <CheckCheck size={12} /> {i.leerTodas}
                   </button>
                 )}
@@ -115,11 +115,11 @@ export default function NotifPanel({ open, onClose }: NotifPanelProps) {
                       style={{
                         display: 'flex', gap: 12, padding: '14px 20px',
                         borderBottom: '1px solid rgba(255,255,255,0.04)',
-                        background: n.read ? 'transparent' : 'rgba(0,229,255,0.03)',
+                        background: n.read ? 'transparent' : 'rgba(0,170,255,0.03)',
                         cursor: 'pointer', transition: 'background 0.15s'
                       }}
                       onMouseEnter={e => e.currentTarget.style.background = 'rgba(255,255,255,0.03)'}
-                      onMouseLeave={e => e.currentTarget.style.background = n.read ? 'transparent' : 'rgba(0,229,255,0.03)'}
+                      onMouseLeave={e => e.currentTarget.style.background = n.read ? 'transparent' : 'rgba(0,170,255,0.03)'}
                     >
                       {/* Dot de tipo */}
                       <div style={{ width: 36, height: 36, borderRadius: 10, background: c.bg, border: `1px solid ${c.border}`, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0, fontSize: 16 }}>
@@ -128,7 +128,7 @@ export default function NotifPanel({ open, onClose }: NotifPanelProps) {
                       <div style={{ flex: 1, minWidth: 0 }}>
                         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 8 }}>
                           <span style={{ color: '#e0e0e0', fontSize: 13, fontWeight: n.read ? 500 : 700, lineHeight: 1.3 }}>{n.title}</span>
-                          {!n.read && <div style={{ width: 6, height: 6, borderRadius: 3, background: '#00e5ff', flexShrink: 0, marginTop: 4 }} />}
+                          {!n.read && <div style={{ width: 6, height: 6, borderRadius: 3, background: '#00aaff', flexShrink: 0, marginTop: 4 }} />}
                         </div>
                         <div style={{ color: '#6b7280', fontSize: 11, marginTop: 3, lineHeight: 1.4 }}>{n.message}</div>
                         <div style={{ color: '#4b5563', fontSize: 10, marginTop: 4 }}>{timeAgo(n.time)}</div>

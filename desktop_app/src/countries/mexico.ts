@@ -1,7 +1,12 @@
-﻿import type { CountryModule, TaxEvent, TaxEventType } from './types'
+import type { CountryModule, TaxEvent, TaxEventType } from './types'
 
 // ─── CONSTANTES SAT (México) ──────────────────────────────────────────────────
-const DIA_DECLARACION_SAT = 17
+// Día 17 del mes siguiente: Art. 12 CFF — fecha base para declaraciones mensuales IVA / ISR
+// RESICO-PF: presentan el último día del mes inmediato posterior
+const VENCIMIENTOS_SAT: Record<number, number> = {
+  1: 17, 2: 17, 3: 17, 4: 17, 5: 17,
+  6: 17, 7: 17, 8: 17, 9: 17, 0: 17
+}
 
 export const MexicoModule: CountryModule = {
   getNombreImpuestoPrincipal: () => 'IVA',
@@ -34,7 +39,7 @@ export const MexicoModule: CountryModule = {
     'Régimen Simplificado (RESICO)',
   ],
 
-  generateEvents: (clients, currentMonth, doneEvents, _customRules, extraObligations) => {
+  generateEvents: (clients, currentMonth, doneEvents, customRules, extraObligations) => {
     const events: TaxEvent[] = []
     const year = currentMonth.getFullYear()
     const month = currentMonth.getMonth()
@@ -56,8 +61,11 @@ export const MexicoModule: CountryModule = {
         return { id: eventId, client: c, type, title, date: d, status, daysLeft: diffDays }
       }
 
-      // Declaración mensual IVA + ISR (Art. 12 CFF — día 17)
-      events.push(createEvent('principal', `Declaración IVA/ISR (${c.ruc})`, new Date(year, month, DIA_DECLARACION_SAT)))
+      // Declaración mensual IVA + ISR (Art. 12 CFF — día 17 por defecto)
+      const vencimientos = customRules || VENCIMIENTOS_SAT
+      const ultimoDigitoRFC = c.ruc.replace(/[^0-9]/g, '').slice(-1)
+      const diaSAT = vencimientos[parseInt(ultimoDigitoRFC) ?? 0] || 17
+      events.push(createEvent('principal', `Declaración IVA/ISR (${c.ruc})`, new Date(year, month, diaSAT)))
 
       // IMSS / Infonavit — cuotas patronales (día 15)
       events.push(createEvent('social', `Pago IMSS / Infonavit (${c.ruc})`, new Date(year, month, 15)))

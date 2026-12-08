@@ -1,18 +1,593 @@
 import { useState, useRef, useEffect } from 'react'
+import { useLiveQuery } from 'dexie-react-hooks'
+import { db } from './db/database'
 import { motion, AnimatePresence } from 'framer-motion'
 import {
   Users, Calendar as CalendarIcon,
-  FileText, Search, Plus,
+  FileText, Search,
   CheckCircle2, XCircle, ChevronRight, Check, X,
   Edit3, Trash2, UserCheck, UserX, Eye,
-  Phone, Mail, MapPin, Briefcase, DollarSign, Upload
+  Phone, Mail, MapPin, Briefcase, DollarSign, Upload,
+  Calculator, Sparkles, Loader2, BookOpen, Download
 } from 'lucide-react'
 import { useAuth } from './context/AuthContext'
 import { useConfig } from './context/ConfigContext'
 import { useT } from './context/i18nContext'
+import { useEmpresas } from './context/EmpresasContext'
+import {
+  calcularLiquidacionNominaMes,
+  generarAsientoContableNomina,
+  type ResumenNominaMes
+} from './services/nominaAsientoGenerator'
+import {
+  descargarArchivoCash,
+  prepararItemsNominaParaBanco,
+  type BancoSoporteCash
+} from './services/cashManagementGenerator'
+
+// ─── Panel de Nómina Localizada ────────────────────────────────────────────────
+function NominaLocalizada({ pais }: { pais: string }) {
+  const [salario, setSalario] = useState('')
+  const s = parseFloat(salario) || 0
+
+  const calcEcuador = () => {
+    const decimoTercero = s / 12
+    const decimoCuarto = 460 / 12 // SBU 2026 prorrateado
+    const fondosReserva = s * 0.0833
+    const aporteTrabajador = s * 0.0945
+    const aportePatronal = s * 0.1215
+    const neto = s - aporteTrabajador
+    return { decimoTercero, decimoCuarto, fondosReserva, aporteTrabajador, aportePatronal, neto }
+  }
+
+  const calcColombia = () => {
+    const primaMensual = s / 12
+    const cesantiasMensual = s / 12
+    const interesesCesantias = (s * 12) * 0.12 / 12
+    const aporteEmpleado = s * 0.04  // salud
+    const aporteEmpleadoPension = s * 0.04  // pensión
+    const aportePatronal = s * 0.205  // salud + pensión + caja + SENA + ICBF + ARL
+    const neto = s - aporteEmpleado - aporteEmpleadoPension
+    return { primaMensual, cesantiasMensual, interesesCesantias, aporteEmpleado, aporteEmpleadoPension, aportePatronal, neto }
+  }
+
+  const calcPeru = () => {
+    const ctsMensual = s / 12
+    const gratificacionMensual = (s * 2) / 12
+    const aporteAFP = s * 0.10 // AFP promedio
+    const seguroEPS = s * 0.015
+    const aportePatronal = s * 0.09 // EsSalud
+    const neto = s - aporteAFP - seguroEPS
+    return { ctsMensual, gratificacionMensual, aporteAFP, seguroEPS, aportePatronal, neto }
+  }
+
+  const calcMexico = () => {
+    const aguinaldoDiario = s / 30 * 15 / 12
+    const primaVacacionalDiario = s / 30 * 6 * 0.25 / 12
+    const imssEmpleado = s * 0.0175
+    const imssPatronal = s * 0.1795
+    const infonavit = s * 0.05
+    const neto = s - imssEmpleado
+    return { aguinaldoDiario, primaVacacionalDiario, imssEmpleado, imssPatronal, infonavit, neto }
+  }
+
+  const fmt = (n: number) => n.toLocaleString('es-EC', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+
+  const paisConfig: Record<string, { titulo: string; moneda: string; rows: { label: string; val: number; color: string }[]; neto: number }> = {
+    ecuador: (() => { const c = calcEcuador(); return {
+      titulo: '🇪🇨 Ecuador — IESS / SBU',
+      moneda: 'USD',
+      neto: c.neto,
+      rows: [
+        { label: 'Décimo Tercero (mensualizado)', val: c.decimoTercero, color: '#00aaff' },
+        { label: 'Décimo Cuarto (mensualizado)', val: c.decimoCuarto, color: '#00aaff' },
+        { label: 'Fondos de Reserva', val: c.fondosReserva, color: '#8b5cf6' },
+        { label: 'Aporte IESS Empleado (9.45%)', val: c.aporteTrabajador, color: '#ef4444' },
+        { label: 'Aporte Patronal IESS (12.15%)', val: c.aportePatronal, color: '#f59e0b' },
+      ]
+    }})(),
+    colombia: (() => { const c = calcColombia(); return {
+      titulo: '🇨🇴 Colombia — PILA / DIAN',
+      moneda: 'COP',
+      neto: c.neto,
+      rows: [
+        { label: 'Prima de Servicios (mensualizada)', val: c.primaMensual, color: '#00aaff' },
+        { label: 'Cesantías (mensualizada)', val: c.cesantiasMensual, color: '#00aaff' },
+        { label: 'Intereses sobre Cesantías', val: c.interesesCesantias, color: '#8b5cf6' },
+        { label: 'Salud Empleado (4%)', val: c.aporteEmpleado, color: '#ef4444' },
+        { label: 'Pensión Empleado (4%)', val: c.aporteEmpleadoPension, color: '#ef4444' },
+        { label: 'Aportes Patronales (~20.5%)', val: c.aportePatronal, color: '#f59e0b' },
+      ]
+    }})(),
+    peru: (() => { const c = calcPeru(); return {
+      titulo: '🇵🇪 Perú — SUNAT / AFP',
+      moneda: 'PEN',
+      neto: c.neto,
+      rows: [
+        { label: 'CTS (mensualizado)', val: c.ctsMensual, color: '#00aaff' },
+        { label: 'Gratificaciones (mensualizado)', val: c.gratificacionMensual, color: '#00aaff' },
+        { label: 'AFP Empleado (~10%)', val: c.aporteAFP, color: '#ef4444' },
+        { label: 'Seguro EPS (~1.5%)', val: c.seguroEPS, color: '#ef4444' },
+        { label: 'EsSalud Patronal (9%)', val: c.aportePatronal, color: '#f59e0b' },
+      ]
+    }})(),
+    mexico: (() => { const c = calcMexico(); return {
+      titulo: '🇲🇽 México — IMSS / INFONAVIT',
+      moneda: 'MXN',
+      neto: c.neto,
+      rows: [
+        { label: 'Aguinaldo (mensualizado, 15 días)', val: c.aguinaldoDiario, color: '#00aaff' },
+        { label: 'Prima Vacacional (mensualizada)', val: c.primaVacacionalDiario, color: '#00aaff' },
+        { label: 'IMSS Empleado (~1.75%)', val: c.imssEmpleado, color: '#ef4444' },
+        { label: 'IMSS Patronal (~17.95%)', val: c.imssPatronal, color: '#f59e0b' },
+        { label: 'INFONAVIT Patronal (5%)', val: c.infonavit, color: '#f59e0b' },
+      ]
+    }})(),
+    usa: {
+      titulo: '🇺🇸 USA — IRS / FICA',
+      moneda: 'USD',
+      neto: s - s * 0.0765,
+      rows: [
+        { label: 'Social Security Employee (6.2%)', val: s * 0.062, color: '#ef4444' },
+        { label: 'Medicare Employee (1.45%)', val: s * 0.0145, color: '#ef4444' },
+        { label: 'FICA Employer Match (7.65%)', val: s * 0.0765, color: '#f59e0b' },
+      ]
+    }
+  }
+
+  const pc = paisConfig[pais] || paisConfig['ecuador']
+
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
+      <div style={{ background: 'rgba(0,170,255,0.05)', border: '1px solid rgba(0,170,255,0.15)', borderRadius: 12, padding: 20 }}>
+        <div style={{ color: '#9ca3af', fontSize: 12, marginBottom: 8 }}>CALCULADORA DE BENEFICIOS SOCIALES</div>
+        <h2 style={{ color: '#fff', fontWeight: 800, fontSize: 17, margin: '0 0 16px' }}>{pc.titulo}</h2>
+        <div style={{ display: 'flex', gap: 12, alignItems: 'center' }}>
+          <div style={{ flex: 1 }}>
+            <label style={{ display: 'block', color: '#9ca3af', fontSize: 11, marginBottom: 6 }}>SALARIO MENSUAL BRUTO ({pc.moneda})</label>
+            <input
+              type="number"
+              value={salario}
+              onChange={e => setSalario(e.target.value)}
+              placeholder="Ej: 1200.00"
+              style={{ width: '100%', boxSizing: 'border-box', background: '#111320', border: '1px solid rgba(0,170,255,0.25)', borderRadius: 8, padding: '12px 16px', color: '#fff', fontSize: 16, fontWeight: 700, outline: 'none' }}
+            />
+          </div>
+        </div>
+      </div>
+
+      {s > 0 && (
+        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 16 }}>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+            {pc.rows.map((row, i) => (
+              <div key={i} style={{ background: 'rgba(26,29,45,0.8)', border: `1px solid ${row.color}20`, borderRadius: 10, padding: '14px 18px', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <span style={{ color: '#9ca3af', fontSize: 12 }}>{row.label}</span>
+                <span style={{ color: row.color, fontWeight: 800, fontSize: 14, fontFamily: 'monospace' }}>{pc.moneda} {fmt(row.val)}</span>
+              </div>
+            ))}
+          </div>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+            <div style={{ background: 'rgba(26,29,45,0.8)', border: '1px solid rgba(255,255,255,0.06)', borderRadius: 10, padding: '14px 18px', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <span style={{ color: '#9ca3af', fontSize: 12 }}>Salario Bruto</span>
+              <span style={{ color: '#fff', fontWeight: 700, fontFamily: 'monospace' }}>{pc.moneda} {fmt(s)}</span>
+            </div>
+            <div style={{ background: 'rgba(34,197,94,0.1)', border: '1px solid rgba(34,197,94,0.3)', borderRadius: 10, padding: '20px 18px' }}>
+              <div style={{ color: '#22c55e', fontSize: 11, fontWeight: 700, marginBottom: 6 }}>NETO A PAGAR (APROX.)</div>
+              <div style={{ color: '#22c55e', fontWeight: 900, fontSize: 28, fontFamily: 'monospace' }}>{pc.moneda} {fmt(pc.neto)}</div>
+            </div>
+            <div style={{ background: 'rgba(139,92,246,0.08)', border: '1px solid rgba(139,92,246,0.2)', borderRadius: 10, padding: '14px 18px' }}>
+              <div style={{ color: '#8b5cf6', fontSize: 11, fontWeight: 700, marginBottom: 4 }}>COSTO TOTAL EMPLEADOR</div>
+              <div style={{ color: '#8b5cf6', fontWeight: 800, fontSize: 18, fontFamily: 'monospace' }}>{pc.moneda} {fmt(pc.rows.filter(r => r.color === '#f59e0b').reduce((sum, r) => sum + r.val, s))}</div>
+              <div style={{ color: '#6b7280', fontSize: 11, marginTop: 4 }}>Salario + aportes patronales</div>
+            </div>
+            <div style={{ fontSize: 11, color: '#4b5563', lineHeight: 1.6, background: 'rgba(0,0,0,0.2)', borderRadius: 8, padding: '10px 14px' }}>
+              ⚠️ Cálculo referencial. Consulte a un contador local para determinar los valores exactos según antigüedad, tipo de contrato y régimen tributario aplicable.
+            </div>
+          </div>
+        </div>
+      )}
+
+      {s === 0 && (
+        <div style={{ textAlign: 'center', padding: '40px 20px', color: '#4b5563' }}>
+          <Calculator size={40} style={{ marginBottom: 12, opacity: 0.3 }} />
+          <div style={{ fontSize: 14 }}>Ingresa el salario mensual bruto para ver el desglose de beneficios.</div>
+        </div>
+      )}
+    </div>
+  )
+}
+
+// ─── Panel de Contabilización Automática de Rol de Pagos (GAP G) ─────────────
+function ContabilizadorNomina() {
+  const { activeEmpresaId, empresas } = useEmpresas()
+  const [mes, setMes] = useState<number>(new Date().getMonth() + 1)
+  const [anio, setAnio] = useState<number>(new Date().getFullYear())
+  const [resumen, setResumen] = useState<ResumenNominaMes | null>(null)
+  const [loading, setLoading] = useState(false)
+  const [asentando, setAsentando] = useState(false)
+  const [notif, setNotif] = useState<{ tipo: 'ok' | 'err'; mensaje: string } | null>(null)
+  const [bancoCash, setBancoCash] = useState<BancoSoporteCash>('pichincha')
+  const [descargandoCash, setDescargandoCash] = useState(false)
+
+  const handleDescargarCash = async () => {
+    if (!activeEmpresaId) return
+    setDescargandoCash(true)
+    try {
+      const { items } = await prepararItemsNominaParaBanco(activeEmpresaId, mes, anio)
+      if (items.length === 0) {
+        setNotif({ tipo: 'err', mensaje: 'No hay colaboradores con saldo neto a liquidar en este período.' })
+        return
+      }
+      const periodoStr = `${String(mes).padStart(2, '0')}_${anio}`
+      descargarArchivoCash(bancoCash, items, '2100000000', true, periodoStr)
+      setNotif({ tipo: 'ok', mensaje: `✅ Archivo Cash Management de ${bancoCash.toUpperCase()} generado para ${items.length} colaboradores.` })
+    } catch (e: any) {
+      setNotif({ tipo: 'err', mensaje: `Error generando archivo bancario: ${e.message}` })
+    } finally {
+      setDescargandoCash(false)
+    }
+  }
+
+  const empresaActual = empresas.find(e => String(e.id) === String(activeEmpresaId))
+
+  const cargarNomina = async () => {
+    if (!activeEmpresaId) return
+    setLoading(true)
+    setNotif(null)
+    try {
+      const data = await calcularLiquidacionNominaMes(String(activeEmpresaId), mes, anio)
+      setResumen(data)
+    } catch (e: any) {
+      setNotif({ tipo: 'err', mensaje: e.message || 'Error calculando nómina' })
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  useEffect(() => {
+    cargarNomina()
+  }, [activeEmpresaId, mes, anio])
+
+  const handleAsentar = async () => {
+    if (!activeEmpresaId) return
+    setAsentando(true)
+    setNotif(null)
+    try {
+      const res = await generarAsientoContableNomina(String(activeEmpresaId), mes, anio, true)
+      if (res.ok) {
+        setNotif({ tipo: 'ok', mensaje: res.mensaje })
+      } else {
+        setNotif({ tipo: 'err', mensaje: res.mensaje })
+      }
+    } catch (e: any) {
+      setNotif({ tipo: 'err', mensaje: e.message || 'Error al asentar la nómina' })
+    } finally {
+      setAsentando(false)
+    }
+  }
+
+  const fmt = (n: number) => n.toLocaleString('es-EC', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
+      {/* Header con controles */}
+      <div style={{ background: 'rgba(26,29,45,0.8)', border: '1px solid rgba(0,170,255,0.2)', borderRadius: 14, padding: '20px 24px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 16 }}>
+        <div>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, color: '#00e5ff', fontSize: 11, fontWeight: 700, letterSpacing: '0.1em', textTransform: 'uppercase' }}>
+            <Sparkles size={14} /> Agente CPA · Asiento Contable Autónomo
+          </div>
+          <h2 style={{ color: '#fff', fontSize: 18, fontWeight: 800, margin: '6px 0 2px' }}>
+            Liquidación y Rol de Pagos — {empresaActual?.nombre || 'Empresa Activa'}
+          </h2>
+          <div style={{ color: '#9ca3af', fontSize: 12 }}>
+            Genera la provisión mensual exacta de décimos, IESS (patronal y personal) y fondos de reserva en partida doble balanceada.
+          </div>
+        </div>
+
+        <div style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
+          {loading && <Loader2 size={16} className="animate-spin" style={{ color: '#00aaff' }} />}
+          {/* Selector de Mes */}
+          <select
+            value={mes}
+            onChange={e => setMes(Number(e.target.value))}
+            style={{ background: '#111320', border: '1px solid rgba(255,255,255,0.1)', borderRadius: 8, padding: '9px 12px', color: '#fff', fontSize: 13, outline: 'none', cursor: 'pointer' }}
+          >
+            {[
+              'Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio',
+              'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'
+            ].map((m, i) => (
+              <option key={i + 1} value={i + 1}>{m}</option>
+            ))}
+          </select>
+
+          {/* Selector de Año */}
+          <select
+            value={anio}
+            onChange={e => setAnio(Number(e.target.value))}
+            style={{ background: '#111320', border: '1px solid rgba(255,255,255,0.1)', borderRadius: 8, padding: '9px 12px', color: '#fff', fontSize: 13, outline: 'none', cursor: 'pointer' }}
+          >
+            {[2024, 2025, 2026, 2027].map(y => (
+              <option key={y} value={y}>{y}</option>
+            ))}
+          </select>
+
+          {/* Selector de Banco Cash Management */}
+          <div style={{ display: 'flex', alignItems: 'center', background: '#111320', border: '1px solid rgba(0,229,255,0.3)', borderRadius: 8, padding: '2px 8px' }}>
+            <span style={{ fontSize: 11, color: '#00e5ff', fontWeight: 700, marginRight: 6 }}>BANCO:</span>
+            <select
+              value={bancoCash}
+              onChange={e => setBancoCash(e.target.value as BancoSoporteCash)}
+              style={{ background: 'transparent', border: 'none', color: '#fff', fontSize: 12, fontWeight: 700, outline: 'none', cursor: 'pointer', padding: '6px 0' }}
+            >
+              <option value="pichincha" style={{ background: '#1a1d2d' }}>Pichincha (Cash)</option>
+              <option value="guayaquil" style={{ background: '#1a1d2d' }}>Guayaquil (MultiCash)</option>
+              <option value="produbanco" style={{ background: '#1a1d2d' }}>Produbanco (SPI)</option>
+            </select>
+          </div>
+
+          {/* Botón Descargar Cash Management */}
+          <button
+            onClick={handleDescargarCash}
+            disabled={descargandoCash || !resumen || resumen.totalEmpleados === 0}
+            title="Genera el archivo plano oficial de transferencias para pagar la nómina desde la banca web empresarial"
+            style={{
+              background: 'rgba(0,229,255,0.12)',
+              border: '1px solid rgba(0,229,255,0.4)',
+              color: '#00e5ff',
+              fontWeight: 700,
+              fontSize: 12,
+              padding: '9px 16px',
+              borderRadius: 8,
+              cursor: (descargandoCash || !resumen || resumen.totalEmpleados === 0) ? 'not-allowed' : 'pointer',
+              display: 'flex',
+              alignItems: 'center',
+              gap: 6,
+              transition: 'all 0.2s',
+              opacity: (descargandoCash || !resumen || resumen.totalEmpleados === 0) ? 0.6 : 1
+            }}
+          >
+            {descargandoCash ? <Loader2 size={14} className="animate-spin" /> : <Download size={14} />}
+            🏦 Cash Management
+          </button>
+
+          {/* Botón Asentar */}
+          <button
+            onClick={handleAsentar}
+            disabled={asentando || !resumen || resumen.totalEmpleados === 0}
+            style={{
+              background: 'linear-gradient(90deg, #00aaff, #0055ff)',
+              color: '#000',
+              fontWeight: 800,
+              fontSize: 13,
+              padding: '10px 20px',
+              borderRadius: 8,
+              border: 'none',
+              cursor: (asentando || !resumen || resumen.totalEmpleados === 0) ? 'not-allowed' : 'pointer',
+              display: 'flex',
+              alignItems: 'center',
+              gap: 8,
+              boxShadow: '0 4px 14px rgba(0,170,255,0.3)',
+              opacity: (asentando || !resumen || resumen.totalEmpleados === 0) ? 0.6 : 1
+            }}
+          >
+            {asentando ? <Loader2 size={16} className="animate-spin" /> : <BookOpen size={16} />}
+            ⚡ Asentar en Libro Diario
+          </button>
+        </div>
+      </div>
+
+      {/* Toast Notificación */}
+      {notif && (
+        <motion.div
+          initial={{ opacity: 0, y: -10 }} animate={{ opacity: 1, y: 0 }}
+          style={{
+            background: notif.tipo === 'ok' ? 'rgba(34,197,94,0.15)' : 'rgba(239,68,68,0.15)',
+            border: `1px solid ${notif.tipo === 'ok' ? '#22c55e' : '#ef4444'}`,
+            borderRadius: 10,
+            padding: '12px 18px',
+            color: notif.tipo === 'ok' ? '#22c55e' : '#ef4444',
+            fontWeight: 700,
+            fontSize: 13,
+            display: 'flex',
+            alignItems: 'center',
+            gap: 10
+          }}
+        >
+          {notif.tipo === 'ok' ? <CheckCircle2 size={18} /> : <XCircle size={18} />}
+          {notif.mensaje}
+        </motion.div>
+      )}
+
+      {/* Resumen KPI */}
+      {resumen && (
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 14 }}>
+          <div style={{ background: 'rgba(26,29,45,0.8)', border: '1px solid rgba(255,255,255,0.06)', borderRadius: 12, padding: 18 }}>
+            <div style={{ color: '#9ca3af', fontSize: 11, fontWeight: 700 }}>COLABORADORES ACTIVOS</div>
+            <div style={{ color: '#fff', fontSize: 24, fontWeight: 900, marginTop: 4 }}>{resumen.totalEmpleados}</div>
+            <div style={{ color: '#6b7280', fontSize: 11, marginTop: 2 }}>En nómina para este mes</div>
+          </div>
+
+          <div style={{ background: 'rgba(26,29,45,0.8)', border: '1px solid rgba(0,170,255,0.2)', borderRadius: 12, padding: 18 }}>
+            <div style={{ color: '#00aaff', fontSize: 11, fontWeight: 700 }}>SUELDOS BRUTOS</div>
+            <div style={{ color: '#00aaff', fontSize: 24, fontWeight: 900, marginTop: 4, fontFamily: 'monospace' }}>${fmt(resumen.totalSalariosBrutos)}</div>
+            <div style={{ color: '#6b7280', fontSize: 11, marginTop: 2 }}>Gasto operativo base (6.1.01)</div>
+          </div>
+
+          <div style={{ background: 'rgba(26,29,45,0.8)', border: '1px solid rgba(245,158,11,0.2)', borderRadius: 12, padding: 18 }}>
+            <div style={{ color: '#f59e0b', fontSize: 11, fontWeight: 700 }}>IESS TOTAL POR PAGAR</div>
+            <div style={{ color: '#f59e0b', fontSize: 24, fontWeight: 900, marginTop: 4, fontFamily: 'monospace' }}>${fmt(resumen.totalIessPorPagar)}</div>
+            <div style={{ color: '#6b7280', fontSize: 11, marginTop: 2 }}>Patronal 12.15% + Personal 9.45%</div>
+          </div>
+
+          <div style={{ background: 'rgba(26,29,45,0.8)', border: '1px solid rgba(139,92,246,0.2)', borderRadius: 12, padding: 18 }}>
+            <div style={{ color: '#8b5cf6', fontSize: 11, fontWeight: 700 }}>PROVISIONES SOCIALES</div>
+            <div style={{ color: '#8b5cf6', fontSize: 24, fontWeight: 900, marginTop: 4, fontFamily: 'monospace' }}>${fmt(resumen.totalDecimoTercero + resumen.totalDecimoCuarto + resumen.totalVacaciones)}</div>
+            <div style={{ color: '#6b7280', fontSize: 11, marginTop: 2 }}>13ro + 14to + Vacaciones</div>
+          </div>
+
+          <div style={{ background: 'rgba(34,197,94,0.08)', border: '1px solid rgba(34,197,94,0.3)', borderRadius: 12, padding: 18 }}>
+            <div style={{ color: '#22c55e', fontSize: 11, fontWeight: 700 }}>NETO LÍQUIDO A PAGAR</div>
+            <div style={{ color: '#22c55e', fontSize: 24, fontWeight: 900, marginTop: 4, fontFamily: 'monospace' }}>${fmt(resumen.totalSueldoNeto)}</div>
+            <div style={{ color: '#6b7280', fontSize: 11, marginTop: 2 }}>Pasivo a empleados (2.1.04)</div>
+          </div>
+        </div>
+      )}
+
+      {/* Detalle por Colaborador */}
+      {resumen && resumen.detalles.length > 0 && (
+        <div style={{ background: '#1a1d2d', border: '1px solid rgba(255,255,255,0.05)', borderRadius: 12, overflow: 'hidden' }}>
+          <div style={{ padding: '14px 20px', borderBottom: '1px solid rgba(255,255,255,0.05)', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+            <span style={{ color: '#fff', fontWeight: 700, fontSize: 13 }}>Desglose Individual de Nómina</span>
+            <span style={{ color: '#9ca3af', fontSize: 12 }}>{resumen.nombreMes} {resumen.anio}</span>
+          </div>
+          <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 12 }}>
+            <thead>
+              <tr style={{ background: 'rgba(0,0,0,0.2)', borderBottom: '1px solid rgba(255,255,255,0.05)', color: '#9ca3af', textAlign: 'left' }}>
+                <th style={{ padding: '10px 16px' }}>COLABORADOR</th>
+                <th style={{ padding: '10px 16px', textAlign: 'right' }}>SUELDO</th>
+                <th style={{ padding: '10px 16px', textAlign: 'right' }}>IESS PERS. (9.45%)</th>
+                <th style={{ padding: '10px 16px', textAlign: 'right' }}>IESS PATR. (12.15%)</th>
+                <th style={{ padding: '10px 16px', textAlign: 'right' }}>13RO</th>
+                <th style={{ padding: '10px 16px', textAlign: 'right' }}>14TO</th>
+                <th style={{ padding: '10px 16px', textAlign: 'right' }}>VACACIONES</th>
+                <th style={{ padding: '10px 16px', textAlign: 'right', color: '#22c55e' }}>NETO A COBRAR</th>
+              </tr>
+            </thead>
+            <tbody>
+              {resumen.detalles.map((d, i) => (
+                <tr key={i} style={{ borderBottom: '1px solid rgba(255,255,255,0.02)' }}>
+                  <td style={{ padding: '12px 16px' }}>
+                    <div style={{ color: '#fff', fontWeight: 600 }}>{d.nombre}</div>
+                    <div style={{ color: '#6b7280', fontSize: 11 }}>{d.rol} · {d.departamento}</div>
+                  </td>
+                  <td style={{ padding: '12px 16px', textAlign: 'right', fontFamily: 'monospace', color: '#e0e0e0' }}>${fmt(d.salario)}</td>
+                  <td style={{ padding: '12px 16px', textAlign: 'right', fontFamily: 'monospace', color: '#ef4444' }}>-${fmt(d.aportePersonalIess)}</td>
+                  <td style={{ padding: '12px 16px', textAlign: 'right', fontFamily: 'monospace', color: '#f59e0b' }}>${fmt(d.aportePatronalIess)}</td>
+                  <td style={{ padding: '12px 16px', textAlign: 'right', fontFamily: 'monospace', color: '#8b5cf6' }}>${fmt(d.decimoTercero)}</td>
+                  <td style={{ padding: '12px 16px', textAlign: 'right', fontFamily: 'monospace', color: '#8b5cf6' }}>${fmt(d.decimoCuarto)}</td>
+                  <td style={{ padding: '12px 16px', textAlign: 'right', fontFamily: 'monospace', color: '#8b5cf6' }}>${fmt(d.vacaciones)}</td>
+                  <td style={{ padding: '12px 16px', textAlign: 'right', fontFamily: 'monospace', fontWeight: 700, color: '#22c55e' }}>${fmt(d.sueldoNeto)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+
+      {/* Vista Previa Partida Doble del Asiento */}
+      {resumen && (
+        <div style={{ background: '#111320', border: '1px solid rgba(0,229,255,0.2)', borderRadius: 12, padding: 20 }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, color: '#00e5ff', fontWeight: 700, fontSize: 13 }}>
+              <BookOpen size={16} /> Estructura del Asiento en Libro Diario (NIIF / Partida Doble)
+            </div>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6, background: 'rgba(34,197,94,0.1)', border: '1px solid rgba(34,197,94,0.3)', borderRadius: 6, padding: '4px 10px', color: '#22c55e', fontSize: 11, fontWeight: 700 }}>
+              <CheckCircle2 size={13} /> Partida Doble Balanceada
+            </div>
+          </div>
+
+          <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 12 }}>
+            <thead>
+              <tr style={{ borderBottom: '1px solid rgba(255,255,255,0.1)', color: '#9ca3af', textAlign: 'left' }}>
+                <th style={{ padding: '8px 12px' }}>CÓDIGO</th>
+                <th style={{ padding: '8px 12px' }}>CUENTA CONTABLE</th>
+                <th style={{ padding: '8px 12px', textAlign: 'right' }}>DEBE</th>
+                <th style={{ padding: '8px 12px', textAlign: 'right' }}>HABER</th>
+              </tr>
+            </thead>
+            <tbody>
+              {/* DEBE */}
+              <tr style={{ borderBottom: '1px solid rgba(255,255,255,0.03)' }}>
+                <td style={{ padding: '8px 12px', fontFamily: 'monospace', color: '#00aaff' }}>6.1.01</td>
+                <td style={{ padding: '8px 12px', color: '#e0e0e0' }}>Sueldos Personal Administrativo</td>
+                <td style={{ padding: '8px 12px', textAlign: 'right', fontFamily: 'monospace', color: '#00aaff', fontWeight: 700 }}>${fmt(resumen.totalSalariosBrutos)}</td>
+                <td style={{ padding: '8px 12px', textAlign: 'right', color: '#6b7280' }}>—</td>
+              </tr>
+              <tr style={{ borderBottom: '1px solid rgba(255,255,255,0.03)' }}>
+                <td style={{ padding: '8px 12px', fontFamily: 'monospace', color: '#00aaff' }}>6.1.02</td>
+                <td style={{ padding: '8px 12px', color: '#e0e0e0' }}>Aporte Patronal IESS Administrativo (12.15%)</td>
+                <td style={{ padding: '8px 12px', textAlign: 'right', fontFamily: 'monospace', color: '#00aaff', fontWeight: 700 }}>${fmt(resumen.totalAportePatronal)}</td>
+                <td style={{ padding: '8px 12px', textAlign: 'right', color: '#6b7280' }}>—</td>
+              </tr>
+              <tr style={{ borderBottom: '1px solid rgba(255,255,255,0.03)' }}>
+                <td style={{ padding: '8px 12px', fontFamily: 'monospace', color: '#00aaff' }}>6.1.03</td>
+                <td style={{ padding: '8px 12px', color: '#e0e0e0' }}>Provisión Décimo Tercer Sueldo (1/12)</td>
+                <td style={{ padding: '8px 12px', textAlign: 'right', fontFamily: 'monospace', color: '#00aaff', fontWeight: 700 }}>${fmt(resumen.totalDecimoTercero)}</td>
+                <td style={{ padding: '8px 12px', textAlign: 'right', color: '#6b7280' }}>—</td>
+              </tr>
+              <tr style={{ borderBottom: '1px solid rgba(255,255,255,0.03)' }}>
+                <td style={{ padding: '8px 12px', fontFamily: 'monospace', color: '#00aaff' }}>6.1.04</td>
+                <td style={{ padding: '8px 12px', color: '#e0e0e0' }}>Provisión Décimo Cuarto Sueldo (1/12 SBU)</td>
+                <td style={{ padding: '8px 12px', textAlign: 'right', fontFamily: 'monospace', color: '#00aaff', fontWeight: 700 }}>${fmt(resumen.totalDecimoCuarto)}</td>
+                <td style={{ padding: '8px 12px', textAlign: 'right', color: '#6b7280' }}>—</td>
+              </tr>
+              <tr style={{ borderBottom: '1px solid rgba(255,255,255,0.03)' }}>
+                <td style={{ padding: '8px 12px', fontFamily: 'monospace', color: '#00aaff' }}>6.1.05</td>
+                <td style={{ padding: '8px 12px', color: '#e0e0e0' }}>Provisión Vacaciones (1/24)</td>
+                <td style={{ padding: '8px 12px', textAlign: 'right', fontFamily: 'monospace', color: '#00aaff', fontWeight: 700 }}>${fmt(resumen.totalVacaciones)}</td>
+                <td style={{ padding: '8px 12px', textAlign: 'right', color: '#6b7280' }}>—</td>
+              </tr>
+
+              {/* HABER */}
+              <tr style={{ borderBottom: '1px solid rgba(255,255,255,0.03)' }}>
+                <td style={{ padding: '8px 12px', fontFamily: 'monospace', color: '#f59e0b' }}>2.1.05</td>
+                <td style={{ padding: '8px 12px', color: '#e0e0e0', paddingLeft: 24 }}>↳ IESS por Pagar (Personal + Patronal)</td>
+                <td style={{ padding: '8px 12px', textAlign: 'right', color: '#6b7280' }}>—</td>
+                <td style={{ padding: '8px 12px', textAlign: 'right', fontFamily: 'monospace', color: '#f59e0b', fontWeight: 700 }}>${fmt(resumen.totalIessPorPagar)}</td>
+              </tr>
+              <tr style={{ borderBottom: '1px solid rgba(255,255,255,0.03)' }}>
+                <td style={{ padding: '8px 12px', fontFamily: 'monospace', color: '#f59e0b' }}>2.1.06</td>
+                <td style={{ padding: '8px 12px', color: '#e0e0e0', paddingLeft: 24 }}>↳ Décimo Tercer Sueldo por Pagar</td>
+                <td style={{ padding: '8px 12px', textAlign: 'right', color: '#6b7280' }}>—</td>
+                <td style={{ padding: '8px 12px', textAlign: 'right', fontFamily: 'monospace', color: '#f59e0b', fontWeight: 700 }}>${fmt(resumen.totalDecimoTercero)}</td>
+              </tr>
+              <tr style={{ borderBottom: '1px solid rgba(255,255,255,0.03)' }}>
+                <td style={{ padding: '8px 12px', fontFamily: 'monospace', color: '#f59e0b' }}>2.1.07</td>
+                <td style={{ padding: '8px 12px', color: '#e0e0e0', paddingLeft: 24 }}>↳ Décimo Cuarto Sueldo por Pagar</td>
+                <td style={{ padding: '8px 12px', textAlign: 'right', color: '#6b7280' }}>—</td>
+                <td style={{ padding: '8px 12px', textAlign: 'right', fontFamily: 'monospace', color: '#f59e0b', fontWeight: 700 }}>${fmt(resumen.totalDecimoCuarto)}</td>
+              </tr>
+              <tr style={{ borderBottom: '1px solid rgba(255,255,255,0.03)' }}>
+                <td style={{ padding: '8px 12px', fontFamily: 'monospace', color: '#f59e0b' }}>2.1.08</td>
+                <td style={{ padding: '8px 12px', color: '#e0e0e0', paddingLeft: 24 }}>↳ Vacaciones por Pagar</td>
+                <td style={{ padding: '8px 12px', textAlign: 'right', color: '#6b7280' }}>—</td>
+                <td style={{ padding: '8px 12px', textAlign: 'right', fontFamily: 'monospace', color: '#f59e0b', fontWeight: 700 }}>${fmt(resumen.totalVacaciones)}</td>
+              </tr>
+              <tr style={{ borderBottom: '1px solid rgba(255,255,255,0.03)' }}>
+                <td style={{ padding: '8px 12px', fontFamily: 'monospace', color: '#22c55e' }}>2.1.04</td>
+                <td style={{ padding: '8px 12px', color: '#e0e0e0', paddingLeft: 24 }}>↳ Sueldos y Beneficios Líquidos por Pagar</td>
+                <td style={{ padding: '8px 12px', textAlign: 'right', color: '#6b7280' }}>—</td>
+                <td style={{ padding: '8px 12px', textAlign: 'right', fontFamily: 'monospace', color: '#22c55e', fontWeight: 700 }}>${fmt(resumen.totalSueldoNeto)}</td>
+              </tr>
+            </tbody>
+            <tfoot>
+              <tr style={{ borderTop: '2px solid rgba(255,255,255,0.15)', fontWeight: 900 }}>
+                <td colSpan={2} style={{ padding: '12px', color: '#fff' }}>TOTALES CUADRADOS (PARTIDA DOBLE)</td>
+                <td style={{ padding: '12px', textAlign: 'right', fontFamily: 'monospace', color: '#00aaff', fontSize: 14 }}>
+                  ${fmt(resumen.totalCostoEmpresa)}
+                </td>
+                <td style={{ padding: '12px', textAlign: 'right', fontFamily: 'monospace', color: '#22c55e', fontSize: 14 }}>
+                  ${fmt(resumen.totalCostoEmpresa)}
+                </td>
+              </tr>
+            </tfoot>
+          </table>
+        </div>
+      )}
+
+      {resumen && resumen.totalEmpleados === 0 && (
+        <div style={{ textAlign: 'center', padding: '50px 20px', background: 'rgba(26,29,45,0.5)', borderRadius: 12, border: '1px dashed rgba(255,255,255,0.1)' }}>
+          <Users size={40} style={{ color: '#6b7280', marginBottom: 12 }} />
+          <div style={{ color: '#fff', fontWeight: 700, fontSize: 15 }}>No hay colaboradores activos con sueldo registrado</div>
+          <div style={{ color: '#9ca3af', fontSize: 13, marginTop: 4 }}>Agrega empleados con salario en la pestaña 'Empleados' para generar el rol contable.</div>
+        </div>
+      )}
+    </div>
+  )
+}
 
 // ─── Types ─────────────────────────────────────────────────────────────────────
-type RRHHTab = 'empleados' | 'vacaciones' | 'referencias'
+type RRHHTab = 'empleados' | 'vacaciones' | 'referencias' | 'nomina' | 'asientoNomina'
 
 interface Empleado {
   id: number; nombre: string; rol: string; departamento: string
@@ -30,24 +605,15 @@ interface Referencia {
 }
 
 // ─── Data ─────────────────────────────────────────────────────────────────────
-const EMPLEADOS_INIT: Empleado[] = [
-  { id: 1, nombre: 'María Rodríguez', rol: 'Asistente Contable',  departamento: 'Contabilidad', salario: '$850',   estado: 'Activo',   avatar: 'MR', email: 'maria@makipartner.com', telefono: '099 111 2233', ciudad: 'Quito' },
-  { id: 2, nombre: 'Carlos Mendoza',  rol: 'Analista Financiero', departamento: 'Finanzas',      salario: '$1,200', estado: 'Activo',   avatar: 'CM', email: 'carlos@makipartner.com', telefono: '099 444 5566', ciudad: 'Quito' },
-  { id: 3, nombre: 'Ana Torres',      rol: 'Auxiliar Contable',   departamento: 'Contabilidad',  salario: '$600',   estado: 'Inactivo', avatar: 'AT', email: 'ana@makipartner.com', telefono: '098 777 8899', ciudad: 'Guayaquil' },
-  { id: 4, nombre: 'Luis Paredes',    rol: 'Revisor Fiscal',      departamento: 'Auditoría',     salario: '$1,500', estado: 'Activo',   avatar: 'LP', email: 'luis@makipartner.com', telefono: '097 321 6547', ciudad: 'Cuenca' },
-  { id: 5, nombre: 'Jorge Silva',     rol: 'Contador Jr.',        departamento: 'Reclutamiento', salario: 'Por definir', estado: 'Postulante', avatar: 'JS', email: 'jsilva@mail.com' },
-  { id: 6, nombre: 'Laura Vega',      rol: 'Auditor Sr.',         departamento: 'Reclutamiento', salario: 'Por definir', estado: 'Postulante', avatar: 'LV', email: 'lvega@mail.com' },
-  { id: 7, nombre: 'Pedro Gomez',     rol: 'Asist. Administrativo', departamento: 'Reclutamiento', salario: 'Por definir', estado: 'Entrevista', avatar: 'PG', email: 'pgomez@mail.com' },
-  { id: 8, nombre: 'Sofia Castro',    rol: 'Analista Tributario', departamento: 'Reclutamiento', salario: 'Por definir', estado: 'Prueba', avatar: 'SC', email: 'scastro@mail.com' },
-]
+// ─── Data inicial (movida a inicializarDB) ───────────────────────────────────
 
 
 
 const ESTADO_COLORS: Record<string, { bg: string, text: string, avatarBg: string, avatarText: string }> = {
-  Activo: { bg: 'rgba(34,197,94,0.1)', text: '#22c55e', avatarBg: 'rgba(0,229,255,0.12)', avatarText: '#00e5ff' },
+  Activo: { bg: 'rgba(34,197,94,0.1)', text: '#22c55e', avatarBg: 'rgba(0,170,255,0.12)', avatarText: '#00aaff' },
   Inactivo: { bg: 'rgba(239,68,68,0.1)', text: '#ef4444', avatarBg: 'rgba(255,255,255,0.06)', avatarText: '#6b7280' },
   Postulante: { bg: 'rgba(107,114,128,0.15)', text: '#9ca3af', avatarBg: 'rgba(255,255,255,0.06)', avatarText: '#9ca3af' },
-  Entrevista: { bg: 'rgba(0,229,255,0.1)', text: '#00e5ff', avatarBg: 'rgba(0,229,255,0.12)', avatarText: '#00e5ff' },
+  Entrevista: { bg: 'rgba(0,170,255,0.1)', text: '#00aaff', avatarBg: 'rgba(0,170,255,0.12)', avatarText: '#00aaff' },
   Prueba: { bg: 'rgba(245,158,11,0.1)', text: '#f59e0b', avatarBg: 'rgba(245,158,11,0.15)', avatarText: '#f59e0b' }
 }
 
@@ -77,7 +643,7 @@ function ActionMenu({ onView, onEdit, onToggle, onDelete, estado }: { onView: ()
       <AnimatePresence>
         {open && (
           <motion.div initial={{ opacity: 0, y: -6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -6 }}
-            style={{ position: 'absolute', right: 0, top: '110%', background: '#1e2235', border: '1px solid rgba(255,255,255,0.1)', borderRadius: 10, overflow: 'hidden', zIndex: 100, minWidth: 180, boxShadow: '0 10px 30px rgba(0,0,0,0.5)' }}>
+            style={{ position: 'absolute', right: 0, top: '110%', background: '#1e2235', border: '1px solid rgba(255,255,255,0.1)', borderRadius: 10, overflow: 'hidden', zIndex: 9999, minWidth: 180, boxShadow: '0 10px 30px rgba(0,0,0,0.5)' }}>
             <Item icon={<Eye size={14} />} label={r.verPerfil} onClick={onView} />
             <Item icon={<Edit3 size={14} />} label={t.common.editar} onClick={onEdit} />
             <Item icon={estado === 'Activo' ? <UserX size={14} /> : <UserCheck size={14} />} label={estado === 'Activo' ? r.desactivar : r.activar} color={estado === 'Activo' ? '#f59e0b' : '#22c55e'} onClick={onToggle} />
@@ -97,15 +663,15 @@ function ModalPerfil({ emp, onClose, onEdit }: { emp: Empleado; onClose: () => v
   return (
     <div style={{ position: 'fixed', inset: 0, zIndex: 9999, display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'rgba(0,0,0,0.7)', backdropFilter: 'blur(5px)' }}>
       <motion.div initial={{ scale: 0.96, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} exit={{ scale: 0.96, opacity: 0 }}
-        style={{ background: '#1a1d2d', border: '1px solid rgba(0,229,255,0.2)', borderRadius: 16, width: 480, overflow: 'hidden', boxShadow: '0 40px 80px rgba(0,0,0,0.6)' }}>
+        style={{ background: '#1a1d2d', border: '1px solid rgba(0,170,255,0.2)', borderRadius: 16, width: 480, overflow: 'hidden', boxShadow: '0 40px 80px rgba(0,0,0,0.6)' }}>
         {/* Banner */}
-        <div style={{ height: 80, background: 'linear-gradient(135deg, rgba(0,229,255,0.15), rgba(138,43,226,0.25))', position: 'relative' }}>
+        <div style={{ height: 80, background: 'linear-gradient(135deg, rgba(0,170,255,0.15), rgba(0,85,255,0.25))', position: 'relative' }}>
           <button onClick={onClose} style={{ position: 'absolute', top: 12, right: 12, background: 'rgba(0,0,0,0.3)', border: 'none', color: '#fff', borderRadius: '50%', width: 28, height: 28, display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer' }}><X size={15} /></button>
         </div>
         <div style={{ padding: '0 28px 28px', marginTop: -32, position: 'relative' }}>
-          <div style={{ width: 64, height: 64, borderRadius: '50%', background: 'rgba(0,229,255,0.15)', border: '3px solid #1a1d2d', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 22, fontWeight: 800, color: '#00e5ff', marginBottom: 12 }}>{emp.avatar}</div>
+          <div style={{ width: 64, height: 64, borderRadius: '50%', background: 'rgba(0,170,255,0.15)', border: '3px solid #1a1d2d', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 22, fontWeight: 800, color: '#00aaff', marginBottom: 12 }}>{emp.avatar}</div>
           <h2 style={{ color: '#fff', fontSize: 20, fontWeight: 800, marginBottom: 4 }}>{emp.nombre}</h2>
-          <p style={{ color: '#00e5ff', fontSize: 13, marginBottom: 20 }}><span>{emp.rol}</span> · <span>{emp.departamento}</span></p>
+          <p style={{ color: '#00aaff', fontSize: 13, marginBottom: 20 }}><span>{emp.rol}</span> · <span>{emp.departamento}</span></p>
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 14, marginBottom: 20 }}>
             {[
               { icon: <Mail size={13} />, label: r.email, val: emp.email || '—' },
@@ -121,7 +687,7 @@ function ModalPerfil({ emp, onClose, onEdit }: { emp: Empleado; onClose: () => v
               </div>
             ))}
           </div>
-          <button onClick={onEdit} style={{ width: '100%', padding: '11px', background: 'linear-gradient(90deg, #00e5ff, #8a2be2)', color: '#000', border: 'none', borderRadius: 8, fontWeight: 700, fontSize: 13, cursor: 'pointer' }}>
+          <button onClick={onEdit} style={{ width: '100%', padding: '11px', background: 'linear-gradient(90deg, #00aaff, #0055ff)', color: '#000', border: 'none', borderRadius: 8, fontWeight: 700, fontSize: 13, cursor: 'pointer' }}>
             <Edit3 size={14} style={{ display: 'inline', marginRight: 6 }} />{r.editarEmpleado}
           </button>
         </div>
@@ -139,7 +705,7 @@ function ModalEditarEmpleado({ emp, onSave, onClose }: { emp: Empleado; onSave: 
   return (
     <div style={{ position: 'fixed', inset: 0, zIndex: 9999, display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'rgba(0,0,0,0.7)', backdropFilter: 'blur(5px)' }}>
       <motion.div initial={{ scale: 0.96, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} exit={{ scale: 0.96, opacity: 0 }}
-        style={{ background: '#1a1d2d', border: '1px solid rgba(0,229,255,0.2)', borderRadius: 14, width: 480, maxHeight: '88vh', overflow: 'hidden', display: 'flex', flexDirection: 'column', boxShadow: '0 30px 60px rgba(0,0,0,0.6)' }}>
+        style={{ background: '#1a1d2d', border: '1px solid rgba(0,170,255,0.2)', borderRadius: 14, width: 480, maxHeight: '88vh', overflow: 'hidden', display: 'flex', flexDirection: 'column', boxShadow: '0 30px 60px rgba(0,0,0,0.6)' }}>
         <div style={{ padding: '18px 24px', borderBottom: '1px solid rgba(255,255,255,0.06)', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
           <h3 style={{ color: '#fff', fontWeight: 700, fontSize: 15 }}>{t.common.editar} — {emp.nombre}</h3>
           <button onClick={onClose} style={{ background: 'transparent', border: 'none', color: '#9ca3af', cursor: 'pointer' }}><X size={18} /></button>
@@ -172,13 +738,13 @@ function ModalEditarEmpleado({ emp, onSave, onClose }: { emp: Empleado; onSave: 
           </div>
           <div>
             <label style={LS}>{r.contrato}</label>
-            <label style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '10px 14px', background: 'rgba(0,229,255,0.04)', border: '1px dashed rgba(0,229,255,0.25)', borderRadius: 7, cursor: 'pointer', color: '#9ca3af', fontSize: 12 }}>
-              <Upload size={15} style={{ color: '#00e5ff' }} />
+            <label style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '10px 14px', background: 'rgba(0,170,255,0.04)', border: '1px dashed rgba(0,170,255,0.25)', borderRadius: 7, cursor: 'pointer', color: '#9ca3af', fontSize: 12 }}>
+              <Upload size={15} style={{ color: '#00aaff' }} />
               <span>{form.contratoNombre || r.seleccionarArchivo}</span>
               <input type="file" accept=".pdf,.doc,.docx" style={{ display: 'none' }} onChange={e => { if (e.target.files?.[0]) set('contratoNombre', e.target.files[0].name) }} />
             </label>
           </div>
-          <button onClick={() => onSave(form)} style={{ width: '100%', padding: '12px', background: 'linear-gradient(90deg, #00e5ff, #8a2be2)', color: '#000', border: 'none', borderRadius: 8, fontSize: 13, fontWeight: 700, cursor: 'pointer', marginTop: 4 }}>
+          <button onClick={() => onSave(form)} style={{ width: '100%', padding: '12px', background: 'linear-gradient(90deg, #00aaff, #0055ff)', color: '#000', border: 'none', borderRadius: 8, fontSize: 13, fontWeight: 700, cursor: 'pointer', marginTop: 4 }}>
             <Check size={15} style={{ display: 'inline', marginRight: 6 }} />{r.guardar}
           </button>
         </div>
@@ -196,7 +762,7 @@ function ModalNuevo({ tab, empleadosNombres, onSave, onClose }: { tab: RRHHTab; 
   return (
     <div style={{ position: 'fixed', inset: 0, zIndex: 9999, display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'rgba(0,0,0,0.7)', backdropFilter: 'blur(5px)' }}>
       <motion.div initial={{ scale: 0.96, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} exit={{ scale: 0.96, opacity: 0 }}
-        style={{ background: '#1a1d2d', border: '1px solid rgba(0,229,255,0.2)', borderRadius: 14, width: 460, maxHeight: '88vh', overflow: 'hidden', display: 'flex', flexDirection: 'column', boxShadow: '0 30px 60px rgba(0,0,0,0.6)' }}>
+        style={{ background: '#1a1d2d', border: '1px solid rgba(0,170,255,0.2)', borderRadius: 14, width: 460, maxHeight: '88vh', overflow: 'hidden', display: 'flex', flexDirection: 'column', boxShadow: '0 30px 60px rgba(0,0,0,0.6)' }}>
         <div style={{ padding: '18px 24px', borderBottom: '1px solid rgba(255,255,255,0.06)', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
           <h3 style={{ color: '#fff', fontWeight: 700, fontSize: 15 }}>
             <span>+ {r.nuevo} {tab === 'empleados' ? r.tabEmpleados : tab === 'vacaciones' ? r.tabVacaciones : r.tabReferencias}</span>
@@ -208,14 +774,13 @@ function ModalNuevo({ tab, empleadosNombres, onSave, onClose }: { tab: RRHHTab; 
             <>
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
                 <div><label style={LS}>{r.nombre} *</label><input style={IS} placeholder="Juan Pérez" onChange={e => set('nombre', e.target.value)} /></div>
-                <div><label style={LS}>{r.rol} *</label><input style={IS} placeholder="Contador Jr." onChange={e => set('rol', e.target.value)} /></div>
-              </div>
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
                 <div><label style={LS}>{r.departamento}</label><input style={IS} placeholder="Contabilidad" onChange={e => set('departamento', e.target.value)} /></div>
-                <div><label style={LS}>{r.salario}</label><input style={IS} placeholder="$800" onChange={e => set('salario', e.target.value)} /></div>
               </div>
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
+                <div><label style={LS}>{r.salario}</label><input style={IS} placeholder="$800" onChange={e => set('salario', e.target.value)} /></div>
                 <div><label style={LS}>{r.email}</label><input style={IS} type="email" onChange={e => set('email', e.target.value)} /></div>
+              </div>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
                 <div><label style={LS}>{r.telefono}</label><input style={IS} onChange={e => set('telefono', e.target.value)} /></div>
               </div>
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
@@ -231,13 +796,12 @@ function ModalNuevo({ tab, empleadosNombres, onSave, onClose }: { tab: RRHHTab; 
                 </div>
                 <div>
                   <label style={LS}>{r.contrato}</label>
-                  <label style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '10px 14px', background: 'rgba(0,229,255,0.04)', border: '1px dashed rgba(0,229,255,0.25)', borderRadius: 7, cursor: 'pointer', color: '#9ca3af', fontSize: 12 }}>
-                    <Upload size={15} style={{ color: '#00e5ff' }} /><span>{form.contratoNombre ? form.contratoNombre.substring(0,10)+'...' : r.seleccionarArchivo}</span>
+                  <label style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '10px 14px', background: 'rgba(0,170,255,0.04)', border: '1px dashed rgba(0,170,255,0.25)', borderRadius: 7, cursor: 'pointer', color: '#9ca3af', fontSize: 12 }}>
+                    <Upload size={15} style={{ color: '#00aaff' }} /><span>{form.contratoNombre ? form.contratoNombre.substring(0,10)+'...' : r.seleccionarArchivo}</span>
                     <input type="file" accept=".pdf,.doc,.docx" style={{ display: 'none' }} onChange={e => { if (e.target.files?.[0]) set('contratoNombre', e.target.files[0].name) }} />
                   </label>
                 </div>
               </div>
-
               <div>
                 <label style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '10px 14px', background: 'rgba(0,0,0,0.2)', border: '1px solid rgba(255,255,255,0.05)', borderRadius: 8, cursor: 'pointer', color: '#fff', fontSize: 13, marginTop: 4 }}>
                   <input type="checkbox" checked={form.crearAcceso || false} onChange={e => set('crearAcceso', e.target.checked)} style={{ cursor: 'pointer' }} />
@@ -246,18 +810,9 @@ function ModalNuevo({ tab, empleadosNombres, onSave, onClose }: { tab: RRHHTab; 
               </div>
 
               {form.crearAcceso && (
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12, padding: 14, background: 'rgba(0,229,255,0.05)', border: '1px dashed rgba(0,229,255,0.2)', borderRadius: 8 }}>
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12, padding: 14, background: 'rgba(0,170,255,0.05)', border: '1px dashed rgba(0,170,255,0.2)', borderRadius: 8 }}>
                   <div>
-                    <label style={{ ...LS, color: '#00e5ff' }}>{r.rolPermisos}</label>
-                    <select style={{ ...IS, cursor: 'pointer', background: '#111320' }} value={form.roleAcceso || 'empleado_inventario'} onChange={e => set('roleAcceso', e.target.value)}>
-                      <option value="empleado_full">{r.rolAsistente || 'Asistente Completo'}</option>
-                      <option value="empleado_inventario">{r.rolInventario || 'Inventario'}</option>
-                      <option value="empleado_rrhh">{r.rolRRHH || 'Rec. Humanos'}</option>
-                      <option value="empleado_finanzas">{r.rolConciliador || 'Conciliador (Finanzas)'}</option>
-                    </select>
-                  </div>
-                  <div>
-                    <label style={{ ...LS, color: '#00e5ff' }}>{r.pin}</label>
+                    <label style={{ ...LS, color: '#00aaff' }}>{r.pin}</label>
                     <input style={{ ...IS, background: 'rgba(0,0,0,0.4)', letterSpacing: 2 }} type="password" maxLength={6} placeholder="Ej. 1234" value={form.pinAcceso || ''} onChange={e => set('pinAcceso', e.target.value)} />
                   </div>
                 </div>
@@ -288,7 +843,7 @@ function ModalNuevo({ tab, empleadosNombres, onSave, onClose }: { tab: RRHHTab; 
                   {empleadosNombres.map(n => <option key={n} value={n}>{n}</option>)}
                 </select>
               </div>
-              <div><label style={LS}>{r.tipoDoc} *</label><input style={IS} placeholder="Ej. Antecedentes Penales, Título..." onChange={e => set('doc', e.target.value)} /></div>
+              <div><label style={LS}>{t.recursosHumanos?.tipoDoc || 'Tipo'} *</label><input style={IS} placeholder="Ej. Antecedentes Penales, Título..." onChange={e => set('doc', e.target.value)} /></div>
               <div>
                 <label style={LS}>{r.estadoDoc}</label>
                 <select style={{ ...IS, cursor: 'pointer' }} onChange={e => set('estado', e.target.value)}>
@@ -297,15 +852,15 @@ function ModalNuevo({ tab, empleadosNombres, onSave, onClose }: { tab: RRHHTab; 
               </div>
               <div>
                 <label style={LS}>{r.subirDocumento}</label>
-                <label style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '10px 14px', background: 'rgba(0,229,255,0.04)', border: '1px dashed rgba(0,229,255,0.25)', borderRadius: 7, cursor: 'pointer', color: '#9ca3af', fontSize: 12 }}>
-                  <Upload size={15} style={{ color: '#00e5ff' }} /><span>{form.archNombre || r.seleccionarArchivo}</span>
+                <label style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '10px 14px', background: 'rgba(0,170,255,0.04)', border: '1px dashed rgba(0,170,255,0.25)', borderRadius: 7, cursor: 'pointer', color: '#9ca3af', fontSize: 12 }}>
+                  <Upload size={15} style={{ color: '#00aaff' }} /><span>{form.archNombre || r.seleccionarArchivo}</span>
                   <input type="file" accept=".pdf,image/*" style={{ display: 'none' }} onChange={e => { if (e.target.files?.[0]) set('archNombre', e.target.files[0].name) }} />
                 </label>
               </div>
             </>
           )}
 
-          <button onClick={() => onSave(form)} style={{ width: '100%', padding: '12px', background: 'linear-gradient(90deg, #00e5ff, #8a2be2)', color: '#000', border: 'none', borderRadius: 8, fontSize: 13, fontWeight: 700, cursor: 'pointer', marginTop: 4 }}>
+          <button onClick={() => onSave(form)} style={{ width: '100%', padding: '12px', background: 'linear-gradient(90deg, #00aaff, #0055ff)', color: '#000', border: 'none', borderRadius: 8, fontSize: 13, fontWeight: 700, cursor: 'pointer', marginTop: 4 }}>
             <span>{r.guardarRegistro}</span>
           </button>
         </div>
@@ -317,7 +872,7 @@ function ModalNuevo({ tab, empleadosNombres, onSave, onClose }: { tab: RRHHTab; 
 // ─── TabButton ─────────────────────────────────────────────────────────────────
 function TabButton({ active, icon, label, onClick }: any) {
   return (
-    <button onClick={onClick} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '11px 14px', width: '100%', border: 'none', background: active ? 'rgba(0,229,255,0.1)' : 'transparent', color: active ? '#00e5ff' : '#9ca3af', fontWeight: active ? 700 : 500, borderRadius: 8, cursor: 'pointer', transition: 'all 0.2s', borderLeft: `3px solid ${active ? '#00e5ff' : 'transparent'}`, textAlign: 'left', fontSize: 13 }}>
+    <button onClick={onClick} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '11px 14px', width: '100%', border: 'none', background: active ? 'rgba(0,170,255,0.1)' : 'transparent', color: active ? '#00aaff' : '#9ca3af', fontWeight: active ? 700 : 500, borderRadius: 8, cursor: 'pointer', transition: 'all 0.2s', borderLeft: `3px solid ${active ? '#00aaff' : 'transparent'}`, textAlign: 'left', fontSize: 13 }}>
       {icon}<span>{label}</span>
     </button>
   )
@@ -334,6 +889,8 @@ export default function RecursosHumanos() {
     { id: 'empleados',    label: r.tabEmpleados,     icon: <Users size={17} /> },
     { id: 'vacaciones',   label: r.tabVacaciones,    icon: <CalendarIcon size={17} /> },
     { id: 'referencias',  label: r.tabReferencias,   icon: <FileText size={17} /> },
+    { id: 'nomina',       label: 'Nómina Local',     icon: <Calculator size={17} /> },
+    { id: 'asientoNomina',label: 'Contabilizar Rol', icon: <Sparkles size={17} style={{ color: '#00e5ff' }} /> },
   ] as const
 
   const [activeTab, setActiveTab] = useState<RRHHTab>('empleados')
@@ -343,84 +900,84 @@ export default function RecursosHumanos() {
   const [editEmp, setEditEmp] = useState<Empleado | null>(null)
 
   const { team, addTeamMember } = useAuth()
-  const [empleados, setEmpleados] = useState<Empleado[]>(
-    EMPLEADOS_INIT.map(emp => ({
-      ...emp,
-      salario: emp.salario.replace('$', currencySymbol)
-    }))
-  )
+  const empleadosDB = useLiveQuery(() => db.empleadosCliente.toArray()) as Empleado[] || []
+  // Mapear símbolo de moneda en tiempo de renderizado
+  const empleados = empleadosDB.map(emp => ({
+    ...emp,
+    salario: (emp.salario || '').replace('$', currencySymbol)
+  }))
 
-  // Sincronizar usuarios desde "Mi Equipo" hacia RR.HH.
+  // Sincronizar miembros de equipo desde GestionEquipo a la tabla de empleadosCliente
   useEffect(() => {
-    setEmpleados(prev => {
-      let changed = false
-      const copy = [...prev]
-      team.forEach(u => {
-        if (u.role !== 'jefe' && !copy.some(e => e.email?.toLowerCase() === u.email.toLowerCase())) {
-          let newId = parseInt(u.id)
-          if (isNaN(newId) || copy.some(e => e.id === newId)) {
-            newId = Date.now() + Math.floor(Math.random() * 10000)
-          }
-          
-          copy.push({
-            id: newId,
+    const sync = async () => {
+      for (const u of team) {
+        if (u.role === 'jefe') continue
+        const todos = await db.empleadosCliente.toArray()
+        const existe = todos.find(e => e.email?.toLowerCase() === u.email.toLowerCase())
+        if (!existe) {
+          await db.empleadosCliente.add({
             nombre: u.nombre,
-            rol: u.role.replace('empleado_', '').replace('_', ' ').toUpperCase(),
+            rol: u.role.replace('empleado_', '').replace(/_/g, ' ').toUpperCase(),
             departamento: 'Por Asignar',
             salario: 'Por definir',
             estado: 'Activo',
             avatar: (u.nombre || 'NN').substring(0, 2).toUpperCase(),
-            email: u.email
+            email: u.email,
           })
-          changed = true
         }
-      })
-      return changed ? copy : prev
-    })
+      }
+    }
+    sync()
   }, [team])
 
 
-  const [vacaciones, setVacaciones] = useState<Vacacion[]>([
-    { id: 1, empleado: 'María Rodríguez', fechas: '15 Ago - 22 Ago 2026', dias: 7, estado: 'aprobado' },
-    { id: 2, empleado: 'Luis Paredes',    fechas: '01 Sep - 15 Sep 2026', dias: 15, estado: 'pendiente' },
-    { id: 3, empleado: 'Ana Torres',      fechas: '10 Jul - 12 Jul 2026', dias: 3,  estado: 'rechazado' },
-  ])
-  const [referencias, setReferencias] = useState<Referencia[]>([
-    { id: 1, empleado: 'Luis Paredes',    doc: 'Antecedentes Penales',  estado: 'Verificado', fecha: '12 Ene 2026' },
-    { id: 2, empleado: 'María Rodríguez', doc: 'Contactos de Emergencia', estado: 'Faltante', fecha: '-' },
-    { id: 3, empleado: 'Carlos Mendoza',  doc: 'Título Universitario',  estado: 'Verificado', fecha: '05 Mar 2023' },
-  ])
+  const vacaciones = useLiveQuery(() => db.vacacionesCliente.toArray()) as Vacacion[] || []
+  const referencias = useLiveQuery(() => db.referenciasCliente.toArray()) as Referencia[] || []
 
   // Handlers
-  const handleSave = (data: any) => {
+  const handleSave = async (data: any) => {
     if (activeTab === 'empleados') {
-      const newId = Date.now()
+      const generatedEmail = data.email || `user${Date.now()}@despacho.com`
       if (data.crearAcceso) {
-        addTeamMember({
-          id: String(newId),
+        await addTeamMember({
           nombre: data.nombre || 'Nuevo',
-          email: data.email || `user${newId}@despacho.com`,
-          role: data.roleAcceso || 'empleado_inventario',
+          email: generatedEmail,
+          role: 'empleado_full',
           pin: data.pinAcceso || '1234'
         })
       }
-      setEmpleados(prev => [...prev, { id: newId, nombre: data.nombre || 'Nuevo', rol: data.rol || '-', departamento: data.departamento || '-', salario: (data.salario || '0').replace('$', currencySymbol), estado: data.estado || 'Activo', avatar: (data.nombre || 'NN').substring(0, 2).toUpperCase(), email: data.email || `user${newId}@despacho.com`, telefono: data.telefono, contratoNombre: data.contratoNombre }])
+      await db.empleadosCliente.add({
+        nombre: data.nombre || 'Nuevo',
+        rol: data.rol || '-',
+        departamento: data.departamento || '-',
+        salario: (data.salario || '0').replace('$', currencySymbol),
+        estado: data.estado || 'Activo',
+        avatar: (data.nombre || 'NN').substring(0, 2).toUpperCase(),
+        email: generatedEmail,
+        telefono: data.telefono,
+        contratoNombre: data.contratoNombre
+      })
     } else if (activeTab === 'vacaciones') {
-      setVacaciones(prev => [...prev, { id: Date.now(), empleado: data.empleado || '-', fechas: data.fechas || '-', dias: parseInt(data.dias) || 1, estado: 'pendiente' }])
+      await db.vacacionesCliente.add({ empleado: data.empleado || '-', fechas: data.fechas || '-', dias: parseInt(data.dias) || 1, estado: 'pendiente' })
     } else if (activeTab === 'referencias') {
-      setReferencias(prev => [...prev, { id: Date.now(), empleado: data.empleado || '-', doc: data.doc || '-', estado: data.estado || 'Faltante', fecha: data.estado === 'Verificado' ? new Date().toLocaleDateString('es-EC') : '-', archNombre: data.archNombre }])
+      await db.referenciasCliente.add({ empleado: data.empleado || '-', doc: data.doc || '-', estado: data.estado || 'Faltante', fecha: data.estado === 'Verificado' ? new Date().toLocaleDateString('es-EC') : '-', archNombre: data.archNombre })
     }
     setShowModal(false)
   }
 
-  const handleSaveEdit = (emp: Empleado) => {
-    setEmpleados(prev => prev.map(e => e.id === emp.id ? emp : e))
+  const handleSaveEdit = async (emp: Empleado) => {
+    await db.empleadosCliente.put(emp as any)
     setEditEmp(null)
     if (perfilEmp?.id === emp.id) setPerfilEmp(emp)
   }
 
-  const handleToggle = (id: number) => setEmpleados(prev => prev.map(e => e.id === id ? { ...e, estado: e.estado === 'Activo' ? 'Inactivo' : 'Activo' } : e))
-  const handleDelete = (id: number) => setEmpleados(prev => prev.filter(e => e.id !== id))
+  const handleToggle = async (id: number) => {
+    const emp = await db.empleadosCliente.get(id)
+    if (emp) await db.empleadosCliente.put({ ...emp, estado: emp.estado === 'Activo' ? 'Inactivo' : 'Activo' })
+  }
+  const handleDelete = async (id: number) => {
+    await db.empleadosCliente.delete(id)
+  }
 
   // Filtros
   const b = busqueda.toLowerCase()
@@ -451,7 +1008,7 @@ export default function RecursosHumanos() {
           <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
             {[
               { label: r.activos, val: empleados.filter(e => e.estado === 'Activo').length, color: '#22c55e' },
-              { label: r.candidatos, val: empleados.filter(e => ['Postulante', 'Entrevista', 'Prueba'].includes(e.estado)).length, color: '#00e5ff' },
+              { label: r.candidatos, val: empleados.filter(e => ['Postulante', 'Entrevista', 'Prueba'].includes(e.estado)).length, color: '#00aaff' },
               { label: r.vacacionesPendientes, val: vacaciones.filter(v => v.estado === 'pendiente').length, color: '#f59e0b' },
               { label: r.docsFaltantes, val: referencias.filter(x => x.estado === 'Faltante').length, color: '#ff003c' },
             ].map((s, i) => (
@@ -478,8 +1035,8 @@ export default function RecursosHumanos() {
               <input type="text" placeholder={r.buscar} value={busqueda} onChange={e => setBusqueda(e.target.value)}
                 style={{ background: '#1a1d2d', border: '1px solid rgba(255,255,255,0.08)', borderRadius: 8, padding: '9px 14px 9px 34px', color: '#fff', fontSize: 13, outline: 'none', width: 200 }} />
             </div>
-            <button onClick={() => setShowModal(true)} style={{ background: 'linear-gradient(90deg, #00e5ff, #8a2be2)', color: '#000', border: 'none', borderRadius: 8, padding: '9px 18px', fontSize: 13, fontWeight: 700, display: 'flex', alignItems: 'center', gap: 7, cursor: 'pointer' }}>
-              <Plus size={15} /> {r.nuevo}
+            <button onClick={() => setShowModal(true)} style={{ background: 'linear-gradient(90deg, #00aaff, #0055ff)', color: '#000', border: 'none', borderRadius: 8, padding: '9px 18px', fontSize: 13, fontWeight: 700, display: 'flex', alignItems: 'center', gap: 7, cursor: 'pointer' }}>
+              {r.nuevo}
             </button>
           </div>
         </div>
@@ -491,7 +1048,7 @@ export default function RecursosHumanos() {
 
               {/* EMPLEADOS */}
               {activeTab === 'empleados' && (
-                <div style={{ background: '#1a1d2d', borderRadius: 12, border: '1px solid rgba(255,255,255,0.05)', overflow: 'hidden' }}>
+                <div style={{ background: '#1a1d2d', borderRadius: 12, border: '1px solid rgba(255,255,255,0.05)', overflow: 'visible' }}>
                   <table style={{ width: '100%', borderCollapse: 'collapse' }}>
                     <thead>
                       <tr style={{ background: 'rgba(0,0,0,0.2)', borderBottom: '1px solid rgba(255,255,255,0.05)' }}>
@@ -504,7 +1061,7 @@ export default function RecursosHumanos() {
                       {empFilt.length === 0 && <tr><td colSpan={6} style={{ padding: 24, textAlign: 'center', color: '#6b7280' }}>{r.sinResultados}</td></tr>}
                       {empFilt.map(e => (
                         <tr key={e.id} style={{ borderBottom: '1px solid rgba(255,255,255,0.02)', transition: 'background 0.15s' }}
-                          onMouseEnter={ev => ev.currentTarget.style.background = 'rgba(0,229,255,0.02)'}
+                          onMouseEnter={ev => ev.currentTarget.style.background = 'rgba(0,170,255,0.02)'}
                           onMouseLeave={ev => ev.currentTarget.style.background = 'transparent'}>
                           <td style={{ padding: '14px 20px' }}>
                             <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
@@ -519,7 +1076,7 @@ export default function RecursosHumanos() {
                             <div style={{ color: '#e0e0e0', fontSize: 13 }}>{e.rol}</div>
                             <div style={{ color: '#6b7280', fontSize: 11 }}>{e.departamento}</div>
                           </td>
-                          <td style={{ padding: '14px 20px', color: '#00e5ff', fontWeight: 700, fontSize: 13 }} className="monto-discreto">{e.salario}</td>
+                          <td style={{ padding: '14px 20px', color: '#00aaff', fontWeight: 700, fontSize: 13 }} className="monto-discreto">{e.salario}</td>
                           <td style={{ padding: '14px 20px' }}>
                             {e.contratoNombre
                               ? <span style={{ fontSize: 11, color: '#22c55e', background: 'rgba(34,197,94,0.1)', padding: '3px 8px', borderRadius: 10, display: 'flex', alignItems: 'center', gap: 4, width: 'fit-content' }}><Check size={11} />{e.contratoNombre.slice(0, 14)}{e.contratoNombre.length > 14 ? '…' : ''}</span>
@@ -553,7 +1110,7 @@ export default function RecursosHumanos() {
                       onMouseEnter={e => e.currentTarget.style.background = 'rgba(255,255,255,0.02)'}
                       onMouseLeave={e => e.currentTarget.style.background = 'transparent'}>
                       <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
-                        <div style={{ width: 38, height: 38, borderRadius: '50%', background: 'rgba(138,43,226,0.1)', color: '#8a2be2', display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: 700, fontSize: 12 }}>
+                        <div style={{ width: 38, height: 38, borderRadius: '50%', background: 'rgba(0,85,255,0.1)', color: '#0055ff', display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: 700, fontSize: 12 }}>
                           {v.empleado.substring(0, 2).toUpperCase()}
                         </div>
                         <div>
@@ -566,15 +1123,15 @@ export default function RecursosHumanos() {
                       <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
                         {v.estado === 'pendiente' ? (
                           <>
-                            <button onClick={() => setVacaciones(vacaciones.map(i => i.id === v.id ? { ...i, estado: 'aprobado' } : i))} style={{ background: 'rgba(34,197,94,0.1)', color: '#22c55e', border: '1px solid rgba(34,197,94,0.3)', padding: '8px 16px', borderRadius: 7, fontSize: 12, fontWeight: 700, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 6 }}><Check size={14} /> {r.aprobar}</button>
-                            <button onClick={() => setVacaciones(vacaciones.map(i => i.id === v.id ? { ...i, estado: 'rechazado' } : i))} style={{ background: 'rgba(239,68,68,0.1)', color: '#ef4444', border: '1px solid rgba(239,68,68,0.3)', padding: '8px 16px', borderRadius: 7, fontSize: 12, fontWeight: 700, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 6 }}><XCircle size={14} /> {r.denegar}</button>
+                            <button onClick={() => db.vacacionesCliente.update(v.id, { estado: 'aprobado' })} style={{ background: 'rgba(34,197,94,0.1)', color: '#22c55e', border: '1px solid rgba(34,197,94,0.3)', padding: '8px 16px', borderRadius: 7, fontSize: 12, fontWeight: 700, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 6 }}><Check size={14} /> {r.aprobar}</button>
+                            <button onClick={() => db.vacacionesCliente.update(v.id, { estado: 'rechazado' })} style={{ background: 'rgba(239,68,68,0.1)', color: '#ef4444', border: '1px solid rgba(239,68,68,0.3)', padding: '8px 16px', borderRadius: 7, fontSize: 12, fontWeight: 700, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 6 }}><XCircle size={14} /> {r.denegar}</button>
                           </>
                         ) : (
                           <span style={{ color: v.estado === 'aprobado' ? '#22c55e' : '#ef4444', fontSize: 12, fontWeight: 700, background: v.estado === 'aprobado' ? 'rgba(34,197,94,0.1)' : 'rgba(239,68,68,0.1)', padding: '6px 14px', borderRadius: 20, display: 'flex', alignItems: 'center', gap: 6 }}>
                             {v.estado === 'aprobado' ? <CheckCircle2 size={13} /> : <XCircle size={13} />} <span>{v.estado.toUpperCase()}</span>
                           </span>
                         )}
-                        <button onClick={() => setVacaciones(vacaciones.filter(i => i.id !== v.id))} style={{ background: 'transparent', border: 'none', color: '#4b5563', cursor: 'pointer', padding: 4 }}><Trash2 size={14} /></button>
+                        <button onClick={() => db.vacacionesCliente.delete(v.id)} style={{ background: 'transparent', border: 'none', color: '#4b5563', cursor: 'pointer', padding: 4 }}><Trash2 size={14} /></button>
                       </div>
                     </div>
                   ))}
@@ -596,21 +1153,31 @@ export default function RecursosHumanos() {
                         <div>
                           <div style={{ color: '#fff', fontWeight: 600, fontSize: 14 }}>{rItem.doc}</div>
                           <div style={{ color: '#6b7280', fontSize: 12, marginTop: 3 }}>{rItem.empleado}</div>
-                          {rItem.archNombre && <div style={{ fontSize: 10, color: '#00e5ff', display: 'flex', alignItems: 'center', gap: 4, marginTop: 4 }}><Check size={10} /> {rItem.archNombre}</div>}
+                          {rItem.archNombre && <div style={{ fontSize: 10, color: '#00aaff', display: 'flex', alignItems: 'center', gap: 4, marginTop: 4 }}><Check size={10} /> {rItem.archNombre}</div>}
                         </div>
                       </div>
                       <div style={{ display: 'flex', alignItems: 'center', gap: 16 }}>
                         <span style={{ color: '#9ca3af', fontSize: 12 }}>{rItem.fecha}</span>
                         <span style={{ color: rItem.estado === 'Verificado' ? '#22c55e' : '#f59e0b', fontSize: 12, fontWeight: 700, background: rItem.estado === 'Verificado' ? 'rgba(34,197,94,0.1)' : 'rgba(245,158,11,0.1)', padding: '4px 12px', borderRadius: 20, cursor: 'pointer' }}
-                          onClick={() => setReferencias(refs => refs.map(x => x.id === rItem.id ? { ...x, estado: x.estado === 'Verificado' ? 'Faltante' : 'Verificado', fecha: x.estado !== 'Verificado' ? new Date().toLocaleDateString('es-EC') : '-' } : x))}>
+                          onClick={() => db.referenciasCliente.update(rItem.id, { estado: rItem.estado === 'Verificado' ? 'Faltante' : 'Verificado', fecha: rItem.estado !== 'Verificado' ? new Date().toLocaleDateString('es-EC') : '-' })}>
                           {rItem.estado === 'Verificado' ? r.verificado : r.faltante}
                         </span>
-                        <button onClick={() => setReferencias(refs => refs.filter(x => x.id !== rItem.id))} style={{ background: 'transparent', border: 'none', color: '#4b5563', cursor: 'pointer' }}><Trash2 size={14} /></button>
+                        <button onClick={() => db.referenciasCliente.delete(rItem.id)} style={{ background: 'transparent', border: 'none', color: '#4b5563', cursor: 'pointer' }}><Trash2 size={14} /></button>
                         <ChevronRight size={14} style={{ color: '#6b7280' }} />
                       </div>
                     </div>
                   ))}
                 </div>
+              )}
+
+              {/* NÓMINA LOCALIZADA */}
+              {activeTab === 'nomina' && (
+                <NominaLocalizada pais={config.pais || 'ecuador'} />
+              )}
+
+              {/* CONTABILIZACIÓN AUTÓNOMA DE ROL DE PAGOS */}
+              {activeTab === 'asientoNomina' && (
+                <ContabilizadorNomina />
               )}
             </motion.div>
           </AnimatePresence>

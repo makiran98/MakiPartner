@@ -5,10 +5,10 @@
 @theme {
   --color-bg:      #0f111a;
   --color-surface: #1a1d2d;
-  --color-blue:    #00e5ff;
-  --color-purple:  #8a2be2;
+  --color-blue:    #00aaff;
+  --color-purple:  #0055ff;
   --color-muted:   #e0e0e0;
-  --color-border:  rgba(0,229,255,0.2);
+  --color-border:  rgba(0,170,255,0.2);
 }
 
 html, body {
@@ -64,4 +64,16 @@ select option {
 }
 ::-webkit-scrollbar-thumb:hover {
   background: rgba(0, 229, 255, 0.3);
+}
+
+/* ─── Animaciones ─── */
+@keyframes scanbar {
+  0% { transform: translateX(-100%); }
+  100% { transform: translateX(250%); }
+}
+
+@keyframes pulse {
+  0% { opacity: 1; transform: scale(1); }
+  50% { opacity: 0.6; transform: scale(0.95); }
+  100% { opacity: 1; transform: scale(1); }
 }

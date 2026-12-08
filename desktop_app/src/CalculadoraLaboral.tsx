@@ -36,8 +36,8 @@ function SectionTitle({ children }: { children: React.ReactNode }) {
 
 function InfoCard({ text }: { text: string }) {
   return (
-    <div style={{ background: 'rgba(0,229,255,0.04)', border: '1px solid rgba(0,229,255,0.1)', borderRadius: 8, padding: '10px 14px', display: 'flex', gap: 8, alignItems: 'flex-start' }}>
-      <Info size={14} style={{ color: '#00e5ff', flexShrink: 0, marginTop: 1 }} />
+    <div style={{ background: 'rgba(0,170,255,0.04)', border: '1px solid rgba(0,170,255,0.1)', borderRadius: 8, padding: '10px 14px', display: 'flex', gap: 8, alignItems: 'flex-start' }}>
+      <Info size={14} style={{ color: '#00aaff', flexShrink: 0, marginTop: 1 }} />
       <span style={{ color: '#6b7280', fontSize: 12, lineHeight: 1.6 }}>{text}</span>
     </div>
   )
@@ -61,7 +61,7 @@ function RowResult({ label, value, color = '#d1d5db', bold = false, border = tru
   )
 }
 
-function ResultBox({ label, value, color = '#00e5ff', sub }: { label: string; value: string; color?: string; sub?: string }) {
+function ResultBox({ label, value, color = '#00aaff', sub }: { label: string; value: string; color?: string; sub?: string }) {
   const [copied, setCopied] = useState(false)
   return (
     <div style={{ background: `${color}08`, border: `1px solid ${color}25`, borderRadius: 10, padding: '14px 18px', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
@@ -120,7 +120,7 @@ function RolPagos() {
     <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 24 }}>
       {/* Datos */}
       <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-        <SectionTitle><Users size={16} style={{ color: '#00e5ff' }} /> Datos del Empleado</SectionTitle>
+        <SectionTitle><Users size={16} style={{ color: '#00aaff' }} /> Datos del Empleado</SectionTitle>
         <div style={{ background: 'rgba(26,29,45,0.8)', border: '1px solid rgba(255,255,255,0.06)', borderRadius: 12, padding: 20, display: 'flex', flexDirection: 'column', gap: 12 }}>
           <div>
             <label style={labelStyle}>Nombre del Empleado</label>
@@ -169,7 +169,7 @@ function RolPagos() {
 
       {/* Rol impreso */}
       <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-        <SectionTitle><FileText size={16} style={{ color: '#8a2be2' }} /> Rol de Pagos — {nombre || 'Empleado'}</SectionTitle>
+        <SectionTitle><FileText size={16} style={{ color: '#0055ff' }} /> Rol de Pagos — {nombre || 'Empleado'}</SectionTitle>
         <div style={{ background: 'rgba(26,29,45,0.9)', border: '1px solid rgba(255,255,255,0.08)', borderRadius: 12, padding: 20 }}>
 
           {/* Ingresos */}
@@ -199,9 +199,9 @@ function RolPagos() {
           </div>
 
           {/* Neto */}
-          <div style={{ background: 'rgba(0,229,255,0.06)', border: '1px solid rgba(0,229,255,0.2)', borderRadius: 10, padding: '14px 18px' }}>
+          <div style={{ background: 'rgba(0,170,255,0.06)', border: '1px solid rgba(0,170,255,0.2)', borderRadius: 10, padding: '14px 18px' }}>
             <div style={{ color: '#9ca3af', fontSize: 11 }}>SUELDO NETO A RECIBIR</div>
-            <div style={{ color: '#00e5ff', fontSize: 30, fontWeight: 900, marginTop: 4 }}>{fmt(sueldoNeto)}</div>
+            <div style={{ color: '#00aaff', fontSize: 30, fontWeight: 900, marginTop: 4 }}>{fmt(sueldoNeto)}</div>
           </div>
         </div>
 
@@ -210,9 +210,9 @@ function RolPagos() {
           <div style={{ color: '#9ca3af', fontSize: 11, textTransform: 'uppercase', marginBottom: 10 }}>COSTO TOTAL EMPLEADOR (Mensual)</div>
           <RowResult label="Sueldo Bruto" value={fmt(totalIngresos)} />
           <RowResult label={`IESS Patronal (${(IESS_PATRON * 100).toFixed(2)}%)`} value={fmt(iessPatronal)} color="#f59e0b" />
-          <RowResult label="Décimo Tercero (acumulado)" value={fmt(decimo13Mensual)} color="#8a2be2" />
-          <RowResult label="Décimo Cuarto (acumulado)" value={fmt(decimo14Mensual)} color="#8a2be2" />
-          <RowResult label="Fondo de Reserva (8.33%)" value={fmt(fondoReservaMensual)} color="#8a2be2" />
+          <RowResult label="Décimo Tercero (acumulado)" value={fmt(decimo13Mensual)} color="#0055ff" />
+          <RowResult label="Décimo Cuarto (acumulado)" value={fmt(decimo14Mensual)} color="#0055ff" />
+          <RowResult label="Fondo de Reserva (8.33%)" value={fmt(fondoReservaMensual)} color="#0055ff" />
           <div style={{ display: 'flex', justifyContent: 'space-between', padding: '8px 0', borderTop: '1px solid rgba(255,255,255,0.08)', marginTop: 4 }}>
             <span style={{ color: '#fff', fontWeight: 700, fontSize: 13 }}>COSTO REAL TOTAL</span>
             <span style={{ color: '#fff', fontWeight: 900, fontSize: 16 }}>{fmt(costoTotal)}</span>
@@ -309,14 +309,14 @@ function Decimos() {
         </div>
 
         <div style={{ background: 'rgba(26,29,45,0.8)', border: '1px solid rgba(255,255,255,0.06)', borderRadius: 12, padding: 18 }}>
-          <div style={{ color: '#8a2be2', fontSize: 12, fontWeight: 700, textTransform: 'uppercase', marginBottom: 12 }}>DÉCIMO CUARTO — {region === 'sierra' ? 'SIERRA/ORIENTE' : 'COSTA/GALÁPAGOS'}</div>
+          <div style={{ color: '#0055ff', fontSize: 12, fontWeight: 700, textTransform: 'uppercase', marginBottom: 12 }}>DÉCIMO CUARTO — {region === 'sierra' ? 'SIERRA/ORIENTE' : 'COSTA/GALÁPAGOS'}</div>
           <RowResult label="SBU 2026" value={fmt(DECIMO_4TO)} />
           <RowResult label="Días laborados" value={`${totalDias} / 360 días`} />
           <RowResult label="Fórmula" value={`$${DECIMO_4TO} × ${totalDias}/360`} />
           <div style={{ height: 1, background: 'rgba(255,255,255,0.08)', margin: '8px 0' }} />
-          <ResultBox label="Décimo Cuarto Proporcional" value={fmt(decimo4Proporcional)} color="#8a2be2" sub={`Año completo: ${fmt(decimo4Completo)}`} />
+          <ResultBox label="Décimo Cuarto Proporcional" value={fmt(decimo4Proporcional)} color="#0055ff" sub={`Año completo: ${fmt(decimo4Completo)}`} />
 
-          <div style={{ background: 'rgba(138,43,226,0.06)', border: '1px solid rgba(138,43,226,0.15)', borderRadius: 8, padding: '10px 12px', marginTop: 10 }}>
+          <div style={{ background: 'rgba(0,85,255,0.06)', border: '1px solid rgba(0,85,255,0.15)', borderRadius: 8, padding: '10px 12px', marginTop: 10 }}>
             <div style={{ color: '#9ca3af', fontSize: 10, textTransform: 'uppercase', marginBottom: 4 }}>Acumulación mensual (provisión)</div>
             <div style={{ display: 'flex', justifyContent: 'space-between' }}>
               <span style={{ color: '#d1d5db', fontSize: 12 }}>Por mes: {fmt(DECIMO_4TO / 12)}</span>
@@ -392,7 +392,7 @@ function FondoReserva() {
               <RowResult label="Sueldo base" value={fmt(s)} />
               <RowResult label="Porcentaje Fondo Reserva" value="8.33%" color="#22c55e" />
               <RowResult label="Meses con derecho" value={`${Math.max(0, meses - 12)} meses`} />
-              <RowResult label="Fondo acumulado estimado" value={fmt(fondoAcumulado)} color="#00e5ff" bold />
+              <RowResult label="Fondo acumulado estimado" value={fmt(fondoAcumulado)} color="#00aaff" bold />
             </div>
             {modos === 'mensual'
               ? <InfoCard text={`En modalidad mensual: el trabajador recibe ${fmt(fondoMensual)} extra en su rol cada mes. No se deposita al IESS.`} />
@@ -480,12 +480,12 @@ function Utilidades() {
         <div style={{ background: 'rgba(26,29,45,0.8)', border: '1px solid rgba(255,255,255,0.06)', borderRadius: 12, padding: 18, display: 'flex', flexDirection: 'column', gap: 8 }}>
           <RowResult label="Utilidades líquidas totales" value={fmt(util)} color="#d1d5db" />
           <RowResult label="Pool 10% (por días trabajados)" value={fmt(pool10)} color="#22c55e" />
-          <RowResult label="Pool 5% (por cargas familiares)" value={fmt(pool5)} color="#8a2be2" />
+          <RowResult label="Pool 5% (por cargas familiares)" value={fmt(pool5)} color="#0055ff" />
         </div>
         <div style={{ background: 'rgba(26,29,45,0.8)', border: '1px solid rgba(255,255,255,0.06)', borderRadius: 12, padding: 18, display: 'flex', flexDirection: 'column', gap: 8 }}>
           <div style={{ color: '#9ca3af', fontSize: 11, textTransform: 'uppercase', marginBottom: 4 }}>Para ESTE empleado:</div>
           <RowResult label={`10% × (${dias}/${diasTot} días)`} value={fmt(util10)} color="#22c55e" />
-          <RowResult label={`5% × (${cargasF}/${totalCargasF} cargas)`} value={fmt(util5)} color="#8a2be2" />
+          <RowResult label={`5% × (${cargasF}/${totalCargasF} cargas)`} value={fmt(util5)} color="#0055ff" />
         </div>
         <ResultBox label="TOTAL UTILIDADES A RECIBIR" value={fmt(totalUtilidades)} color="#22c55e" sub={`10%: ${fmt(util10)} + 5%: ${fmt(util5)}`} />
         <InfoCard text="Si el empleado no trabajó el año completo, se aplica el proporcional de días. El pago de utilidades no es parte del sueldo para efectos de beneficios sociales." />
@@ -566,8 +566,8 @@ function LiquidacionRenuncia() {
         <div style={{ background: 'rgba(26,29,45,0.8)', border: '1px solid rgba(255,255,255,0.06)', borderRadius: 12, padding: 18, display: 'flex', flexDirection: 'column', gap: 7 }}>
           <RowResult label={`Desahucio (25% × ${anios.toFixed(2)} años)`} value={fmt(desahucio)} color="#f97316" bold />
           <RowResult label="Décimo Tercero proporcional" value={fmt(decimo3Prop)} color="#f59e0b" />
-          <RowResult label="Décimo Cuarto proporcional" value={fmt(decimo4Prop)} color="#8a2be2" />
-          <RowResult label={`Vacaciones pendientes (${vacP} días)`} value={fmt(valorVacaciones)} color="#00e5ff" />
+          <RowResult label="Décimo Cuarto proporcional" value={fmt(decimo4Prop)} color="#0055ff" />
+          <RowResult label={`Vacaciones pendientes (${vacP} días)`} value={fmt(valorVacaciones)} color="#00aaff" />
           {anios > 1 && <RowResult label="Fondo de Reserva (si no se pagó mensual)" value={fmt(fondoReservaCalc)} color="#22c55e" />}
           <div style={{ height: 1, background: 'rgba(255,255,255,0.08)', margin: '4px 0' }} />
           <RowResult label="TOTAL LIQUIDACIÓN" value={fmt(total)} color="#fff" bold border={false} />
@@ -649,8 +649,8 @@ function LiquidacionDespido() {
           <RowResult label={anios <= 3 ? `Indemnización (hasta 3 años = 3 meses)` : `Indemnización (${anios.toFixed(1)} años × 1 mes)`} value={fmt(indemnizacion)} color="#ff003c" bold />
           <RowResult label={`Desahucio (25% × ${anios.toFixed(2)} años)`} value={fmt(desahucio)} color="#f97316" />
           <RowResult label="Décimo Tercero proporcional" value={fmt(decimo3Prop)} color="#f59e0b" />
-          <RowResult label="Décimo Cuarto proporcional" value={fmt(decimo4Prop)} color="#8a2be2" />
-          <RowResult label={`Vacaciones pendientes (${vacP} días)`} value={fmt(valorVacaciones)} color="#00e5ff" />
+          <RowResult label="Décimo Cuarto proporcional" value={fmt(decimo4Prop)} color="#0055ff" />
+          <RowResult label={`Vacaciones pendientes (${vacP} días)`} value={fmt(valorVacaciones)} color="#00aaff" />
           {anios > 1 && <RowResult label="Fondo de Reserva pendiente" value={fmt(fondoReserva)} color="#22c55e" />}
           <div style={{ height: 1, background: 'rgba(255,255,255,0.08)', margin: '4px 0' }} />
         </div>
@@ -728,7 +728,7 @@ function HorasExtras() {
 
         <div style={{ background: 'rgba(26,29,45,0.8)', border: '1px solid rgba(255,255,255,0.06)', borderRadius: 12, padding: 18, display: 'flex', flexDirection: 'column', gap: 8 }}>
           <RowResult label="Sueldo base" value={fmt(s)} />
-          <RowResult label="Valor hora ordinaria" value={fmt(valorHoraNormal)} color="#00e5ff" />
+          <RowResult label="Valor hora ordinaria" value={fmt(valorHoraNormal)} color="#00aaff" />
           <RowResult label={`Valor hora extra 50%`} value={fmt(valorExtra50)} color="#f59e0b" />
           <RowResult label={`Valor hora extra 100%`} value={fmt(valorExtra100)} color="#ff003c" />
         </div>
@@ -767,10 +767,10 @@ function HorasExtras() {
 // ─── COMPONENTE PRINCIPAL ─────────────────────────────────────────────────────
 // ══════════════════════════════════════════════════════════════════════════════
 const TABS_LABORAL: { id: LaboralTab; label: string; icon: React.ReactNode; color: string }[] = [
-  { id: 'rol',                  label: 'Rol de Pagos',   icon: <FileText size={14} />,     color: '#00e5ff' },
+  { id: 'rol',                  label: 'Rol de Pagos',   icon: <FileText size={14} />,     color: '#00aaff' },
   { id: 'decimos',              label: 'Décimos',         icon: <Award size={14} />,        color: '#f59e0b' },
   { id: 'fondo_reserva',        label: 'Fondo Reserva',  icon: <Calendar size={14} />,     color: '#22c55e' },
-  { id: 'utilidades',           label: 'Utilidades',      icon: <TrendingDown size={14} />, color: '#8a2be2' },
+  { id: 'utilidades',           label: 'Utilidades',      icon: <TrendingDown size={14} />, color: '#0055ff' },
   { id: 'horas_extra',          label: 'Horas Extra',     icon: <Clock size={14} />,        color: '#f97316' },
   { id: 'liquidacion_renuncia', label: 'Liq. Renuncia',  icon: <Briefcase size={14} />,    color: '#f97316' },
   { id: 'liquidacion_despido',  label: 'Liq. Despido',   icon: <AlertTriangle size={14} />,color: '#ff003c' },
@@ -806,13 +806,13 @@ export default function CalculadoraLaboral() {
           </p>
         </div>
         <div style={{ display: 'flex', gap: 8 }}>
-          <div style={{ background: 'rgba(0,229,255,0.06)', border: '1px solid rgba(0,229,255,0.15)', borderRadius: 8, padding: '7px 12px', textAlign: 'center' }}>
+          <div style={{ background: 'rgba(0,170,255,0.06)', border: '1px solid rgba(0,170,255,0.15)', borderRadius: 8, padding: '7px 12px', textAlign: 'center' }}>
             <div style={{ color: '#6b7280', fontSize: 9, textTransform: 'uppercase' }}>SBU 2026</div>
-            <div style={{ color: '#00e5ff', fontWeight: 800, fontSize: 14 }}>${sbu}</div>
+            <div style={{ color: '#00aaff', fontWeight: 800, fontSize: 14 }}>${sbu}</div>
           </div>
-          <div style={{ background: 'rgba(138,43,226,0.06)', border: '1px solid rgba(138,43,226,0.15)', borderRadius: 8, padding: '7px 12px', textAlign: 'center' }}>
+          <div style={{ background: 'rgba(0,85,255,0.06)', border: '1px solid rgba(0,85,255,0.15)', borderRadius: 8, padding: '7px 12px', textAlign: 'center' }}>
             <div style={{ color: '#6b7280', fontSize: 9, textTransform: 'uppercase' }}>IESS Patronal</div>
-            <div style={{ color: '#8a2be2', fontWeight: 800, fontSize: 14 }}>{iessP}%</div>
+            <div style={{ color: '#0055ff', fontWeight: 800, fontSize: 14 }}>{iessP}%</div>
           </div>
           <div style={{ background: 'rgba(245,158,11,0.06)', border: '1px solid rgba(245,158,11,0.15)', borderRadius: 8, padding: '7px 12px', textAlign: 'center' }}>
             <div style={{ color: '#6b7280', fontSize: 9, textTransform: 'uppercase' }}>IESS Personal</div>

@@ -1,387 +1,687 @@
-import { useState, useRef, useEffect } from 'react'
+// @ts-nocheck
+import { useState, useRef, useEffect, useCallback } from 'react'
+import { db } from './db/database'
 import {
   Send, Search,
-  Smile, Paperclip, Check, CheckCheck,
-  Users, MessageSquare, Briefcase, Bell, Reply, Zap
+  Users, MessageSquare, Wifi, WifiOff,
+  Circle, Check, CheckCheck, Server, UserCheck
 } from 'lucide-react'
 import { motion, AnimatePresence } from 'framer-motion'
+import { useAuth } from './context/AuthContext'
 import { useT } from './context/i18nContext'
 
 // ─── Tipos ────────────────────────────────────────────────────────────────────
 interface Mensaje {
   id: string
   autorId: string
+  autorNombre: string
   texto: string
   hora: string
   leido: boolean
   tipo: 'texto' | 'sistema' | 'archivo'
-  contexto?: string // Referencia a un cliente o tarea específica
+  receptorId?: string | null
 }
 
-interface Contacto {
-  id: string
-  nombre: string
-  rol: string
-  avatar: string
-  online: boolean
-  ultimoVisto: string
-  mensajesSinLeer: number
+interface UsuarioOnline {
+  userId: string
+  userName: string
+  role: string
 }
 
-// ─── Datos de demo ─────────────────────────────────────────────────────────────
-
-
-const CONTACTOS: Contacto[] = [
-  { id: '1', nombre: 'María Rodríguez', rol: 'Asistente Contable',  avatar: 'MR', online: true,  ultimoVisto: 'En línea',      mensajesSinLeer: 2 },
-  { id: '2', nombre: 'Carlos Mendoza',  rol: 'Analista Financiero', avatar: 'CM', online: true,  ultimoVisto: 'En línea',      mensajesSinLeer: 0 },
-  { id: '3', nombre: 'Ana Torres',      rol: 'Auxiliar Contable',   avatar: 'AT', online: false, ultimoVisto: 'Hace 2 horas',  mensajesSinLeer: 0 },
-  { id: '4', nombre: 'Luis Paredes',    rol: 'Revisor Fiscal',      avatar: 'LP', online: true,  ultimoVisto: 'En línea',      mensajesSinLeer: 1 },
-]
-
-const CHATS_DEMO: Record<string, Mensaje[]> = {
-  '1': [
-    { id: 'm1', autorId: '1', texto: 'Buenos días, ya revisé la conciliación de Andes S.A.', hora: '08:45', leido: true, tipo: 'texto', contexto: 'Andes S.A.' },
-    { id: 'm2', autorId: 'yo', texto: 'Perfecto María, ¿encontraste alguna diferencia?', hora: '08:47', leido: true, tipo: 'texto' },
-    { id: 'm3', autorId: '1', texto: 'Sí, hay una comisión bancaria de $45.20 que no está registrada en el libro.', hora: '08:49', leido: true, tipo: 'texto' },
-    { id: 'm4', autorId: 'yo', texto: 'Ok, ya la marqué como excepción en el sistema. Gracias!', hora: '08:51', leido: true, tipo: 'texto' },
-    { id: 's1', autorId: 'sistema', texto: 'María Rodríguez subió el archivo "Reporte_Andes_Final.pdf"', hora: '09:00', leido: true, tipo: 'sistema' },
-    { id: 'm5', autorId: '1', texto: 'También, el cliente de Delta me preguntó por su declaración de IVA.', hora: '09:12', leido: false, tipo: 'texto', contexto: 'Delta Cía.' },
-    { id: 'm6', autorId: '1', texto: '¿Le digo que está lista para el viernes?', hora: '09:13', leido: false, tipo: 'texto' },
-  ],
-  '2': [
-    { id: 'c1', autorId: '2', texto: 'El análisis de Inversiones Norte está listo, te lo paso ahora.', hora: 'Ayer', leido: true, tipo: 'texto' },
-    { id: 'c2', autorId: 'yo', texto: 'Excelente Carlos, lo reviso esta tarde.', hora: 'Ayer', leido: true, tipo: 'texto' },
-  ],
-  '3': [
-    { id: 'a1', autorId: 'yo', texto: 'Ana, ¿cómo vas con el libro mayor de Andes?', hora: 'Lun', leido: true, tipo: 'texto' },
-    { id: 'a2', autorId: '3', texto: 'Voy al 60%, lo termino mañana.', hora: 'Lun', leido: true, tipo: 'texto' },
-  ],
-  '4': [
-    { id: 'l1', autorId: '4', texto: 'La auditoría de Andes S.A. necesita los estados del trimestre pasado.', hora: '10:30', leido: false, tipo: 'texto' },
-  ],
+// ─── Helpers ──────────────────────────────────────────────────────────────────
+function initials(nombre: string) {
+  return nombre.split(' ').map(n => n[0]).join('').substring(0, 2).toUpperCase()
 }
 
-// ─── Burbuja de mensaje ────────────────────────────────────────────────────────
-function BurbujaMensaje({ msg, esPropio }: { msg: Mensaje; esPropio: boolean }) {
-  const [hover, setHover] = useState(false)
+function rolLabel(role: string) {
+  const roleTranslations: Record<string, string> = {
+    jefe: 'Director', empleado_full: 'Empleado'
+  }
+  return roleTranslations[role] || role
+}
 
-  if (msg.tipo === 'sistema') {
-    return (
-      <div style={{ display: 'flex', justifyContent: 'center', margin: '16px 0' }}>
-        <div style={{ background: 'rgba(255,255,255,0.04)', border: '1px solid rgba(255,255,255,0.08)', padding: '6px 14px', borderRadius: 20, display: 'flex', alignItems: 'center', gap: 6, color: '#9ca3af', fontSize: 11 }}>
-          <Bell size={12} />
-          {msg.texto}
-        </div>
-      </div>
-    )
+const AVATAR_COLORS = ['#0055ff', '#00aaff', '#7c3aed', '#059669', '#dc2626', '#d97706']
+function avatarColor(id: string) {
+  let hash = 0
+  for (let i = 0; i < id.length; i++) hash = id.charCodeAt(i) + ((hash << 5) - hash)
+  return AVATAR_COLORS[Math.abs(hash) % AVATAR_COLORS.length]
+}
+
+// ─── Acceso a las APIs de Electron ───────────────────────────────────────────
+const isElectron = typeof window !== 'undefined' && !!(window as any).makiElectron?.db
+const electronDB = isElectron ? (window as any).makiElectron.db : null
+const electronChat = isElectron ? (window as any).makiElectron.chat : null
+
+// ─── COMPONENTE PRINCIPAL ─────────────────────────────────────────────────────
+export default function Comunicaciones() {
+  const { currentUser, isHost, team } = useAuth()
+  const co = useT().comunicaciones
+
+  // Estado del chat
+  const [mensajes, setMensajes] = useState<Mensaje[]>([])
+  const [texto, setTexto] = useState('')
+  const [busqueda, setBusqueda] = useState('')
+  const [receptorId, setReceptorId] = useState<string | null>(null) // null = todos
+
+  // Estado de conexión P2P
+  const [serverInfo, setServerInfo] = useState<{ ip: string; port: number } | null>(null)
+  const [onlineUsers, setOnlineUsers] = useState<UsuarioOnline[]>([])
+  const [wsClient, setWsClient] = useState<WebSocket | null>(null)
+  const [conectado, setConectado] = useState(false)
+  const [serverIP, setServerIP] = useState('')
+  const [showConnectPanel, setShowConnectPanel] = useState(false)
+
+  const endRef = useRef<HTMLDivElement>(null)
+  const inputIPRef = useRef<HTMLInputElement>(null)
+
+  // ── Auto-scroll ────────────────────────────────────────────────────────────
+  useEffect(() => {
+    endRef.current?.scrollIntoView({ behavior: 'smooth' })
+  }, [mensajes])
+
+  // ── Inicializar: cargar mensajes de la DB y configurar eventos ─────────────
+  useEffect(() => {
+    if (!currentUser) return
+
+    // Cargar historial de mensajes desde SQLite (Electron) o Dexie (navegador)
+    const loadMessages = async () => {
+      if (electronDB) {
+        try {
+          const msgs = await electronDB.getMessages(150) as any[]
+          setMensajes(msgs.map(m => ({
+            id: m.id,
+            autorId: m.autor_id,
+            autorNombre: m.autor_nombre,
+            texto: m.texto,
+            hora: m.hora ? new Date(m.hora).toLocaleTimeString('es-EC', { hour: '2-digit', minute: '2-digit' }) : '--:--',
+            leido: !!m.leido,
+            tipo: m.tipo || 'texto',
+            receptorId: m.receptor_id,
+          })))
+        } catch (e) {
+          console.error('[Chat] Error cargando mensajes:', e)
+        }
+      } else {
+        // Modo navegador: cargar desde Dexie
+        try {
+          const msgs = await db.mensajesChat.orderBy('hora').limit(150).toArray()
+          setMensajes(msgs.map(m => ({
+            id: m.id!,
+            autorId: m.autorId,
+            autorNombre: m.autorNombre,
+            texto: m.texto,
+            hora: new Date(m.hora).toLocaleTimeString('es-EC', { hour: '2-digit', minute: '2-digit' }),
+            leido: m.leido,
+            tipo: m.tipo,
+            receptorId: m.receptorId,
+          })))
+        } catch (e) {
+          console.error('[Chat] Error cargando mensajes desde Dexie:', e)
+        }
+      }
+    }
+
+    loadMessages()
+
+    if (isHost && electronChat) {
+      // El Jefe: escucha mensajes entrantes de los empleados
+      electronChat.onNewMessage((msg: any) => {
+        const newMsg: Mensaje = {
+          id: msg.id || 'msg' + Date.now(),
+          autorId: msg.autorId,
+          autorNombre: msg.autorNombre,
+          texto: msg.texto,
+          hora: msg.hora || '--:--',
+          leido: false,
+          tipo: 'texto',
+          receptorId: msg.receptorId,
+        }
+        setMensajes(prev => [...prev, newMsg])
+      })
+
+      electronChat.onBroadcast((msg: any) => {
+        setMensajes(prev => {
+          // Evitar duplicados
+          if (prev.find(m => m.id === msg.id)) return prev
+          return [...prev, {
+            id: msg.id,
+            autorId: msg.autorId,
+            autorNombre: msg.autorNombre,
+            texto: msg.texto,
+            hora: msg.hora || '--:--',
+            leido: false,
+            tipo: 'texto',
+            receptorId: msg.receptorId,
+          }]
+        })
+      })
+
+      electronChat.onUserJoined((data: any) => {
+        setMensajes(prev => [...prev, {
+          id: 'sys' + Date.now(),
+          autorId: 'sistema',
+          autorNombre: 'Sistema',
+          texto: `✅ ${data.userName} ${co.seUnio}`,
+          hora: new Date().toLocaleTimeString('es-EC', { hour: '2-digit', minute: '2-digit' }),
+          leido: true,
+          tipo: 'sistema',
+        }])
+        refreshOnlineUsers()
+      })
+
+      electronChat.onServerReady((info: { ip: string; port: number }) => {
+        setServerInfo(info)
+        setConectado(true)
+      })
+
+      refreshOnlineUsers()
+    }
+
+    return () => {
+      if (isHost && electronChat) {
+        electronChat.removeListeners()
+      }
+    }
+  }, [currentUser, isHost])
+
+  const refreshOnlineUsers = async () => {
+    if (isHost && electronChat) {
+      try {
+        const users = await electronChat.getOnlineUsers() as UsuarioOnline[]
+        const info = await electronChat.getServerInfo()
+        setOnlineUsers(users)
+        if (info?.running) { setServerInfo({ ip: info.ip, port: info.port }); setConectado(true) }
+      } catch (e) {
+        console.error('[Chat] Error obteniendo usuarios:', e)
+      }
+    }
   }
 
+  // ── Empleado conectarse al servidor del Jefe por WebSocket ─────────────────
+  const conectarAlServidor = useCallback(() => {
+    if (!serverIP.trim() || !currentUser) return
+
+    const wsUrl = `ws://${serverIP.trim()}:45678`
+    const ws = new WebSocket(wsUrl)
+
+    ws.onopen = () => {
+      // Enviar mensaje de "join" para identificarse
+      ws.send(JSON.stringify({
+        type: 'join',
+        userId: currentUser.id,
+        userName: currentUser.nombre,
+        role: currentUser.role,
+      }))
+      setConectado(true)
+      setShowConnectPanel(false)
+      setMensajes(prev => [...prev, {
+        id: 'sys' + Date.now(),
+        autorId: 'sistema',
+        autorNombre: 'Sistema',
+        texto: `✅ ${co.conectadoA} ${serverIP}`,
+        hora: new Date().toLocaleTimeString('es-EC', { hour: '2-digit', minute: '2-digit' }),
+        leido: true,
+        tipo: 'sistema',
+      }])
+    }
+
+    ws.onmessage = (event) => {
+      try {
+        const msg = JSON.parse(event.data)
+
+        if (msg.type === 'online_users') {
+          setOnlineUsers(msg.users)
+        } else if (msg.type === 'user_online') {
+          setOnlineUsers(prev => {
+            if (prev.find(u => u.userId === msg.userId)) return prev
+            return [...prev, { userId: msg.userId, userName: msg.userName, role: msg.role }]
+          })
+        } else if (msg.type === 'user_offline') {
+          setOnlineUsers(prev => prev.filter(u => u.userId !== msg.userId))
+        } else if (msg.type === 'message') {
+          const newMsg: Mensaje = {
+            id: msg.id || 'msg' + Date.now(),
+            autorId: msg.autorId,
+            autorNombre: msg.autorNombre,
+            texto: msg.texto,
+            hora: msg.hora || '--:--',
+            leido: false,
+            tipo: 'texto',
+            receptorId: msg.receptorId,
+          }
+          setMensajes(prev => {
+            if (prev.find(m => m.id === msg.id)) return prev
+            return [...prev, newMsg]
+          })
+          // Guardar en DB local
+          if (electronDB) {
+            electronDB.saveMessage({
+              autorId: msg.autorId,
+              autorNombre: msg.autorNombre,
+              receptorId: msg.receptorId,
+              texto: msg.texto,
+              tipo: 'texto',
+            }).catch(() => {})
+          }
+        }
+      } catch (e) {
+        console.error('[Chat WS] Error parseando mensaje:', e)
+      }
+    }
+
+    ws.onclose = () => {
+      setConectado(false)
+      setWsClient(null)
+      setMensajes(prev => [...prev, {
+        id: 'sys' + Date.now(),
+        autorId: 'sistema',
+        autorNombre: 'Sistema',
+        texto: co.reconecta,
+        hora: new Date().toLocaleTimeString('es-EC', { hour: '2-digit', minute: '2-digit' }),
+        leido: true,
+        tipo: 'sistema',
+      }])
+    }
+
+    ws.onerror = () => {
+      setMensajes(prev => [...prev, {
+        id: 'sys' + Date.now(),
+        autorId: 'sistema',
+        autorNombre: 'Sistema',
+        texto: co.errorConectar.replace('{ip}', serverIP),
+        hora: new Date().toLocaleTimeString('es-EC', { hour: '2-digit', minute: '2-digit' }),
+        leido: true,
+        tipo: 'sistema',
+      }])
+    }
+
+    setWsClient(ws)
+  }, [serverIP, currentUser])
+
+  // ── Enviar mensaje ─────────────────────────────────────────────────────────
+  const enviarMensaje = async () => {
+    if (!texto.trim() || !currentUser) return
+    const ahora = new Date().toLocaleTimeString('es-EC', { hour: '2-digit', minute: '2-digit' })
+
+    if (isHost && electronChat) {
+      // El Jefe envía por IPC → chatServer → broadcast WebSocket
+      const packet = await electronChat.sendFromHost(
+        { texto: texto.trim(), receptorId },
+        currentUser.id,
+        currentUser.nombre
+      )
+      const newMsg: Mensaje = {
+        id: packet.id,
+        autorId: packet.autorId,
+        autorNombre: packet.autorNombre,
+        texto: packet.texto,
+        hora: packet.hora,
+        leido: true,
+        tipo: 'texto',
+        receptorId: packet.receptorId,
+      }
+      setMensajes(prev => {
+        if (prev.find(m => m.id === packet.id)) return prev
+        return [...prev, newMsg]
+      })
+    } else if (wsClient && wsClient.readyState === WebSocket.OPEN) {
+      // El Empleado envía por WebSocket directo al servidor del Jefe
+      wsClient.send(JSON.stringify({
+        type: 'message',
+        texto: texto.trim(),
+        receptorId,
+      }))
+      // Agregar mensaje al estado local (eco)
+      setMensajes(prev => [...prev, {
+        id: 'local' + Date.now(),
+        autorId: currentUser.id,
+        autorNombre: currentUser.nombre,
+        texto: texto.trim(),
+        hora: ahora,
+        leido: true,
+        tipo: 'texto',
+        receptorId,
+      }])
+      // Guardar en DB local
+      if (electronDB) {
+        electronDB.saveMessage({
+          autorId: currentUser.id,
+          autorNombre: currentUser.nombre,
+          receptorId,
+          texto: texto.trim(),
+          tipo: 'texto',
+        }).catch(() => {})
+      }
+    }
+
+    // Guardar en DB local (Electron o Dexie)
+    if (isHost && electronChat) {
+      // nada extra
+    } else if (wsClient && wsClient.readyState === WebSocket.OPEN) {
+      // guardado ya hecho arriba
+    } else if (!isHost && !electronChat) {
+      // Modo navegador sin servidor: guardar localmente en Dexie
+      if (!electronDB) {
+        const newMsg: Mensaje = {
+          id: 'local' + Date.now(),
+          autorId: currentUser.id,
+          autorNombre: currentUser.nombre,
+          texto: texto.trim(),
+          hora: ahora,
+          leido: true,
+          tipo: 'texto',
+          receptorId,
+        }
+        setMensajes(prev => [...prev, newMsg])
+        await db.mensajesChat.add({
+          id: newMsg.id,
+          autorId: newMsg.autorId,
+          autorNombre: newMsg.autorNombre,
+          texto: newMsg.texto,
+          hora: new Date().toISOString(),
+          leido: newMsg.leido,
+          tipo: newMsg.tipo,
+          receptorId: newMsg.receptorId,
+        })
+      }
+    }
+
+    setTexto('')
+  }
+
+  // ── Filtrar mensajes por receptor ─────────────────────────────────────────
+  const mensajesFiltrados = mensajes.filter(m => {
+    if (busqueda) return m.texto.toLowerCase().includes(busqueda.toLowerCase())
+    if (!receptorId) return true // Todos los mensajes
+    return (
+      (m.autorId === currentUser?.id && m.receptorId === receptorId) ||
+      (m.autorId === receptorId && (m.receptorId === currentUser?.id || !m.receptorId)) ||
+      m.receptorId === null || !m.receptorId
+    )
+  })
+
+  // ─── Todos los miembros del equipo (excluyendo al usuario actual) para sidebar ─
+  const contactos = team.filter(u => u.id !== currentUser?.id)
+
+  // ─── Render ────────────────────────────────────────────────────────────────
   return (
-    <motion.div
-      initial={{ opacity: 0, y: 8 }}
-      animate={{ opacity: 1, y: 0 }}
-      onMouseEnter={() => setHover(true)}
-      onMouseLeave={() => setHover(false)}
-      style={{ display: 'flex', justifyContent: esPropio ? 'flex-end' : 'flex-start', marginBottom: 12, position: 'relative' }}
-    >
-      {hover && !esPropio && (
-        <button style={{ position: 'absolute', right: -30, top: '50%', transform: 'translateY(-50%)', background: 'none', border: 'none', color: '#6b7280', cursor: 'pointer' }} title="Responder">
-          <Reply size={14} />
-        </button>
-      )}
-      
-      <div style={{ maxWidth: '68%' }}>
-        <div style={{
-          background: esPropio ? 'linear-gradient(135deg, rgba(0,229,255,0.15), rgba(138,43,226,0.15))' : 'rgba(26,29,45,0.9)',
-          border: esPropio ? '1px solid rgba(0,229,255,0.25)' : '1px solid rgba(255,255,255,0.07)',
-          borderRadius: esPropio ? '16px 16px 4px 16px' : '16px 16px 16px 4px',
-          padding: '10px 14px',
-          color: '#e0e0e0', fontSize: 13, lineHeight: 1.5,
-          position: 'relative',
-        }}>
-          {msg.contexto && (
-            <div style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: 10, color: '#00e5ff', marginBottom: 4, fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.05em' }}>
-              <Briefcase size={10} /> Ref: {msg.contexto}
+    <div style={{ display: 'flex', height: '100%', background: '#0f111a', borderRadius: 16, overflow: 'hidden' }}>
+
+      {/* ── Sidebar de contactos ─────────────────────────────────────────── */}
+      <div style={{ width: 260, background: 'rgba(10,12,18,0.98)', borderRight: '1px solid rgba(255,255,255,0.06)', display: 'flex', flexDirection: 'column' }}>
+
+        {/* Estado del servidor / conexión */}
+        <div style={{ padding: '20px 16px 12px', borderBottom: '1px solid rgba(255,255,255,0.05)' }}>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 }}>
+            <span style={{ color: '#fff', fontWeight: 800, fontSize: 15 }}>{co.chatDespacho}</span>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+              <Circle size={8} fill={conectado ? '#22c55e' : '#ef4444'} color={conectado ? '#22c55e' : '#ef4444'} />
+              <span style={{ color: conectado ? '#22c55e' : '#ef4444', fontSize: 11, fontWeight: 600 }}>
+                {conectado ? co.enLinea2 : co.desconectado}
+              </span>
+            </div>
+          </div>
+
+          {/* Info del servidor (para el Jefe) */}
+          {isHost && serverInfo && (
+            <div style={{ background: 'rgba(0,170,255,0.07)', border: '1px solid rgba(0,170,255,0.15)', borderRadius: 8, padding: '8px 10px', marginBottom: 8 }}>
+              <div style={{ color: '#9ca3af', fontSize: 10, fontWeight: 700, textTransform: 'uppercase', marginBottom: 4 }}>{co.tuIp}</div>
+              <div style={{ color: '#00aaff', fontSize: 13, fontWeight: 700, fontFamily: 'monospace' }}>{serverInfo.ip}</div>
+              <div style={{ color: '#4b5563', fontSize: 10 }}>{co.puerto} {serverInfo.port}</div>
             </div>
           )}
-          {msg.texto}
-        </div>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 4, marginTop: 4, justifyContent: esPropio ? 'flex-end' : 'flex-start' }}>
-          <span style={{ fontSize: 10, color: '#4b5563' }}>{msg.hora}</span>
-          {esPropio && (msg.leido ? <CheckCheck size={11} style={{ color: '#00e5ff' }} /> : <Check size={11} style={{ color: '#4b5563' }} />)}
-        </div>
-      </div>
-      
-      {hover && esPropio && (
-        <button style={{ position: 'absolute', left: -30, top: '50%', transform: 'translateY(-50%)', background: 'none', border: 'none', color: '#6b7280', cursor: 'pointer' }} title="Responder">
-          <Reply size={14} />
-        </button>
-      )}
-    </motion.div>
-  )
-}
 
-// ─── Componente principal ──────────────────────────────────────────────────────
-export default function Comunicaciones() {
-  const [contactoActivo, setContactoActivo] = useState<Contacto>(CONTACTOS[0])
-  const [chats, setChats] = useState<Record<string, Mensaje[]>>(CHATS_DEMO)
-  const [input, setInput] = useState('')
-  const [busqueda, setBusqueda] = useState('')
-  
-  // UI States
-  const [showEmojis, setShowEmojis] = useState(false)
-  const fileInputRef = useRef<HTMLInputElement>(null)
+          {/* Botón conectar (para empleados) */}
+          {!isHost && !conectado && (
+            <button
+              onClick={() => setShowConnectPanel(p => !p)}
+              style={{ width: '100%', background: 'linear-gradient(90deg, #0055ff, #00aaff)', border: 'none', borderRadius: 8, padding: '8px 12px', color: '#000', fontSize: 12, fontWeight: 700, cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6 }}
+            >
+              <Wifi size={14} /> {co.conectarJefe}
+            </button>
+          )}
 
-  const bottomRef = useRef<HTMLDivElement>(null)
-
-  const mensajesActivos = chats[contactoActivo.id] ?? []
-
-  // Handlers
-  const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0]
-    if (!file) return
-    const nuevo: Mensaje = {
-      id: `msg-${Date.now()}`,
-      autorId: 'sistema',
-      texto: `Tú subiste el archivo "${file.name}"`,
-      hora: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-      leido: true,
-      tipo: 'sistema'
-    }
-    setChats(prev => ({
-      ...prev,
-      [contactoActivo.id]: [...(prev[contactoActivo.id] ?? []), nuevo]
-    }))
-    if (fileInputRef.current) fileInputRef.current.value = ''
-  }
-
-  const onEmojiSelect = (emoji: string) => {
-    setInput(prev => prev + emoji)
-    setShowEmojis(false)
-  }
-
-  useEffect(() => {
-    bottomRef.current?.scrollIntoView({ behavior: 'smooth' })
-  }, [contactoActivo.id, mensajesActivos.length])
-
-  // Marcar como leídos al abrir chat
-  useEffect(() => {
-    setChats(prev => ({
-      ...prev,
-      [contactoActivo.id]: (prev[contactoActivo.id] ?? []).map(m => ({ ...m, leido: true }))
-    }))
-  }, [contactoActivo.id])
-
-  const enviarMensaje = () => {
-    if (!input.trim()) return
-    const nuevo: Mensaje = {
-      id: `msg-${Date.now()}`,
-      autorId: 'yo',
-      texto: input.trim(),
-      hora: new Date().toLocaleTimeString('es-EC', { hour: '2-digit', minute: '2-digit' }),
-      leido: false,
-      tipo: 'texto',
-    }
-    setChats(prev => ({ ...prev, [contactoActivo.id]: [...(prev[contactoActivo.id] ?? []), nuevo] }))
-    setInput('')
-
-    // Respuesta automática simulada
-    setTimeout(() => {
-      const respuesta: Mensaje = {
-        id: `rsp-${Date.now()}`,
-        autorId: contactoActivo.id,
-        texto: '👍 Entendido, lo reviso de inmediato.',
-        hora: new Date().toLocaleTimeString('es-EC', { hour: '2-digit', minute: '2-digit' }),
-        leido: false,
-        tipo: 'texto',
-      }
-      setChats(prev => ({ ...prev, [contactoActivo.id]: [...(prev[contactoActivo.id] ?? []), respuesta] }))
-    }, 1500)
-  }
-
-  const contactosFiltrados = CONTACTOS.filter(c =>
-    c.nombre.toLowerCase().includes(busqueda.toLowerCase())
-  )
-
-  const totalSinLeer = CONTACTOS.reduce((s, c) => s + c.mensajesSinLeer, 0)
-
-  const t = useT()
-  const com = (t as any).comunicaciones || {}
-  return (
-    <div style={{ display: 'grid', gridTemplateColumns: '280px 1fr', gap: 0, flex: 1, minHeight: 0, background: 'transparent', overflow: 'hidden' }}>
-
-      {/* ── SIDEBAR CONTACTOS ── */}
-      <div style={{ borderRight: '1px solid rgba(255,255,255,0.06)', display: 'flex', flexDirection: 'column', minHeight: 0 }}>
-        {/* Header */}
-        <div style={{ padding: '16px 16px 12px', borderBottom: '1px solid rgba(255,255,255,0.05)' }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
-            <h3 style={{ color: '#fff', fontWeight: 700, fontSize: 15 }}>{com.mensajes || 'Messages'}</h3>
-            {totalSinLeer > 0 && (
-              <span style={{ background: '#00e5ff', color: '#000', fontSize: 11, fontWeight: 900, padding: '1px 7px', borderRadius: 99 }}>{totalSinLeer}</span>
+          {/* Panel de conexión */}
+          <AnimatePresence>
+            {showConnectPanel && !isHost && (
+              <motion.div initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }}>
+                <div style={{ marginTop: 8 }}>
+                  <div style={{ color: '#9ca3af', fontSize: 10, marginBottom: 4 }}>{co.ipJefe}</div>
+                  <input
+                    ref={inputIPRef}
+                    value={serverIP}
+                    onChange={e => setServerIP(e.target.value)}
+                    onKeyDown={e => e.key === 'Enter' && conectarAlServidor()}
+                    placeholder="ej: 192.168.1.100"
+                    style={{ width: '100%', boxSizing: 'border-box', background: 'rgba(0,0,0,0.3)', border: '1px solid rgba(255,255,255,0.1)', borderRadius: 6, padding: '7px 10px', color: '#fff', fontSize: 12, outline: 'none', marginBottom: 6 }}
+                  />
+                  <button
+                    onClick={conectarAlServidor}
+                    style={{ width: '100%', background: '#22c55e', border: 'none', borderRadius: 6, padding: '7px', color: '#000', fontSize: 12, fontWeight: 700, cursor: 'pointer' }}
+                  >
+                    {co.conectar}
+                  </button>
+                </div>
+              </motion.div>
             )}
-          </div>
-          <div style={{ position: 'relative' }}>
-            <Search size={12} style={{ position: 'absolute', left: 9, top: '50%', transform: 'translateY(-50%)', color: '#4b5563' }} />
-            <input type="text" placeholder="Buscar..." value={busqueda} onChange={e => setBusqueda(e.target.value)} style={{ width: '100%', boxSizing: 'border-box', background: 'rgba(15,17,26,0.8)', border: '1px solid rgba(255,255,255,0.07)', borderRadius: 8, padding: '7px 10px 7px 28px', color: '#e0e0e0', fontSize: 12, outline: 'none' }} />
+          </AnimatePresence>
+        </div>
+
+        {/* Búsqueda */}
+        <div style={{ padding: '12px 16px' }}>
+          <div style={{ background: 'rgba(255,255,255,0.04)', border: '1px solid rgba(255,255,255,0.06)', borderRadius: 8, display: 'flex', alignItems: 'center', gap: 8, padding: '8px 12px' }}>
+            <Search size={14} style={{ color: '#6b7280', flexShrink: 0 }} />
+            <input value={busqueda} onChange={e => setBusqueda(e.target.value)} placeholder="Buscar mensajes..."
+              style={{ background: 'none', border: 'none', color: '#fff', fontSize: 12, outline: 'none', width: '100%' }} />
           </div>
         </div>
 
         {/* Lista de contactos */}
-        <div style={{ flex: 1, overflowY: 'auto' }}>
-          {contactosFiltrados.map(c => {
-            const msgs = chats[c.id] ?? []
-            const ultimo = msgs[msgs.length - 1]
-            const activo = contactoActivo.id === c.id
+        <div style={{ flex: 1, overflowY: 'auto', padding: '0 8px' }}>
+          {/* "Todos" */}
+          <button
+            onClick={() => setReceptorId(null)}
+            style={{ width: '100%', display: 'flex', alignItems: 'center', gap: 10, padding: '10px 8px', borderRadius: 10, border: 'none', background: receptorId === null ? 'rgba(0,170,255,0.1)' : 'transparent', cursor: 'pointer', marginBottom: 2 }}
+          >
+            <div style={{ width: 36, height: 36, borderRadius: '50%', background: 'rgba(0,170,255,0.2)', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
+              <Users size={16} style={{ color: '#00aaff' }} />
+            </div>
+            <div style={{ textAlign: 'left' }}>
+              <div style={{ color: '#fff', fontSize: 13, fontWeight: 700 }}>{co.general}</div>
+              <div style={{ color: '#4b5563', fontSize: 11 }}>{onlineUsers.length} {co.conectados}</div>
+            </div>
+          </button>
+
+          {/* Contactos del equipo */}
+          {contactos.map(u => {
+            const online = onlineUsers.find(o => o.userId === u.id)
             return (
-              <div
-                key={c.id}
-                onClick={() => setContactoActivo(c)}
-                style={{ display: 'flex', gap: 10, padding: '12px 14px', cursor: 'pointer', transition: 'background 0.12s', background: activo ? 'rgba(0,229,255,0.06)' : 'transparent', borderLeft: activo ? '3px solid #00e5ff' : '3px solid transparent' }}
-                onMouseEnter={e => { if (!activo) e.currentTarget.style.background = 'rgba(255,255,255,0.02)' }}
-                onMouseLeave={e => { if (!activo) e.currentTarget.style.background = 'transparent' }}
+              <button
+                key={u.id}
+                onClick={() => setReceptorId(u.id)}
+                style={{ width: '100%', display: 'flex', alignItems: 'center', gap: 10, padding: '10px 8px', borderRadius: 10, border: 'none', background: receptorId === u.id ? 'rgba(0,170,255,0.1)' : 'transparent', cursor: 'pointer', marginBottom: 2 }}
               >
-                {/* Avatar */}
                 <div style={{ position: 'relative', flexShrink: 0 }}>
-                  <div style={{ width: 40, height: 40, borderRadius: '50%', background: activo ? 'rgba(0,229,255,0.15)' : 'rgba(255,255,255,0.06)', border: `2px solid ${activo ? 'rgba(0,229,255,0.4)' : 'transparent'}`, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 12, fontWeight: 700, color: activo ? '#00e5ff' : '#6b7280' }}>
-                    {c.avatar}
+                  <div style={{ width: 36, height: 36, borderRadius: '50%', background: avatarColor(u.id), display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 13, fontWeight: 800, color: '#fff' }}>
+                    {initials(u.nombre)}
                   </div>
-                  <div style={{ position: 'absolute', bottom: 0, right: 0, width: 10, height: 10, borderRadius: '50%', background: c.online ? '#22c55e' : '#374151', border: '2px solid #1a1d2d', boxShadow: c.online ? '0 0 6px #22c55e' : 'none' }} />
+                  {online && (
+                    <div style={{ position: 'absolute', bottom: 0, right: 0, width: 10, height: 10, borderRadius: '50%', background: '#22c55e', border: '2px solid #0a0c10' }} />
+                  )}
                 </div>
-                <div style={{ flex: 1, minWidth: 0 }}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 2 }}>
-                    <span style={{ color: activo ? '#fff' : '#e0e0e0', fontWeight: activo ? 700 : 500, fontSize: 13 }}>{c.nombre}</span>
-                    {ultimo && <span style={{ color: '#4b5563', fontSize: 10 }}>{ultimo.hora}</span>}
-                  </div>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                    <span style={{ color: '#6b7280', fontSize: 11, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', flex: 1 }}>
-                      {ultimo ? ultimo.texto.substring(0, 30) + (ultimo.texto.length > 30 ? '…' : '') : c.rol}
-                    </span>
-                    {c.mensajesSinLeer > 0 && (
-                      <span style={{ background: '#00e5ff', color: '#000', fontSize: 10, fontWeight: 900, padding: '1px 6px', borderRadius: 99, marginLeft: 6, flexShrink: 0 }}>{c.mensajesSinLeer}</span>
-                    )}
-                  </div>
+                <div style={{ textAlign: 'left', overflow: 'hidden' }}>
+                  <div style={{ color: '#fff', fontSize: 12, fontWeight: 600, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{u.nombre}</div>
+                  <div style={{ color: online ? '#22c55e' : '#4b5563', fontSize: 10 }}>{online ? co.enLinea2 : rolLabel(u.role)}</div>
                 </div>
-              </div>
+              </button>
             )
           })}
         </div>
 
-        {/* Estado del equipo */}
-        <div style={{ padding: '10px 14px', borderTop: '1px solid rgba(255,255,255,0.05)' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 6 }}>
-            <Users size={12} style={{ color: '#4b5563' }} />
-            <span style={{ color: '#6b7280', fontSize: 11 }}>{CONTACTOS.filter(c => c.online).length} {com.de || 'of'} {CONTACTOS.length} {com.enLinea || 'online'}</span>
-          </div>
-          <div style={{ display: 'flex', gap: 4 }}>
-            {CONTACTOS.map(c => (
-              <div key={c.id} title={c.nombre} style={{ width: 8, height: 8, borderRadius: '50%', background: c.online ? '#22c55e' : '#374151', boxShadow: c.online ? '0 0 4px #22c55e' : 'none' }} />
-            ))}
+        {/* Usuarios online (total) */}
+        <div style={{ padding: '12px 16px', borderTop: '1px solid rgba(255,255,255,0.05)' }}>
+          <div style={{ color: '#6b7280', fontSize: 10, fontWeight: 600, textTransform: 'uppercase', marginBottom: 4 }}>
+            <UserCheck size={11} style={{ display: 'inline', marginRight: 4 }} />
+            {onlineUsers.length} {co.conectados}
           </div>
         </div>
       </div>
 
-      {/* ── ÁREA DE CHAT ── */}
-      <div style={{ display: 'flex', flexDirection: 'column', minWidth: 0, minHeight: 0, position: 'relative' }}>
-        
-        {/* Header del chat */}
-        <div style={{ padding: '12px 20px', borderBottom: '1px solid rgba(255,255,255,0.05)', display: 'flex', alignItems: 'center', gap: 14 }}>
-          <div style={{ position: 'relative' }}>
-            <div style={{ width: 38, height: 38, borderRadius: '50%', background: 'rgba(0,229,255,0.1)', border: '2px solid rgba(0,229,255,0.3)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 12, fontWeight: 700, color: '#00e5ff' }}>
-              {contactoActivo.avatar}
-            </div>
-            <div style={{ position: 'absolute', bottom: 0, right: 0, width: 9, height: 9, borderRadius: '50%', background: contactoActivo.online ? '#22c55e' : '#374151', border: '2px solid #1a1d2d', boxShadow: contactoActivo.online ? '0 0 5px #22c55e' : 'none' }} />
-          </div>
-          <div style={{ flex: 1 }}>
-            <div style={{ color: '#fff', fontWeight: 700, fontSize: 14 }}>{contactoActivo.nombre}</div>
-            <div style={{ color: contactoActivo.online ? '#22c55e' : '#6b7280', fontSize: 11 }}>{contactoActivo.ultimoVisto} · {contactoActivo.rol}</div>
+      {/* ── Panel principal de chat ──────────────────────────────────────── */}
+      <div style={{ flex: 1, display: 'flex', flexDirection: 'column' }}>
+
+        {/* Header */}
+        <div style={{ padding: '16px 24px', borderBottom: '1px solid rgba(255,255,255,0.05)', display: 'flex', alignItems: 'center', gap: 12 }}>
+          {receptorId ? (
+            <>
+              <div style={{ width: 36, height: 36, borderRadius: '50%', background: avatarColor(receptorId), display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 13, fontWeight: 800, color: '#fff' }}>
+                {initials(team.find(u => u.id === receptorId)?.nombre || '??')}
+              </div>
+              <div>
+                <div style={{ color: '#fff', fontWeight: 700, fontSize: 15 }}>{team.find(u => u.id === receptorId)?.nombre || co.desconocido}</div>
+                <div style={{ color: '#6b7280', fontSize: 11 }}>{co.chatPrivado}</div>
+              </div>
+            </>
+          ) : (
+            <>
+              <div style={{ width: 36, height: 36, borderRadius: '50%', background: 'rgba(0,170,255,0.15)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                <MessageSquare size={16} style={{ color: '#00aaff' }} />
+              </div>
+              <div>
+                <div style={{ color: '#fff', fontWeight: 700, fontSize: 15 }}>{co.chatGeneral}</div>
+                <div style={{ color: '#6b7280', fontSize: 11 }}>
+                  {isHost
+                    ? `${co.servidorActivoBadge} · ${onlineUsers.length} ${co.conectados}`
+                    : conectado ? co.conectadoRT : co.desconectadoServidor
+                  }
+                </div>
+              </div>
+            </>
+          )}
+          <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 8 }}>
+            {isHost ? (
+              <div style={{ display: 'flex', alignItems: 'center', gap: 6, background: 'rgba(34,197,94,0.1)', border: '1px solid rgba(34,197,94,0.2)', borderRadius: 20, padding: '4px 10px' }}>
+                <Server size={12} style={{ color: '#22c55e' }} />
+                <span style={{ color: '#22c55e', fontSize: 11, fontWeight: 700 }}>{co.servidorActivoBadge}</span>
+              </div>
+            ) : (
+              <div style={{ display: 'flex', alignItems: 'center', gap: 6, background: conectado ? 'rgba(34,197,94,0.1)' : 'rgba(239,68,68,0.1)', border: `1px solid ${conectado ? 'rgba(34,197,94,0.2)' : 'rgba(239,68,68,0.2)'}`, borderRadius: 20, padding: '4px 10px' }}>
+                {conectado ? <Wifi size={12} style={{ color: '#22c55e' }} /> : <WifiOff size={12} style={{ color: '#ef4444' }} />}
+                <span style={{ color: conectado ? '#22c55e' : '#ef4444', fontSize: 11, fontWeight: 700 }}>
+                  {conectado ? co.conectadoBadge : co.sinConexion}
+                </span>
+              </div>
+            )}
           </div>
         </div>
 
-        {/* Mensajes */}
-        <div style={{ flex: 1, overflowY: 'auto', overflowX: 'hidden', padding: '20px 24px', boxSizing: 'border-box' }}>
-          {mensajesActivos.length === 0 ? (
-            <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', height: '100%', gap: 12, color: '#4b5563' }}>
-              <MessageSquare size={36} style={{ opacity: 0.3 }} />
-              <p style={{ fontSize: 13 }}>{com.iniciaConversacion ? com.iniciaConversacion.replace('{nombre}', contactoActivo.nombre) : `Start a conversation with ${contactoActivo.nombre}`}</p>
+        {/* Lista de mensajes */}
+        <div style={{ flex: 1, overflowY: 'auto', padding: '20px 24px', display: 'flex', flexDirection: 'column', gap: 12 }}>
+          {mensajesFiltrados.length === 0 && (
+            <div style={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', color: '#374151' }}>
+              <MessageSquare size={48} style={{ marginBottom: 16, opacity: 0.3 }} />
+              <p style={{ margin: 0, fontSize: 14, fontWeight: 600 }}>{co.sinMensajesAun}</p>
+              <p style={{ margin: '4px 0 0', fontSize: 12 }}>
+                {isHost ? co.esperaEmpleados : co.conectaChat}
+              </p>
             </div>
-          ) : (
-            <>
-              {mensajesActivos.map(msg => (
-                <BurbujaMensaje key={msg.id} msg={msg} esPropio={msg.autorId === 'yo'} />
-              ))}
-              <div ref={bottomRef} />
-            </>
           )}
+
+          {mensajesFiltrados.map((msg) => {
+            const esMio = msg.autorId === currentUser?.id
+            const esSistema = msg.tipo === 'sistema' || msg.autorId === 'sistema'
+
+            if (esSistema) {
+              return (
+                <div key={msg.id} style={{ textAlign: 'center' }}>
+                  <span style={{ background: 'rgba(255,255,255,0.04)', border: '1px solid rgba(255,255,255,0.06)', borderRadius: 20, padding: '4px 14px', color: '#6b7280', fontSize: 11 }}>
+                    {msg.texto}
+                  </span>
+                </div>
+              )
+            }
+
+            return (
+              <motion.div
+                key={msg.id}
+                initial={{ opacity: 0, y: 8 }}
+                animate={{ opacity: 1, y: 0 }}
+                style={{ display: 'flex', justifyContent: esMio ? 'flex-end' : 'flex-start', gap: 10 }}
+              >
+                {!esMio && (
+                  <div style={{ width: 32, height: 32, borderRadius: '50%', background: avatarColor(msg.autorId), display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 11, fontWeight: 800, color: '#fff', flexShrink: 0, alignSelf: 'flex-end' }}>
+                    {initials(msg.autorNombre)}
+                  </div>
+                )}
+                <div style={{ maxWidth: '65%' }}>
+                  {!esMio && (
+                    <div style={{ color: '#9ca3af', fontSize: 11, marginBottom: 4, marginLeft: 4, fontWeight: 600 }}>
+                      {msg.autorNombre}
+                    </div>
+                  )}
+                  <div style={{
+                    background: esMio ? 'linear-gradient(135deg, #0055ff, #0088ff)' : 'rgba(255,255,255,0.06)',
+                    border: esMio ? 'none' : '1px solid rgba(255,255,255,0.08)',
+                    borderRadius: esMio ? '16px 16px 4px 16px' : '16px 16px 16px 4px',
+                    padding: '10px 14px',
+                    color: '#fff',
+                    fontSize: 13,
+                    lineHeight: 1.5,
+                    wordBreak: 'break-word',
+                  }}>
+                    {msg.texto}
+                  </div>
+                  <div style={{ color: '#374151', fontSize: 10, marginTop: 4, textAlign: esMio ? 'right' : 'left', display: 'flex', alignItems: 'center', gap: 4, justifyContent: esMio ? 'flex-end' : 'flex-start' }}>
+                    {msg.hora}
+                    {esMio && (msg.leido ? <CheckCheck size={12} style={{ color: '#00aaff' }} /> : <Check size={12} />)}
+                  </div>
+                </div>
+              </motion.div>
+            )
+          })}
+          <div ref={endRef} />
         </div>
 
         {/* Input de mensaje */}
-        <div style={{ padding: '12px 20px', borderTop: '1px solid rgba(255,255,255,0.05)', display: 'flex', flexDirection: 'column', gap: 8, boxSizing: 'border-box' }}>
-          
-          {/* Acciones Rápidas */}
-          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', paddingBottom: 4 }}>
-            {(com.accionesRapidas ? com.accionesRapidas : ['Request report', 'Review reconciliation', 'All clear?']).map((accion: string) => (
-              <button 
-                key={accion} 
-                onClick={() => setInput(accion)}
-                style={{ background: 'rgba(0,229,255,0.05)', border: '1px solid rgba(0,229,255,0.15)', color: '#00e5ff', padding: '4px 12px', borderRadius: 12, fontSize: 11, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 4, transition: 'background 0.15s' }}
-                onMouseEnter={e => e.currentTarget.style.background = 'rgba(0,229,255,0.1)'}
-                onMouseLeave={e => e.currentTarget.style.background = 'rgba(0,229,255,0.05)'}
-              >
-                <Zap size={10} /> {accion}
+        <div style={{ padding: '16px 24px', borderTop: '1px solid rgba(255,255,255,0.05)' }}>
+          {!isHost && !conectado && (
+            <div style={{ textAlign: 'center', color: '#6b7280', fontSize: 12, marginBottom: 12 }}>
+              {co.conectaEnviar}
+              <button onClick={() => setShowConnectPanel(true)} style={{ marginLeft: 8, color: '#00aaff', background: 'none', border: 'none', cursor: 'pointer', fontWeight: 600, fontSize: 12 }}>
+                {co.conectar}
               </button>
-            ))}
-          </div>
-
-          <div style={{ display: 'flex', gap: 10, alignItems: 'flex-end', position: 'relative' }}>
-            <input type="file" ref={fileInputRef} onChange={handleFileUpload} style={{ display: 'none' }} />
-            <button 
-              onClick={() => fileInputRef.current?.click()}
-              style={{ width: 34, height: 34, borderRadius: 8, background: 'rgba(255,255,255,0.04)', border: '1px solid rgba(255,255,255,0.07)', color: '#6b7280', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', flexShrink: 0, transition: 'color 0.15s' }}
-              onMouseEnter={e => e.currentTarget.style.color = '#fff'}
-              onMouseLeave={e => e.currentTarget.style.color = '#6b7280'}
-              title="Adjuntar archivo"
-            >
-              <Paperclip size={15} />
-            </button>
-            <div style={{ flex: 1, position: 'relative' }}>
+            </div>
+          )}
+          <div style={{ display: 'flex', gap: 12, alignItems: 'flex-end' }}>
+            <div style={{ flex: 1, background: 'rgba(255,255,255,0.04)', border: '1px solid rgba(255,255,255,0.08)', borderRadius: 12, padding: '12px 16px', display: 'flex', alignItems: 'center' }}>
               <input
-                type="text"
-                placeholder={com.escribirA ? com.escribirA.replace('{nombre}', contactoActivo.nombre) : `Write to ${contactoActivo.nombre}...`}
-                value={input}
-                onChange={e => setInput(e.target.value)}
-                onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); enviarMensaje() } }}
-                style={{ width: '100%', boxSizing: 'border-box', background: 'rgba(15,17,26,0.9)', border: '1px solid rgba(0,229,255,0.15)', borderRadius: 10, padding: '11px 40px 11px 14px', color: '#e0e0e0', fontSize: 13, outline: 'none', fontFamily: 'inherit', transition: 'border-color 0.15s' }}
-                onFocus={e => e.target.style.borderColor = 'rgba(0,229,255,0.4)'}
-                onBlur={e => e.target.style.borderColor = 'rgba(0,229,255,0.15)'}
+                value={texto}
+                onChange={e => setTexto(e.target.value)}
+                onKeyDown={e => e.key === 'Enter' && !e.shiftKey && enviarMensaje()}
+                placeholder={
+                  !isHost && !conectado
+                    ? co.conectateChatear
+                    : receptorId
+                      ? `${co.mensajePrivado.replace('{nombre}', team.find(u => u.id === receptorId)?.nombre || '')}`
+                      : co.mensajeDespacho
+                }
+                disabled={!isHost && !conectado}
+                style={{ width: '100%', background: 'none', border: 'none', color: '#fff', fontSize: 13, outline: 'none' }}
               />
-              <button 
-                onClick={() => setShowEmojis(!showEmojis)}
-                style={{ position: 'absolute', right: 8, top: '50%', transform: 'translateY(-50%)', background: 'none', border: 'none', color: showEmojis ? '#00e5ff' : '#4b5563', cursor: 'pointer', transition: 'color 0.15s' }}
-                onMouseEnter={e => e.currentTarget.style.color = '#00e5ff'}
-                onMouseLeave={e => { if(!showEmojis) e.currentTarget.style.color = '#4b5563' }}
-              >
-                <Smile size={18} />
-              </button>
-              
-              {/* Emoji Picker Popup */}
-              <AnimatePresence>
-                {showEmojis && (
-                  <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: 10 }} style={{ position: 'absolute', bottom: '100%', right: 0, marginBottom: 10, background: '#1a1d2d', border: '1px solid rgba(255,255,255,0.1)', borderRadius: 12, padding: 12, display: 'grid', gridTemplateColumns: 'repeat(6, 1fr)', gap: 8, zIndex: 50, boxShadow: '0 10px 30px rgba(0,0,0,0.5)' }}>
-                    {['😀','😂','🥰','😎','🤔','👍','🙌','🚀','💼','🔥','📈','✅'].map(emoji => (
-                      <button key={emoji} onClick={() => { onEmojiSelect(emoji); setShowEmojis(false); }} style={{ background: 'transparent', border: 'none', fontSize: 20, cursor: 'pointer', transition: 'transform 0.1s' }} onMouseEnter={e => e.currentTarget.style.transform = 'scale(1.2)'} onMouseLeave={e => e.currentTarget.style.transform = 'scale(1)'}>
-                        {emoji}
-                      </button>
-                    ))}
-                  </motion.div>
-                )}
-              </AnimatePresence>
             </div>
             <button
               onClick={enviarMensaje}
-              disabled={!input.trim()}
-              style={{ width: 40, height: 40, borderRadius: 10, background: input.trim() ? 'linear-gradient(135deg, #00e5ff, #8a2be2)' : 'rgba(255,255,255,0.04)', border: 'none', color: input.trim() ? '#000' : '#4b5563', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: input.trim() ? 'pointer' : 'not-allowed', flexShrink: 0, transition: 'all 0.2s' }}
+              disabled={!texto.trim() || (!isHost && !conectado)}
+              style={{
+                width: 44, height: 44, borderRadius: 12, border: 'none',
+                background: texto.trim() ? 'linear-gradient(135deg, #0055ff, #0088ff)' : 'rgba(255,255,255,0.05)',
+                color: texto.trim() ? '#fff' : '#374151',
+                cursor: texto.trim() ? 'pointer' : 'default',
+                display: 'flex', alignItems: 'center', justifyContent: 'center',
+                flexShrink: 0, transition: 'all 0.2s',
+              }}
             >
-              <Send size={15} />
+              <Send size={18} />
             </button>
           </div>
         </div>

@@ -26,8 +26,15 @@ export const EcuadorModule: CountryModule = {
     const vencimientos = customRules || VENCIMIENTOS_SRI
 
     clients.forEach(c => {
-      // Regla de Ecuador: Noveno dígito del RUC (si existe, si no asumimos 0)
-      const novenoDigito = c.ruc.length >= 9 ? parseInt(c.ruc.charAt(8)) : 0
+      // Regla de Ecuador: Noveno dígito del RUC o Cédula (limpiar guiones, puntos y espacios)
+      const cleanRuc = (c.ruc || '').replace(/\D/g, '')
+      let novenoDigito = 0
+      if (cleanRuc.length >= 9) {
+        novenoDigito = parseInt(cleanRuc.charAt(8), 10)
+      } else if (cleanRuc.length > 0) {
+        novenoDigito = parseInt(cleanRuc.charAt(cleanRuc.length - 1), 10)
+      }
+      if (isNaN(novenoDigito)) novenoDigito = 0
       const diaSRI = vencimientos[novenoDigito] || 28
 
       const createEvent = (type: TaxEventType, title: string, d: Date): TaxEvent => {
@@ -131,6 +138,11 @@ export const EcuadorModule: CountryModule = {
     if (textUpper.includes('PICHINCHA')) detalles.push({ tipo: 'success', titulo: 'Banco Pichincha', desc: 'Formato reconocido.' })
     else if (textUpper.includes('GUAYAQUIL')) detalles.push({ tipo: 'success', titulo: 'Banco de Guayaquil', desc: 'Formato reconocido.' })
     else if (textUpper.includes('PACIFICO')) detalles.push({ tipo: 'success', titulo: 'Banco del Pacífico', desc: 'Formato reconocido.' })
+    else if (textUpper.includes('PRODUBANCO')) detalles.push({ tipo: 'success', titulo: 'Produbanco', desc: 'Formato reconocido.' })
+    else if (textUpper.includes('BANCO DE LOJA')) detalles.push({ tipo: 'success', titulo: 'Banco de Loja', desc: 'Formato reconocido.' })
+    else if (textUpper.includes('BANCO MACHALA')) detalles.push({ tipo: 'success', titulo: 'Banco Machala', desc: 'Formato reconocido.' })
+    else if (textUpper.includes('SOLIDARIO')) detalles.push({ tipo: 'success', titulo: 'Banco Solidario', desc: 'Formato reconocido.' })
+    else if (textUpper.includes('INTERNACIONAL')) detalles.push({ tipo: 'success', titulo: 'Banco Internacional', desc: 'Formato reconocido.' })
 
     const MONTO_RE = /[$]?\s*([\d]{1,3}(?:[.,]\d{3})*(?:[.,]\d{2})?)/g
     const montos = texto.match(MONTO_RE)

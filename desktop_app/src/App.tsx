@@ -1,18 +1,20 @@
 import { useState, useEffect } from 'react'
 import {
   Search, Settings,
-  Monitor, MessageSquare, LayoutDashboard, User,
-  Building2, BarChart3, LogOut, HardDrive,
-  X, Camera, ClipboardList, Sparkles,
-  CheckCircle2, Clock, Database, ChevronRight, Users, Shield, Calendar, Loader2, Globe
+  Monitor, LayoutDashboard, User,
+  Building2, BarChart3, LogOut,
+  X, Camera, ClipboardList, Sparkles, Smartphone,
+  CheckCircle2, Database, ChevronRight, Users, Shield, Calendar, Loader2, Globe, RefreshCw,
+  Copy, Check, Eye, EyeOff, Save
 } from 'lucide-react'
+import { copyToClipboard } from './utils/clipboard'
 import { motion, AnimatePresence } from 'framer-motion'
 import { useT } from './context/i18nContext'
-import FileManager from './FileManager'
 import Empresas from './Empresas'
 import Conciliacion from './Conciliacion'
+import ArchivosHub from './ArchivosHub'
 import Inventario from './Inventario'
-import Comunicaciones from './Comunicaciones'
+
 import { NotifProvider, useNotif } from './context/NotifContext'
 import NotifPanel from './NotifPanel'
 import Configuracion from './Configuracion'
@@ -21,36 +23,29 @@ import { ConfigProvider, useConfig } from './context/ConfigContext'
 import RecursosHumanos from './RecursosHumanos'
 import ActivosEstudio from './ActivosEstudio'
 import { AuthProvider, useAuth } from './context/AuthContext'
+import { MakiBridgeProvider, useMakiBridge } from './context/MakiBridgeContext'
+import { LanP2PProvider, useLanP2P } from './context/LanP2PContext'
 import { EmpresasProvider, useEmpresas } from './context/EmpresasContext'
+import { FilesProvider } from './context/FilesContext'
 import WelcomeScreen from './WelcomeScreen'
 import GestionEquipo from './GestionEquipo'
+import GeminiCopilot from './GeminiCopilot'
 import CalculadoraTributaria from './CalculadoraTributaria'
 import CalendarioFiscal from './CalendarioFiscal'
-import AnalisisIA from './AnalisisIA'
+import { syncEmpresasToCloud, syncDeadlinesToCloud, listenToMobileScans, listenToMobileLotes, listenToMobileEmpresas, markScanProcessed, type MobileScanItem, type MobileLoteItem } from './services/mobileRelay'
+import MobilePairingModal from './components/MobilePairingModal'
+import { listenToRemoteConciliaciones, type RemoteConciliacionItem } from './services/remoteConciliator'
+import { ErrorBoundary } from './components/ErrorBoundary'
+import SeniorAgentPanel from './components/SeniorAgentPanel'
+import { iniciarScheduler } from './services/agentScheduler'
+import { db } from './db/database'
 
 // ─── Tipos ─────────────────────────────────────────────────────────────────
-type TabId = 'dashboard' | 'empresas' | 'calendario' | 'conciliacion' | 'documentos' | 'inventario' | 'comunicaciones' | 'rrhh' | 'equipo' | 'tributaria' | 'ia'
+type TabId = 'dashboard' | 'empresas' | 'calendario' | 'conciliacion' | 'archivos' | 'archivero' | 'documentos' | 'inventario' | 'comunicaciones' | 'rrhh' | 'equipo' | 'tributaria' | 'agente'
 
-// ─── Datos de demo ──────────────────────────────────────────────────────────
-const EMPLEADOS = [
-  { id: 1, nombre: 'María Rodríguez', rol: 'Asistente Contable', online: true,  avatar: 'MR', tarea: 'Declaración IVA — Delta' },
-  { id: 2, nombre: 'Carlos Mendoza',  rol: 'Analista Financiero', online: true,  avatar: 'CM', tarea: 'Conciliación — Tech Solutions' },
-  { id: 3, nombre: 'Ana Torres',      rol: 'Auxiliar Contable',   online: false, avatar: 'AT', tarea: 'Libro Mayor — Inversiones Norte' },
-  { id: 4, nombre: 'Luis Paredes',    rol: 'Revisor Fiscal',      online: true,  avatar: 'LP', tarea: 'Auditoría — Andes S.A.' },
-]
-
-const TAREAS_RECIENTES = [
-  { id: 1, empresa: 'Distribuidora Andes S.A.', tarea: 'Conciliación Bancaria — Junio 2026', prioridad: 'urgente', vence: '2h',   estado: 'pendiente' },
-  { id: 2, empresa: 'Importadora Delta Cía.',   tarea: 'Declaración IVA Mensual',             prioridad: 'alta',    vence: '1 día', estado: 'pendiente' },
-  { id: 3, empresa: 'Tech Solutions S.A.',      tarea: 'Revisión Libro Mayor Q2',             prioridad: 'media',   vence: '3 días',estado: 'pendiente' },
-  { id: 4, empresa: 'Comercial El Prado',       tarea: 'Estados Financieros — Mayo 2026',     prioridad: 'media',   vence: '—',     estado: 'completado' },
-  { id: 5, empresa: 'Grupo Inversiones Norte',  tarea: 'Retención en la Fuente — Mayo',       prioridad: 'baja',    vence: '—',     estado: 'completado' },
-]
+// ─── Mock data eliminado — todos los datos vienen de la BD ─────────────────
 
 // ─── Helpers ────────────────────────────────────────────────────────────────
-const prioridadColor: Record<string, string> = {
-  urgente: '#ff003c', alta: '#f59e0b', media: '#00e5ff', baja: '#8a2be2'
-}
 const estadoEmpresa: Record<string, string> = {
   'Al día': '#22c55e', 'Pendiente': '#f59e0b', 'Urgente': '#ff003c'
 }
@@ -86,14 +81,44 @@ function Dashboard() {
   const d = t.dashboard
   const [busqueda, setBusqueda] = useState('')
   const { empresas } = useEmpresas()
-  const totalPendientes = TAREAS_RECIENTES.filter(t => t.estado === 'pendiente').length
-  const totalCompletadas = TAREAS_RECIENTES.filter(t => t.estado === 'completado').length
-  const empleadosOnline = EMPLEADOS.filter(e => e.online).length
+  const { team } = useAuth()
 
-  const tareasFiltradas = TAREAS_RECIENTES.filter(t =>
-    t.empresa.toLowerCase().includes(busqueda.toLowerCase()) ||
-    t.tarea.toLowerCase().includes(busqueda.toLowerCase())
-  )
+  // Datos reales: equipo del despacho
+  const empleados = team.map(u => ({
+    id: u.id,
+    nombre: u.nombre,
+    rol: u.role === 'jefe' ? 'Jefe del Despacho' : 'Colaborador',
+    online: false,
+    avatar: (u.nombre || '?').split(' ').map((p: string) => p[0]).join('').slice(0, 2).toUpperCase(),
+    tarea: '—'
+  }))
+
+  // Tareas y asientos reales desde la base de datos local
+  const [totalPendientes, setTotalPendientes] = useState(0)
+  const [totalCompletadas, setTotalCompletadas] = useState(0)
+  const empleadosOnline = 0
+
+  useEffect(() => {
+    async function loadContables() {
+      try {
+        const p = await db.asientosContables.where('estado').equals('borrador').count()
+        const c = await db.asientosContables.where('estado').equals('asentado').count()
+        setTotalPendientes(p)
+        setTotalCompletadas(c)
+      } catch (err) {
+        console.warn('Error fetching counts:', err)
+      }
+    }
+    loadContables()
+    const handleReload = () => loadContables()
+    window.addEventListener('maki_db_reload', handleReload)
+    window.addEventListener('maki_buzon_procesado', handleReload)
+    return () => {
+      window.removeEventListener('maki_db_reload', handleReload)
+      window.removeEventListener('maki_buzon_procesado', handleReload)
+    }
+  }, [])
+
   const empresasFiltradas = empresas.filter(e =>
     e.nombre.toLowerCase().includes(busqueda.toLowerCase()) ||
     e.ruc.includes(busqueda)
@@ -126,79 +151,45 @@ function Dashboard() {
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 16 }}>
         <StatCard icon={<Building2 size={22} />} label={d.empresasCartera} value={empresas.length} sub={`${empresas.filter(e => e.estado === 'Al día').length} ${d.alDia}`} color="#00e5ff" />
         <StatCard icon={<ClipboardList size={22} />} label={d.trabajosPend} value={totalPendientes} sub={d.urgenteHoy} color="#f59e0b" />
-        <StatCard icon={<CheckCircle2 size={22} />} label={d.completadosMes} value={totalCompletadas + 38} sub={d.vsMesAnterior} color="#22c55e" />
-        <StatCard icon={<Users size={22} />} label={d.empleadosConect} value={`${empleadosOnline}/${EMPLEADOS.length}`} sub={`${EMPLEADOS.length - empleadosOnline} ${d.desconectados}`} color="#8a2be2" />
+        <StatCard icon={<CheckCircle2 size={22} />} label={d.completadosMes} value={totalCompletadas} sub={d.vsMesAnterior} color="#22c55e" />
+        <StatCard icon={<Users size={22} />} label={d.empleadosConect} value={`${empleadosOnline}/${empleados.length}`} sub={`${empleados.length - empleadosOnline} ${d.desconectados}`} color="#8a2be2" />
       </div>
 
       {/* Fila inferior: Tareas + Empleados */}
       <div style={{ display: 'grid', gridTemplateColumns: '1fr 340px', gap: 20 }}>
 
-        {/* Tabla de trabajos */}
+        {/* Tabla de trabajos — vacía hasta que se creen tareas reales */}
         <div style={{ background: 'rgba(26,29,45,0.9)', border: '1px solid rgba(0,229,255,0.12)', borderRadius: 12, overflow: 'hidden' }}>
           <div style={{ padding: '16px 20px', borderBottom: '1px solid rgba(0,229,255,0.08)', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
             <h2 style={{ color: '#fff', fontWeight: 700, fontSize: 14, letterSpacing: '0.05em' }}>{d.trabajosRecientes}</h2>
             <span style={{ fontSize: 11, color: '#4b5563' }}>{d.encabezado}</span>
           </div>
-
-          {(busqueda ? tareasFiltradas : TAREAS_RECIENTES).map(t => (
-            <div key={t.id} style={{
-              display: 'flex', alignItems: 'center', gap: 14, padding: '14px 20px',
-              borderBottom: '1px solid rgba(255,255,255,0.04)', transition: 'background 0.15s',
-              cursor: 'pointer',
-            }}
-              onMouseEnter={e => (e.currentTarget.style.background = 'rgba(0,229,255,0.03)')}
-              onMouseLeave={e => (e.currentTarget.style.background = 'transparent')}
-            >
-              {/* Icono de estado */}
-              {t.estado === 'completado'
-                ? <CheckCircle2 size={16} style={{ color: '#22c55e', flexShrink: 0 }} />
-                : <Clock size={16} style={{ color: prioridadColor[t.prioridad], flexShrink: 0 }} />
-              }
-
-              <div style={{ flex: 1, minWidth: 0 }}>
-                <div style={{ color: '#fff', fontSize: 13, fontWeight: 600, marginBottom: 2, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{t.tarea}</div>
-                <div style={{ color: '#6b7280', fontSize: 11 }}>{t.empresa}</div>
-              </div>
-
-              {t.estado === 'pendiente' && (
-                <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
-                  <span style={{ color: prioridadColor[t.prioridad], fontSize: 10, fontWeight: 700, border: `1px solid ${prioridadColor[t.prioridad]}40`, padding: '2px 8px', borderRadius: 4, background: `${prioridadColor[t.prioridad]}12`, textTransform: 'uppercase', letterSpacing: '0.1em' }}>
-                    {t.prioridad}
-                  </span>
-                  <span style={{ color: '#6b7280', fontSize: 11 }}>{d.vence} {t.vence}</span>
-                </div>
-              )}
-
-              {t.estado === 'completado' && (
-                <span style={{ color: '#22c55e', fontSize: 11, fontWeight: 600 }}>{d.completado}</span>
-              )}
-            </div>
-          ))}
+          <div style={{ padding: '40px 20px', textAlign: 'center', color: '#4b5563', fontSize: 13 }}>
+            <ClipboardList size={32} style={{ marginBottom: 12, opacity: 0.25 }} />
+            <div>Las tareas pendientes aparecerán aquí cuando las crees desde Conciliación o Calendario</div>
+          </div>
         </div>
 
-        {/* Panel de empleados */}
+        {/* Panel de equipo real */}
         <div style={{ background: 'rgba(26,29,45,0.9)', border: '1px solid rgba(138,43,226,0.18)', borderRadius: 12, overflow: 'hidden' }}>
           <div style={{ padding: '16px 20px', borderBottom: '1px solid rgba(138,43,226,0.1)' }}>
             <h2 style={{ color: '#fff', fontWeight: 700, fontSize: 14, letterSpacing: '0.05em' }}>{t.dashboard.estadoEquipo}</h2>
           </div>
-          {EMPLEADOS.map(emp => (
+          {empleados.length === 0 ? (
+            <div style={{ padding: '28px 20px', textAlign: 'center', color: '#4b5563', fontSize: 13 }}>
+              <Users size={28} style={{ marginBottom: 10, opacity: 0.3 }} />
+              <div>Aún no hay colaboradores registrados</div>
+            </div>
+          ) : empleados.map(emp => (
             <div key={emp.id} style={{ padding: '14px 18px', borderBottom: '1px solid rgba(255,255,255,0.04)', display: 'flex', alignItems: 'center', gap: 12 }}>
-              {/* Avatar */}
               <div style={{ position: 'relative', flexShrink: 0 }}>
-                <div style={{ width: 38, height: 38, borderRadius: '50%', background: emp.online ? 'rgba(0,229,255,0.12)' : 'rgba(255,255,255,0.05)', border: `2px solid ${emp.online ? '#00e5ff40' : '#ffffff10'}`, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 11, fontWeight: 700, color: emp.online ? '#00e5ff' : '#6b7280' }}>
+                <div style={{ width: 38, height: 38, borderRadius: '50%', background: 'rgba(255,255,255,0.05)', border: '2px solid rgba(255,255,255,0.08)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 11, fontWeight: 700, color: '#9ca3af' }}>
                   {emp.avatar}
                 </div>
-                <div style={{ position: 'absolute', bottom: 0, right: 0, width: 10, height: 10, borderRadius: '50%', background: emp.online ? '#22c55e' : '#374151', border: '2px solid #1a1d2d', boxShadow: emp.online ? '0 0 6px #22c55e' : 'none' }} />
               </div>
               <div style={{ flex: 1, minWidth: 0 }}>
                 <div style={{ color: '#e0e0e0', fontWeight: 600, fontSize: 12 }}>{emp.nombre}</div>
-                <div style={{ color: '#6b7280', fontSize: 10, marginBottom: 2 }}>{emp.rol}</div>
-                {emp.online && <div style={{ color: '#4b5563', fontSize: 10, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{emp.tarea}</div>}
-              </div>
-              <div style={{ flexShrink: 0 }}>
-                <span style={{ fontSize: 10, fontWeight: 700, color: emp.online ? '#22c55e' : '#6b7280', letterSpacing: '0.1em' }}>
-                  {emp.online ? t.dashboard.enLinea : t.dashboard.fuera}
-                </span>
+                <div style={{ color: '#6b7280', fontSize: 10 }}>{emp.rol}</div>
               </div>
             </div>
           ))}
@@ -271,7 +262,9 @@ function Dashboard() {
 
 // ─── Componente Layout Principal ─────────────────────────────────────────────
 function App() {
-  const { logout, currentUser } = useAuth()
+  const { isConnected: p2pConnected, connectToDespacho } = useMakiBridge()
+  useLanP2P() // Just keeping it so it mounts hooks if any (or we can remove it)
+  const { logout, currentUser, isHost, updateUser } = useAuth()
   const { config, updateConfig } = useConfig()
   const { addNotif } = useNotif()
   const { empresas, activeEmpresaId, setActiveEmpresaId } = useEmpresas()
@@ -283,32 +276,29 @@ function App() {
   const [updateProgress, setUpdateProgress] = useState<number | null>(null)
   const [updateInstalling, setUpdateInstalling] = useState(false)
 
-  // Licensing & Trial State
-  const [licensePlan, setLicensePlan] = useState<string>('trial') // trial, basico, pro, beta_lifetime
+  // Licensing & Trial State — Tecont: Edición Libre y Vitalicia (Sin llaves ni cobros)
+  const [licensePlan, setLicensePlan] = useState<string>('Pro (Vitalicio)')
   const [showTrialModal, setShowTrialModal] = useState(false)
   const [trialEmail, setTrialEmail] = useState('')
 
+
   useEffect(() => {
-    // 7-day trial logic with Hardware ID simulation
-    // En producción (Electron) usaremos: const machineId = await electron.getMachineId()
-    const machineId = 'HWID-SIMULATED-12345'
-    
-    let launchDate = localStorage.getItem(`maki_first_launch_${machineId}`)
-    const savedPlan = localStorage.getItem('maki_plan')
+    // Tecont: Siempre desbloqueado permanentemente como Pro Vitalicio
+    localStorage.setItem('maki_plan', 'Pro (Vitalicio)')
+    setLicensePlan('Pro (Vitalicio)')
+  }, [])
 
-    if (!launchDate) {
-      launchDate = Date.now().toString()
-      localStorage.setItem(`maki_first_launch_${machineId}`, launchDate)
-    }
-
-    if (savedPlan) {
-      setLicensePlan(savedPlan)
-    } else {
-      const daysPassed = (Date.now() - parseInt(launchDate)) / (1000 * 60 * 60 * 24)
-      if (daysPassed >= 7) {
-        setShowTrialModal(true) // Trial expired, force email registration
-      }
-    }
+  // GAP 7 — Agente Proactivo: revision diaria al iniciar la app
+  useEffect(() => {
+    iniciarScheduler((notif) => {
+      addNotif({
+        type: (notif.type === 'alerta' ? 'sistema' : notif.type === 'exito' ? 'sistema' : 'sistema') as any,
+        title: notif.title,
+        message: notif.message,
+        icon: notif.icon,
+      })
+    })
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
   const handleRegisterTrial = () => {
@@ -339,41 +329,146 @@ function App() {
     document.body.className = `${config.tema === 'hc' ? 'theme-hc' : ''} ${config.modoDiscreto ? 'modo-discreto' : ''}`
   }, [config.tema, config.modoDiscreto])
 
-  // Inyectar alertas de inventario al iniciar
+  // ─── Sincronización con MakiPartner Mobile (Firebase) ────────────────────────
   useEffect(() => {
-    const ACTIVOS = [
-      { nombre: 'Laptop del Director', proximoMantenimiento: new Date(Date.now() + 15 * 86400000).toISOString(), fechaAdquisicion: '2022-03-15', vidaUtilAnios: 5 },
-      { nombre: 'Impresora Multifunción', proximoMantenimiento: new Date(Date.now() - 5 * 86400000).toISOString(), fechaAdquisicion: '2023-01-08', vidaUtilAnios: 5 },
-      { nombre: 'Computadora Contable', proximoMantenimiento: new Date(Date.now() + 45 * 86400000).toISOString(), fechaAdquisicion: new Date(Date.now() - (4.9 * 365.25 * 86400000)).toISOString(), vidaUtilAnios: 5 },
-    ]
-    ACTIVOS.forEach(a => {
-      if (a.proximoMantenimiento) {
-        const diasMant = Math.ceil((new Date(a.proximoMantenimiento).getTime() - Date.now()) / 86400000)
-        if (diasMant <= 60) {
-          addNotif({
-            type: 'inventario',
-            title: `Mantenimiento: ${a.nombre}`,
-            message: diasMant < 0 ? `¡VENCIDO! Riesgo de fallos.` : diasMant === 0 ? `Vence hoy.` : `En ${diasMant} días. Actúa antes de que sea tarde.`,
-            icon: diasMant < 0 ? '🔴' : diasMant <= 30 ? '⚠️' : '🔔',
-          })
-        }
-      }
-      const diasVida = Math.ceil((new Date(a.fechaAdquisicion).getTime() + a.vidaUtilAnios * 365.25 * 86400000 - Date.now()) / 86400000)
-      if (diasVida <= 120) {
-        addNotif({
-          type: 'inventario',
-          title: `Renovación sugerida: ${a.nombre}`,
-          message: diasVida < 0 ? 'Vida útil vencida. El equipo puede presentar fallos.' : `Quedan ${diasVida} días de vida útil.`,
-          icon: diasVida < 0 ? '🚨' : '🔁',
-        })
-      }
-    })
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [])
+    if (!currentUser?.codigoDespacho) return
+    const codigo = currentUser.codigoDespacho
 
+    // 1. Sincronizar catálogo ligero de empresas con el móvil
+    if (empresas && empresas.length > 0) {
+      syncEmpresasToCloud(codigo, empresas)
+    }
+
+    // 2. Escuchar comprobantes escaneados individuales desde el celular
+    //    → Auto-genera Asiento Contable Borrador en la BD local y marca el escaneo como procesado
+    const unsubScans = listenToMobileScans(codigo, async (scan: MobileScanItem) => {
+      addNotif({
+        type: 'sistema',
+        title: '📸 Comprobante Móvil Recibido',
+        message: `${scan.tipoComprobante || 'Factura'} - ${scan.empresaNombre || scan.ruc || 'Cliente'} ($${scan.total?.toFixed(2) || '0.00'})`,
+        icon: '📱'
+      })
+
+      // ── Ingesta Contable Automática ──
+      try {
+        const asientoId = `mob_${scan.id || Date.now()}`
+        const subtotal = scan.subtotal || 0
+        const iva = scan.iva || 0
+        const total = scan.total || 0
+        const tipo = (scan.tipoComprobante || 'Factura Compra').toLowerCase()
+        const esCompra = tipo.includes('compra') || tipo.includes('recibo') || tipo.includes('liquidación')
+
+        const asientoExistente = await db.asientosContables.get(asientoId).catch(() => null)
+        if (!asientoExistente) {
+          await db.asientosContables.add({
+            id: asientoId,
+            empresaId: String(scan.empresaId || 'general'),
+            fecha: scan.fechaEmision || scan.fecha || new Date().toISOString().split('T')[0],
+            descripcion: `[📱 Móvil] ${scan.tipoComprobante || 'Factura'} ${scan.numeroComprobante || ''} — ${scan.emisorNombre || scan.empresaNombre || 'Cliente'}`,
+            documentoRef: scan.id,
+            lineas: esCompra
+              ? [
+                  { cuentaId: '5.1.01', cuentaCodigo: '5.1.01', cuentaNombre: 'Gasto / Costo de Ventas', debe: subtotal, haber: 0 },
+                  { cuentaId: '1.1.05', cuentaCodigo: '1.1.05', cuentaNombre: 'IVA Crédito Tributario', debe: iva, haber: 0 },
+                  { cuentaId: '2.1.01', cuentaCodigo: '2.1.01', cuentaNombre: 'Cuentas por Pagar', debe: 0, haber: total }
+                ]
+              : [
+                  { cuentaId: '1.1.01', cuentaCodigo: '1.1.01', cuentaNombre: 'Cuentas por Cobrar', debe: total, haber: 0 },
+                  { cuentaId: '2.1.06', cuentaCodigo: '2.1.06', cuentaNombre: 'IVA en Ventas', debe: 0, haber: iva },
+                  { cuentaId: '4.1.01', cuentaCodigo: '4.1.01', cuentaNombre: 'Ventas / Ingresos', debe: 0, haber: subtotal }
+                ],
+            total,
+            estado: 'borrador'
+          })
+          window.dispatchEvent(new CustomEvent('maki_db_reload'))
+        }
+
+        // Marcar como procesado en Firestore para que el celular lo vea en verde
+        await markScanProcessed(codigo, scan.id, 'procesado', asientoId)
+      } catch (e) {
+        console.warn('[App] Error creando asiento desde escaneo móvil:', e)
+      }
+
+      window.dispatchEvent(new CustomEvent('maki_mobile_scan_received', { detail: scan }))
+    })
+
+    // 3. Escuchar combos de fotos (Lotes ZIP) empaquetados desde el celular
+    const unsubLotes = listenToMobileLotes(codigo, (lote: MobileLoteItem) => {
+      const sizeMB = lote.zipSizeBytes ? ` (${(lote.zipSizeBytes / 1_048_576).toFixed(1)} MB)` : ''
+      addNotif({
+        type: 'sistema',
+        title: '📦 Combo de Fotos Móvil Recibido',
+        message: `Lote ZIP con ${lote.totalPhotos} fotos${sizeMB} de ${lote.uploadedBy || 'el móvil'}.`,
+        icon: '📦'
+      })
+      window.dispatchEvent(new CustomEvent('maki_mobile_lote_received', { detail: lote }))
+    })
+
+    // 4. Escuchar solicitudes de conciliación enviadas desde el celular
+    const unsubConcil = listenToRemoteConciliaciones(codigo, (item: RemoteConciliacionItem) => {
+      addNotif({
+        type: 'sistema',
+        title: '⚖️ Conciliación Móvil Procesada',
+        message: `Reporte Excel generado para ${item.empresaNombre}. Enviado al celular.`,
+        icon: '📊'
+      })
+      window.dispatchEvent(new CustomEvent('maki_remote_conciliacion_done', { detail: item }))
+    })
+
+    // 5. Escuchar empresas nuevas creadas desde el celular
+    const unsubEmp = listenToMobileEmpresas(codigo, (empData: any) => {
+      addNotif({
+        type: 'sistema',
+        title: '🏢 Nueva Empresa desde Móvil',
+        message: `${empData.razonSocial || empData.nombre || 'Cliente'} (RUC: ${empData.ruc || '—'}) agregada desde el celular.`,
+        icon: '📱'
+      })
+    })
+
+    // 6. Sincronizar vencimientos tributarios hacia la nube
+    const syncDeadlines = async () => {
+      try {
+        const eventos = await db.eventosFiscales.toArray()
+        if (eventos && eventos.length > 0) {
+          const deadlines = eventos.slice(0, 100).map((ev: any) => ({
+            id: ev.id || `venc_${Date.now()}`,
+            title: ev.titulo || ev.title || '',
+            date: ev.fecha || ev.date || '',
+            clientNombre: ev.clientesIds?.join(', ') || 'Todos',
+            clientRuc: '',
+            type: ev.tipo || 'general',
+            status: 'pendiente'
+          }))
+          await syncDeadlinesToCloud(codigo, deadlines)
+        }
+      } catch (e) {
+        console.warn('[App] Error sincronizando vencimientos fiscales:', e)
+      }
+    }
+    syncDeadlines()
+
+    return () => {
+      if (unsubScans) unsubScans()
+      if (unsubLotes) unsubLotes()
+      if (unsubConcil) unsubConcil()
+      if (unsubEmp) unsubEmp()
+    }
+  }, [currentUser?.codigoDespacho, empresas, addNotif])
+
+
+  const [showMobilePairing, setShowMobilePairing] = useState(false)
   const [notifOpen, setNotifOpen] = useState(false)
   const [showConfigModal, setShowConfigModal] = useState(false)
+  const [showGeminiCopilot, setShowGeminiCopilot] = useState(false)
   const [showProfileModal, setShowProfileModal] = useState(false)
+  const [profileNombre, setProfileNombre] = useState('')
+  const [profileCodigo, setProfileCodigo] = useState('')
+  const [profilePin, setProfilePin] = useState('')
+  const [showProfilePin, setShowProfilePin] = useState(false)
+  const [profileSavedMsg, setProfileSavedMsg] = useState<string | null>(null)
+  const [copiedHostCode, setCopiedHostCode] = useState(false)
+  const [isSavingProfile, setIsSavingProfile] = useState(false)
+
   const [userProfile, setUserProfile] = useState({
     nombre: 'Daniel Maki',
     cargo: 'Contador Principal',
@@ -381,44 +476,84 @@ function App() {
     avatarUrl: ''
   })
 
-  const activeUser = currentUser || { id: 'local', nombre: 'Despacho Local', email: 'No conectado', role: 'jefe', pin: '' }
+  const activeUser = currentUser || { id: 'local', nombre: 'Despacho Local', email: 'No conectado', role: 'jefe', pin: '', codigoDespacho: '' }
   const isJefe = activeUser.role === 'jefe'
+
+  useEffect(() => {
+    if (currentUser) {
+      setProfileNombre(currentUser.nombre || '')
+      setProfileCodigo(currentUser.codigoDespacho || '')
+      setProfilePin(currentUser.pin || '')
+    }
+  }, [currentUser, showProfileModal])
+
+  const handleSaveProfile = async (e: React.FormEvent) => {
+    e.preventDefault()
+    if (!currentUser) return
+    setIsSavingProfile(true)
+    setProfileSavedMsg(null)
+
+    const cleanName = profileNombre.trim() || currentUser.nombre
+    const cleanCode = profileCodigo.trim().toUpperCase()
+    const cleanPin = profilePin.trim()
+
+    try {
+      await updateUser(currentUser.id, {
+        nombre: cleanName,
+        codigoDespacho: cleanCode,
+        pin: cleanPin
+      })
+
+      if (!isJefe && cleanCode && !p2pConnected) {
+        connectToDespacho(cleanCode, currentUser.email, cleanPin)
+      }
+
+      setProfileSavedMsg('¡Perfil y configuración guardados correctamente!')
+      addNotif({
+        type: 'sistema',
+        title: 'Perfil actualizado',
+        message: cleanCode ? `Vinculado al despacho ${cleanCode}` : 'Datos de perfil guardados',
+        icon: '✅'
+      })
+      setTimeout(() => setProfileSavedMsg(null), 4000)
+    } catch (err: any) {
+      console.error('Error guardando perfil:', err)
+    } finally {
+      setIsSavingProfile(false)
+    }
+  }
 
   // Tabs visibles según el rol del usuario
   const nt = useT().nav
   const allTabs: { id: TabId; label: string; icon: React.ReactNode; roles: string[] }[] = [
-    { id: 'dashboard',      label: nt.dashboard,      icon: <LayoutDashboard size={17} />, roles: ['jefe', 'empleado_full', 'empleado_limitado', 'empleado_inventario', 'empleado_finanzas', 'empleado_rrhh'] },
-    { id: 'empresas',       label: nt.empresas,       icon: <Building2 size={17} />,       roles: ['jefe', 'empleado_full', 'empleado_limitado', 'empleado_finanzas'] },
-    { id: 'calendario',     label: nt.calendario,     icon: <Calendar size={17} />,        roles: ['jefe', 'empleado_full', 'empleado_finanzas'] },
-    { id: 'conciliacion',   label: nt.conciliacion,   icon: <BarChart3 size={17} />,       roles: ['jefe', 'empleado_full', 'empleado_finanzas'] },
-    { id: 'documentos',     label: nt.documentos,     icon: <HardDrive size={17} />,       roles: ['jefe', 'empleado_full', 'empleado_finanzas'] },
-    { id: 'inventario',     label: nt.inventario,     icon: <Monitor size={17} />,         roles: ['jefe', 'empleado_full', 'empleado_inventario'] },
-    { id: 'comunicaciones', label: nt.comunicaciones, icon: <MessageSquare size={17} />,   roles: ['jefe', 'empleado_full', 'empleado_limitado'] },
-    { id: 'ia',             label: nt.ia,             icon: <Sparkles size={17} />,        roles: ['jefe', 'empleado_full', 'empleado_finanzas'] },
-    { id: 'rrhh',           label: nt.rrhh,           icon: <Users size={17} />,           roles: ['jefe', 'empleado_full', 'empleado_rrhh'] },
-    // { id: 'tributaria',     label: 'Tributaria',       icon: <Calculator size={17} />,      roles: ['jefe', 'empleado_full', 'empleado_finanzas'] },
+    { id: 'dashboard',    label: nt.dashboard,    icon: <LayoutDashboard size={17} />, roles: ['jefe', 'empleado_full'] },
+    { id: 'empresas',     label: nt.empresas,     icon: <Building2 size={17} />,       roles: ['jefe', 'empleado_full'] },
+    { id: 'calendario',   label: nt.calendario,   icon: <Calendar size={17} />,        roles: ['jefe', 'empleado_full'] },
+    { id: 'conciliacion', label: nt.conciliacion, icon: <BarChart3 size={17} />,       roles: ['jefe', 'empleado_full'] },
+    // Módulo de Archivos ocultado para esta versión de Tecont
+    { id: 'inventario',   label: nt.inventario,   icon: <Monitor size={17} />,         roles: ['jefe', 'empleado_full'] },
+    { id: 'rrhh',         label: nt.rrhh,         icon: <Users size={17} />,           roles: ['jefe', 'empleado_full'] },
+    { id: 'agente',       label: '🤖 Agente',     icon: <Sparkles size={17} />,        roles: ['jefe', 'empleado_full'] },
   ]
   
   let tabs = allTabs.filter(t => t.roles.includes(activeUser.role as any))
   
-  // Restrict modules based on plan
-  if (licensePlan === 'Básico (Gratis)') {
-    const allowed = ['dashboard', 'empresas', 'calendario', 'documentos', 'comunicaciones']
-    tabs = tabs.filter(t => allowed.includes(t.id))
-  }
+  // Tecont: Todos los módulos están 100% desbloqueados de forma libre y permanente
 
   const renderContent = () => {
     switch (activeTab) {
-      case 'dashboard':      return <Dashboard />
-      case 'empresas':       return <Empresas onNavigate={setActiveTab} />
-      case 'calendario':     return <CalendarioFiscal />
-      case 'conciliacion':   return <Conciliacion />
-      case 'documentos':     return <FileManager />
-      case 'inventario':     return <Inventario />
-      case 'comunicaciones': return <Comunicaciones />
-      case 'ia':             return <AnalisisIA />
-      case 'rrhh':           return <RecursosHumanos />
-      case 'tributaria':     return <CalculadoraTributaria />
+      case 'dashboard':    return <Dashboard />
+      case 'empresas':     return <Empresas onNavigate={setActiveTab} />
+      case 'calendario':   return <CalendarioFiscal />
+      case 'conciliacion': return <Conciliacion />
+      case 'archivos':
+      case 'archivero':
+      case 'documentos':   return <ArchivosHub />
+      case 'inventario':   return <Inventario />
+      case 'rrhh':         return <RecursosHumanos />
+      case 'tributaria':   return <CalculadoraTributaria />
+      case 'agente':       return <SeniorAgentPanel />
+      default:             return <Dashboard />
     }
   }
 
@@ -441,10 +576,10 @@ function App() {
         <div style={{ padding: '22px 20px 18px', borderBottom: '1px solid rgba(255,255,255,0.05)' }}>
           <div style={{ fontSize: 10, color: '#00e5ff', letterSpacing: '0.4em', textTransform: 'uppercase', marginBottom: 3, opacity: 0.7 }}>{nt.plataforma}</div>
           <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-            <img src="/icon.png" alt="Maki Logo" style={{ height: 32, objectFit: 'contain' }} />
-            <div style={{ fontSize: 22, fontWeight: 900, background: 'linear-gradient(90deg, #00e5ff, #8a2be2)', WebkitBackgroundClip: 'text', WebkitTextFillColor: 'transparent' }}>MakiPartner</div>
+            <img src="/icon.png" alt="Tecont Logo" style={{ height: 32, width: 32, objectFit: 'contain' }} />
+            <div style={{ fontSize: 22, fontWeight: 900, background: 'linear-gradient(90deg, #00e5ff, #8a2be2)', WebkitBackgroundClip: 'text', WebkitTextFillColor: 'transparent', letterSpacing: '-0.02em' }}>Tecont</div>
           </div>
-          <div style={{ fontSize: 10, color: '#374151', letterSpacing: '0.15em', marginTop: 3 }}>{nt.subtitulo}</div>
+          <div style={{ fontSize: 9.5, color: '#9ca3af', letterSpacing: '0.04em', marginTop: 4, fontWeight: 600, lineHeight: 1.3 }}>{nt.subtitulo}</div>
         </div>
 
         {/* Usuario */}
@@ -488,16 +623,48 @@ function App() {
 
         {/* Footer sidebar */}
         <div style={{ padding: '12px 12px 16px', borderTop: '1px solid rgba(255,255,255,0.05)', display: 'flex', flexDirection: 'column', gap: 8 }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '8px 10px', background: 'rgba(34,197,94,0.06)', border: '1px solid rgba(34,197,94,0.15)', borderRadius: 8 }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '8px 10px', background: (isHost || p2pConnected) ? 'rgba(34,197,94,0.06)' : 'rgba(239,68,68,0.06)', border: `1px solid ${(isHost || p2pConnected) ? 'rgba(34,197,94,0.15)' : 'rgba(239,68,68,0.15)'}`, borderRadius: 8 }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
-              <Database size={12} style={{ color: '#22c55e' }} />
-              <span style={{ fontSize: 11, color: '#9ca3af' }}>{nt.sincronizado}</span>
+              <Database size={12} style={{ color: (isHost || p2pConnected) ? '#22c55e' : '#ef4444' }} />
+              <span style={{ fontSize: 11, color: '#9ca3af' }}>
+                {isHost ? 'Host P2P' : 'Sync Jefe'}
+              </span>
             </div>
             <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
-              <div style={{ width: 6, height: 6, borderRadius: '50%', background: '#22c55e', boxShadow: '0 0 5px #22c55e' }} />
-              <span style={{ fontSize: 10, color: '#22c55e', fontWeight: 700 }}>{nt.activo}</span>
+              <div style={{ width: 6, height: 6, borderRadius: '50%', background: (isHost || p2pConnected) ? '#22c55e' : '#ef4444', boxShadow: `0 0 5px ${(isHost || p2pConnected) ? '#22c55e' : '#ef4444'}` }} />
+              <span style={{ fontSize: 10, color: (isHost || p2pConnected) ? '#22c55e' : '#ef4444', fontWeight: 700 }}>
+                {isHost ? 'Activo' : (p2pConnected ? 'Conectado' : 'Desconectado')}
+              </span>
             </div>
           </div>
+
+          {/* Puente Digital — solo visible para el Jefe */}
+          {isHost && (
+            <div style={{ padding: '8px 10px', background: p2pConnected ? 'rgba(34,197,94,0.06)' : 'rgba(0,229,255,0.04)', border: `1px solid ${p2pConnected ? 'rgba(34,197,94,0.2)' : 'rgba(0,229,255,0.2)'}`, borderRadius: 8 }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 3 }}>
+                <span style={{ fontSize: 10, color: '#9ca3af', textTransform: 'uppercase', letterSpacing: '0.05em', fontWeight: 600 }}>Puente Digital</span>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
+                  <div style={{ width: 6, height: 6, borderRadius: '50%', background: p2pConnected ? '#22c55e' : '#f59e0b', boxShadow: p2pConnected ? '0 0 6px #22c55e' : 'none' }} />
+                  <span style={{ fontSize: 10, color: p2pConnected ? '#22c55e' : '#f59e0b', fontWeight: 700 }}>
+                    {p2pConnected ? 'En Línea' : 'Conectando'}
+                  </span>
+                </div>
+              </div>
+              <div style={{ fontSize: 11, color: '#00e5ff', fontWeight: 800, fontFamily: 'monospace', letterSpacing: '1px' }}>
+                {currentUser?.codigoDespacho || 'DESPACHO'}
+              </div>
+            </div>
+          )}
+
+          <button
+            onClick={() => window.dispatchEvent(new CustomEvent('maki_db_reload', { detail: { source: 'ui_refresh' } }))}
+            style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '8px 10px', background: 'transparent', border: 'none', color: '#4b5563', fontSize: 12, cursor: 'pointer', borderRadius: 6, width: '100%', outline: 'none' }}
+            onMouseEnter={e => e.currentTarget.style.color = '#00e5ff'}
+            onMouseLeave={e => e.currentTarget.style.color = '#4b5563'}
+            title="Recargar la aplicación para refrescar todos los datos"
+          >
+            <RefreshCw size={13} /> Refrescar
+          </button>
           <button onClick={logout} style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '8px 10px', background: 'transparent', border: 'none', color: '#4b5563', fontSize: 12, cursor: 'pointer', borderRadius: 6, width: '100%', outline: 'none' }}
             onMouseEnter={e => e.currentTarget.style.color = '#ff003c'}
             onMouseLeave={e => e.currentTarget.style.color = '#4b5563'}
@@ -547,8 +714,8 @@ function App() {
           </div>
         )}
 
-        <header style={{ position: 'relative', zIndex: 100, height: 58, background: 'rgba(10,12,16,0.8)', borderBottom: '1px solid rgba(0,229,255,0.08)', display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '0 28px', flexShrink: 0, backdropFilter: 'blur(8px)' }}>
-          <div style={{ display: 'flex', alignItems: 'center' }}>
+        <header style={{ position: 'relative', zIndex: 100, height: 58, background: 'rgba(10,12,16,0.8)', borderBottom: '1px solid rgba(0,229,255,0.08)', display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '0 28px', flexShrink: 0, backdropFilter: 'blur(8px)', WebkitAppRegion: 'drag' } as any}>
+          <div style={{ display: 'flex', alignItems: 'center', WebkitAppRegion: 'no-drag' } as any}>
             <span style={{ color: '#fff', fontWeight: 700, fontSize: 15 }}>
               {tabs.find(t => t.id === activeTab)?.label}
             </span>
@@ -597,7 +764,56 @@ function App() {
               </div>
             </div>
           </div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 12, position: 'relative' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10, position: 'relative', marginRight: 140, WebkitAppRegion: 'no-drag' } as any}>
+            {/* Botón Único del Centro de Inteligencia y Agente IA */}
+            {isJefe && (
+              <motion.button
+                whileHover={{ scale: 1.04 }}
+                whileTap={{ scale: 0.96 }}
+                onClick={() => setActiveTab('agente')}
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: 7,
+                  padding: '6px 14px',
+                  borderRadius: 8,
+                  background: activeTab === 'agente'
+                    ? 'linear-gradient(90deg, rgba(0,229,255,0.25), rgba(138,43,226,0.3))'
+                    : 'linear-gradient(90deg, rgba(0,229,255,0.1), rgba(138,43,226,0.15))',
+                  border: activeTab === 'agente'
+                    ? '1px solid rgba(0,229,255,0.7)'
+                    : '1px solid rgba(0,229,255,0.35)',
+                  color: '#00e5ff',
+                  fontSize: 12,
+                  fontWeight: 800,
+                  cursor: 'pointer',
+                  boxShadow: activeTab === 'agente' ? '0 0 16px rgba(0,229,255,0.3)' : '0 0 8px rgba(0,229,255,0.08)'
+                }}
+                title="Abrir Centro de Inteligencia y Agente Contador"
+              >
+                <Sparkles size={14} style={{ color: '#00e5ff' }} />
+                <span>Agente</span>
+              </motion.button>
+            )}
+
+            {/* Botón Vincular Móvil */}
+            {isJefe && currentUser?.codigoDespacho && (
+              <button
+                onClick={() => setShowMobilePairing(true)}
+                title="Vincular / Monitorear MakiPartner Móvil"
+                style={{
+                  display: 'flex', alignItems: 'center', gap: 6,
+                  padding: '5px 12px', borderRadius: 8,
+                  background: 'rgba(0,229,255,0.07)',
+                  border: '1px solid rgba(0,229,255,0.25)',
+                  color: '#00e5ff', fontSize: 12, fontWeight: 700, cursor: 'pointer'
+                }}
+              >
+                <Smartphone size={13} />
+                <span>Móvil</span>
+              </button>
+            )}
+
             <div style={{ position: 'relative' }}>
               <NotifPanel open={notifOpen} onClose={() => setNotifOpen(o => !o)} />
             </div>
@@ -616,6 +832,48 @@ function App() {
           flexDirection: 'column',
           minHeight: 0
         }}>
+          {/* Banner para empleados sin código de despacho vinculado */}
+          {!isJefe && currentUser && !currentUser.codigoDespacho && (
+            <div style={{
+              marginBottom: 20,
+              background: 'linear-gradient(90deg, rgba(0,229,255,0.08), rgba(138,43,226,0.08))',
+              border: '1px solid rgba(0,229,255,0.25)',
+              borderRadius: 12,
+              padding: '12px 18px',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: 12
+            }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                <div style={{ width: 34, height: 34, borderRadius: 8, background: 'rgba(0,229,255,0.15)', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
+                  <Building2 size={18} style={{ color: '#00e5ff' }} />
+                </div>
+                <div>
+                  <div style={{ color: '#fff', fontSize: 13, fontWeight: 700 }}>Vincula tu Despacho Contable</div>
+                  <div style={{ color: '#9ca3af', fontSize: 11.5 }}>
+                    Ingresa el Código de Despacho y tu PIN desde tu perfil para sincronizarte en tiempo real con el titular.
+                  </div>
+                </div>
+              </div>
+              <button
+                onClick={() => setShowProfileModal(true)}
+                style={{
+                  background: 'linear-gradient(90deg, #00e5ff, #00aaff)',
+                  color: '#000',
+                  border: 'none',
+                  borderRadius: 8,
+                  padding: '8px 16px',
+                  fontSize: 12,
+                  fontWeight: 800,
+                  cursor: 'pointer',
+                  flexShrink: 0
+                }}
+              >
+                Configurar Despacho
+              </button>
+            </div>
+          )}
           <AnimatePresence mode="wait">
             <motion.div
               key={activeTab}
@@ -625,7 +883,9 @@ function App() {
               transition={{ duration: 0.2 }}
               style={{ flex: 1, display: 'flex', flexDirection: 'column', minHeight: 0 }}
             >
-              {renderContent()}
+              <ErrorBoundary key={activeTab}>
+                {renderContent()}
+              </ErrorBoundary>
             </motion.div>
           </AnimatePresence>
         </div>
@@ -633,28 +893,49 @@ function App() {
 
       {/* Modal Perfil de Usuario */}
       {showProfileModal && (
-        <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.8)', zIndex: 9999, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 20 }}>
-          <motion.div initial={{ scale: 0.95, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} style={{ background: '#1a1d2d', borderRadius: 16, border: '1px solid rgba(0,229,255,0.2)', width: '100%', maxWidth: (isJefe && currentUser) ? 900 : 400, overflow: 'hidden', boxShadow: '0 0 50px rgba(0,0,0,0.5)', display: 'flex', flexDirection: 'column', maxHeight: '90vh' }}>
-            <div style={{ padding: '20px 24px', borderBottom: '1px solid rgba(255,255,255,0.05)', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <h2 style={{ color: '#fff', fontSize: 16, fontWeight: 700, margin: 0 }}>{t.app.perfilUsuario}</h2>
-              <button onClick={() => setShowProfileModal(false)} style={{ background: 'none', border: 'none', color: '#6b7280', cursor: 'pointer' }}><X size={18} /></button>
-            </div>
-            
+        <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.85)', backdropFilter: 'blur(8px)', zIndex: 9999, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 20 }}>
+          <motion.div initial={{ scale: 0.95, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} style={{ background: '#0f111a', borderRadius: 20, border: '1px solid rgba(0,229,255,0.15)', width: '100%', maxWidth: !currentUser ? 500 : (isJefe ? 960 : 490), overflow: 'hidden', boxShadow: '0 0 80px rgba(0,0,0,0.7), 0 0 40px rgba(0,229,255,0.05)', display: 'flex', flexDirection: 'column', maxHeight: '92vh' }}>
+            {/* Header — solo se muestra cuando hay usuario logueado */}
+            {currentUser && (
+              <div style={{ padding: '18px 24px', borderBottom: '1px solid rgba(255,255,255,0.05)', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                  <h2 style={{ color: '#fff', fontSize: 16, fontWeight: 700, margin: 0 }}>
+                    {isJefe ? t.app.perfilUsuario : 'Mi Perfil de Empleado'}
+                  </h2>
+                  <span style={{
+                    fontSize: 11,
+                    fontWeight: 700,
+                    padding: '2px 8px',
+                    borderRadius: 6,
+                    background: isJefe ? 'rgba(0,229,255,0.15)' : 'rgba(138,43,226,0.15)',
+                    color: isJefe ? '#00e5ff' : '#a855f7'
+                  }}>
+                    {isJefe ? '👑 TITULAR' : '💼 EMPLEADO'}
+                  </span>
+                </div>
+                <button onClick={() => setShowProfileModal(false)} style={{ background: 'none', border: 'none', color: '#6b7280', cursor: 'pointer' }}><X size={18} /></button>
+              </div>
+            )}
+
             {!currentUser ? (
               <div style={{ position: 'relative', overflowY: 'auto' }}>
-                <WelcomeScreen inModal onConnect={() => setShowProfileModal(false)} />
+                {/* Botón cerrar flotante */}
+                <button onClick={() => setShowProfileModal(false)} style={{ position: 'absolute', top: 16, right: 16, zIndex: 10, background: 'rgba(255,255,255,0.07)', border: '1px solid rgba(255,255,255,0.1)', color: '#9ca3af', width: 32, height: 32, borderRadius: 8, display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer' }}><X size={16} /></button>
+                <div style={{ padding: '48px 40px 40px' }}>
+                  <WelcomeScreen inModal onConnect={() => setShowProfileModal(false)} />
+                </div>
               </div>
             ) : (
             <div style={{ display: 'flex', flex: 1, overflow: 'hidden' }}>
               {/* Columna Izquierda: Perfil y Suscripción */}
-              <div style={{ width: (isJefe && currentUser) ? 320 : '100%', padding: 24, display: 'flex', flexDirection: 'column', gap: 16, borderRight: (isJefe && currentUser) ? '1px solid rgba(255,255,255,0.05)' : 'none', overflowY: 'auto' }}>
-                <div style={{ display: 'flex', justifyContent: 'center', marginBottom: 8 }}>
+              <div style={{ width: (isJefe && currentUser) ? 340 : '100%', padding: 24, display: 'flex', flexDirection: 'column', gap: 16, borderRight: (isJefe && currentUser) ? '1px solid rgba(255,255,255,0.05)' : 'none', overflowY: 'auto' }}>
+                <div style={{ display: 'flex', justifyContent: 'center', marginBottom: 4 }}>
                   <div style={{ position: 'relative' }}>
-                    <div style={{ width: 80, height: 80, borderRadius: '50%', background: 'rgba(0,229,255,0.1)', border: '2px solid rgba(0,229,255,0.3)', display: 'flex', alignItems: 'center', justifyContent: 'center', overflow: 'hidden' }}>
-                      {userProfile.avatarUrl ? <img src={userProfile.avatarUrl} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} /> : (isJefe ? <Shield size={40} style={{ color: '#00e5ff' }} /> : <User size={40} style={{ color: '#8a2be2' }} />)}
+                    <div style={{ width: 76, height: 76, borderRadius: '50%', background: 'rgba(0,229,255,0.1)', border: '2px solid rgba(0,229,255,0.3)', display: 'flex', alignItems: 'center', justifyContent: 'center', overflow: 'hidden' }}>
+                      {userProfile.avatarUrl ? <img src={userProfile.avatarUrl} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} /> : (isJefe ? <Shield size={38} style={{ color: '#00e5ff' }} /> : <User size={38} style={{ color: '#8a2be2' }} />)}
                     </div>
-                    <label style={{ position: 'absolute', bottom: 0, right: -4, background: '#00e5ff', width: 28, height: 28, borderRadius: '50%', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#000', cursor: 'pointer', boxShadow: '0 2px 5px rgba(0,0,0,0.5)' }}>
-                      <Camera size={14} />
+                    <label style={{ position: 'absolute', bottom: 0, right: -4, background: '#00e5ff', width: 26, height: 26, borderRadius: '50%', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#000', cursor: 'pointer', boxShadow: '0 2px 5px rgba(0,0,0,0.5)' }}>
+                      <Camera size={13} />
                       <input type="file" accept="image/*" style={{ display: 'none' }} onChange={(e) => {
                         if (e.target.files && e.target.files[0]) {
                           const url = URL.createObjectURL(e.target.files[0])
@@ -665,32 +946,193 @@ function App() {
                   </div>
                 </div>
                 
-                <div>
-                  <label style={{ display: 'block', color: '#9ca3af', fontSize: 11, fontWeight: 600, marginBottom: 6 }}>{t.app.nombres}</label>
-                  <input type="text" value={activeUser.nombre} readOnly style={{ width: '100%', boxSizing: 'border-box', background: 'rgba(15,17,26,0.9)', border: '1px solid rgba(255,255,255,0.1)', borderRadius: 8, padding: '10px 12px', color: '#fff', fontSize: 13, outline: 'none' }} />
-                </div>
-                <div>
-                  <label style={{ display: 'block', color: '#9ca3af', fontSize: 11, fontWeight: 600, marginBottom: 6 }}>{t.app.rol}</label>
-                  <input type="text" value={activeUser.role.replace('_', ' ').toUpperCase()} readOnly style={{ width: '100%', boxSizing: 'border-box', background: 'rgba(15,17,26,0.9)', border: '1px solid rgba(255,255,255,0.1)', borderRadius: 8, padding: '10px 12px', color: '#fff', fontSize: 13, outline: 'none' }} />
-                </div>
-                <div>
-                  <label style={{ display: 'block', color: '#9ca3af', fontSize: 11, fontWeight: 600, marginBottom: 6 }}>{t.app.correo}</label>
-                  <input type="email" value={activeUser.email} readOnly style={{ width: '100%', boxSizing: 'border-box', background: 'rgba(15,17,26,0.9)', border: '1px solid rgba(255,255,255,0.05)', borderRadius: 8, padding: '10px 12px', color: '#6b7280', fontSize: 13, outline: 'none', cursor: 'not-allowed' }} />
+                {/* ─── VISTA PARA EL JEFE (Titular) ─── */}
+                {isJefe ? (
+                  <>
+                    <div>
+                      <label style={{ display: 'block', color: '#9ca3af', fontSize: 11, fontWeight: 600, marginBottom: 5 }}>{t.app.nombres}</label>
+                      <input type="text" value={activeUser.nombre} readOnly style={{ width: '100%', boxSizing: 'border-box', background: 'rgba(15,17,26,0.9)', border: '1px solid rgba(255,255,255,0.1)', borderRadius: 8, padding: '9px 12px', color: '#fff', fontSize: 13, outline: 'none' }} />
+                    </div>
+                    <div>
+                      <label style={{ display: 'block', color: '#9ca3af', fontSize: 11, fontWeight: 600, marginBottom: 5 }}>{t.app.rol}</label>
+                      <input type="text" value={activeUser.role.replace('_', ' ').toUpperCase()} readOnly style={{ width: '100%', boxSizing: 'border-box', background: 'rgba(15,17,26,0.9)', border: '1px solid rgba(255,255,255,0.1)', borderRadius: 8, padding: '9px 12px', color: '#fff', fontSize: 13, outline: 'none' }} />
+                    </div>
+                    <div>
+                      <label style={{ display: 'block', color: '#9ca3af', fontSize: 11, fontWeight: 600, marginBottom: 5 }}>{t.app.correo}</label>
+                      <input type="email" value={activeUser.email} readOnly style={{ width: '100%', boxSizing: 'border-box', background: 'rgba(15,17,26,0.9)', border: '1px solid rgba(255,255,255,0.05)', borderRadius: 8, padding: '9px 12px', color: '#6b7280', fontSize: 13, outline: 'none', cursor: 'not-allowed' }} />
+                    </div>
+
+                    {/* Código de Despacho del Jefe */}
+                    <div style={{ background: 'rgba(0,229,255,0.05)', border: '1px solid rgba(0,229,255,0.2)', borderRadius: 10, padding: '12px 14px' }}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
+                        <span style={{ color: '#9ca3af', fontSize: 11, fontWeight: 700, textTransform: 'uppercase' }}>Código de tu Despacho</span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            copyToClipboard(activeUser.codigoDespacho || '')
+                            setCopiedHostCode(true)
+                            setTimeout(() => setCopiedHostCode(false), 2000)
+                          }}
+                          style={{ background: 'none', border: 'none', color: '#00e5ff', fontSize: 11, fontWeight: 700, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 4 }}
+                        >
+                          {copiedHostCode ? <><Check size={12} /> Copiado</> : <><Copy size={12} /> Copiar</>}
+                        </button>
+                      </div>
+                      <div style={{ fontFamily: 'monospace', color: '#00e5ff', fontSize: 16, fontWeight: 800, letterSpacing: '0.1em' }}>
+                        {activeUser.codigoDespacho || 'MAKI-LOCAL'}
+                      </div>
+                      <div style={{ color: '#6b7280', fontSize: 10.5, marginTop: 4 }}>
+                        Comparte este código con tus empleados para que se vinculen a tu despacho.
+                      </div>
+                    </div>
+                  </>
+                ) : (
+                  /* ─── VISTA PARA EL EMPLEADO ─── */
+                  <form onSubmit={handleSaveProfile} style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+                    <div>
+                      <label style={{ display: 'block', color: '#9ca3af', fontSize: 11, fontWeight: 600, marginBottom: 5 }}>Tu Nombre Completo</label>
+                      <input
+                        type="text"
+                        value={profileNombre}
+                        onChange={e => setProfileNombre(e.target.value)}
+                        placeholder="Ej. Carlos Mendoza"
+                        style={{ width: '100%', boxSizing: 'border-box', background: 'rgba(15,17,26,0.9)', border: '1px solid rgba(255,255,255,0.12)', borderRadius: 8, padding: '9px 12px', color: '#fff', fontSize: 13, outline: 'none' }}
+                      />
+                    </div>
+
+                    <div>
+                      <label style={{ display: 'block', color: '#9ca3af', fontSize: 11, fontWeight: 600, marginBottom: 5 }}>Tu Correo Electrónico</label>
+                      <input
+                        type="email"
+                        value={activeUser.email}
+                        readOnly
+                        style={{ width: '100%', boxSizing: 'border-box', background: 'rgba(15,17,26,0.6)', border: '1px solid rgba(255,255,255,0.06)', borderRadius: 8, padding: '9px 12px', color: '#9ca3af', fontSize: 13, outline: 'none', cursor: 'not-allowed' }}
+                      />
+                      <span style={{ color: '#4b5563', fontSize: 10.5, marginTop: 3, display: 'block' }}>Identificador de acceso registrado</span>
+                    </div>
+
+                    {/* Tarjeta de Vinculación de Despacho y PIN */}
+                    <div style={{ background: 'rgba(0,170,255,0.04)', border: '1px solid rgba(0,170,255,0.18)', borderRadius: 12, padding: '14px 16px' }}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 6, color: '#00aaff', fontSize: 12, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.05em' }}>
+                          <Building2 size={14} />
+                          <span>Conexión con Despacho</span>
+                        </div>
+                        <span style={{
+                          fontSize: 10.5,
+                          fontWeight: 700,
+                          padding: '2px 8px',
+                          borderRadius: 6,
+                          background: p2pConnected ? 'rgba(34,197,94,0.15)' : (profileCodigo ? 'rgba(0,229,255,0.15)' : 'rgba(245,158,11,0.15)'),
+                          color: p2pConnected ? '#22c55e' : (profileCodigo ? '#00e5ff' : '#f59e0b')
+                        }}>
+                          {p2pConnected ? '🟢 Conectado' : (profileCodigo ? '🔵 Vinculado' : '🟡 Sin Vincular')}
+                        </span>
+                      </div>
+
+                      {/* Código de Despacho */}
+                      <div style={{ marginBottom: 12 }}>
+                        <label style={{ display: 'block', color: '#d1d5db', fontSize: 11, fontWeight: 600, marginBottom: 5 }}>
+                          Código de Despacho
+                        </label>
+                        <input
+                          type="text"
+                          value={profileCodigo}
+                          onChange={e => setProfileCodigo(e.target.value.toUpperCase())}
+                          placeholder="Ej. MAKI-A1B2"
+                          style={{
+                            width: '100%', boxSizing: 'border-box',
+                            background: 'rgba(0,0,0,0.35)', border: '1px solid rgba(0,229,255,0.25)',
+                            borderRadius: 8, padding: '9px 12px', color: '#00e5ff',
+                            fontSize: 14, fontWeight: 800, fontFamily: 'monospace', letterSpacing: '1px', outline: 'none'
+                          }}
+                        />
+                        <span style={{ color: '#6b7280', fontSize: 10.5, marginTop: 4, display: 'block' }}>
+                          Ingresa el código que te dio el titular para sincronizarte.
+                        </span>
+                      </div>
+
+                      {/* PIN de Acceso */}
+                      <div>
+                        <label style={{ display: 'block', color: '#d1d5db', fontSize: 11, fontWeight: 600, marginBottom: 5 }}>
+                          PIN de Acceso Personal
+                        </label>
+                        <div style={{ position: 'relative' }}>
+                          <input
+                            type={showProfilePin ? 'text' : 'password'}
+                            value={profilePin}
+                            onChange={e => setProfilePin(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                            maxLength={6}
+                            placeholder="PIN de 4 a 6 dígitos"
+                            style={{
+                              width: '100%', boxSizing: 'border-box',
+                              background: 'rgba(0,0,0,0.35)', border: '1px solid rgba(255,255,255,0.12)',
+                              borderRadius: 8, padding: '9px 36px 9px 12px', color: '#fff',
+                              fontSize: 14, letterSpacing: '4px', outline: 'none'
+                            }}
+                          />
+                          <button
+                            type="button"
+                            onClick={() => setShowProfilePin(v => !v)}
+                            style={{ position: 'absolute', right: 10, top: '50%', transform: 'translateY(-50%)', background: 'none', border: 'none', color: '#6b7280', cursor: 'pointer', padding: 0 }}
+                          >
+                            {showProfilePin ? <EyeOff size={15} /> : <Eye size={15} />}
+                          </button>
+                        </div>
+                        <span style={{ color: '#6b7280', fontSize: 10.5, marginTop: 4, display: 'block' }}>
+                          PIN de seguridad para verificar tu equipo con el despacho.
+                        </span>
+                      </div>
+                    </div>
+
+                    {profileSavedMsg && (
+                      <div style={{ background: 'rgba(34,197,94,0.1)', border: '1px solid rgba(34,197,94,0.3)', color: '#22c55e', fontSize: 11.5, fontWeight: 600, padding: '8px 12px', borderRadius: 8, display: 'flex', alignItems: 'center', gap: 6 }}>
+                        <CheckCircle2 size={14} />
+                        <span>{profileSavedMsg}</span>
+                      </div>
+                    )}
+
+                    <button
+                      type="submit"
+                      disabled={isSavingProfile}
+                      style={{
+                        width: '100%', padding: '11px',
+                        background: 'linear-gradient(90deg, #00e5ff, #00aaff)',
+                        color: '#000', border: 'none', borderRadius: 8,
+                        fontSize: 13, fontWeight: 800, cursor: isSavingProfile ? 'not-allowed' : 'pointer',
+                        display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6,
+                        boxShadow: '0 4px 14px rgba(0,229,255,0.2)'
+                      }}
+                    >
+                      {isSavingProfile ? <Loader2 size={15} className="spin" /> : <Save size={15} />}
+                      <span>Guardar y Vincular Despacho</span>
+                    </button>
+                  </form>
+                )}
+
+                <div style={{ marginTop: 8, padding: '10px 14px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', background: 'rgba(255,255,255,0.05)', borderRadius: 10, border: '1px solid rgba(255,255,255,0.1)' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                    <div style={{ background: '#00e5ff', padding: 6, borderRadius: 8 }}>
+                      <Shield size={16} color="#000" />
+                    </div>
+                    <span style={{ color: '#fff', fontWeight: 700, fontSize: 13 }}>Plan {licensePlan}</span>
+                  </div>
+                  <ChevronRight size={16} color="#9ca3af" />
                 </div>
 
                 {isJefe && (
                   <div style={{ marginTop: 8, padding: 16, borderRadius: 12, background: 'linear-gradient(135deg, rgba(0,229,255,0.05), rgba(138,43,226,0.05))', border: '1px solid rgba(0,229,255,0.2)' }}>
-                    <h3 style={{ margin: '0 0 12px 0', fontSize: 12, color: '#00e5ff', textTransform: 'uppercase', letterSpacing: '0.05em' }}>{t.app.suscripcion}</h3>
-                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 }}>
-                      <span style={{ color: '#fff', fontWeight: 700, fontSize: 14 }}>{t.app.plan}</span>
-                      <span style={{ fontSize: 11, background: 'rgba(34,197,94,0.15)', color: '#22c55e', padding: '2px 8px', borderRadius: 4, fontWeight: 700 }}>{t.app.activo}</span>
+                    <h3 style={{ margin: '0 0 12px 0', fontSize: 12, color: '#00e5ff', textTransform: 'uppercase', letterSpacing: '0.05em' }}>{t.app.suscripcion || 'Suscripción Activa'}</h3>
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 4 }}>
+                      <span style={{ color: '#fff', fontWeight: 700, fontSize: 14 }}>Plan {licensePlan}</span>
+                      <span style={{ fontSize: 11, background: 'rgba(34,197,94,0.15)', color: '#22c55e', padding: '2px 8px', borderRadius: 4, fontWeight: 700 }}>{t.app.activo || 'ACTIVO'}</span>
                     </div>
-                    <div style={{ fontSize: 11, color: '#9ca3af' }}>{t.app.venceEl} 24 Nov 2026</div>
+                    <div style={{ fontSize: 11, color: '#9ca3af' }}>Licencia Libre y Permanente</div>
                   </div>
                 )}
                 
-                <div style={{ marginTop: 'auto' }}>
-                  <button onClick={() => { logout(); setShowProfileModal(false) }} style={{ width: '100%', padding: 12, background: 'rgba(255,0,60,0.1)', border: '1px solid rgba(255,0,60,0.3)', borderRadius: 8, color: '#ff003c', fontWeight: 700, fontSize: 13, cursor: 'pointer' }}>
+                <div style={{ marginTop: 'auto', paddingTop: 8 }}>
+                  <button onClick={() => { logout(); setShowProfileModal(false) }} style={{ width: '100%', padding: 11, background: 'rgba(255,0,60,0.1)', border: '1px solid rgba(255,0,60,0.3)', borderRadius: 8, color: '#ff003c', fontWeight: 700, fontSize: 13, cursor: 'pointer' }}>
                     {t.app.desconectar}
                   </button>
                 </div>
@@ -715,40 +1157,77 @@ function App() {
         )}
       </AnimatePresence>
 
-      {/* Modal Fin de Prueba 7 Días */}
+      {/* Modal Copiloto Gemini AI */}
+      <AnimatePresence>
+        {showGeminiCopilot && (
+          <GeminiCopilot onClose={() => setShowGeminiCopilot(false)} />
+        )}
+      </AnimatePresence>
+
+      {/* Panel Agente Senior Contador IA (pantalla completa inline — ver sidebar tab 'agente') */}
+
+      {/* Modal Fin de Prueba 7 Días — Solo un aviso, no bloquea la app */}
       <AnimatePresence>
         {showTrialModal && (
-          <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.85)', backdropFilter: 'blur(10px)', zIndex: 9999, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-            <motion.div initial={{ scale: 0.95 }} animate={{ scale: 1 }} style={{ background: '#18181b', padding: 40, borderRadius: 16, border: '1px solid #27272a', maxWidth: 450, width: '100%', textAlign: 'center' }}>
-              <div style={{ fontSize: 40, marginBottom: 16 }}>⏳</div>
-              <h2 style={{ fontSize: 24, fontWeight: 800, marginBottom: 12, color: '#fff' }}>{t.app.pruebaFinalizo}</h2>
-              <p style={{ color: '#a1a1aa', fontSize: 14, marginBottom: 24, lineHeight: 1.5 }} dangerouslySetInnerHTML={{ __html: t.app.pruebaDesc }} />
-              
-              <div style={{ marginBottom: 24, textAlign: 'left' }}>
-                <label style={{ display: 'block', marginBottom: 8, fontSize: 13, color: '#a1a1aa' }}>{t.app.correo}</label>
-                <input 
-                  type="email" 
-                  value={trialEmail}
-                  onChange={e => setTrialEmail(e.target.value)}
-                  placeholder="tu@correo.com"
-                  style={{ width: '100%', padding: 12, background: '#09090b', border: '1px solid #27272a', borderRadius: 8, color: '#fff', outline: 'none' }}
-                />
-              </div>
+          <motion.div
+            initial={{ opacity: 0, y: -30 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -30 }}
+            style={{ position: 'fixed', top: 20, left: '50%', transform: 'translateX(-50%)', zIndex: 9999, maxWidth: 480, width: 'calc(100% - 40px)' }}
+          >
+            <div style={{ background: '#18181b', padding: '24px 28px', borderRadius: 14, border: '1px solid #3f3f46', boxShadow: '0 20px 60px rgba(0,0,0,0.7)', position: 'relative' }}>
+              {/* Botón X para cerrar */}
+              <button
+                onClick={() => {
+                  setShowTrialModal(false)
+                  if (!localStorage.getItem('maki_plan')) {
+                    localStorage.setItem('maki_plan', 'basico')
+                    setLicensePlan('basico')
+                  }
+                }}
+                style={{ position: 'absolute', top: 12, right: 12, background: 'rgba(255,255,255,0.08)', border: 'none', borderRadius: 6, width: 28, height: 28, color: '#9ca3af', cursor: 'pointer', fontSize: 16, display: 'flex', alignItems: 'center', justifyContent: 'center' }}
+              >✕</button>
 
-              <button 
-                onClick={handleRegisterTrial}
-                style={{ width: '100%', padding: 14, background: 'linear-gradient(90deg, #00e5ff, #8a2be2)', color: '#000', fontWeight: 800, border: 'none', borderRadius: 8, cursor: 'pointer' }}
-              >
-                {t.app.continuarGratis}
-              </button>
-              
-              <div style={{ marginTop: 16, fontSize: 12, color: '#6b7280' }}>
-                {t.app.quieresFunciones}
+              <div style={{ display: 'flex', alignItems: 'flex-start', gap: 14 }}>
+                <span style={{ fontSize: 28 }}>⏳</span>
+                <div style={{ flex: 1 }}>
+                  <div style={{ fontWeight: 800, fontSize: 16, color: '#fff', marginBottom: 4 }}>{t.app.pruebaFinalizo}</div>
+                  <div style={{ color: '#a1a1aa', fontSize: 13, marginBottom: 16, lineHeight: 1.5 }} dangerouslySetInnerHTML={{ __html: t.app.pruebaDesc }} />
+
+                  <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
+                    <input
+                      type="email"
+                      value={trialEmail}
+                      onChange={e => setTrialEmail(e.target.value)}
+                      placeholder={t.app.correo + '...'}
+                      style={{ flex: 1, minWidth: 180, padding: '8px 12px', background: '#09090b', border: '1px solid #3f3f46', borderRadius: 7, color: '#fff', outline: 'none', fontSize: 13 }}
+                    />
+                    <button
+                      onClick={handleRegisterTrial}
+                      style={{ padding: '8px 16px', background: 'linear-gradient(90deg, #00e5ff, #8a2be2)', color: '#000', fontWeight: 700, border: 'none', borderRadius: 7, cursor: 'pointer', fontSize: 13, whiteSpace: 'nowrap' }}
+                    >
+                      {t.app.continuarGratis}
+                    </button>
+                  </div>
+
+                  <div style={{ marginTop: 10, fontSize: 11, color: '#6b7280' }}>{t.app.quieresFunciones}</div>
+                </div>
               </div>
-            </motion.div>
+            </div>
           </motion.div>
         )}
       </AnimatePresence>
+
+      {/* Modal de Vinculación Móvil */}
+      {showMobilePairing && (
+        <MobilePairingModal
+          isOpen={showMobilePairing}
+          onClose={() => setShowMobilePairing(false)}
+          codigoDespacho={currentUser?.codigoDespacho || ''}
+          totalEmpresas={empresas.length}
+          scansCount={0}
+        />
+      )}
 
     </div>
   )
@@ -757,14 +1236,22 @@ function App() {
 // ─── Root con Providers ──────────────────────────────────────────
 export function AppRoot() {
   return (
-    <EmpresasProvider>
+    <ErrorBoundary fallbackTitle="Error crítico en la aplicación">
       <AuthProvider>
-        <ConfigProvider>
-          <NotifProvider>
-            <App />
-          </NotifProvider>
-        </ConfigProvider>
+        <EmpresasProvider>
+          <MakiBridgeProvider>
+            <LanP2PProvider>
+              <ConfigProvider>
+                <NotifProvider>
+                  <FilesProvider>
+                    <App />
+                  </FilesProvider>
+                </NotifProvider>
+              </ConfigProvider>
+            </LanP2PProvider>
+          </MakiBridgeProvider>
+        </EmpresasProvider>
       </AuthProvider>
-    </EmpresasProvider>
+    </ErrorBoundary>
   )
 }

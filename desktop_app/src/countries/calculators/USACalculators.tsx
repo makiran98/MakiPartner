@@ -23,7 +23,7 @@ function CalcSalesTax() {
   return (
     <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 24 }}>
       <div>
-        <SectionTitle><BarChart3 size={16} style={{ color: '#00e5ff' }} /> Sales Tax Calculator</SectionTitle>
+        <SectionTitle><BarChart3 size={16} style={{ color: '#00aaff' }} /> Sales Tax Calculator</SectionTitle>
         <div style={{ background: 'rgba(26,29,45,0.8)', border: '1px solid rgba(255,255,255,0.06)', borderRadius: 12, padding: 20, display: 'flex', flexDirection: 'column', gap: 12 }}>
           <label style={labelStyle}>Total Sales (Taxable)</label>
           <input type="number" placeholder="0.00" value={base} onChange={e => setBase(e.target.value)} style={inputStyle} min={0} />
@@ -39,7 +39,7 @@ function CalcSalesTax() {
       </div>
       <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
         <SectionTitle>Tax Breakdown</SectionTitle>
-        <ResultBox label="State Tax Amount" value={fmt(stateTaxAmount)} color="#00e5ff" />
+        <ResultBox label="State Tax Amount" value={fmt(stateTaxAmount)} color="#00aaff" />
         <ResultBox label="Local Tax Amount" value={fmt(localTaxAmount)} color="#f97316" />
         <ResultBox label="Total Sales Tax to Remit" value={fmt(totalTax)} color="#22c55e" />
         <div style={{ background: 'rgba(255,255,255,0.03)', border: `1px solid rgba(255,255,255,0.1)`, borderRadius: 10, padding: '16px 18px', marginTop: 10 }}>
@@ -95,7 +95,7 @@ function CalcIncomeTax() {
   return (
     <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 24 }}>
       <div>
-        <SectionTitle><Calculator size={16} style={{ color: '#8a2be2' }} /> Federal Income Tax Estimator</SectionTitle>
+        <SectionTitle><Calculator size={16} style={{ color: '#0055ff' }} /> Federal Income Tax Estimator</SectionTitle>
         <div style={{ background: 'rgba(26,29,45,0.8)', border: '1px solid rgba(255,255,255,0.06)', borderRadius: 12, padding: 20, display: 'flex', flexDirection: 'column', gap: 12 }}>
           <label style={labelStyle}>Taxable Income ($)</label>
           <input type="number" placeholder="0.00" value={income} onChange={e => setIncome(e.target.value)} style={inputStyle} min={0} />
@@ -120,8 +120,8 @@ function CalcIncomeTax() {
 }
 
 const TABS: { id: USACalcTab; label: string; icon: React.ReactNode; color: string }[] = [
-  { id: 'sales_tax', label: 'Sales Tax', icon: <BarChart3 size={15} />, color: '#00e5ff' },
-  { id: 'income_tax', label: 'Income Tax', icon: <Calculator size={15} />, color: '#8a2be2' },
+  { id: 'sales_tax', label: 'Sales Tax', icon: <BarChart3 size={15} />, color: '#00aaff' },
+  { id: 'income_tax', label: 'Income Tax', icon: <Calculator size={15} />, color: '#0055ff' },
 ]
 
 export default function USACalculators() {

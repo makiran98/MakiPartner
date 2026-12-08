@@ -1,100 +1,1312 @@
 /**
  * MakiPartner — Electron Main Process
- * Gestiona la ventana principal, la bandeja del sistema y el servidor P2P embebido.
+ * Gestiona la ventana principal, base de datos local SQLite,
+ * servidor de chat P2P en LAN y el Puente Digital empresarial.
  */
 
-const { app, BrowserWindow, Tray, Menu, nativeImage, ipcMain } = require('electron')
+const { app, BrowserWindow, Tray, Menu, nativeImage, ipcMain, dialog, protocol, net, powerSaveBlocker, powerMonitor, shell } = require('electron')
 const path = require('path')
-const { spawn } = require('child_process')
+const fs = require('fs')
+const http = require('http')
+const { pathToFileURL } = require('url')
+const { exec } = require('child_process')
 
-// ─── Auto-Update ───────────────────────────────────────────────────────
+let mainWindow = null
+
+// Evitar que excepciones de ventanas destruidas al cerrar la app muestren diálogos nativos molestos
+process.on('uncaughtException', (err) => {
+  if (err && err.message && (err.message.includes('Object has been destroyed') || err.message.includes('render process gone'))) {
+    return
+  }
+  console.error('[Main Uncaught]', err)
+})
+
+function sendToWindow(channel, ...args) {
+  try {
+    if (!mainWindow) return
+    let isDead = true
+    try { isDead = mainWindow.isDestroyed() } catch (_) { return }
+    if (isDead) return
+    let wc = null
+    try { wc = mainWindow.webContents } catch (_) { return }
+    if (!wc) return
+    try { if (wc.isDestroyed()) return } catch (_) { return }
+    wc.send(channel, ...args)
+  } catch (e) {
+    // Ignorar si la ventana ya fue destruida
+  }
+}
+
+// ─── Módulos locales ─────────────────────────────────────────────────────────
+const db = require('./database.cjs')
+const chat = require('./chatServer.cjs')
+const p2p = require('./p2pSecureServer.cjs')
+const bridge = require('./mqttBridge.cjs')
+const { machineIdSync } = require('node-machine-id')
+
+
+// ─── Auto-Update ─────────────────────────────────────────────────────────────
 const { autoUpdater } = require('electron-updater')
+
+// User-Agent estándar para permitir Google Sign-In sin bloqueo 403 (disallowed_useragent)
+app.userAgentFallback = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36'
 
 const isDev = process.env.NODE_ENV === 'development' || !app.isPackaged
 
-let mainWindow = null
+// (mainWindow declared at top)
 let tray = null
-let signalingProcess = null
 
-// ─── Configuración del Auto-Updater ─────────────────────────────────────────
-// La URL apunta a tu repositorio de GitHub Releases.
-// Reemplaza 'tu-usuario/makipartner' con tu repo real cuando lo crees.
+// ─── Power Save Blocker ───────────────────────────────────────────────────────
+// Evita que Windows suspenda la red cuando MakiPartner está activo como servidor.
+// 'prevent-app-suspension' mantiene CPU y red activos, pero la pantalla puede apagarse.
+let powerBlockerId = -1
+
+const startPowerBlocker = () => {
+  if (powerBlockerId === -1 || !powerSaveBlocker.isStarted(powerBlockerId)) {
+    powerBlockerId = powerSaveBlocker.start('prevent-app-suspension')
+    console.log('[Power] Bloqueador de suspensión activado. ID:', powerBlockerId)
+  }
+}
+
+const stopPowerBlocker = () => {
+  if (powerBlockerId !== -1 && powerSaveBlocker.isStarted(powerBlockerId)) {
+    powerSaveBlocker.stop(powerBlockerId)
+    powerBlockerId = -1
+    console.log('[Power] Bloqueador de suspensión desactivado.')
+  }
+}
+
+// ─── Protección Anti-Hibernación (Windows) ──────────────────────────────────────
+// Garantiza que la PC del Jefe NUNCA entre en hibernación ni en suspensión profunda
+// mientras MakiPartner esté instalado. La pantalla sí puede apagarse (ahorra energía).
+const disableHibernation = () => {
+  if (process.platform !== 'win32') return // Solo aplica en Windows
+  
+  const commands = [
+    'powercfg /h off',                       // Desactiva la hibernación completamente
+    'powercfg /change standby-timeout-ac 0', // Nunca suspender cuando está enchufado
+    'powercfg /change standby-timeout-dc 0', // Nunca suspender con batería
+    'powercfg /setacvalueindex SCHEME_CURRENT SUB_BUTTONS LIDACTION 0', // Cierre de tapa con CA: No hacer nada (mantiene laptop viva)
+    'powercfg /setacvalueindex SCHEME_CURRENT 4f971e89-eebd-4455-a8de-9e59040e7347 5ca83367-6e45-459f-a27b-476b1d01c936 0', // GUID estándar de LIDACTION
+    'powercfg /setactive SCHEME_CURRENT',   // Aplicar esquema activo
+  ]
+
+  commands.forEach(cmd => {
+    exec(cmd, (error, stdout, stderr) => {
+      if (error) {
+        // Puede fallar si no hay permisos de administrador (no es crítico, el powerSaveBlocker ya protege)
+        console.warn(`[Power] Advertencia (${cmd}): ${error.message}`)
+      } else {
+        console.log(`[Power] OK: ${cmd}`)
+      }
+    })
+  })
+}
+
+// IPC para re-ejecutar manualmente desde la UI de Configuración
+const disableHibernationIPC = () => {
+  ipcMain.handle('power:disableHibernation', () => {
+    return new Promise((resolve) => {
+      if (process.platform !== 'win32') return resolve({ ok: true, msg: 'No aplica en este SO' })
+      
+      let done = 0
+      let errors = []
+      const commands = [
+        'powercfg /h off',
+        'powercfg /change standby-timeout-ac 0',
+        'powercfg /change standby-timeout-dc 0',
+        'powercfg /setacvalueindex SCHEME_CURRENT SUB_BUTTONS LIDACTION 0',
+        'powercfg /setacvalueindex SCHEME_CURRENT 4f971e89-eebd-4455-a8de-9e59040e7347 5ca83367-6e45-459f-a27b-476b1d01c936 0',
+        'powercfg /setactive SCHEME_CURRENT',
+      ]
+
+      commands.forEach(cmd => {
+        exec(cmd, (error) => {
+          if (error) errors.push(cmd)
+          done++
+          if (done === commands.length) {
+            resolve({ ok: errors.length === 0, errors })
+          }
+        })
+      })
+    })
+  })
+}
+
+// Registrar esquema 'maki' como estándar y seguro para permitir ES modules
+protocol.registerSchemesAsPrivileged([
+  { scheme: 'maki', privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true } }
+])
+
+/** Carpeta activa del Jefe — se guarda en el proceso principal para servir archivos sin UI */
+let activeFolderPath = null
+
+// ─── Auto-Updater ─────────────────────────────────────────────────────────────
 autoUpdater.setFeedURL({
   provider: 'github',
-  owner: 'tu-usuario',       // ← Cambia esto a tu usuario de GitHub
-  repo: 'makipartner',       // ← Cambia esto al nombre de tu repo
+  owner: 'makiran98',
+  repo: 'makipartner',
   private: false
 })
-
-// Deshabilitar auto-update en desarrollo para no interferir
-autoUpdater.autoDownload = true          // Descarga silenciosa en background
-autoUpdater.autoInstallOnAppQuit = false // NO instalar al cerrar: mejor pedir confirmación
-autoUpdater.logger = null                // Silenciar logs en consola
+autoUpdater.autoDownload = true
+autoUpdater.autoInstallOnAppQuit = false
+autoUpdater.logger = null
 
 function setupAutoUpdater() {
-  if (isDev) return // No buscar actualizaciones en modo desarrollo
+  if (isDev) return
+  setTimeout(() => { 
+    autoUpdater.checkForUpdates().catch(e => console.error(e)) 
+  }, 10000)
+  setInterval(() => { 
+    autoUpdater.checkForUpdates().catch(e => console.error(e)) 
+  }, 2 * 60 * 60 * 1000)
 
-  // Revisar actualizaciones al iniciar (con 10s de delay para no interferir con el inicio)
-  setTimeout(() => { autoUpdater.checkForUpdates() }, 10000)
-
-  // Revisar cada 2 horas durante la sesión
-  setInterval(() => { autoUpdater.checkForUpdates() }, 2 * 60 * 60 * 1000)
-
-  // ─── Eventos del updater ───
-
-  // Descarga comenzada silenciosamente
   autoUpdater.on('download-progress', (progressObj) => {
     const percent = Math.round(progressObj.percent)
-    mainWindow?.webContents.send('update-download-progress', percent)
+    sendToWindow('update-download-progress', percent)
   })
 
-  // Descarga completada: notificar al renderer con detalles de la versión
   autoUpdater.on('update-downloaded', (info) => {
-    mainWindow?.webContents.send('update-ready', {
+    sendToWindow('update-ready', {
       version: info.version,
       releaseNotes: info.releaseNotes || 'Mejoras de rendimiento y correcciones.'
     })
   })
 
-  // Cuando el renderer pide instalar
   ipcMain.on('install-update', () => {
-    autoUpdater.quitAndInstall(false, true) // Instalar y reiniciar automáticamente
+    autoUpdater.quitAndInstall(false, true)
   })
 
-  // Error al actualizar (no fatal, solo logear)
   autoUpdater.on('error', (err) => {
     console.error('[AutoUpdater] Error:', err?.message)
   })
 }
 
-// ─── Lanzar el servidor de señalización P2P como proceso hijo ────────────────
-function startSignalingServer() {
-  const serverPath = app.isPackaged
-    ? path.join(process.resourcesPath, 'signaling-server.cjs')
-    : path.join(__dirname, '..', 'signaling-server.cjs')
+function setupDatabaseIPC() {
+  ipcMain.handle('db:unlock', (_, password) => db.initDatabase(global._makiApp, password))
 
-  signalingProcess = spawn('node', [serverPath], {
-    stdio: ['ignore', 'pipe', 'pipe']
+  // ── Usuarios ──
+  ipcMain.handle('db:getUsers', () => db.getUsers())
+  ipcMain.handle('db:getUserByEmail', (_, email) => db.getUserByEmail(email))
+  ipcMain.handle('db:getUserById', (_, id) => db.getUserById(id))
+  ipcMain.handle('db:addUser', (_, user) => db.addUser(user))
+  ipcMain.handle('db:updateUser', (_, id, data) => db.updateUser(id, data))
+  ipcMain.handle('db:deleteUser', (_, id) => db.deleteUser(id))
+
+  // ── Mensajes ──
+  ipcMain.handle('db:getMessages', (_, limit) => db.getMessages(limit))
+  ipcMain.handle('db:getMessagesBetween', (_, id1, id2, limit) => db.getMessagesBetween(id1, id2, limit))
+  ipcMain.handle('db:saveMessage', (_, msg) => db.saveMessage(msg))
+  ipcMain.handle('db:markMessageRead', (_, msgId) => db.markMessageRead(msgId))
+
+  // ── Empresas ──
+  ipcMain.handle('db:getEmpresas', () => db.getEmpresas())
+  ipcMain.handle('db:addEmpresa', (_, emp) => db.addEmpresa(emp))
+  ipcMain.handle('db:updateEmpresa', (_, id, data) => db.updateEmpresa(id, data))
+  ipcMain.handle('db:bloquearEmpresa', (_, id) => db.bloquearEmpresa(id))
+  ipcMain.handle('db:desbloquearEmpresa', (_, id) => db.desbloquearEmpresa(id))
+
+  // ── Inventario ──
+  ipcMain.handle('db:getInventario', () => db.getInventario())
+  ipcMain.handle('db:addInventarioItem', (_, item) => db.addInventarioItem(item))
+  ipcMain.handle('db:updateInventarioItem', (_, id, data) => db.updateInventarioItem(id, data))
+
+  // ── Documentos ──
+  ipcMain.handle('db:getDocumentos', () => db.getDocumentos())
+  ipcMain.handle('db:saveDocumento', (_, doc) => db.saveDocumento(doc))
+
+  // ── Auditoría ──
+  ipcMain.handle('db:logAudit', (_, userId, userName, accion, modulo, detalle) =>
+    db.logAudit(userId, userName, accion, modulo, detalle))
+  ipcMain.handle('db:getAuditLog', (_, limit) => db.getAuditLog(limit))
+
+  // ── Configuración ──
+  ipcMain.handle('db:getConfig', (_, key) => db.getConfig(key))
+  ipcMain.handle('db:setConfig', (_, key, value) => db.setConfig(key, value))
+
+  // ── Respaldo de Base de Datos ──
+  ipcMain.handle('db:exportBackup', () => db.exportBackup(null, dialog))
+  ipcMain.handle('db:importBackup', () => db.importBackup(null, dialog))
+  ipcMain.handle('db:exportFullJSON', () => db.exportFullJSON())
+}
+
+// ─── IPC Handlers — Chat P2P ──────────────────────────────────────────────────
+
+function setupChatIPC() {
+  // Iniciar servidor de chat (solo el Jefe/Host lo inicia)
+  ipcMain.handle('chat:startServer', async (_, userId, userName) => {
+    // Guardar mensaje en DB cuando llega uno por WebSocket
+    chat.setMessageCallback((msg) => {
+      try {
+        db.saveMessage({
+          autorId: msg.autorId,
+          autorNombre: msg.autorNombre,
+          receptorId: msg.receptorId,
+          texto: msg.texto,
+          tipo: msg.tipo || 'texto',
+        })
+      } catch (e) {
+        console.error('[Chat] Error guardando mensaje en DB:', e.message)
+      }
+    })
+    
+    const ok = await chat.startChatServer(mainWindow)
+    return { ok, info: chat.getServerInfo() }
+
   })
 
-  signalingProcess.stdout.on('data', data => {
-    console.log(`[P2P Server] ${data.toString().trim()}`)
+  // El host envía un mensaje desde su renderer
+  ipcMain.handle('chat:sendFromHost', (_, msg, hostUserId, hostUserName) => {
+    const packet = chat.sendFromHost(msg, hostUserId, hostUserName)
+    try {
+      db.saveMessage({
+        autorId: packet.autorId,
+        autorNombre: packet.autorNombre,
+        receptorId: packet.receptorId,
+        texto: packet.texto,
+        tipo: 'texto',
+      })
+    } catch (e) {
+      console.error('[Chat] Error guardando mensaje host en DB:', e.message)
+    }
+    return packet
   })
 
-  signalingProcess.stderr.on('data', data => {
-    console.error(`[P2P Server Error] ${data.toString().trim()}`)
+  ipcMain.handle('chat:sendFSAction', (_, packet) => {
+    chat.sendFSActionFromHost(packet)
+    return true
   })
 
-  signalingProcess.on('exit', code => {
-    console.log(`[P2P Server] Terminó con código ${code}`)
-    signalingProcess = null
+  // Info del servidor (IP, puerto, usuarios online)
+  ipcMain.handle('chat:getServerInfo', () => chat.getServerInfo())
+  ipcMain.handle('chat:getOnlineUsers', () => chat.getOnlineUsers())
+  ipcMain.handle('chat:getLocalIP', () => chat.getLocalIP())
+
+  // Parar servidor
+  ipcMain.handle('chat:stopServer', () => {
+    chat.stopChatServer()
+    return true
+  })
+}
+
+// ─── IPC Handlers — Puente Digital Empresarial (MQTT Bridge) ─────────────────
+function setupP2PIPC() {
+  // Inicia el servidor WebSocket local (LAN) Y el puente MQTT (internet)
+  ipcMain.handle('p2p:startServer', async (_, codigoDespacho) => {
+    // 1. Servidor local WebSocket para conexiones LAN (misma red)
+    try {
+      p2p.startSecureServer(mainWindow)
+    } catch (e) {
+      console.warn('[P2P] startSecureServer error:', e.message)
+    }
+    // 2. Puente Digital MQTT para conexiones remotas (cualquier ciudad/red)
+    if (codigoDespacho) {
+      bridge.startHostBridge(codigoDespacho, mainWindow)
+    }
+    return { p2p: p2p.getServerInfo(), bridge: bridge.getBridgeInfo() }
   })
 
-  console.log('[Electron] Servidor de señalización P2P iniciado.')
+  // Obtener info del puente activo
+  ipcMain.handle('p2p:getBridgeInfo', () => bridge.getBridgeInfo())
+
+  // Detener el servidor y el puente
+  ipcMain.handle('p2p:stopServer', () => {
+    p2p.stopSecureServer()
+    bridge.stopBridge()
+    return true
+  })
+
+  ipcMain.handle('p2p:getServerInfo', () => ({
+    p2p: p2p.getServerInfo(),
+    bridge: bridge.getBridgeInfo()
+  }))
+
+  // El renderer (Jefe) responde a una solicitud de auth de un empleado
+  ipcMain.handle('p2p:respondToAuth', (_, clientId, success, payload) => {
+    bridge.respondToAuth(clientId, success, payload)
+    return true
+  })
+
+  ipcMain.handle('p2p:rotateToken', () => p2p.rotateToken())
+
+  ipcMain.handle('p2p:revokeDevice', (_, deviceId) => {
+    p2p.revokeDevice(deviceId)
+    return true
+  })
+
+  ipcMain.handle('p2p:setPermissions', (_, userId, perms) => {
+    p2p.setUserPermissions(userId, perms)
+    return true
+  })
+
+  // Responder con BD sincronizada al empleado
+  ipcMain.handle('p2p:sendDbSyncResponse', (_, clientId, dbDump) => {
+    // Intentar primero via WebSocket local (LAN), luego via MQTT (internet)
+    try { p2p.sendDbSyncResponse(clientId, dbDump) } catch (e) {}
+    bridge.sendDbSyncResponse(clientId, dbDump)
+    return true
+  })
+
+  // Broadcast de mutación de BD a todos los empleados
+  ipcMain.handle('p2p:broadcastLocalDbMutation', (_, mutation) => {
+    try { p2p.broadcastLocalDbMutation(mutation) } catch (e) {}
+    bridge.broadcastLocalDbMutation(mutation)
+    return true
+  })
+
+  // Señalización WebRTC P2P (Jefe -> Empleado)
+  ipcMain.handle('p2p:sendWebRTCSignal', (_, clientId, signal) => {
+    bridge.sendWebRTCSignal(clientId, signal)
+    return true
+  })
+}
+
+// ─── Helper de seguridad de rutas case-insensitive y anti-traversal ─────────
+function isPathInside(basePath, targetPath) {
+  if (!basePath || !targetPath) return false
+  const base = path.resolve(basePath).toLowerCase()
+  const target = path.resolve(targetPath).toLowerCase()
+  if (base === target) return true
+  const rel = path.relative(base, target)
+  return !rel.startsWith('..') && !path.isAbsolute(rel)
+}
+
+// ─── Helper: leer directorio de forma robusta (asíncrono, salta permisos) ───────
+async function readDirRobust(targetPath, page = 0) {
+  const PAGE_SIZE = 500
+  let rawEntries = []
+  try {
+    rawEntries = await fs.promises.readdir(targetPath, { withFileTypes: true })
+  } catch (e) {
+    if (e.code === 'EACCES' || e.code === 'EPERM') {
+      return { nodes: [], total: 0, page, pages: 0, error: 'Sin permisos para leer esta carpeta.' }
+    }
+    if (e.code === 'ENOENT') {
+      return { nodes: [], total: 0, page, pages: 0, error: 'La carpeta no existe o fue movida.' }
+    }
+    return { nodes: [], total: 0, page, pages: 0, error: e.message }
+  }
+
+  // Nombres de carpetas de sistema Windows que siempre dan errores de permisos
+  const SYSTEM_SKIP = new Set([
+    'desktop.ini', 'thumbs.db', 'ntuser.dat', '$recycle.bin',
+    'system volume information', 'pagefile.sys', 'hiberfil.sys', 'swapfile.sys',
+    'recovery', '$windows.~ws', '$windows.~bt', 'msocache'
+  ])
+
+  const filtered = rawEntries.filter(e => {
+    if (!e || !e.name) return false
+    if (e.name.startsWith('.')) return false
+    const lower = e.name.toLowerCase()
+    if (SYSTEM_SKIP.has(lower)) return false
+    return true
+  })
+
+  const total = filtered.length
+  const pages = Math.ceil(total / PAGE_SIZE)
+  const slice = filtered.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE)
+
+  const nodes = (await Promise.all(slice.map(async e => {
+    try {
+      const fullPath = path.join(targetPath, e.name)
+      if (e.isDirectory() || (e.isSymbolicLink && e.isSymbolicLink())) {
+        // Verificar si la carpeta se puede abrir/leer (para detectar junctions como Cookies/Mis documentos)
+        try {
+          const d = await fs.promises.opendir(fullPath)
+          await d.close()
+          return { name: e.name, kind: 'directory' }
+        } catch (err) {
+          // Si es un junction point protegido de Windows (ej: Cookies, Menú Inicio, Plantillas), ignorarlo
+          if (e.isSymbolicLink && e.isSymbolicLink()) return null
+          // Si es un directorio normal sin permisos, mostrarlo bloqueado
+          if (err.code === 'EPERM' || err.code === 'EACCES') {
+            return { name: e.name, kind: 'directory', noAccess: true }
+          }
+          return null
+        }
+      }
+      let size = 0
+      try { const st = await fs.promises.stat(fullPath); size = st.size } catch {}
+      const ext = e.name.includes('.') ? e.name.split('.').pop().toLowerCase() : ''
+      const lower = e.name.toLowerCase()
+      let smartTag = null
+      if (lower.includes('factura')) smartTag = 'factura'
+      else if (lower.includes('retencion') || lower.includes('retención')) smartTag = 'retencion'
+      else if (lower.includes('comprobante')) smartTag = 'comprobante'
+      else if (lower.includes('balance')) smartTag = 'balance'
+      else if (lower.includes('conciliacion') || lower.includes('conciliación')) smartTag = 'conciliacion'
+      return { name: e.name, kind: 'file', size, extension: ext, smartTag }
+    } catch {
+      return null
+    }
+  }))).filter(Boolean)
+
+  nodes.sort((a, b) => {
+    if (a.kind !== b.kind) return a.kind === 'directory' ? -1 : 1
+    return a.name.localeCompare(b.name)
+  })
+
+  return { nodes, total, page, pages }
+}
+
+// ─── IPC Handlers — Carpeta Compartida (File Server Automático) ───────────────
+function setupFolderIPC() {
+  // El Jefe elige UNA CARPETA o la RAÍZ DE UN DISCO — el diálogo no restringe nada
+  ipcMain.handle('folder:pickAndServe', async () => {
+    const result = await dialog.showOpenDialog(mainWindow, {
+      title: 'Selecciona carpeta o disco a compartir',
+      properties: ['openDirectory'],
+    })
+    if (result.canceled || !result.filePaths[0]) return { ok: false }
+    activeFolderPath = result.filePaths[0]
+    chat.setActiveFolderPath(activeFolderPath)
+    p2p.setActiveFolderPath(activeFolderPath)
+    bridge.setActiveFolderPath(activeFolderPath)
+    // Nombre amigable: si es raíz de disco (ej. D:\) usar la letra del disco
+    const folderName = path.basename(activeFolderPath) || activeFolderPath.replace(/\\/g, '').replace(/\//g, '') || 'Disco'
+    return { ok: true, folderName, folderPath: activeFolderPath }
+  })
+
+  // Leer la carpeta activa — soporta paginación para discos con miles de archivos
+  ipcMain.handle('folder:getActive', async (_event, page = 0) => {
+    if (!activeFolderPath) return null
+    const result = await readDirRobust(activeFolderPath, page)
+    const folderName = path.basename(activeFolderPath) || activeFolderPath.replace(/\\/g, '').replace(/\//g, '') || 'Disco'
+    return { folderName, folderPath: activeFolderPath, ...result }
+  })
+
+  // ─── Leer subcarpeta por ruta relativa — soporta paginación también
+  ipcMain.handle('folder:getSubdir', async (_event, subPath, page = 0) => {
+    if (!activeFolderPath) return null
+    let parts = (subPath || '').split(/[\/\\]/).filter(Boolean)
+    const rootBase = path.basename(activeFolderPath).toLowerCase()
+    if (parts.length > 0 && parts[0].toLowerCase() === rootBase) {
+      parts.shift()
+    }
+    const targetPath = parts.length ? path.join(activeFolderPath, ...parts) : activeFolderPath
+    // Seguridad anti path-traversal case-insensitive
+    if (!isPathInside(activeFolderPath, targetPath)) {
+      return { nodes: [], total: 0, page, pages: 0, error: 'Acceso denegado.' }
+    }
+    const result = await readDirRobust(targetPath, page)
+    return result
+  })
+
+  // ─── Abrir archivo local con el programa predeterminado de Windows (Jefe) ───
+  ipcMain.handle('folder:openFile', async (_event, subPath, fileName) => {
+    if (!activeFolderPath) return { ok: false, error: 'No hay carpeta compartida vinculada.' }
+    let parts = (subPath || '').split(/[\/\\]/).filter(Boolean)
+    const rootBase = path.basename(activeFolderPath).toLowerCase()
+    if (parts.length > 0 && parts[0].toLowerCase() === rootBase) {
+      parts.shift()
+    }
+    const targetPath = parts.length ? path.join(activeFolderPath, ...parts, fileName) : path.join(activeFolderPath, fileName)
+    if (!isPathInside(activeFolderPath, targetPath)) {
+      return { ok: false, error: 'Acceso denegado.' }
+    }
+    try {
+      await shell.openPath(targetPath)
+      return { ok: true }
+    } catch (e) {
+      return { ok: false, error: e.message }
+    }
+  })
+
+  // ─── Obtener Data URL para previsualizar imágenes/PDFs locales (Jefe) ─────────
+  ipcMain.handle('folder:getPreviewDataUrl', async (_event, subPath, fileName) => {
+    if (!activeFolderPath) return { ok: false, error: 'No hay carpeta compartida vinculada.' }
+    let parts = (subPath || '').split(/[\/\\]/).filter(Boolean)
+    const rootBase = path.basename(activeFolderPath).toLowerCase()
+    if (parts.length > 0 && parts[0].toLowerCase() === rootBase) {
+      parts.shift()
+    }
+    const targetPath = parts.length ? path.join(activeFolderPath, ...parts, fileName) : path.join(activeFolderPath, fileName)
+    if (!isPathInside(activeFolderPath, targetPath)) {
+      return { ok: false, error: 'Acceso denegado.' }
+    }
+    try {
+      const stat = await fs.promises.stat(targetPath)
+      if (stat.size > 25 * 1024 * 1024) {
+        return { ok: false, error: 'Archivo demasiado grande para vista previa en vivo.' }
+      }
+      const buf = await fs.promises.readFile(targetPath)
+      const ext = path.extname(fileName).toLowerCase().replace('.', '')
+      let mime = 'application/octet-stream'
+      if (['png', 'jpg', 'jpeg', 'gif', 'webp'].includes(ext)) {
+        mime = ext === 'jpg' ? 'image/jpeg' : `image/${ext}`
+      } else if (ext === 'pdf') {
+        mime = 'application/pdf'
+      } else if (['txt', 'csv', 'json', 'xml'].includes(ext)) {
+        mime = 'text/plain'
+      }
+      return { ok: true, dataUrl: `data:${mime};base64,${buf.toString('base64')}` }
+    } catch (e) {
+      return { ok: false, error: e.message }
+    }
+  })
+
+  // ─── Leer archivo completo como buffer binario (para transferencia P2P / WebRTC) ──
+  ipcMain.handle('folder:readFileBuffer', async (_event, subPath, fileName) => {
+    if (!activeFolderPath) return { ok: false, error: 'No hay carpeta compartida vinculada.' }
+    let parts = (subPath || '').split(/[\/\\]/).filter(Boolean)
+    const rootBase = path.basename(activeFolderPath).toLowerCase()
+    if (parts.length > 0 && parts[0].toLowerCase() === rootBase) {
+      parts.shift()
+    }
+    const targetPath = parts.length ? path.join(activeFolderPath, ...parts, fileName) : path.join(activeFolderPath, fileName)
+    if (!isPathInside(activeFolderPath, targetPath)) {
+      return { ok: false, error: 'Acceso denegado.' }
+    }
+    try {
+      const buffer = await fs.promises.readFile(targetPath)
+      // Extraer el ArrayBuffer subyacente para transferencia limpia
+      const arrayBuffer = buffer.buffer.slice(buffer.byteOffset, buffer.byteOffset + buffer.byteLength)
+      return { ok: true, buffer: arrayBuffer, size: buffer.length }
+    } catch (e) {
+      return { ok: false, error: e.message }
+    }
+  })
+
+  // ─── Guardar archivo subido por el empleado en la carpeta activa ──────────────
+  ipcMain.handle('folder:saveUploadedFile', async (_event, subPath, fileName, arrayBuffer) => {
+    if (!activeFolderPath) return { ok: false, error: 'No hay carpeta compartida vinculada.' }
+    let parts = (subPath || '').split(/[\/\\]/).filter(Boolean)
+    const rootBase = path.basename(activeFolderPath).toLowerCase()
+    if (parts.length > 0 && parts[0].toLowerCase() === rootBase) {
+      parts.shift()
+    }
+    const targetDir = parts.length ? path.join(activeFolderPath, ...parts) : activeFolderPath
+    const filePath = path.join(targetDir, fileName)
+    if (!isPathInside(activeFolderPath, filePath)) {
+      return { ok: false, error: 'Acceso denegado.' }
+    }
+    try {
+      if (!fs.existsSync(targetDir)) await fs.promises.mkdir(targetDir, { recursive: true })
+      let finalPath = filePath
+      if (fs.existsSync(finalPath)) {
+        const ext = path.extname(fileName)
+        const base = path.basename(fileName, ext)
+        let i = 1
+        while (fs.existsSync(finalPath)) {
+          finalPath = path.join(targetDir, `${base} (${i})${ext}`)
+          i++
+        }
+      }
+      await fs.promises.writeFile(finalPath, Buffer.from(arrayBuffer))
+      console.log(`[Main P2P] Archivo guardado con éxito: ${path.basename(finalPath)}`)
+      return { ok: true, fileName: path.basename(finalPath), path: finalPath }
+    } catch (e) {
+      return { ok: false, error: e.message }
+    }
+  })
+}
+
+// ─── Vigía Autónomo de Carpeta Local (Folder Watcher Fiscal) ───────────────────
+let vigiaFolderPath = null
+let vigiaFsWatcher = null
+const vigiaArchivosProcesados = new Set()
+
+function setupWatcherIPC() {
+  ipcMain.handle('watcher:selectFolder', async () => {
+    if (!mainWindow) return { ok: false, error: 'No hay ventana activa.' }
+    const res = await dialog.showOpenDialog(mainWindow, {
+      title: 'Seleccionar Carpeta para Vigía Fiscal Autónomo',
+      properties: ['openDirectory', 'createDirectory']
+    })
+    if (res.canceled || !res.filePaths.length) return { ok: false, canceled: true }
+    return { ok: true, folderPath: res.filePaths[0] }
+  })
+
+  ipcMain.handle('watcher:start', async (_event, folderPath) => {
+    try {
+      if (!folderPath || !fs.existsSync(folderPath)) {
+        return { ok: false, error: 'La carpeta especificada no existe.' }
+      }
+
+      if (vigiaFsWatcher) {
+        try { vigiaFsWatcher.close() } catch (_) {}
+        vigiaFsWatcher = null
+      }
+
+      vigiaFolderPath = folderPath
+
+      const procesarArchivo = async (filename) => {
+        if (!filename) return
+        const ext = path.extname(filename).toLowerCase()
+        if (!['.xml', '.pdf', '.png', '.jpg', '.jpeg'].includes(ext)) return
+
+        const fullPath = path.join(vigiaFolderPath, filename)
+        try {
+          if (!fs.existsSync(fullPath)) return
+          const stat = await fs.promises.stat(fullPath)
+          if (!stat.isFile() || stat.size === 0) return
+
+          const key = `${filename}_${stat.size}_${Math.floor(stat.mtimeMs / 1000)}`
+          if (vigiaArchivosProcesados.has(key)) return
+          vigiaArchivosProcesados.add(key)
+
+          // Esperar brevemente para permitir fin de escritura
+          await new Promise(r => setTimeout(r, 400))
+
+          let content = ''
+          if (ext === '.xml') {
+            content = await fs.promises.readFile(fullPath, 'utf8')
+          } else {
+            const buf = await fs.promises.readFile(fullPath)
+            content = buf.toString('base64')
+          }
+
+          sendToWindow('watcher:file-detected', {
+            fileName: filename,
+            content,
+            isBinary: ext !== '.xml',
+            fullPath
+          })
+          console.log(`[Vigía Fiscal] Comprobante detectado y procesado: ${filename}`)
+        } catch (err) {
+          console.warn('[Vigía Fiscal] Error leyendo archivo detectado:', err)
+        }
+      }
+
+      vigiaFsWatcher = fs.watch(vigiaFolderPath, { recursive: false }, (eventType, filename) => {
+        if (filename && (eventType === 'rename' || eventType === 'change')) {
+          procesarArchivo(filename)
+        }
+      })
+
+      // Escaneo de archivos existentes al activar
+      const existing = await fs.promises.readdir(vigiaFolderPath)
+      for (const file of existing) {
+        const ext = path.extname(file).toLowerCase()
+        if (['.xml', '.pdf', '.png', '.jpg', '.jpeg'].includes(ext)) {
+          procesarArchivo(file)
+        }
+      }
+
+      console.log(`[Vigía Fiscal] Activo vigilando: ${vigiaFolderPath}`)
+      return { ok: true, folderPath: vigiaFolderPath }
+    } catch (e) {
+      console.error('[Vigía Fiscal] Error al iniciar:', e)
+      return { ok: false, error: e.message }
+    }
+  })
+
+  ipcMain.handle('watcher:stop', async () => {
+    if (vigiaFsWatcher) {
+      try { vigiaFsWatcher.close() } catch (_) {}
+      vigiaFsWatcher = null
+    }
+    vigiaFolderPath = null
+    return { ok: true }
+  })
+
+  ipcMain.handle('watcher:getStatus', () => {
+    return { active: !!vigiaFsWatcher, folderPath: vigiaFolderPath }
+  })
+}
+
+// ─── Motor de Indexación de Discos Duros ─────────────────────────────────────
+// Escanea recursivamente toda una carpeta/disco y guarda los resultados en SQLite
+// para permitir búsqueda global instantánea sin necesidad de navegar carpeta por carpeta.
+
+let scanAbortFlag = false
+
+async function scanDirectoryRecursive(dirPath, rootPath, dbInstance, onProgress) {
+  if (scanAbortFlag) return
+  let entries = []
+  try {
+    entries = await fs.promises.readdir(dirPath, { withFileTypes: true })
+  } catch {
+    return // Ignorar carpetas sin permisos
+  }
+
+  for (const entry of entries) {
+    if (scanAbortFlag) return
+    if (entry.name.startsWith('.') || entry.name === '$RECYCLE.BIN' || entry.name === 'System Volume Information') continue
+
+    // Evitar enlaces simbólicos y puntos de unión (Junctions) para no contar cosas doble ni entrar en bucles infinitos
+    if (entry.isSymbolicLink()) continue
+
+    const fullPath = path.join(dirPath, entry.name)
+    const relativePath = path.relative(rootPath, fullPath).replace(/\\/g, '/')
+
+    if (entry.isDirectory()) {
+      // Notificar progreso con cada carpeta encontrada
+      onProgress({ type: 'folder', path: relativePath })
+      await scanDirectoryRecursive(fullPath, rootPath, dbInstance, onProgress)
+    } else {
+      let size = 0
+      let mtime = 0
+      try {
+        const st = await fs.promises.stat(fullPath)
+        size = st.size
+        mtime = st.mtimeMs
+      } catch {}
+
+      const ext = entry.name.includes('.') ? entry.name.split('.').pop().toLowerCase() : ''
+      const lower = entry.name.toLowerCase()
+      let smartTag = null
+      if (lower.includes('factura')) smartTag = 'factura'
+      else if (lower.includes('retencion') || lower.includes('retención')) smartTag = 'retencion'
+      else if (lower.includes('comprobante')) smartTag = 'comprobante'
+
+      try {
+        dbInstance.prepare(
+          'INSERT OR REPLACE INTO file_index (name, path, size, extension, smart_tag, modified_at) VALUES (?, ?, ?, ?, ?, ?)'
+        ).run(entry.name, relativePath, size, ext, smartTag, mtime)
+      } catch (e) {
+        console.warn('[Scanner] Error guardando archivo en index:', e.message)
+      }
+
+      onProgress({ type: 'file', path: relativePath, size })
+    }
+  }
+}
+
+function setupScannerIPC() {
+  // Crear tabla file_index si no existe
+  try {
+    db.prepare(`CREATE TABLE IF NOT EXISTS file_index (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      name TEXT NOT NULL,
+      path TEXT NOT NULL UNIQUE,
+      size INTEGER DEFAULT 0,
+      extension TEXT,
+      smart_tag TEXT,
+      modified_at INTEGER,
+      indexed_at INTEGER DEFAULT (strftime('%s','now'))
+    )`).run()
+    db.prepare('CREATE INDEX IF NOT EXISTS idx_file_index_name ON file_index(name)').run()
+    db.prepare('CREATE INDEX IF NOT EXISTS idx_file_index_ext ON file_index(extension)').run()
+  } catch (e) {
+    console.warn('[Scanner] No se pudo crear tabla file_index:', e.message)
+  }
+
+  // Iniciar escaneo
+  ipcMain.handle('scanner:start', async (_event, targetPath) => {
+    if (!targetPath) targetPath = activeFolderPath
+    if (!targetPath) return { ok: false, error: 'No hay carpeta activa.' }
+
+    scanAbortFlag = false
+    let fileCount = 0
+    let totalBytes = 0
+
+    // Limpiar índice anterior del mismo path
+    try { db.prepare('DELETE FROM file_index').run() } catch {}
+
+    const onProgress = ({ type, path: p, size }) => {
+      if (type === 'file') {
+        fileCount++
+        totalBytes += size || 0
+      }
+      // Enviar progreso cada 100 archivos para no saturar IPC
+      if (fileCount % 100 === 0 || type === 'folder') {
+        sendToWindow('scan-progress', {
+          files: fileCount,
+          bytes: totalBytes,
+          currentPath: p,
+          done: false,
+        })
+      }
+    }
+
+    // Escanear en background (no bloquea el event loop con setTimeout 0)
+    setImmediate(async () => {
+      try {
+        await scanDirectoryRecursive(targetPath, targetPath, db, onProgress)
+        sendToWindow('scan-progress', {
+          files: fileCount,
+          bytes: totalBytes,
+          currentPath: '',
+          done: true,
+        })
+        console.log(`[Scanner] ✅ Indexación completa: ${fileCount} archivos (${(totalBytes / 1073741824).toFixed(2)} GB)`)
+      } catch (e) {
+        console.error('[Scanner] Error durante escaneo:', e.message)
+        sendToWindow('scan-progress', { files: fileCount, bytes: totalBytes, done: true, error: e.message })
+      }
+    })
+
+    return { ok: true }
+  })
+
+  // Detener escaneo
+  ipcMain.handle('scanner:stop', () => {
+    scanAbortFlag = true
+    return { ok: true }
+  })
+
+  // Buscar en el índice (búsqueda global instantánea)
+  ipcMain.handle('scanner:search', (_event, query) => {
+    if (!query || query.trim().length < 2) return []
+    try {
+      const results = db.all(
+        "SELECT name, path, size, extension, smart_tag FROM file_index WHERE name LIKE ? LIMIT 200",
+        [`%${query.trim()}%`]
+      )
+      return results || []
+    } catch (e) {
+      console.error('[Scanner] Error buscando en índice:', e.message)
+      return []
+    }
+  })
+
+  // Obtener estadísticas del índice
+  ipcMain.handle('scanner:getStats', () => {
+    try {
+      const row = db.get('SELECT COUNT(*) as total, SUM(size) as totalBytes FROM file_index')
+      return { total: row?.total || 0, totalBytes: row?.totalBytes || 0 }
+    } catch {
+      return { total: 0, totalBytes: 0 }
+    }
+  })
+}
+
+// ─── Autenticación Externa (Servidor Loopback en localhost para Google OAuth) ─
+let activeOAuthServer = null
+
+function getOAuthHtmlPage() {
+  return `<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <title>Tecont — Acceso Seguro con Google</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      background: #0a0c10;
+      color: #f8fafc;
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      min-height: 100vh;
+      margin: 0;
+      padding: 20px;
+    }
+    .card {
+      background: rgba(255, 255, 255, 0.04);
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      border-radius: 20px;
+      padding: 40px 32px;
+      text-align: center;
+      max-width: 440px;
+      width: 100%;
+      box-shadow: 0 20px 50px rgba(0,0,0,0.6);
+    }
+    .badge {
+      font-size: 10.5px;
+      color: #00e5ff;
+      letter-spacing: 0.3em;
+      text-transform: uppercase;
+      font-weight: 700;
+      margin-bottom: 8px;
+    }
+    h1 {
+      font-size: 28px;
+      font-weight: 900;
+      background: linear-gradient(90deg, #00e5ff, #a855f7);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+      margin: 0 0 12px;
+    }
+    p {
+      color: #94a3b8;
+      font-size: 14px;
+      line-height: 1.5;
+      margin: 0 0 24px;
+    }
+    .btn-google {
+      background: #ffffff;
+      color: #1e293b;
+      border: 1px solid rgba(255,255,255,0.2);
+      border-radius: 12px;
+      padding: 13px 20px;
+      font-size: 14px;
+      font-weight: 700;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 12px;
+      width: 100%;
+      box-shadow: 0 4px 14px rgba(0,0,0,0.3);
+      transition: all 0.2s;
+    }
+    .btn-google:hover {
+      background: #f1f5f9;
+      transform: translateY(-1px);
+    }
+    .spinner {
+      border: 3px solid rgba(255,255,255,0.1);
+      border-top: 3px solid #00e5ff;
+      border-radius: 50%;
+      width: 32px;
+      height: 32px;
+      animation: spin 0.8s linear infinite;
+      margin: 20px auto;
+    }
+    @keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
+    .success-box {
+      background: rgba(16, 185, 129, 0.1);
+      border: 1px solid rgba(16, 185, 129, 0.3);
+      color: #34d399;
+      border-radius: 12px;
+      padding: 18px;
+      font-weight: 600;
+      font-size: 14.5px;
+      margin-top: 16px;
+      line-height: 1.6;
+    }
+    .error-box {
+      background: rgba(239, 68, 68, 0.1);
+      border: 1px solid rgba(239, 68, 68, 0.3);
+      color: #f87171;
+      border-radius: 12px;
+      padding: 14px;
+      font-size: 13px;
+      margin-top: 16px;
+    }
+  </style>
+  <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-auth-compat.js"></script>
+</head>
+<body>
+  <div class="card">
+    <div class="badge">Tecont Desktop</div>
+    <h1>Acceso con Google</h1>
+    <p id="desc">Autoriza tu cuenta en este navegador para iniciar sesión automáticamente en tu aplicación de escritorio.</p>
+    
+    <div id="loader" class="spinner"></div>
+
+    <div id="btn-wrap" style="display: none;">
+      <button class="btn-google" onclick="iniciarLogin()">
+        <svg width="18" height="18" viewBox="0 0 24 24">
+          <path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"/>
+          <path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"/>
+          <path fill="#FBBC05" d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.06H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.94l2.85-2.22.81-.63z"/>
+          <path fill="#EA4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.06l3.66 2.84c.87-2.6 3.3-4.52 6.16-4.52z"/>
+        </svg>
+        <span>Elegir cuenta de Google</span>
+      </button>
+    </div>
+
+    <div id="msg"></div>
+  </div>
+
+  <script>
+    const firebaseConfig = {
+      apiKey: "AIzaSyD7rr4OQ_QK0UDG2HQryqm0Lk_0ASfs05I",
+      authDomain: "makipartner.firebaseapp.com",
+      projectId: "makipartner",
+      storageBucket: "makipartner.firebasestorage.app",
+      messagingSenderId: "33569784360",
+      appId: "1:33569784360:web:f5bb87a2363ad7b2606b1d"
+    };
+    firebase.initializeApp(firebaseConfig);
+    const auth = firebase.auth();
+    const provider = new firebase.auth.GoogleAuthProvider();
+    provider.setCustomParameters({ prompt: 'select_account' });
+    provider.addScope('https://www.googleapis.com/auth/calendar.events');
+    provider.addScope('https://www.googleapis.com/auth/gmail.send');
+
+    const loader = document.getElementById('loader');
+    const btnWrap = document.getElementById('btn-wrap');
+    const msg = document.getElementById('msg');
+    const desc = document.getElementById('desc');
+
+    let savedUser = null;
+    let savedCredential = null;
+
+    function mostrarError(texto, permitirReintento) {
+      loader.style.display = 'none';
+      btnWrap.style.display = 'block';
+      desc.innerText = 'Presiona el botón para elegir tu cuenta:';
+      let html = '<div class="error-box">' + texto + '</div>';
+      if (permitirReintento && (savedCredential || savedUser)) {
+        html += '<button type="button" class="btn-google" style="margin-top: 14px; background: #2563eb; color: #ffffff; justify-content: center; font-weight: 700; border: none; cursor: pointer;" onclick="reintentarEnvio()">🔄 Reintentar conexión con Tecont Desktop</button>';
+      }
+      msg.innerHTML = html;
+    }
+
+    async function reintentarEnvio() {
+      if (savedUser || savedCredential) {
+        await enviarToken(savedUser, savedCredential);
+      } else {
+        await iniciarLogin();
+      }
+    }
+
+    async function enviarToken(user, credential) {
+      savedUser = user;
+      savedCredential = credential;
+      loader.style.display = 'block';
+      btnWrap.style.display = 'none';
+      msg.innerHTML = '';
+      desc.innerText = 'Conectando con Tecont Desktop...';
+
+      try {
+        const googleIdToken = credential ? credential.idToken : null;
+        const accessToken = credential ? credential.accessToken : null;
+
+        let tokenFinal = googleIdToken;
+        if (!tokenFinal && user && typeof user.getIdToken === 'function') {
+          tokenFinal = await user.getIdToken();
+        }
+
+        if (!tokenFinal) {
+          throw new Error('No se pudo obtener el token de autorización de Google. Por favor intenta de nuevo.');
+        }
+
+        const payload = JSON.stringify({ 
+          idToken: googleIdToken || tokenFinal, 
+          accessToken: accessToken || '' 
+        });
+
+        // Intentar envío con reintentos automáticos a través de localhost y 127.0.0.1
+        let exito = false;
+        let errorCapturado = null;
+        const port = window.location.port || '80';
+        const posiblesUrls = [
+          '/token',
+          'http://127.0.0.1:' + port + '/token',
+          'http://localhost:' + port + '/token'
+        ];
+
+        for (let intento = 1; intento <= 5 && !exito; intento++) {
+          for (const url of posiblesUrls) {
+            try {
+              const postResp = await fetch(url, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: payload
+              });
+              if (postResp.ok) {
+                exito = true;
+                break;
+              }
+            } catch (fetchErr) {
+              errorCapturado = fetchErr;
+            }
+          }
+          if (!exito && intento < 5) {
+            await new Promise(r => setTimeout(r, 1000));
+          }
+        }
+
+        if (!exito) {
+          throw new Error('No se pudo comunicar con Tecont Desktop. Verifica que la aplicación continúe abierta y pulsa el botón de reintentar abajo.');
+        }
+
+        loader.style.display = 'none';
+        desc.style.display = 'none';
+        btnWrap.style.display = 'none';
+        msg.innerHTML = '<div class="success-box">✨ ¡Inicio de sesión exitoso!<br><br>Tu aplicación Tecont se ha conectado. Ya puedes cerrar esta pestaña.</div>';
+        setTimeout(() => { try { window.close(); } catch(_) {} }, 3000);
+      } catch(e) {
+        mostrarError(e.message || e.toString(), true);
+      }
+    }
+
+    // ⚠️ CLAVE: signInWithPopup SOLO se llama desde onclick directo del botón.
+    // Si se llama desde setTimeout/DOMContentLoaded el navegador lo bloquea.
+    async function iniciarLogin() {
+      loader.style.display = 'block';
+      btnWrap.style.display = 'none';
+      msg.innerHTML = '';
+      desc.innerText = 'Selecciona tu cuenta de Google en la ventana emergente...';
+
+      try {
+        const res = await auth.signInWithPopup(provider);
+        await enviarToken(res.user, res.credential);
+      } catch (e) {
+        if (e.code === 'auth/popup-closed-by-user' || e.code === 'auth/cancelled-popup-request') {
+          loader.style.display = 'none';
+          btnWrap.style.display = 'block';
+          desc.innerText = 'Presiona el botón para elegir tu cuenta:';
+        } else {
+          mostrarError(e.message || e.toString(), false);
+        }
+      }
+    }
+
+    // Mostrar botón de inmediato — NO auto-lanzar popup
+    window.addEventListener('DOMContentLoaded', () => {
+      loader.style.display = 'none';
+      btnWrap.style.display = 'block';
+      desc.innerText = 'Presiona el botón para elegir tu cuenta:';
+    });
+  </script>
+</body>
+</html>`
+}
+
+let activeOAuthReject = null
+
+function setupAuthIPC() {
+  ipcMain.handle('auth:loginWithGoogleExternal', () => {
+    return new Promise((resolve, reject) => {
+      if (activeOAuthServer) {
+        try { 
+          if (activeOAuthReject) activeOAuthReject(new Error('NUEVO_INTENTO'))
+          activeOAuthServer.close() 
+        } catch (_) {}
+        activeOAuthServer = null
+        activeOAuthReject = null
+      }
+
+      activeOAuthReject = reject
+      let timeoutHandle = null
+
+      const server = http.createServer((req, res) => {
+        const reqUrl = req.url || '/'
+
+        // Cabeceras CORS universales
+        res.setHeader('Access-Control-Allow-Origin', '*')
+        res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS')
+        res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization')
+
+        if (req.method === 'OPTIONS') {
+          res.writeHead(204)
+          res.end()
+          return
+        }
+
+        if (req.method === 'GET' && reqUrl === '/favicon.ico') {
+          res.writeHead(204)
+          res.end()
+          return
+        }
+
+        if (req.method === 'GET' && (reqUrl === '/' || reqUrl.startsWith('/?'))) {
+          res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' })
+          res.end(getOAuthHtmlPage())
+          return
+        }
+
+        if (req.method === 'POST' && (reqUrl === '/token' || reqUrl.startsWith('/token'))) {
+          let body = ''
+          req.on('data', chunk => { body += chunk })
+          req.on('end', () => {
+            try {
+              const data = JSON.parse(body)
+              res.writeHead(200, { 'Content-Type': 'application/json' })
+              res.end(JSON.stringify({ ok: true }))
+
+              if (timeoutHandle) clearTimeout(timeoutHandle)
+              activeOAuthReject = null
+              setTimeout(() => {
+                try { server.close() } catch (_) {}
+                if (activeOAuthServer === server) activeOAuthServer = null
+              }, 1500)
+
+              if (mainWindow && !mainWindow.isDestroyed()) {
+                mainWindow.show()
+                mainWindow.focus()
+              }
+
+              resolve(data)
+            } catch (err) {
+              res.writeHead(400, { 'Content-Type': 'application/json' })
+              res.end(JSON.stringify({ error: err.message }))
+            }
+          })
+          return
+        }
+
+        res.writeHead(404, { 'Content-Type': 'text/plain' })
+        res.end('Not Found')
+      })
+
+      // 5 minutos de tiempo de espera para dar margen suficiente a 2FA y selección de cuentas
+      timeoutHandle = setTimeout(() => {
+        try { server.close() } catch (_) {}
+        if (activeOAuthServer === server) activeOAuthServer = null
+        activeOAuthReject = null
+        reject(new Error('Tiempo de espera agotado al conectar con Google (5 minutos). Intenta de nuevo.'))
+      }, 300000)
+
+      // Escuchar sin fijar host para soporte dual-stack IPv4 (127.0.0.1) e IPv6 (::1)
+      server.listen(0, () => {
+        activeOAuthServer = server
+        const port = server.address().port
+        console.log(`[Auth] Servidor OAuth listo en http://localhost:${port}`)
+        shell.openExternal(`http://localhost:${port}`)
+      })
+
+      server.on('error', (err) => {
+        if (timeoutHandle) clearTimeout(timeoutHandle)
+        if (activeOAuthServer === server) activeOAuthServer = null
+        activeOAuthReject = null
+        reject(err)
+      })
+    })
+  })
+}
+
+
+// ─── Resolver ruta del icono de la aplicación (Dev y Producción Empaquetado) ────
+function resolveAppIconPath(preferIco = true) {
+  const candidates = [
+    // 1. Packaged dist folder
+    path.join(__dirname, '..', 'dist', preferIco ? 'icon.ico' : 'icon.png'),
+    path.join(__dirname, '..', 'dist', preferIco ? 'icon.png' : 'icon.ico'),
+    // 2. Dev / public folder
+    path.join(__dirname, '..', 'public', preferIco ? 'icon.ico' : 'icon.png'),
+    path.join(__dirname, '..', 'public', preferIco ? 'icon.png' : 'icon.ico'),
+    // 3. Current working directory / root
+    path.join(process.cwd(), 'public', preferIco ? 'icon.ico' : 'icon.png'),
+    path.join(process.cwd(), 'dist', preferIco ? 'icon.ico' : 'icon.png'),
+    path.join(process.cwd(), preferIco ? 'icon.ico' : 'icon.png'),
+    // 4. app.getAppPath()
+    path.join(app.getAppPath(), 'dist', preferIco ? 'icon.ico' : 'icon.png'),
+    path.join(app.getAppPath(), 'public', preferIco ? 'icon.ico' : 'icon.png'),
+    // 5. process.resourcesPath (instalador / app empaquetada)
+    path.join(process.resourcesPath, 'dist', preferIco ? 'icon.ico' : 'icon.png'),
+    path.join(process.resourcesPath, 'public', preferIco ? 'icon.ico' : 'icon.png'),
+    path.join(process.resourcesPath, preferIco ? 'icon.ico' : 'icon.png'),
+  ]
+
+  for (const c of candidates) {
+    if (fs.existsSync(c)) {
+      return c
+    }
+  }
+  return null
+}
+
+// Icono fallback de Tecont 16x16 / 32x32 nítido con "T" azul/cyan para que NUNCA sea invisible
+function createFallbackTrayIcon() {
+  const size = 16
+  const buf = Buffer.alloc(size * size * 4)
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const idx = (y * size + x) * 4
+      if (x === 0 || y === 0 || x === size - 1 || y === size - 1) {
+        buf[idx] = 0; buf[idx + 1] = 0; buf[idx + 2] = 0; buf[idx + 3] = 0
+        continue
+      }
+      const isTopBar = (y >= 3 && y <= 4 && x >= 3 && x <= 12)
+      const isStem = (y >= 5 && y <= 12 && x >= 7 && x <= 8)
+      if (isTopBar || isStem) {
+        buf[idx] = 255; buf[idx + 1] = 255; buf[idx + 2] = 255; buf[idx + 3] = 255
+      } else {
+        buf[idx] = 0; buf[idx + 1] = 170; buf[idx + 2] = 255; buf[idx + 3] = 255
+      }
+    }
+  }
+  return nativeImage.createFromBuffer(buf, { width: size, height: size })
 }
 
 // ─── Crear la ventana principal ───────────────────────────────────────────────
 function createWindow() {
+  const winIconPath = resolveAppIconPath(false) || resolveAppIconPath(true)
+  let winIcon = null
+  try {
+    if (winIconPath) winIcon = nativeImage.createFromPath(winIconPath)
+  } catch (_) {}
+
   mainWindow = new BrowserWindow({
     width: 1400,
     height: 860,
@@ -105,7 +1317,7 @@ function createWindow() {
     titleBarOverlay: {
       color: '#0a0c10',
       symbolColor: '#00e5ff',
-      height: 32
+      height: 40
     },
     webPreferences: {
       preload: path.join(__dirname, 'preload.cjs'),
@@ -113,59 +1325,168 @@ function createWindow() {
       nodeIntegration: false,
       webSecurity: true,
     },
-    show: false, // Mostrar solo cuando esté lista
-    icon: path.join(__dirname, '..', 'public', 'icon.png'),
+    show: false,
+    icon: (winIcon && !winIcon.isEmpty()) ? winIcon : (winIconPath || undefined),
   })
 
-  // Cargar la app: en dev desde Vite, en producción desde el build
-  const startUrl = isDev
-    ? 'http://localhost:5173'
-    : `file://${path.join(__dirname, '..', 'dist', 'index.html')}`
-
-  mainWindow.loadURL(startUrl)
-
-  mainWindow.once('ready-to-show', () => {
-    mainWindow.show()
-    if (isDev) mainWindow.webContents.openDevTools()
-  })
-
-  mainWindow.on('minimize', (event) => {
-    event.preventDefault()
-    mainWindow.hide()
-    tray?.displayBalloon?.({
-      iconType: 'info',
-      title: 'MakiPartner',
-      content: 'La app sigue activa en la bandeja del sistema.',
+  // Manejar descargas nativas hacia la carpeta Descargas de Windows
+  mainWindow.webContents.session.on('will-download', (event, item) => {
+    const downloadsDir = app.getPath('downloads')
+    const fileName = item.getFilename()
+    let finalPath = path.join(downloadsDir, fileName)
+    let counter = 1
+    const ext = path.extname(fileName)
+    const base = path.basename(fileName, ext)
+    while (fs.existsSync(finalPath)) {
+      finalPath = path.join(downloadsDir, `${base} (${counter})${ext}`)
+      counter++
+    }
+    item.setSavePath(finalPath)
+    item.once('done', (_e, state) => {
+      if (state === 'completed') {
+        try { shell.showItemInFolder(finalPath) } catch {}
+      }
     })
   })
 
-  mainWindow.on('close', (event) => {
-    if (!app.isQuiting) {
-      event.preventDefault()
-      mainWindow.hide()
+  // Soporte para popups de autenticación (Google OAuth y Firebase)
+  mainWindow.webContents.setWindowOpenHandler(({ url }) => {
+    const isAuthUrl = !url ||
+      url === 'about:blank' ||
+      url.startsWith('about:') ||
+      url.startsWith('https://accounts.google.com') ||
+      url.includes('firebaseapp.com') ||
+      url.includes('google.com')
+
+    if (isAuthUrl) {
+      return {
+        action: 'allow',
+        overrideBrowserWindowOptions: {
+          width: 520,
+          height: 680,
+          autoHideMenuBar: true,
+          modal: false,
+          alwaysOnTop: true,
+          webPreferences: {
+            contextIsolation: true,
+            nodeIntegration: false,
+          }
+        }
+      }
     }
+    // Abrir links externos en el navegador del sistema
+    shell.openExternal(url)
+    return { action: 'deny' }
+  })
+
+  // Asegurar que las ventanas de autenticación tengan un User-Agent limpio de Chrome
+  // para evitar el bloqueo 'disallowed_useragent' de Google OAuth
+  mainWindow.webContents.on('did-create-window', (childWindow) => {
+    childWindow.webContents.setUserAgent(
+      'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36'
+    )
+    // Tras 1 segundo desactivar alwaysOnTop para que no moleste
+    setTimeout(() => {
+      try {
+        if (!childWindow.isDestroyed()) childWindow.setAlwaysOnTop(false)
+      } catch (_) {}
+    }, 1500)
+  })
+
+  if (isDev) {
+    // En desarrollo: usar servidor Vite
+    mainWindow.loadURL('http://localhost:5173')
+  } else {
+    // En producción: usar protocolo custom para evitar problemas de CORS y ESM en file://
+    mainWindow.loadURL('maki://app/index.html')
+  }
+
+  mainWindow.once('ready-to-show', () => {
+    mainWindow.show()
+    mainWindow.focus()
+    if (isDev) mainWindow.webContents.openDevTools()
+  })
+  
+  // LOG TODO EN TERMINAL PARA DEBUGGEAR
+  mainWindow.webContents.on('console-message', (event, level, message, line, sourceId) => {
+    console.log(`[Renderer] ${message} (line ${line})`)
+  })
+
+  // Fallback: si ready-to-show no dispara en 5s, mostrar de todas formas
+  setTimeout(() => {
+    if (mainWindow && !mainWindow.isVisible()) {
+      mainWindow.show()
+      mainWindow.focus()
+    }
+  }, 5000)
+
+  mainWindow.webContents.on('did-fail-load', (event, errorCode, errorDescription) => {
+    console.error('[Window] Error cargando página:', errorCode, errorDescription)
+  })
+
+  mainWindow.on('closed', () => {
+    mainWindow = null
   })
 }
 
 // ─── Bandeja del sistema (System Tray) ───────────────────────────────────────
 function createTray() {
-  const iconPath = path.join(__dirname, '..', 'public', 'icon.png')
-  const icon = nativeImage.createFromPath(iconPath).resize({ width: 16, height: 16 })
-  tray = new Tray(icon)
+  const iconPath = resolveAppIconPath(true) || resolveAppIconPath(false)
+  let trayIcon = null
 
-  const contextMenu = Menu.buildFromTemplate([
+  if (iconPath) {
+    try {
+      trayIcon = nativeImage.createFromPath(iconPath)
+      if (trayIcon.isEmpty()) {
+        console.warn('[Tray] Icon cargado desde', iconPath, 'está vacío. Probando fallback PNG...')
+        const pngPath = resolveAppIconPath(false)
+        if (pngPath) trayIcon = nativeImage.createFromPath(pngPath)
+      }
+      if (!trayIcon.isEmpty()) {
+        if (process.platform === 'win32') {
+          if (iconPath.endsWith('.png')) {
+            trayIcon = trayIcon.resize({ width: 16, height: 16 })
+          }
+        } else {
+          trayIcon = trayIcon.resize({ width: 16, height: 16 })
+        }
+      }
+    } catch (e) {
+      console.warn('[Tray] Error cargando icono desde ruta:', e.message)
+      trayIcon = null
+    }
+  }
+
+  // Si no se encontró ningún archivo o sigue vacío, usar el icono de contingencia garantizado
+  if (!trayIcon || trayIcon.isEmpty()) {
+    console.log('[Tray] Generando icono Tecont nítido en memoria (16x16) para la bandeja...')
+    trayIcon = createFallbackTrayIcon()
+  }
+
+  try {
+    tray = new Tray(trayIcon)
+  } catch (e) {
+    console.error('[Tray] No se pudo crear la bandeja del sistema:', e.message)
+    return
+  }
+
+  const buildMenu = () => Menu.buildFromTemplate([
     {
-      label: 'Abrir MakiPartner',
-      click: () => { mainWindow?.show(); mainWindow?.focus() }
+      label: 'Abrir Tecont',
+      click: () => {
+        if (mainWindow) {
+          mainWindow.show()
+          mainWindow.focus()
+          if (mainWindow.isMinimized()) mainWindow.restore()
+        }
+      }
     },
     { type: 'separator' },
-    {
-      label: 'Red P2P: Activa',
-      enabled: false,
-    },
+    { label: '✅ Tecont — Pro Vitalicio', enabled: false },
+    { label: 'Tu contabilidad, tu mejor defensa', enabled: false },
     { type: 'separator' },
     {
-      label: 'Cerrar',
+      label: 'Cerrar Tecont',
       click: () => {
         app.isQuiting = true
         app.quit()
@@ -173,49 +1494,389 @@ function createTray() {
     },
   ])
 
-  tray.setToolTip('MakiPartner — Contabilidad P2P')
-  tray.setContextMenu(contextMenu)
-
+  tray.setToolTip('Tecont — Tu contabilidad, tu mejor defensa')
+  tray.setContextMenu(buildMenu())
   tray.on('double-click', () => {
-    mainWindow?.show()
-    mainWindow?.focus()
+    if (mainWindow) {
+      mainWindow.show()
+      mainWindow.focus()
+      if (mainWindow.isMinimized()) mainWindow.restore()
+    }
   })
+  tray.on('click', () => {
+    if (mainWindow) {
+      mainWindow.show()
+      mainWindow.focus()
+      if (mainWindow.isMinimized()) mainWindow.restore()
+    }
+  })
+  console.log('[Tray] Bandeja del sistema creada correctamente')
 }
 
-// ─── Ciclo de vida de la app ──────────────────────────────────────────────────
+// ─── Ciclo de vida ────────────────────────────────────────────────────────────
 app.whenReady().then(() => {
-  ipcMain.handle('set-login-item', (event, startOnLogin) => {
-    app.setLoginItemSettings({
-      openAtLogin: startOnLogin,
-      path: app.getPath('exe')
-    })
+  // Configurar protocolo custom para evitar problemas de ESM en Chromium
+  protocol.handle('maki', (request) => {
+    let filePath = request.url.replace('maki://app/', '')
+    if (!filePath || filePath === 'maki://app') filePath = 'index.html'
+    filePath = filePath.split('?')[0].split('#')[0] // Eliminar query params y hash
+    const targetPath = path.join(__dirname, '..', 'dist', filePath)
+    // Usar pathToFileURL para manejar barras invertidas de Windows correctamente
+    const fileUrl = pathToFileURL(targetPath).href
+    return net.fetch(fileUrl)
   })
 
-  startSignalingServer()
+  // Guardamos la referencia de app para que el handler IPC pueda usarla.
+  global._makiApp = app
+
+  // Pre-inicializar BD sin contraseña para permitir inicio rápido y freemium
+  try {
+    db.initDatabase(app, '')
+  } catch (e) {
+    console.error('[DB] Fallo al pre-inicializar BD vacía:', e)
+  }
+
+  // Registrar handlers IPC
+  setupDatabaseIPC()
+  setupChatIPC()
+  setupP2PIPC()
+  setupFolderIPC()
+  setupWatcherIPC()
+  setupScannerIPC()
+  setupAuthIPC()
+
+  // ─── Shell: Abrir URLs externas en el navegador del sistema ────────────────
+  ipcMain.handle('shell:openExternal', (_, url) => {
+    const allowed = ['https://www.sri.gob.ec', 'https://www.dgi.gov.py', 'https://www.sat.gob.mx', 'https://www.sunat.gob.pe', 'https://www.dian.gov.co']
+    const isAllowed = allowed.some(base => url.startsWith(base))
+    if (isAllowed || url.startsWith('https://')) {
+      shell.openExternal(url)
+      return { ok: true }
+    }
+    return { ok: false, error: 'URL no permitida' }
+  })
+
+  // ─── Exportar / Imprimir ventana actual a PDF ───────────────────────────────
+  ipcMain.handle('window:printToPDF', async () => {
+    try {
+      const { canceled, filePath } = await dialog.showSaveDialog(mainWindow, {
+        title: 'Exportar Estados Financieros',
+        defaultPath: `EstadosFinancieros_${new Date().toISOString().split('T')[0]}.pdf`,
+        filters: [{ name: 'PDF', extensions: ['pdf'] }],
+      })
+      if (canceled || !filePath) return { ok: false, reason: 'cancelado' }
+      const pdfData = await mainWindow.webContents.printToPDF({
+        printBackground: true,
+        pageSize: 'A4',
+        landscape: false,
+      })
+      fs.writeFileSync(filePath, pdfData)
+      shell.openPath(filePath)
+      return { ok: true, path: filePath }
+    } catch (e) {
+      console.error('[PDF] Error exportando PDF:', e.message)
+      return { ok: false, reason: e.message }
+    }
+  })
+
+  // Sistema
+  ipcMain.handle('set-login-item', (_, startOnLogin) => {
+    app.setLoginItemSettings({ openAtLogin: startOnLogin, path: app.getPath('exe') })
+  })
+  ipcMain.handle('get-version', () => app.getVersion())
+  ipcMain.handle('system:getMachineId', () => {
+    try { return machineIdSync() } 
+    catch(e) { return 'unknown-machine-id-' + Math.random().toString(36).substr(2,9) }
+  })
+  ipcMain.handle('system:saveDownloadedFile', async (_e, { fileName, base64, buffer }) => {
+    try {
+      const downloadsDir = app.getPath('downloads')
+      let finalPath = path.join(downloadsDir, fileName || 'archivo_descargado')
+      let counter = 1
+      const ext = path.extname(finalPath)
+      const base = path.basename(finalPath, ext)
+      while (fs.existsSync(finalPath)) {
+        finalPath = path.join(downloadsDir, `${base} (${counter})${ext}`)
+        counter++
+      }
+      let data
+      if (buffer) {
+        if (Buffer.isBuffer(buffer)) {
+          data = buffer
+        } else if (buffer.buffer instanceof ArrayBuffer) {
+          data = Buffer.from(buffer.buffer, buffer.byteOffset, buffer.byteLength)
+        } else {
+          data = Buffer.from(buffer)
+        }
+      } else {
+        data = Buffer.from(base64, 'base64')
+      }
+      fs.writeFileSync(finalPath, data)
+      try { shell.showItemInFolder(finalPath) } catch {}
+      return { ok: true, path: finalPath }
+    } catch (err) {
+      console.error('[Main] Error guardando archivo descargado:', err)
+      return { ok: false, error: err.message }
+    }
+  })
+
+  // ─── Verificación de anclaje de licencia al hardware ─────────────────────────
+  // Tecont: Versión libre y eterna (100% desbloqueada sin llaves ni cobros)
+  ipcMain.handle('license:verifyMachineBinding', async () => {
+    try {
+      db.setConfig('license_status', 'active')
+      db.setConfig('license_plan', 'Pro (Ilimitado)')
+    } catch (_) {}
+    return { valid: true, reason: 'unlocked_lifetime' }
+  })
+
+
   createWindow()
   createTray()
   setupAutoUpdater()
+
+  // ─── Inicio automático con Windows ──────────────────────────────────────────
+  // Activar automáticamente en la primera ejecución (instalación limpia)
+  if (!app.isPackaged) {
+    // En desarrollo no activar inicio automático
+    console.log('[AutoStart] Modo desarrollo — inicio automático omitido')
+  } else {
+    const loginSettings = app.getLoginItemSettings()
+    if (!loginSettings.openAtLogin) {
+      app.setLoginItemSettings({
+        openAtLogin: true,
+        openAsHidden: false,
+        path: app.getPath('exe')
+      })
+      console.log('[AutoStart] Inicio automático con Windows activado')
+    }
+  }
+
+  // ─── Activar protección de energía al iniciar ────────────────────────────────
+  // 1. Bloqueador de suspensión de Electron (software)
+  startPowerBlocker()
+  // 2. powerSaveBlocker protege la suspensión de forma no-invasiva durante la ejecución.
+  // disableHibernation se mantiene como opción manual en Configuración si el usuario lo decide.
+  disableHibernationIPC()
+
+  // ─── Monitorear eventos de energía del sistema ───────────────────────────────
+  powerMonitor.on('suspend', () => {
+    console.log('[Power] Sistema entrando en suspensión. El servidor P2P intenta mantenerse activo.')
+    sendToWindow('power:suspend')
+  })
+
+  powerMonitor.on('resume', () => {
+    console.log('[Power] Sistema reanudado.')
+    // Re-activar el bloqueador por si acaso
+    startPowerBlocker()
+    sendToWindow('power:resume')
+  })
+
+  // IPC para que el renderer pueda consultar/controlar el bloqueador
+  ipcMain.handle('power:startBlocker', () => { startPowerBlocker(); return true })
+  ipcMain.handle('power:stopBlocker', () => { stopPowerBlocker(); return true })
+  ipcMain.handle('power:isBlocking', () => powerBlockerId !== -1 && powerSaveBlocker.isStarted(powerBlockerId))
+
+  // ─── Auto-Backup Silencioso ──────────────────────────────────────────────────
+  const runAutoBackup = () => {
+    try {
+      const docsPath = app.getPath('documents')
+      const backupDir = path.join(docsPath, 'MakiPartner_AutoBackups')
+      if (!fs.existsSync(backupDir)) {
+        fs.mkdirSync(backupDir, { recursive: true })
+      }
+      const dbPath = path.join(app.getPath('userData'), 'makipartner.db')
+      if (fs.existsSync(dbPath)) {
+        const fecha = new Date().toISOString().split('T')[0]
+        const backupPath = path.join(backupDir, `MakiPartner_AutoBackup_${fecha}.sqlite`)
+        // Checkpoint WAL
+        try { require('./database.cjs').__dbInstance?.pragma('wal_checkpoint(TRUNCATE)') } catch(e){}
+        fs.copyFileSync(dbPath, backupPath)
+        console.log('[Backup] Auto-Backup guardado en:', backupPath)
+      }
+    } catch (e) {
+      console.error('[Backup] Error en Auto-Backup:', e)
+    }
+  }
+
+  // Hacer backup cada 12 horas si la app queda abierta
+  setInterval(runAutoBackup, 12 * 60 * 60 * 1000)
+
+  // Exponerlo internamente
+  app.runAutoBackup = runAutoBackup
+
+  // ─── ORGANIZADOR MÁGICO: IPC de Sistema de Archivos ──────────────────────────
+  // Permite al renderer: seleccionar carpeta, escanear archivos, leerlos y moverlos.
+
+  // 1. Abrir diálogo para seleccionar la carpeta raíz del contador
+  ipcMain.handle('organizer:selectRootFolder', async () => {
+    const result = await dialog.showOpenDialog(mainWindow, {
+      title: 'Selecciona la Carpeta Raíz del Contador',
+      properties: ['openDirectory'],
+      buttonLabel: 'Vincular Carpeta'
+    })
+    if (result.canceled || result.filePaths.length === 0) return null
+    return result.filePaths[0]
+  })
+
+  // 2. Escanear recursivamente todos los archivos .xml y .pdf en la carpeta
+  ipcMain.handle('organizer:scanDirectory', async (_e, rootPath) => {
+    const found = []
+    const MAX_FILES = 5000
+
+    const recurse = (dir, depth) => {
+      if (found.length >= MAX_FILES || depth > 10) return
+      let entries
+      try { entries = fs.readdirSync(dir, { withFileTypes: true }) } catch { return }
+
+      for (const entry of entries) {
+        if (found.length >= MAX_FILES) break
+        const fullPath = path.join(dir, entry.name)
+        if (entry.isDirectory()) {
+          // Saltar carpetas de sistema
+          if (['.git', 'node_modules', '__MACOSX', '$RECYCLE.BIN'].includes(entry.name)) continue
+          recurse(fullPath, depth + 1)
+        } else if (entry.isFile()) {
+          const ext = path.extname(entry.name).toLowerCase()
+          if (['.xml', '.pdf', '.xlsx', '.xls', '.csv'].includes(ext)) {
+            found.push({
+              name: entry.name,
+              fullPath,
+              ext,
+              size: entry.size || 0,
+              relativePath: path.relative(rootPath, fullPath)
+            })
+          }
+        }
+      }
+    }
+
+    recurse(rootPath, 0)
+    return found
+  })
+
+  // 3. Leer el contenido de un archivo XML para procesarlo en el renderer
+  ipcMain.handle('organizer:readFileText', async (_e, filePath) => {
+    try {
+      return fs.readFileSync(filePath, 'utf-8')
+    } catch (e) {
+      return null
+    }
+  })
+
+  // 3.5 Leer archivo como buffer (para transferencias P2P WebRTC)
+  ipcMain.handle('organizer:readFileBuffer', async (_e, filePath) => {
+    try {
+      const buf = fs.readFileSync(filePath)
+      // Convertir Buffer a ArrayBuffer serializable para Electron IPC
+      return buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength)
+    } catch (e) {
+      return null
+    }
+  })
+
+  // 3.6 Guardar archivo desde un buffer (para subidas P2P WebRTC) con protección de rutas
+  ipcMain.handle('organizer:writeFileBuffer', async (_e, filePath, buffer) => {
+    try {
+      if (!filePath || typeof filePath !== 'string') {
+        return { ok: false, error: 'Ruta inválida' }
+      }
+      const resolved = path.resolve(filePath)
+      const lower = resolved.toLowerCase()
+
+      // ─── Bloquear directorios críticos del sistema Windows ────────────────
+      const BLOCKED_PATTERNS = [
+        '\\windows\\', '\\system32\\', '\\syswow64\\',
+        '\\program files\\', '\\program files (x86)\\',
+        '\\programdata\\', '\\winnt\\',
+      ]
+      if (BLOCKED_PATTERNS.some(p => lower.includes(p))) {
+        console.warn('[Security] writeFileBuffer bloqueado — directorio protegido:', resolved)
+        return { ok: false, error: 'Escritura denegada en directorios protegidos del sistema' }
+      }
+
+      // ─── Bloquear path traversal (../../) ────────────────────────────────
+      // Si la ruta resuelta no empieza donde se esperaba, rechazarla
+      if (filePath.includes('..')) {
+        console.warn('[Security] writeFileBuffer bloqueado — path traversal detectado:', filePath)
+        return { ok: false, error: 'Ruta con traversal denegada' }
+      }
+
+      const parentDir = path.dirname(resolved)
+      if (!fs.existsSync(parentDir)) {
+        fs.mkdirSync(parentDir, { recursive: true })
+      }
+      fs.writeFileSync(resolved, Buffer.from(buffer))
+      return { ok: true }
+    } catch (e) {
+      console.error('[P2P Upload] Error escribiendo archivo:', e)
+      return { ok: false, error: e.message }
+    }
+  })
+
+  // 4. Mover físicamente un archivo a la nueva ruta organizada
+  ipcMain.handle('organizer:moveFile', async (_e, srcPath, destDir, destName) => {
+    try {
+      // Crear la carpeta de destino si no existe
+      if (!fs.existsSync(destDir)) fs.mkdirSync(destDir, { recursive: true })
+
+      const destPath = path.join(destDir, destName)
+
+      // Si ya existe un archivo con ese nombre, agregar sufijo numérico
+      let finalDest = destPath
+      let counter = 1
+      while (fs.existsSync(finalDest)) {
+        const ext = path.extname(destName)
+        const base = path.basename(destName, ext)
+        finalDest = path.join(destDir, `${base}_${counter}${ext}`)
+        counter++
+      }
+
+      fs.renameSync(srcPath, finalDest)
+      return { ok: true, destPath: finalDest }
+    } catch (e) {
+      // Si renameSync falla (ej: entre distintas unidades de disco), copiar + borrar
+      try {
+        const destPath = path.join(destDir, destName)
+        fs.copyFileSync(srcPath, destPath)
+        fs.unlinkSync(srcPath)
+        return { ok: true, destPath }
+      } catch (e2) {
+        return { ok: false, error: e2.message }
+      }
+    }
+  })
+
+  // 5. Crear una carpeta en el sistema de archivos
+  ipcMain.handle('organizer:ensureDir', async (_e, dirPath) => {
+    try {
+      if (!fs.existsSync(dirPath)) fs.mkdirSync(dirPath, { recursive: true })
+      return { ok: true }
+    } catch (e) {
+      return { ok: false, error: e.message }
+    }
+  })
+
+  // 6. Abrir carpeta en el explorador de archivos del sistema
+  ipcMain.handle('organizer:openInExplorer', async (_e, folderPath) => {
+    shell.showItemInFolder(folderPath)
+    return true
+  })
 })
 
 app.on('window-all-closed', () => {
-  // En Mac, la app no cierra al cerrar todas las ventanas (estándar de macOS)
-  if (process.platform !== 'darwin') {
-    app.quit()
-  }
+  if (process.platform !== 'darwin') app.quit()
 })
 
 app.on('activate', () => {
-  // En Mac, recrear la ventana si se hace clic en el dock y no hay ventanas
-  if (BrowserWindow.getAllWindows().length === 0) {
-    createWindow()
-  }
+  if (BrowserWindow.getAllWindows().length === 0) createWindow()
 })
 
 app.on('before-quit', () => {
+  if (app.runAutoBackup) app.runAutoBackup()
   app.isQuiting = true
-  // Detener el servidor de señalización
-  if (signalingProcess) {
-    signalingProcess.kill()
-    signalingProcess = null
-  }
+  chat.stopChatServer()
+  p2p.stopSecureServer()
+  stopCloudflareTunnel() // Detener el túnel al cerrar la app
 })
+

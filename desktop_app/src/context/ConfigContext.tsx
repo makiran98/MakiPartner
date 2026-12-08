@@ -30,7 +30,7 @@ const defaultConfig: AppConfig = {
   productKey: '',
   formatoFecha: 'DD/MM/AAAA',
   tema: 'dark',
-  arranqueAuto: false,
+  arranqueAuto: true,
   inactividadMinutos: '15',
   modoDiscreto: false,
   dosPasos: false,
@@ -56,7 +56,11 @@ export function ConfigProvider({ children }: { children: ReactNode }) {
     try {
       const saved = localStorage.getItem('makipartner_config')
       if (saved) {
-        return { ...defaultConfig, ...JSON.parse(saved) }
+        const parsed = JSON.parse(saved)
+        if (parsed.arranqueAuto === undefined) {
+          parsed.arranqueAuto = true
+        }
+        return { ...defaultConfig, ...parsed }
       }
     } catch (e) {
       console.error('Error loading config from localStorage', e)

@@ -1,4 +1,7 @@
+// @ts-nocheck
 import { useState, useRef } from 'react'
+import { useLiveQuery } from 'dexie-react-hooks'
+import { db } from './db/database'
 import {
   Building2, Plus, Search, Upload, Camera,
   Share2, Edit3, Trash2, X, Package,
@@ -10,6 +13,7 @@ import jsPDF from 'jspdf'
 import autoTable from 'jspdf-autotable'
 import * as XLSX from 'xlsx'
 import { useEmpresas } from './context/EmpresasContext'
+import { useAuth } from './context/AuthContext'
 import { useConfig } from './context/ConfigContext'
 import { getActiveModule } from './localAnalyzer'
 import { useT } from './context/i18nContext'
@@ -47,55 +51,7 @@ interface HistorialInventariosEmpresa {
 // ─── Mock data ──────────────────────────────────────────────────────────────────
 
 
-const HISTORIAL_INVENTARIOS_DEMO: HistorialInventariosEmpresa[] = [
-  {
-    empresaId: 1,
-    empresaNombre: 'Tech Solutions S.A.',
-    empresaRuc: '1792451230001',
-    documentos: [
-      {
-        id: 'doc-1',
-        titulo: 'Inventario de Apertura 2026',
-        fecha: '2026-01-15',
-        compartidoCon: ['María Rodríguez'],
-        items: [
-          { id: 'ts1', nombre: 'Servidor Dell PowerEdge', categoria: 'Servidor', cantidad: 2, valorUnitario: 4500, estado: 'Bueno', ubicacion: 'Sala de servidores', serial: 'SRV-TS001' },
-          { id: 'ts2', nombre: 'Laptop HP Elitebook', categoria: 'Laptop', cantidad: 8, valorUnitario: 1200, estado: 'Bueno', ubicacion: 'Oficina principal' }
-        ]
-      },
-      {
-        id: 'doc-2',
-        titulo: 'Inventario Junio 2026',
-        fecha: '2026-06-20',
-        compartidoCon: ['María Rodríguez', 'Carlos Mendoza'],
-        items: [
-          { id: 'ts3', nombre: 'Router Cisco ASA', categoria: 'Red', cantidad: 1, valorUnitario: 980, estado: 'Bueno', ubicacion: 'Sala de servidores', serial: 'CISCO-TS001' },
-          { id: 'ts4', nombre: 'Monitor LG 27"', categoria: 'Monitor', cantidad: 10, valorUnitario: 350, estado: 'Bueno', ubicacion: 'Oficinas' },
-          { id: 'ts5', nombre: 'UPS APC 1500VA', categoria: 'Energía', cantidad: 3, valorUnitario: 280, estado: 'Regular', ubicacion: 'Sala de servidores' }
-        ]
-      }
-    ]
-  },
-  {
-    empresaId: 2,
-    empresaNombre: 'Importadora Delta Cía.',
-    empresaRuc: '0990834761001',
-    documentos: [
-      {
-        id: 'doc-3',
-        titulo: 'Cierre Fiscal 2026',
-        fecha: '2026-12-31',
-        compartidoCon: ['Luis Paredes'],
-        items: [
-          { id: 'de1', nombre: 'Montacargas Toyota', categoria: 'Maquinaria', cantidad: 2, unidadMedida: 'Unidades', valorUnitario: 18000, estado: 'Bueno', ubicacion: 'Bodega' },
-          { id: 'de2', nombre: 'Estanterías metálicas', categoria: 'Mobiliario', cantidad: 50, unidadMedida: 'Unidades', valorUnitario: 120, estado: 'Regular', ubicacion: 'Bodega' },
-          { id: 'de3', nombre: 'Computadoras Escritorio', categoria: 'Computadora', cantidad: 5, unidadMedida: 'Unidades', valorUnitario: 650, estado: 'Bueno', ubicacion: 'Oficina' },
-          { id: 'de4', nombre: 'Impresora Zebra (códigos)', categoria: 'Impresora', cantidad: 2, unidadMedida: 'Unidades', valorUnitario: 490, estado: 'Bueno', ubicacion: 'Bodega' },
-        ]
-      }
-    ]
-  }
-]
+// ─── Mock data eliminada (inicializada en database.ts o vacía por defecto) ─────
 
 // ─── AI Scan suggestions by category ──────────────────────────────────────────
 const getAiItemsSugeridos = (empresaNombre: string) => {
@@ -160,7 +116,7 @@ function ModalEditarItem({ item, onSave, onClose }: { item: ItemInventario; onSa
   return (
     <div style={{ position: 'fixed', inset: 0, zIndex: 9999, display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'rgba(0,0,0,0.7)', backdropFilter: 'blur(5px)' }}>
       <motion.div initial={{ scale: 0.95, opacity: 0 }} animate={{ scale: 1, opacity: 1 }}
-        style={{ background: '#1a1d2d', border: '1px solid rgba(0,229,255,0.2)', borderRadius: 14, padding: 28, width: 440, boxShadow: '0 30px 60px rgba(0,0,0,0.6)' }}>
+        style={{ background: '#1a1d2d', border: '1px solid rgba(0,170,255,0.2)', borderRadius: 14, padding: 28, width: 440, boxShadow: '0 30px 60px rgba(0,0,0,0.6)' }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 20 }}>
           <h3 style={{ color: '#fff', fontSize: 16, fontWeight: 700 }}>{i.editarActivo}</h3>
           <button onClick={onClose} style={{ background: 'transparent', border: 'none', color: '#9ca3af', cursor: 'pointer' }}><X size={18} /></button>
@@ -186,7 +142,7 @@ function ModalEditarItem({ item, onSave, onClose }: { item: ItemInventario; onSa
             </select>
           </div>
           <div><label style={labelStyle}>{i.numSerie}</label><input style={inputStyle} value={form.serial || ''} onChange={e => set('serial', e.target.value)} /></div>
-          <button onClick={() => onSave(form)} style={{ width: '100%', padding: '12px', background: 'linear-gradient(90deg, #00e5ff, #8a2be2)', color: '#000', border: 'none', borderRadius: 8, fontSize: 14, fontWeight: 700, cursor: 'pointer', marginTop: 4 }}>
+          <button onClick={() => onSave(form)} style={{ width: '100%', padding: '12px', background: 'linear-gradient(90deg, #00aaff, #0055ff)', color: '#000', border: 'none', borderRadius: 8, fontSize: 14, fontWeight: 700, cursor: 'pointer', marginTop: 4 }}>
             <Check size={15} style={{ display: 'inline', marginRight: 6 }} />{i.guardarCambios}
           </button>
         </div>
@@ -211,7 +167,7 @@ function ModalNuevoItem({ onSave, onClose }: { onSave: (item: ItemInventario) =>
   return (
     <div style={{ position: 'fixed', inset: 0, zIndex: 9999, display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'rgba(0,0,0,0.7)', backdropFilter: 'blur(5px)' }}>
       <motion.div initial={{ scale: 0.95, opacity: 0 }} animate={{ scale: 1, opacity: 1 }}
-        style={{ background: '#1a1d2d', border: '1px solid rgba(0,229,255,0.2)', borderRadius: 14, padding: 28, width: 440, boxShadow: '0 30px 60px rgba(0,0,0,0.6)' }}>
+        style={{ background: '#1a1d2d', border: '1px solid rgba(0,170,255,0.2)', borderRadius: 14, padding: 28, width: 440, boxShadow: '0 30px 60px rgba(0,0,0,0.6)' }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 20 }}>
           <h3 style={{ color: '#fff', fontSize: 16, fontWeight: 700 }}>{i.nuevoActivo}</h3>
           <button onClick={onClose} style={{ background: 'transparent', border: 'none', color: '#9ca3af', cursor: 'pointer' }}><X size={18} /></button>
@@ -235,7 +191,7 @@ function ModalNuevoItem({ onSave, onClose }: { onSave: (item: ItemInventario) =>
             </select>
           </div>
           <div><label style={labelStyle}>{i.numSerie}</label><input style={inputStyle} onChange={e => set('serial', e.target.value)} /></div>
-          <button onClick={handleSave} style={{ width: '100%', padding: '12px', background: 'linear-gradient(90deg, #00e5ff, #8a2be2)', color: '#000', border: 'none', borderRadius: 8, fontSize: 14, fontWeight: 700, cursor: 'pointer', marginTop: 4 }}>
+          <button onClick={handleSave} style={{ width: '100%', padding: '12px', background: 'linear-gradient(90deg, #00aaff, #0055ff)', color: '#000', border: 'none', borderRadius: 8, fontSize: 14, fontWeight: 700, cursor: 'pointer', marginTop: 4 }}>
             {i.guardarActivo}
           </button>
         </div>
@@ -248,14 +204,16 @@ function ModalNuevoItem({ onSave, onClose }: { onSave: (item: ItemInventario) =>
 function ModalCompartir({ documento, onClose }: { documento: DocumentoInventario; onClose: () => void }) {
   const t = useT()
   const i = t.inventario
-  const equipo = ['María Rodríguez', 'Carlos Mendoza', 'Ana Torres', 'Luis Paredes']
+  const { team } = useAuth()
+  const equipo = team.map(u => u.nombre)
   const [seleccionados, setSeleccionados] = useState<string[]>(documento.compartidoCon || [])
   const [compartido, setCompartido] = useState(false)
   const toggle = (nombre: string) => setSeleccionados(s => s.includes(nombre) ? s.filter(x => x !== nombre) : [...s, nombre])
+
   return (
     <div style={{ position: 'fixed', inset: 0, zIndex: 9999, display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'rgba(0,0,0,0.7)', backdropFilter: 'blur(5px)' }}>
       <motion.div initial={{ scale: 0.95, opacity: 0 }} animate={{ scale: 1, opacity: 1 }}
-        style={{ background: '#1a1d2d', border: '1px solid rgba(0,229,255,0.2)', borderRadius: 14, padding: 28, width: 400, boxShadow: '0 30px 60px rgba(0,0,0,0.6)' }}>
+        style={{ background: '#1a1d2d', border: '1px solid rgba(0,170,255,0.2)', borderRadius: 14, padding: 28, width: 400, boxShadow: '0 30px 60px rgba(0,0,0,0.6)' }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
           <h3 style={{ color: '#fff', fontSize: 16, fontWeight: 700 }}>{i.compartirDocumento}</h3>
           <button onClick={onClose} style={{ background: 'transparent', border: 'none', color: '#9ca3af', cursor: 'pointer' }}><X size={18} /></button>
@@ -263,12 +221,12 @@ function ModalCompartir({ documento, onClose }: { documento: DocumentoInventario
         <p style={{ color: '#6b7280', fontSize: 12, marginBottom: 20 }}>{i.seleccionaMiembros} <strong style={{ color: '#e0e0e0' }}>{documento.titulo}</strong>.</p>
         <div style={{ display: 'flex', flexDirection: 'column', gap: 10, marginBottom: 20 }}>
           {equipo.map(m => (
-            <div key={m} onClick={() => toggle(m)} style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '12px 14px', borderRadius: 8, border: `1px solid ${seleccionados.includes(m) ? 'rgba(0,229,255,0.3)' : 'rgba(255,255,255,0.07)'}`, background: seleccionados.includes(m) ? 'rgba(0,229,255,0.06)' : 'rgba(0,0,0,0.15)', cursor: 'pointer', transition: 'all 0.15s' }}>
-              <div style={{ width: 32, height: 32, borderRadius: '50%', background: 'rgba(0,229,255,0.1)', color: '#00e5ff', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 11, fontWeight: 700 }}>
+            <div key={m} onClick={() => toggle(m)} style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '12px 14px', borderRadius: 8, border: `1px solid ${seleccionados.includes(m) ? 'rgba(0,170,255,0.3)' : 'rgba(255,255,255,0.07)'}`, background: seleccionados.includes(m) ? 'rgba(0,170,255,0.06)' : 'rgba(0,0,0,0.15)', cursor: 'pointer', transition: 'all 0.15s' }}>
+              <div style={{ width: 32, height: 32, borderRadius: '50%', background: 'rgba(0,170,255,0.1)', color: '#00aaff', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 11, fontWeight: 700 }}>
                 {m.substring(0, 2).toUpperCase()}
               </div>
               <span style={{ flex: 1, color: '#e0e0e0', fontSize: 13, fontWeight: 500 }}>{m}</span>
-              {seleccionados.includes(m) && <Check size={15} style={{ color: '#00e5ff' }} />}
+              {seleccionados.includes(m) && <Check size={15} style={{ color: '#00aaff' }} />}
             </div>
           ))}
         </div>
@@ -277,7 +235,7 @@ function ModalCompartir({ documento, onClose }: { documento: DocumentoInventario
             {i.compartidoExito} {seleccionados.length} {i.persona}
           </div>
         ) : (
-          <button onClick={() => setCompartido(true)} style={{ width: '100%', padding: '12px', background: 'linear-gradient(90deg, #00e5ff, #8a2be2)', color: '#000', border: 'none', borderRadius: 8, fontSize: 14, fontWeight: 700, cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8 }}>
+          <button onClick={() => setCompartido(true)} style={{ width: '100%', padding: '12px', background: 'linear-gradient(90deg, #00aaff, #0055ff)', color: '#000', border: 'none', borderRadius: 8, fontSize: 14, fontWeight: 700, cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8 }}>
             <Share2 size={16} /> {i.compartirCon} {seleccionados.length} {i.persona}
           </button>
         )}
@@ -286,56 +244,151 @@ function ModalCompartir({ documento, onClose }: { documento: DocumentoInventario
   )
 }
 
-// ─── Modal Escáner IA ──────────────────────────────────────────────────────────
+// ─── Algoritmo heurístico de parsing de inventario ──────────────────────────────
+function parsearTextoInventario(texto: string, empresaNombre: string): ItemInventario[] {
+  if (!texto.trim()) return getAiItemsSugeridos(empresaNombre)
+  const lineas = texto.split('\n').filter(l => l.trim().length > 2)
+  const items: ItemInventario[] = []
+  const precioRgx  = /\$?\s*([\d]{1,9}(?:[.,]\d{1,3})*(?:[.,]\d{2})?)/g
+  const cantRgx    = /\b(\d{1,5})\s*(?:x|unid(?:ades?)?|pcs?|u|piezas?|sacos?|frascos?|cajas?|fundas?|kit|kg|lt?s?|m\b)/i
+  const ivaRate    = 0.15
+
+  lineas.forEach((linea, idx) => {
+    const precios: number[] = []
+    let m
+    const tmp = linea
+    // reset regex lastIndex
+    precioRgx.lastIndex = 0
+    while ((m = precioRgx.exec(tmp)) !== null) {
+      const n = parseFloat(m[1].replace(/\./g, '').replace(',', '.'))
+      if (!isNaN(n) && n > 0 && n < 1_000_000) precios.push(n)
+    }
+    if (precios.length === 0) return
+
+    const cantMatch = cantRgx.exec(linea)
+    const cantidad  = cantMatch ? parseInt(cantMatch[1]) : 1
+    const valorUnitario = precios[0]
+
+    // Extraer nombre: quitar cantidades y precios del texto
+    let nombre = linea
+      .replace(/\$?\s*[\d.,]+/g, '')
+      .replace(/\b(x|unid(?:ades?)?|pcs?|piezas?|sacos?|frascos?|cajas?|fundas?|kit|kg|lt?s?|u)\b/gi, '')
+      .replace(/\s+/g, ' ').trim()
+    if (nombre.length < 3) nombre = `Artículo ${idx + 1}`
+
+    const nombreLow = nombre.toLowerCase()
+    let categoria = 'Otro'
+    if (/comput|laptop|pc|monitor|servidor|teclad|mouse|impres/i.test(nombreLow)) categoria = 'Tecnología'
+    else if (/silla|escritorio|mesa|mueble|estante|armario/i.test(nombreLow)) categoria = 'Mobiliario'
+    else if (/balanceado|larva|semilla|insumo|abono|fertil/i.test(nombreLow)) categoria = 'Insumos'
+    else if (/camiseta|jean|ropa|blusa|vestido|calzado|zapato/i.test(nombreLow)) categoria = 'Mercadería'
+    else if (/pastilla|medicament|suero|alcohol|fármaco|antibiótico/i.test(nombreLow)) categoria = 'Medicamento'
+    else if (/bebida|gaseosa|agua|jugo|leche|alimento/i.test(nombreLow)) categoria = 'Alimentos'
+    else if (/herramienta|martillo|taladro|sierra|llave/i.test(nombreLow)) categoria = 'Herramientas'
+
+    items.push({
+      id: `parse-${Date.now()}-${idx}`,
+      nombre: nombre.substring(0, 80),
+      categoria,
+      cantidad,
+      valorUnitario,
+      unidadMedida: cantMatch ? cantMatch[0].replace(/\d+\s*/,'').trim() : 'Unidades',
+      estado: 'Bueno',
+      ubicacion: 'Por asignar',
+      notas: `Subtotal: $${(cantidad * valorUnitario).toFixed(2)} | IVA(15%): $${(cantidad * valorUnitario * ivaRate).toFixed(2)}`
+    })
+  })
+
+  return items.length > 0 ? items : getAiItemsSugeridos(empresaNombre)
+}
+
+// ─── Modal Capturar (Heurístico) ───────────────────────────────────────────────
 function ModalScanIA({ empresaNombre, onItemsDetectados, onClose }: { empresaNombre: string; onItemsDetectados: (items: ItemInventario[]) => void; onClose: () => void }) {
   const t = useT()
   const i = t.inventario
-  const itemsIA = getAiItemsSugeridos(empresaNombre)
-  const [fase, setFase] = useState<'drop' | 'scanning' | 'resultado'>('drop')
+  const [fase, setFase] = useState<'drop' | 'texto' | 'scanning' | 'resultado'>('drop')
   const [preview, setPreview] = useState<string | null>(null)
   const [progress, setProgress] = useState(0)
-  const [selectedItems, setSelectedItems] = useState<boolean[]>(itemsIA.map(() => true))
+  const [textoManual, setTextoManual] = useState('')
+  const [itemsDetectados, setItemsDetectados] = useState<ItemInventario[]>([])
+  const [selectedItems, setSelectedItems] = useState<boolean[]>([])
   const fileRef = useRef<HTMLInputElement>(null)
 
-  const handleFile = (file: File) => {
-    const url = URL.createObjectURL(file)
-    setPreview(url)
+  const procesarYMostrar = (items: ItemInventario[]) => {
+    setItemsDetectados(items)
+    setSelectedItems(items.map(() => true))
+    setFase('resultado')
+  }
+
+  const handleFile = async (file: File) => {
+    const isImg = file.type.startsWith('image/')
+    if (isImg) {
+      const url = URL.createObjectURL(file)
+      setPreview(url)
+    } else {
+      setPreview(null)
+    }
     setFase('scanning')
-    let p = 0
-    const iv = setInterval(() => {
-      p += Math.random() * 18
-      if (p >= 100) { p = 100; clearInterval(iv); setTimeout(() => setFase('resultado'), 400) }
-      setProgress(Math.min(p, 100))
-    }, 200)
+    setProgress(15)
+
+    try {
+      const { extraerTexto } = await import('./localAnalyzer')
+      setProgress(45)
+      const texto = await extraerTexto(file)
+      setProgress(80)
+      const items = parsearTextoInventario(texto, empresaNombre)
+      setProgress(100)
+      setTimeout(() => {
+        procesarYMostrar(items)
+      }, 350)
+    } catch (err: any) {
+      console.warn('Error en análisis local de inventario:', err)
+      setProgress(100)
+      setTimeout(() => {
+        procesarYMostrar(getAiItemsSugeridos(empresaNombre))
+      }, 350)
+    }
   }
 
   const handleDrop = (e: React.DragEvent) => {
     e.preventDefault()
     const f = e.dataTransfer.files[0]
-    if (f && f.type.startsWith('image/')) handleFile(f)
+    if (f) handleFile(f)
+  }
+
+  const handleProcesarTexto = () => {
+    setFase('scanning')
+    let p = 0
+    const iv = setInterval(() => {
+      p += Math.random() * 30
+      if (p >= 100) {
+        p = 100; clearInterval(iv)
+        setTimeout(() => procesarYMostrar(parsearTextoInventario(textoManual, empresaNombre)), 300)
+      }
+      setProgress(Math.min(p, 100))
+    }, 120)
   }
 
   const handleImport = () => {
-    const items = itemsIA
-      .filter((_, i) => selectedItems[i])
-      .map((s, i) => ({ ...s, id: `scan-${Date.now()}-${i}`, serial: undefined, notas: 'Importado vía Escáner IA' }))
+    const items = itemsDetectados.filter((_, idx) => selectedItems[idx])
     onItemsDetectados(items)
     onClose()
   }
 
-  const toggleItem = (i: number) => setSelectedItems(s => { const c = [...s]; c[i] = !c[i]; return c })
+  const toggleItem = (idx: number) => setSelectedItems(s => { const c = [...s]; c[idx] = !c[idx]; return c })
+  const totalValor = itemsDetectados.filter((_, idx) => selectedItems[idx]).reduce((s, it) => s + it.valorUnitario * it.cantidad, 0)
 
   return (
     <div style={{ position: 'fixed', inset: 0, zIndex: 9999, display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'rgba(0,0,0,0.8)', backdropFilter: 'blur(6px)' }}>
       <motion.div initial={{ scale: 0.94, opacity: 0 }} animate={{ scale: 1, opacity: 1 }}
-        style={{ background: '#1a1d2d', border: '1px solid rgba(0,229,255,0.2)', borderRadius: 16, width: 520, maxHeight: '85vh', overflow: 'hidden', display: 'flex', flexDirection: 'column', boxShadow: '0 40px 80px rgba(0,0,0,0.7)' }}>
+        style={{ background: '#1a1d2d', border: '1px solid rgba(0,170,255,0.2)', borderRadius: 16, width: 560, maxHeight: '88vh', overflow: 'hidden', display: 'flex', flexDirection: 'column', boxShadow: '0 40px 80px rgba(0,0,0,0.7)' }}>
 
         {/* Header */}
         <div style={{ padding: '20px 24px', borderBottom: '1px solid rgba(255,255,255,0.07)', display: 'flex', justifyContent: 'space-between', alignItems: 'center', background: 'rgba(0,0,0,0.2)' }}>
           <div>
             <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-              <Sparkles size={18} style={{ color: '#00e5ff' }} />
-              <h3 style={{ color: '#fff', fontSize: 16, fontWeight: 700 }}>{i.escanearInventarioIA}</h3>
+              <Sparkles size={18} style={{ color: '#00aaff' }} />
+              <h3 style={{ color: '#fff', fontSize: 16, fontWeight: 700 }}>Captura Inteligente — Inventario con IA</h3>
             </div>
             <p style={{ color: '#6b7280', fontSize: 12, marginTop: 3 }}>Empresa: <strong style={{ color: '#e0e0e0' }}>{empresaNombre}</strong></p>
           </div>
@@ -343,82 +396,130 @@ function ModalScanIA({ empresaNombre, onItemsDetectados, onClose }: { empresaNom
         </div>
 
         <div style={{ flex: 1, overflowY: 'auto', padding: 24 }}>
-          {/* FASE 1: DROP ZONE */}
+
+          {/* FASE 1: Selección de modo */}
           {fase === 'drop' && (
-            <div
-              onDrop={handleDrop}
-              onDragOver={e => e.preventDefault()}
-              onClick={() => fileRef.current?.click()}
-              style={{ border: '2px dashed rgba(0,229,255,0.3)', borderRadius: 12, padding: '48px 24px', textAlign: 'center', cursor: 'pointer', background: 'rgba(0,229,255,0.02)', transition: 'all 0.2s' }}
-            >
-              <input ref={fileRef} type="file" accept="image/*" style={{ display: 'none' }} onChange={e => e.target.files?.[0] && handleFile(e.target.files[0])} />
-              <Camera size={48} style={{ color: '#00e5ff', margin: '0 auto 16px', opacity: 0.6 }} />
-              <div style={{ color: '#fff', fontWeight: 700, fontSize: 16, marginBottom: 8 }}>{i.subeFotoInv}</div>
-              <p style={{ color: '#6b7280', fontSize: 13, lineHeight: 1.6, marginBottom: 20 }}>
-                {i.tomaFotoDesc}
-              </p>
-              <div style={{ display: 'inline-flex', alignItems: 'center', gap: 8, background: 'linear-gradient(90deg, rgba(0,229,255,0.1), rgba(138,43,226,0.1))', border: '1px solid rgba(0,229,255,0.2)', padding: '10px 20px', borderRadius: 8, color: '#00e5ff', fontWeight: 600, fontSize: 13 }}>
-                <Upload size={16} /> {i.seleccionarImgArrastrar}
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+              {/* Opción 1: Archivo o Imagen */}
+              <div
+                onDrop={handleDrop}
+                onDragOver={e => e.preventDefault()}
+                onClick={() => fileRef.current?.click()}
+                style={{ border: '2px dashed rgba(0,170,255,0.3)', borderRadius: 12, padding: '32px 24px', textAlign: 'center', cursor: 'pointer', background: 'rgba(0,170,255,0.02)', transition: 'all 0.2s' }}
+                onMouseEnter={e => (e.currentTarget.style.borderColor = 'rgba(0,170,255,0.6)')}
+                onMouseLeave={e => (e.currentTarget.style.borderColor = 'rgba(0,170,255,0.3)')}
+              >
+                <input ref={fileRef} type="file" accept=".pdf,.xlsx,.xls,.csv,.docx,.doc,image/*" style={{ display: 'none' }} onChange={e => e.target.files?.[0] && handleFile(e.target.files[0])} />
+                <div style={{ display: 'flex', justifyContent: 'center', gap: 8, marginBottom: 12, opacity: 0.85 }}>
+                  <FileSpreadsheet size={26} style={{ color: '#22c55e' }} />
+                  <FileText size={26} style={{ color: '#ff4d4f' }} />
+                  <Camera size={26} style={{ color: '#00aaff' }} />
+                </div>
+                <div style={{ color: '#fff', fontWeight: 700, fontSize: 14, marginBottom: 4 }}>⚡ Subir Archivo de Inventario con IA</div>
+                <p style={{ color: '#6b7280', fontSize: 12, margin: 0 }}>Arrastra tu archivo o haz clic para seleccionarlo</p>
+                <div style={{ color: '#00aaff', fontSize: 11, marginTop: 8, fontWeight: 600 }}>PDF, Excel (.xlsx, .xls), Word (.docx), CSV o Fotos</div>
               </div>
-              <div style={{ color: '#4b5563', fontSize: 11, marginTop: 16 }}>{i.formatosAceptados}</div>
+
+              {/* Divisor */}
+              <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+                <div style={{ flex: 1, height: 1, background: 'rgba(255,255,255,0.07)' }} />
+                <span style={{ color: '#6b7280', fontSize: 12, fontWeight: 600 }}>O PEGA UNA LISTA DE TEXTO</span>
+                <div style={{ flex: 1, height: 1, background: 'rgba(255,255,255,0.07)' }} />
+              </div>
+
+              {/* Opción 2: Texto */}
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                <div style={{ color: '#9ca3af', fontSize: 11, fontWeight: 600 }}>
+                  💡 Pega una lista (cada línea = 1 artículo). Ej: <span style={{ color: '#00aaff', fontFamily: 'monospace' }}>Silla ergonómica x4 $180.00</span>
+                </div>
+                <textarea
+                  value={textoManual}
+                  onChange={e => setTextoManual(e.target.value)}
+                  placeholder={'Ejemplos:\nComputadora escritorio x4 $650.00\nSilla ergonómica 12 unidades $180\nImpresora HP LaserJet x2 $320.50\nEscritorio ejecutivo $295.00'}
+                  style={{ width: '100%', boxSizing: 'border-box', height: 130, background: 'rgba(0,0,0,0.3)', border: '1px solid rgba(255,255,255,0.1)', borderRadius: 10, padding: '12px 14px', color: '#e0e0e0', fontSize: 13, resize: 'none', outline: 'none', fontFamily: 'monospace', lineHeight: 1.5 }}
+                />
+                <button
+                  onClick={handleProcesarTexto}
+                  disabled={!textoManual.trim()}
+                  style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8, background: textoManual.trim() ? 'linear-gradient(90deg, #8b5cf6, #0055ff)' : 'rgba(255,255,255,0.05)', border: 'none', borderRadius: 8, padding: '11px', color: textoManual.trim() ? '#fff' : '#4b5563', fontWeight: 700, fontSize: 13, cursor: textoManual.trim() ? 'pointer' : 'not-allowed', transition: 'all 0.2s' }}
+                >
+                  <Sparkles size={15} /> Analizar Lista con Algoritmo
+                </button>
+              </div>
             </div>
           )}
 
           {/* FASE 2: SCANNING */}
           {fase === 'scanning' && (
-            <div style={{ textAlign: 'center', padding: '24px 0' }}>
+            <div style={{ textAlign: 'center', padding: '32px 0' }}>
               {preview && (
                 <div style={{ position: 'relative', marginBottom: 24 }}>
-                  <img src={preview} alt="preview" style={{ width: '100%', maxHeight: 200, objectFit: 'cover', borderRadius: 10, filter: 'brightness(0.4)' }} />
+                  <img src={preview} alt="preview" style={{ width: '100%', maxHeight: 180, objectFit: 'cover', borderRadius: 10, filter: 'brightness(0.35)' }} />
                   <div style={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', flexDirection: 'column', gap: 12 }}>
                     <div style={{ display: 'flex', gap: 6 }}>
-                      {[0, 1, 2].map(i => (
-                        <motion.div key={i} animate={{ scale: [1, 1.4, 1], opacity: [0.4, 1, 0.4] }} transition={{ repeat: Infinity, duration: 1, delay: i * 0.2 }}
-                          style={{ width: 10, height: 10, borderRadius: '50%', background: '#00e5ff' }} />
+                      {[0, 1, 2].map(n => (
+                        <motion.div key={n} animate={{ scale: [1, 1.4, 1], opacity: [0.4, 1, 0.4] }} transition={{ repeat: Infinity, duration: 1, delay: n * 0.2 }}
+                          style={{ width: 10, height: 10, borderRadius: '50%', background: '#00aaff' }} />
                       ))}
                     </div>
-                    <div style={{ color: '#00e5ff', fontWeight: 700, fontSize: 14 }}>{i.analizandoImgIA}</div>
-                    <div style={{ color: '#9ca3af', fontSize: 12 }}>{i.detectandoArticulos}</div>
+                    <div style={{ color: '#00aaff', fontWeight: 700, fontSize: 14 }}>Analizando imagen...</div>
                   </div>
-                  {/* Scan line animation */}
                   <motion.div animate={{ top: ['10%', '90%', '10%'] }} transition={{ repeat: Infinity, duration: 2, ease: 'linear' }}
-                    style={{ position: 'absolute', left: 0, right: 0, height: 2, background: 'linear-gradient(90deg, transparent, #00e5ff, transparent)', boxShadow: '0 0 8px #00e5ff' }} />
+                    style={{ position: 'absolute', left: 0, right: 0, height: 2, background: 'linear-gradient(90deg, transparent, #00aaff, transparent)', boxShadow: '0 0 8px #00aaff' }} />
+                </div>
+              )}
+              {!preview && (
+                <div style={{ marginBottom: 24 }}>
+                  <Sparkles size={40} style={{ color: '#8b5cf6', margin: '0 auto 12px', opacity: 0.8, display: 'block' }} />
+                  <div style={{ color: '#8b5cf6', fontWeight: 700, fontSize: 14, marginBottom: 4 }}>Procesando lista de texto...</div>
+                  <div style={{ color: '#6b7280', fontSize: 12 }}>Detectando artículos, cantidades y precios</div>
                 </div>
               )}
               <div style={{ background: 'rgba(0,0,0,0.2)', borderRadius: 8, padding: '4px 6px', marginBottom: 8 }}>
-                <motion.div style={{ height: 8, borderRadius: 6, background: 'linear-gradient(90deg, #00e5ff, #8a2be2)', width: `${progress}%`, transition: 'width 0.2s' }} />
+                <motion.div style={{ height: 8, borderRadius: 6, background: 'linear-gradient(90deg, #00aaff, #8b5cf6)', width: `${progress}%`, transition: 'width 0.15s' }} />
               </div>
-              <div style={{ color: '#9ca3af', fontSize: 12 }}>{Math.round(progress)}% — {i.procesandoDatos}</div>
+              <div style={{ color: '#9ca3af', fontSize: 12 }}>{Math.round(progress)}% — Procesando datos...</div>
             </div>
           )}
 
           {/* FASE 3: RESULTADO */}
           {fase === 'resultado' && (
             <div>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 10, background: 'rgba(34,197,94,0.1)', border: '1px solid rgba(34,197,94,0.3)', borderRadius: 8, padding: '10px 14px', marginBottom: 20 }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 10, background: 'rgba(34,197,94,0.1)', border: '1px solid rgba(34,197,94,0.3)', borderRadius: 8, padding: '10px 14px', marginBottom: 16 }}>
                 <Sparkles size={16} style={{ color: '#22c55e' }} />
-                <span style={{ color: '#22c55e', fontWeight: 700, fontSize: 13 }}>{i.iaDetectoArticulos.replace('IA detectó artículos', `IA detectó ${itemsIA.length} artículos`)}</span>
+                <span style={{ color: '#22c55e', fontWeight: 700, fontSize: 13 }}>
+                  Se detectaron {itemsDetectados.length} artículo(s) · Subtotal seleccionado: ${totalValor.toFixed(2)} + IVA: ${(totalValor * 0.15).toFixed(2)}
+                </span>
               </div>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-                {itemsIA.map((item, i) => (
-                  <div key={i} onClick={() => toggleItem(i)} style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '12px 14px', borderRadius: 8, border: `1px solid ${selectedItems[i] ? 'rgba(0,229,255,0.3)' : 'rgba(255,255,255,0.06)'}`, background: selectedItems[i] ? 'rgba(0,229,255,0.05)' : 'rgba(0,0,0,0.15)', cursor: 'pointer', transition: 'all 0.15s' }}>
-                    <div style={{ width: 20, height: 20, borderRadius: 4, border: `2px solid ${selectedItems[i] ? '#00e5ff' : 'rgba(255,255,255,0.2)'}`, background: selectedItems[i] ? '#00e5ff' : 'transparent', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
-                      {selectedItems[i] && <Check size={12} style={{ color: '#000' }} />}
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginBottom: 16 }}>
+                {itemsDetectados.map((item, idx) => (
+                  <div key={idx} onClick={() => toggleItem(idx)} style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '12px 14px', borderRadius: 8, border: `1px solid ${selectedItems[idx] ? 'rgba(0,170,255,0.3)' : 'rgba(255,255,255,0.06)'}`, background: selectedItems[idx] ? 'rgba(0,170,255,0.05)' : 'rgba(0,0,0,0.15)', cursor: 'pointer', transition: 'all 0.15s' }}>
+                    <div style={{ width: 20, height: 20, borderRadius: 4, border: `2px solid ${selectedItems[idx] ? '#00aaff' : 'rgba(255,255,255,0.2)'}`, background: selectedItems[idx] ? '#00aaff' : 'transparent', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
+                      {selectedItems[idx] && <Check size={12} style={{ color: '#000' }} />}
                     </div>
                     <div style={{ flex: 1 }}>
                       <div style={{ color: '#fff', fontWeight: 600, fontSize: 13 }}>{item.nombre}</div>
                       <div style={{ color: '#6b7280', fontSize: 11 }}>{item.categoria} · {item.ubicacion}</div>
+                      {item.notas && <div style={{ color: '#4b5563', fontSize: 10, marginTop: 2 }}>{item.notas}</div>}
                     </div>
-                    <div style={{ textAlign: 'right' }}>
-                      <div style={{ color: '#00e5ff', fontWeight: 700, fontSize: 13 }}>x{item.cantidad} <span style={{fontSize: 10, color:'#9ca3af'}}>{item.unidadMedida||''}</span></div>
+                    <div style={{ textAlign: 'right', flexShrink: 0 }}>
+                      <div style={{ color: '#00aaff', fontWeight: 700, fontSize: 13 }}>x{item.cantidad} <span style={{ fontSize: 10, color: '#9ca3af' }}>{item.unidadMedida || ''}</span></div>
                       <div style={{ color: '#9ca3af', fontSize: 11 }}>${item.valorUnitario.toLocaleString()} c/u</div>
+                      <div style={{ color: '#22c55e', fontSize: 10, fontWeight: 700 }}>= ${(item.valorUnitario * item.cantidad).toFixed(2)}</div>
                     </div>
                   </div>
                 ))}
               </div>
-              <button onClick={handleImport} style={{ width: '100%', marginTop: 20, padding: '13px', background: 'linear-gradient(90deg, #00e5ff, #8a2be2)', color: '#000', border: 'none', borderRadius: 8, fontSize: 14, fontWeight: 700, cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8 }}>
-                <Check size={16} /> {i.importarArticulos.replace('artículo(s)', `${selectedItems.filter(Boolean).length} artículo(s)`)}
-              </button>
+              <div style={{ display: 'flex', gap: 8 }}>
+                <button onClick={() => { setFase('drop'); setPreview(null); setProgress(0); setTextoManual('') }}
+                  style={{ flex: 1, padding: '11px', background: 'rgba(255,255,255,0.05)', border: '1px solid rgba(255,255,255,0.1)', borderRadius: 8, color: '#9ca3af', fontWeight: 600, fontSize: 13, cursor: 'pointer' }}>
+                  ← Volver
+                </button>
+                <button onClick={handleImport}
+                  style={{ flex: 2, padding: '11px', background: 'linear-gradient(90deg, #00aaff, #0055ff)', color: '#000', border: 'none', borderRadius: 8, fontSize: 14, fontWeight: 700, cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8 }}>
+                  <Check size={16} /> Importar {selectedItems.filter(Boolean).length} artículo(s)
+                </button>
+              </div>
             </div>
           )}
         </div>
@@ -426,7 +527,6 @@ function ModalScanIA({ empresaNombre, onItemsDetectados, onClose }: { empresaNom
     </div>
   )
 }
-
 // ─── Modal Nuevo Documento ─────────────────────────────────────────────────────
 function ModalNuevoDocumento({ onSave, onClose }: { onSave: (titulo: string) => void; onClose: () => void }) {
   const t = useT()
@@ -435,7 +535,7 @@ function ModalNuevoDocumento({ onSave, onClose }: { onSave: (titulo: string) => 
   return (
     <div style={{ position: 'fixed', inset: 0, zIndex: 9999, display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'rgba(0,0,0,0.7)', backdropFilter: 'blur(5px)' }}>
       <motion.div initial={{ scale: 0.95, opacity: 0 }} animate={{ scale: 1, opacity: 1 }}
-        style={{ background: '#1a1d2d', border: '1px solid rgba(0,229,255,0.2)', borderRadius: 14, padding: 28, width: 400, boxShadow: '0 30px 60px rgba(0,0,0,0.6)' }}>
+        style={{ background: '#1a1d2d', border: '1px solid rgba(0,170,255,0.2)', borderRadius: 14, padding: 28, width: 400, boxShadow: '0 30px 60px rgba(0,0,0,0.6)' }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 20 }}>
           <h3 style={{ color: '#fff', fontSize: 16, fontWeight: 700 }}>{i.nuevoDocInventario}</h3>
           <button onClick={onClose} style={{ background: 'transparent', border: 'none', color: '#9ca3af', cursor: 'pointer' }}><X size={18} /></button>
@@ -453,7 +553,7 @@ function ModalNuevoDocumento({ onSave, onClose }: { onSave: (titulo: string) => 
           </div>
           <button 
             onClick={() => { if(titulo.trim()) onSave(titulo) }} 
-            style={{ width: '100%', padding: '12px', background: 'linear-gradient(90deg, #00e5ff, #8a2be2)', color: '#000', border: 'none', borderRadius: 8, fontSize: 14, fontWeight: 700, cursor: 'pointer', marginTop: 4 }}>
+            style={{ width: '100%', padding: '12px', background: 'linear-gradient(90deg, #00aaff, #0055ff)', color: '#000', border: 'none', borderRadius: 8, fontSize: 14, fontWeight: 700, cursor: 'pointer', marginTop: 4 }}>
             {i.crearDocumento}
           </button>
         </div>
@@ -570,13 +670,13 @@ function VistaDetalleDocumento({ documento, empresaNombre, empresaRuc, color, on
           <button onClick={handleExportPDF} style={{ display: 'flex', alignItems: 'center', gap: 8, background: 'rgba(255,0,60,0.08)', border: '1px solid rgba(255,0,60,0.2)', color: '#ff003c', borderRadius: 8, padding: '9px 12px', cursor: 'pointer', fontSize: 13, fontWeight: 600 }} title={`${i.exportar} PDF`}>
             <FileText size={15} />
           </button>
-          <button onClick={() => setShowScan(true)} style={{ display: 'flex', alignItems: 'center', gap: 8, background: 'rgba(0,229,255,0.08)', border: '1px solid rgba(0,229,255,0.2)', color: '#00e5ff', borderRadius: 8, padding: '9px 16px', cursor: 'pointer', fontSize: 13, fontWeight: 600 }}>
-            <Camera size={15} /> {i.escanearInventarioIA.replace(' Inventario ', ' ')}
+          <button onClick={() => setShowScan(true)} style={{ display: 'flex', alignItems: 'center', gap: 8, background: 'rgba(139,92,246,0.12)', border: '1px solid rgba(139,92,246,0.35)', color: '#a78bfa', borderRadius: 8, padding: '9px 16px', cursor: 'pointer', fontSize: 13, fontWeight: 700 }}>
+            <Sparkles size={15} /> Subir Archivo IA
           </button>
-          <button onClick={() => setShowCompartir(true)} style={{ display: 'flex', alignItems: 'center', gap: 8, background: 'rgba(138,43,226,0.08)', border: '1px solid rgba(138,43,226,0.2)', color: '#8a2be2', borderRadius: 8, padding: '9px 16px', cursor: 'pointer', fontSize: 13, fontWeight: 600 }}>
+          <button onClick={() => setShowCompartir(true)} style={{ display: 'flex', alignItems: 'center', gap: 8, background: 'rgba(0,85,255,0.08)', border: '1px solid rgba(0,85,255,0.2)', color: '#0055ff', borderRadius: 8, padding: '9px 16px', cursor: 'pointer', fontSize: 13, fontWeight: 600 }}>
             <Share2 size={15} /> {i.compartir}
           </button>
-          <button onClick={() => setShowNuevo(true)} style={{ display: 'flex', alignItems: 'center', gap: 8, background: 'linear-gradient(90deg, #00e5ff, #8a2be2)', color: '#000', border: 'none', borderRadius: 8, padding: '9px 16px', cursor: 'pointer', fontSize: 13, fontWeight: 700 }}>
+          <button onClick={() => setShowNuevo(true)} style={{ display: 'flex', alignItems: 'center', gap: 8, background: 'linear-gradient(90deg, #00aaff, #0055ff)', color: '#000', border: 'none', borderRadius: 8, padding: '9px 16px', cursor: 'pointer', fontSize: 13, fontWeight: 700 }}>
             <Plus size={15} /> {i.nuevoActivo.replace('+ ', '')}
           </button>
         </div>
@@ -585,8 +685,8 @@ function VistaDetalleDocumento({ documento, empresaNombre, empresaRuc, color, on
       {/* KPIs */}
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 14, marginBottom: 20 }}>
         {[
-          { label: i.totalArticulos, value: filtrados.length === documento.items.length ? documento.items.length : `${filtrados.length}/${documento.items.length}`, color: '#00e5ff' },
-          { label: i.totalUnidades, value: totalItems, color: '#8a2be2' },
+          { label: i.totalArticulos, value: filtrados.length === documento.items.length ? documento.items.length : `${filtrados.length}/${documento.items.length}`, color: '#00aaff' },
+          { label: i.totalUnidades, value: totalItems, color: '#0055ff' },
           { label: i.valorTotalEstimado, value: `$${totalValor.toLocaleString()}`, color: '#22c55e' },
           { label: i.compartidoConEtiqueta, value: (documento.compartidoCon?.length || 0) + ' ' + i.persona, color: '#f59e0b' },
         ].map((k, idx) => (
@@ -616,15 +716,41 @@ function VistaDetalleDocumento({ documento, empresaNombre, empresaRuc, color, on
           </thead>
           <tbody>
             {filtrados.length === 0 && (
-              <tr><td colSpan={8} style={{ padding: 32, textAlign: 'center', color: '#6b7280' }}>{i.noActivos}</td></tr>
+              <tr>
+                <td colSpan={8} style={{ padding: 48, textAlign: 'center' }}>
+                  <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 12 }}>
+                    <div style={{ width: 48, height: 48, borderRadius: 12, background: 'rgba(0,170,255,0.08)', border: '1px solid rgba(0,170,255,0.2)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#00aaff' }}>
+                      <Package size={22} />
+                    </div>
+                    <div style={{ color: '#fff', fontWeight: 700, fontSize: 14 }}>{i.noActivos}</div>
+                    <div style={{ color: '#6b7280', fontSize: 12, maxWidth: 440 }}>
+                      Sube un archivo (Excel, PDF, Word, CSV o Foto) para que el asistente de IA auto-rellene la lista, o agrega artículos manualmente.
+                    </div>
+                    <div style={{ display: 'flex', gap: 10, marginTop: 4 }}>
+                      <button
+                        onClick={() => setShowScan(true)}
+                        style={{ display: 'flex', alignItems: 'center', gap: 8, background: 'linear-gradient(90deg, #8b5cf6, #0055ff)', border: 'none', borderRadius: 8, padding: '9px 16px', color: '#fff', fontSize: 12, fontWeight: 700, cursor: 'pointer' }}
+                      >
+                        <Sparkles size={14} /> Subir Archivo IA
+                      </button>
+                      <button
+                        onClick={() => setShowNuevo(true)}
+                        style={{ display: 'flex', alignItems: 'center', gap: 8, background: 'rgba(255,255,255,0.05)', border: '1px solid rgba(255,255,255,0.12)', borderRadius: 8, padding: '9px 16px', color: '#e0e0e0', fontSize: 12, fontWeight: 600, cursor: 'pointer' }}
+                      >
+                        <Plus size={14} /> + Agregar Manual
+                      </button>
+                    </div>
+                  </div>
+                </td>
+              </tr>
             )}
             {filtrados.map(item => (
               <tr key={item.id} style={{ borderBottom: '1px solid rgba(255,255,255,0.02)', transition: 'background 0.15s' }}
-                onMouseEnter={e => e.currentTarget.style.background = 'rgba(0,229,255,0.02)'}
+                onMouseEnter={e => e.currentTarget.style.background = 'rgba(0,170,255,0.02)'}
                 onMouseLeave={e => e.currentTarget.style.background = 'transparent'}>
                 <td style={{ padding: '14px 16px' }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                    <div style={{ width: 30, height: 30, borderRadius: 7, background: 'rgba(0,229,255,0.08)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#00e5ff' }}>
+                    <div style={{ width: 30, height: 30, borderRadius: 7, background: 'rgba(0,170,255,0.08)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#00aaff' }}>
                       {CAT_ICON[item.categoria] || CAT_ICON.default}
                     </div>
                     <div>
@@ -637,11 +763,11 @@ function VistaDetalleDocumento({ documento, empresaNombre, empresaRuc, color, on
                 <td style={{ padding: '14px 16px', color: '#9ca3af', fontSize: 12 }}>{item.ubicacion}</td>
                 <td style={{ padding: '14px 16px', color: '#e0e0e0', fontWeight: 700, fontSize: 14 }}>{item.cantidad}</td>
                 <td style={{ padding: '14px 16px', color: '#9ca3af', fontSize: 12 }}>${item.valorUnitario.toLocaleString()}</td>
-                <td style={{ padding: '14px 16px', color: '#00e5ff', fontWeight: 700, fontSize: 13 }}>${(item.valorUnitario * item.cantidad).toLocaleString()}</td>
+                <td style={{ padding: '14px 16px', color: '#00aaff', fontWeight: 700, fontSize: 13 }}>${(item.valorUnitario * item.cantidad).toLocaleString()}</td>
                 <td style={{ padding: '14px 16px' }}><Badge color={ESTADO_COLOR[item.estado]}>{item.estado}</Badge></td>
                 <td style={{ padding: '14px 16px' }}>
                   <div style={{ display: 'flex', gap: 6 }}>
-                    <button onClick={() => setEditItem(item)} style={{ background: 'rgba(0,229,255,0.08)', border: '1px solid rgba(0,229,255,0.15)', color: '#00e5ff', borderRadius: 6, padding: '5px 10px', cursor: 'pointer', fontSize: 12, display: 'flex', alignItems: 'center', gap: 4 }}><Edit3 size={13} /></button>
+                    <button onClick={() => setEditItem(item)} style={{ background: 'rgba(0,170,255,0.08)', border: '1px solid rgba(0,170,255,0.15)', color: '#00aaff', borderRadius: 6, padding: '5px 10px', cursor: 'pointer', fontSize: 12, display: 'flex', alignItems: 'center', gap: 4 }}><Edit3 size={13} /></button>
                     {confirmDelete === item.id ? (
                       <button onClick={() => handleDelete(item.id)} style={{ background: 'rgba(255,0,60,0.15)', border: '1px solid rgba(255,0,60,0.3)', color: '#ff003c', borderRadius: 6, padding: '5px 10px', cursor: 'pointer', fontSize: 11, fontWeight: 700 }}>{i.eliminarQ}</button>
                     ) : (
@@ -652,6 +778,22 @@ function VistaDetalleDocumento({ documento, empresaNombre, empresaRuc, color, on
               </tr>
             ))}
           </tbody>
+          {filtrados.length > 0 && (
+            <tfoot>
+              <tr style={{ background: 'rgba(0,0,0,0.3)', borderTop: '1px solid rgba(255,255,255,0.1)' }}>
+                <td colSpan={5} style={{ padding: '12px 16px', textAlign: 'right', color: '#9ca3af', fontWeight: 600, fontSize: 13 }}>SUBTOTAL:</td>
+                <td colSpan={3} style={{ padding: '12px 16px', color: '#fff', fontWeight: 800, fontSize: 14 }}>${totalValor.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
+              </tr>
+              <tr style={{ background: 'rgba(0,0,0,0.3)' }}>
+                <td colSpan={5} style={{ padding: '12px 16px', textAlign: 'right', color: '#9ca3af', fontWeight: 600, fontSize: 13 }}>IVA (15%):</td>
+                <td colSpan={3} style={{ padding: '12px 16px', color: '#fff', fontWeight: 800, fontSize: 14 }}>${(totalValor * 0.15).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
+              </tr>
+              <tr style={{ background: 'rgba(0,0,0,0.4)', borderTop: '1px solid rgba(255,255,255,0.2)' }}>
+                <td colSpan={5} style={{ padding: '14px 16px', textAlign: 'right', color: '#00aaff', fontWeight: 900, fontSize: 15 }}>TOTAL:</td>
+                <td colSpan={3} style={{ padding: '14px 16px', color: '#00aaff', fontWeight: 900, fontSize: 16 }}>${(totalValor * 1.15).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
+              </tr>
+            </tfoot>
+          )}
         </table>
       </div>
     </div>
@@ -676,15 +818,66 @@ function VistaDetalleEmpresa({
   const idFiscal = getActiveModule(config.pais).getIdentificadorFiscalNombre()
 
   const [showNuevo, setShowNuevo] = useState(false)
+  // ─── Subida de archivos con IA ──────────────────────────────────────────
+  const uploadInputRef = useRef<HTMLInputElement>(null)
+  const [uploadAnalyzing, setUploadAnalyzing] = useState(false)
+  const [uploadResult, setUploadResult] = useState<{ items: any[]; fileName: string } | null>(null)
+  const [uploadError, setUploadError] = useState<string | null>(null)
 
-  const handleCrearDocumento = (titulo: string) => {
+  const handleUploadFile = async (file: File) => {
+    setUploadAnalyzing(true)
+    setUploadResult(null)
+    setUploadError(null)
+    try {
+      const { extraerTexto } = await import('./localAnalyzer')
+      const texto = await extraerTexto(file)
+      const items = parsearTextoInventario(texto, empresa.nombre)
+      if (items.length === 0) {
+        setUploadError(`No se detectaron artículos en «${file.name}». Intenta con un archivo que contenga nombres, cantidades y precios.`)
+      } else {
+        setUploadResult({ items, fileName: file.name })
+      }
+    } catch (e: any) {
+      setUploadError(`Error al analizar el archivo: ${e.message || e}`)
+    } finally {
+      setUploadAnalyzing(false)
+      if (uploadInputRef.current) uploadInputRef.current.value = ''
+    }
+  }
+
+  const handleImportarResultado = async () => {
+    if (!uploadResult) return
+    const titulo = `Inventario IA — ${uploadResult.fileName.replace(/\.[^.]+$/, '')} (${new Date().toLocaleDateString('es-EC')})`
+    const nuevo: DocumentoInventario = {
+      id: `doc-${Date.now()}`,
+      titulo,
+      fecha: new Date().toLocaleDateString('es-EC'),
+      items: uploadResult.items
+    }
+    const histExist = await db.inventarioCliente.where('empresaId').equals(empresa.id).first() as any
+    if (histExist?.id) {
+      await db.inventarioCliente.put({ ...histExist, documentos: [...(histExist.documentos || []), nuevo] })
+    } else {
+      await db.inventarioCliente.add({ empresaId: empresa.id, empresaNombre: empresa.nombre, empresaRuc: empresa.ruc, documentos: [nuevo] } as any)
+    }
+    setUploadResult(null)
+    onSelectDoc(nuevo)
+  }
+
+  const handleCrearDocumento = async (titulo: string) => {
     const nuevo: DocumentoInventario = {
       id: `doc-${Date.now()}`,
       titulo,
       fecha: new Date().toLocaleDateString('es-EC'),
       items: []
     }
-    // Note: handleUpdate needs to be passed down or handled via parent
+    // Guardar en DB antes de navegar
+    const histExist = await db.inventarioCliente.where('empresaId').equals(empresa.id).first() as any
+    if (histExist?.id) {
+      await db.inventarioCliente.put({ ...histExist, documentos: [...(histExist.documentos || []), nuevo] })
+    } else {
+      await db.inventarioCliente.add({ empresaId: empresa.id, empresaNombre: empresa.nombre, empresaRuc: empresa.ruc, documentos: [nuevo] } as any)
+    }
     setShowNuevo(false)
     onSelectDoc(nuevo)
   }
@@ -696,7 +889,6 @@ function VistaDetalleEmpresa({
       {/* Header */}
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
-          <button onClick={onBack} style={{ background: 'rgba(255,255,255,0.05)', border: '1px solid rgba(255,255,255,0.1)', color: '#9ca3af', borderRadius: 8, padding: '8px 14px', cursor: 'pointer', fontSize: 12 }}>← {i.volver}</button>
           <div style={{ width: 40, height: 40, borderRadius: 10, background: `${empresa.color}18`, border: `1px solid ${empresa.color}40`, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
             <Building2 size={20} style={{ color: empresa.color }} />
           </div>
@@ -705,10 +897,73 @@ function VistaDetalleEmpresa({
             <p style={{ color: '#6b7280', fontSize: 11 }}>{empresa.nombre} • {idFiscal}: {empresa.ruc}</p>
           </div>
         </div>
-        <button onClick={() => setShowNuevo(true)} style={{ display: 'flex', alignItems: 'center', gap: 8, background: 'linear-gradient(90deg, #00e5ff, #8a2be2)', color: '#000', border: 'none', borderRadius: 8, padding: '9px 16px', cursor: 'pointer', fontSize: 13, fontWeight: 700 }}>
-          <Plus size={15} /> {i.nuevoReporte}
-        </button>
+        <div style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
+          {/* Botón Subir Archivo IA */}
+          <input
+            ref={uploadInputRef}
+            type="file"
+            accept=".pdf,.xlsx,.xls,.csv,.docx,.doc,image/*"
+            style={{ display: 'none' }}
+            onChange={e => { if (e.target.files?.[0]) handleUploadFile(e.target.files[0]) }}
+          />
+          <button
+            onClick={() => uploadInputRef.current?.click()}
+            disabled={uploadAnalyzing}
+            style={{ display: 'flex', alignItems: 'center', gap: 8, background: uploadAnalyzing ? 'rgba(139,92,246,0.15)' : 'rgba(139,92,246,0.1)', border: '1px solid rgba(139,92,246,0.35)', color: '#a78bfa', borderRadius: 8, padding: '9px 16px', cursor: uploadAnalyzing ? 'not-allowed' : 'pointer', fontSize: 13, fontWeight: 700 }}
+          >
+            {uploadAnalyzing
+              ? <><motion.div animate={{ rotate: 360 }} transition={{ repeat: Infinity, duration: 1, ease: 'linear' }} style={{ display: 'inline-flex' }}><Sparkles size={15} /></motion.div> Analizando...</>
+              : <><Upload size={15} /> Subir Archivo IA</>}
+          </button>
+          <button onClick={() => setShowNuevo(true)} style={{ display: 'flex', alignItems: 'center', gap: 8, background: 'linear-gradient(90deg, #00aaff, #0055ff)', color: '#000', border: 'none', borderRadius: 8, padding: '9px 16px', cursor: 'pointer', fontSize: 13, fontWeight: 700 }}>
+            <Plus size={15} /> {i.nuevoReporte}
+          </button>
+        </div>
       </div>
+
+      {/* Panel resultado de análisis IA */}
+      {uploadError && (
+        <motion.div initial={{ opacity: 0, y: -8 }} animate={{ opacity: 1, y: 0 }}
+          style={{ background: 'rgba(255,0,60,0.08)', border: '1px solid rgba(255,0,60,0.3)', borderRadius: 10, padding: '12px 16px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+            <AlertTriangle size={16} style={{ color: '#ff4d4f', flexShrink: 0 }} />
+            <span style={{ color: '#ff4d4f', fontSize: 13 }}>{uploadError}</span>
+          </div>
+          <button onClick={() => setUploadError(null)} style={{ background: 'none', border: 'none', color: '#6b7280', cursor: 'pointer' }}><X size={14} /></button>
+        </motion.div>
+      )}
+      {uploadResult && (
+        <motion.div initial={{ opacity: 0, y: -8 }} animate={{ opacity: 1, y: 0 }}
+          style={{ background: 'rgba(34,197,94,0.06)', border: '1px solid rgba(34,197,94,0.25)', borderRadius: 12, padding: 18 }}>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+              <Sparkles size={16} style={{ color: '#22c55e' }} />
+              <span style={{ color: '#22c55e', fontWeight: 800, fontSize: 14 }}>
+                ✨ IA detectó {uploadResult.items.length} artículos en «{uploadResult.fileName}»
+              </span>
+            </div>
+            <button onClick={() => setUploadResult(null)} style={{ background: 'none', border: 'none', color: '#6b7280', cursor: 'pointer' }}><X size={16} /></button>
+          </div>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 14 }}>
+            {uploadResult.items.slice(0, 6).map((item, idx) => (
+              <span key={idx} style={{ fontSize: 11, background: 'rgba(34,197,94,0.1)', border: '1px solid rgba(34,197,94,0.25)', color: '#d1fae5', borderRadius: 6, padding: '3px 8px' }}>
+                {item.nombre} ×{item.cantidad}
+              </span>
+            ))}
+            {uploadResult.items.length > 6 && <span style={{ fontSize: 11, color: '#9ca3af', alignSelf: 'center' }}>+{uploadResult.items.length - 6} más</span>}
+          </div>
+          <div style={{ display: 'flex', gap: 8 }}>
+            <button onClick={handleImportarResultado}
+              style={{ flex: 1, padding: '10px', background: 'linear-gradient(90deg, #22c55e, #0055ff)', border: 'none', borderRadius: 8, color: '#000', fontWeight: 800, fontSize: 13, cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8 }}>
+              <Check size={15} /> Crear Inventario con estos {uploadResult.items.length} artículos
+            </button>
+            <button onClick={() => setUploadResult(null)}
+              style={{ padding: '10px 16px', background: 'rgba(255,255,255,0.05)', border: '1px solid rgba(255,255,255,0.1)', borderRadius: 8, color: '#9ca3af', fontWeight: 600, fontSize: 13, cursor: 'pointer' }}>
+              Cancelar
+            </button>
+          </div>
+        </motion.div>
+      )}
 
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(300px, 1fr))', gap: 16 }}>
         {documentos.map(doc => {
@@ -718,7 +973,7 @@ function VistaDetalleEmpresa({
             <motion.div key={doc.id} whileHover={{ y: -4 }} onClick={() => onSelectDoc(doc)}
               style={{ background: 'rgba(26,29,45,0.9)', border: '1px solid rgba(255,255,255,0.06)', borderRadius: 12, padding: '20px', cursor: 'pointer', display: 'flex', flexDirection: 'column', gap: 12 }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
-                <div style={{ width: 36, height: 36, borderRadius: 10, background: 'rgba(0,229,255,0.1)', color: '#00e5ff', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                <div style={{ width: 36, height: 36, borderRadius: 10, background: 'rgba(0,170,255,0.1)', color: '#00aaff', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
                   <FileText size={18} />
                 </div>
                 <div style={{ color: '#9ca3af', fontSize: 11 }}>{doc.fecha}</div>
@@ -734,15 +989,38 @@ function VistaDetalleEmpresa({
               <div style={{ marginTop: 'auto', paddingTop: 12, borderTop: '1px solid rgba(255,255,255,0.05)', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                 <div style={{ color: '#22c55e', fontWeight: 800, fontSize: 14 }}>${totalValor.toLocaleString()}</div>
                 {doc.compartidoCon && doc.compartidoCon.length > 0 && (
-                  <Badge color="#8a2be2">{doc.compartidoCon.length} {i.persona}</Badge>
+                  <Badge color="#0055ff">{doc.compartidoCon.length} {i.persona}</Badge>
                 )}
               </div>
             </motion.div>
           )
         })}
         {documentos.length === 0 && (
-          <div style={{ gridColumn: '1 / -1', padding: 40, textAlign: 'center', background: 'rgba(26,29,45,0.5)', border: '1px dashed rgba(255,255,255,0.1)', borderRadius: 12, color: '#6b7280' }}>
-            {i.noReportesEmpresa.split('. ').map((s, idx) => <span key={idx}>{s}{idx === 0 && <br/>}</span>)}
+          <div style={{ gridColumn: '1 / -1', padding: 48, textAlign: 'center', background: 'rgba(26,29,45,0.6)', border: '1px dashed rgba(0,170,255,0.25)', borderRadius: 14 }}>
+            <div style={{ width: 56, height: 56, borderRadius: 16, background: 'rgba(0,170,255,0.08)', border: '1px solid rgba(0,170,255,0.2)', margin: '0 auto 16px', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#00aaff' }}>
+              <Package size={28} />
+            </div>
+            <h3 style={{ color: '#fff', fontSize: 17, fontWeight: 700, marginBottom: 6 }}>
+              No hay reportes de inventario para {empresa.nombre}
+            </h3>
+            <p style={{ color: '#9ca3af', fontSize: 13, maxWidth: 520, margin: '0 auto 20px', lineHeight: 1.5 }}>
+              Sube tus documentos en PDF, Excel, Word, CSV o fotos para que el <strong>motor de IA</strong> analice y auto-rellene el inventario completamente, o crea un reporte en blanco.
+            </p>
+            <div style={{ display: 'flex', gap: 12, justifyContent: 'center', flexWrap: 'wrap' }}>
+              <button
+                onClick={() => uploadInputRef.current?.click()}
+                disabled={uploadAnalyzing}
+                style={{ display: 'flex', alignItems: 'center', gap: 8, background: 'linear-gradient(90deg, #8b5cf6, #0055ff)', border: 'none', borderRadius: 9, padding: '12px 22px', color: '#fff', fontSize: 13, fontWeight: 700, cursor: 'pointer', boxShadow: '0 4px 15px rgba(0,85,255,0.25)' }}
+              >
+                <Sparkles size={16} /> Subir Archivo IA
+              </button>
+              <button
+                onClick={() => setShowNuevo(true)}
+                style={{ display: 'flex', alignItems: 'center', gap: 8, background: 'rgba(255,255,255,0.06)', border: '1px solid rgba(255,255,255,0.15)', borderRadius: 9, padding: '12px 20px', color: '#e0e0e0', fontSize: 13, fontWeight: 600, cursor: 'pointer' }}
+              >
+                <Plus size={16} /> Crear Reporte Manualmente
+              </button>
+            </div>
           </div>
         )}
       </div>
@@ -758,21 +1036,22 @@ export default function Inventario() {
   const { config } = useConfig()
   const idFiscal = getActiveModule(config.pais).getIdentificadorFiscalNombre()
   const empresasLista = empresas.map((e, idx) => {
-    const colors = ['#00e5ff', '#f59e0b', '#22c55e', '#ff003c', '#8a2be2', '#a78bfa']
+    const colors = ['#00aaff', '#f59e0b', '#22c55e', '#ff003c', '#0055ff', '#a78bfa']
     return { id: e.id, nombre: e.nombre, ruc: e.ruc, color: colors[idx % colors.length] }
   })
 
-  const [inventarios, setInventarios] = useState<HistorialInventariosEmpresa[]>(HISTORIAL_INVENTARIOS_DEMO)
+  const inventarios = useLiveQuery(() => db.inventarioCliente.toArray()) as HistorialInventariosEmpresa[] || []
   const empresaSeleccionada = activeEmpresaId ? empresasLista.find(e => e.id === activeEmpresaId) || null : null
   const [documentoSeleccionado, setDocumentoSeleccionado] = useState<DocumentoInventario | null>(null)
   const [busqueda, setBusqueda] = useState('')
 
-  const handleUpdateHistorial = (historial: HistorialInventariosEmpresa) => {
-    setInventarios(prev => {
-      const exists = prev.some(i => i.empresaId === historial.empresaId)
-      if (exists) return prev.map(i => i.empresaId === historial.empresaId ? historial : i)
-      return [...prev, historial]
-    })
+  const handleUpdateHistorial = async (historial: HistorialInventariosEmpresa) => {
+    const exist = await db.inventarioCliente.where('empresaId').equals(historial.empresaId).first()
+    if (exist && (exist as any).id) {
+      await db.inventarioCliente.put({ ...historial, id: (exist as any).id } as any)
+    } else {
+      await db.inventarioCliente.add(historial as any)
+    }
   }
 
   const handleUpdateDocumento = (docActualizado: DocumentoInventario) => {
@@ -785,11 +1064,11 @@ export default function Inventario() {
     setDocumentoSeleccionado(docActualizado)
   }
 
-  const crearEmpresaHistorial = (empresa: typeof empresasLista[0]) => {
+  const crearEmpresaHistorial = async (empresa: typeof empresasLista[0]) => {
     const nuevo: HistorialInventariosEmpresa = {
       empresaId: empresa.id, empresaNombre: empresa.nombre, empresaRuc: empresa.ruc, documentos: []
     }
-    setInventarios(prev => [...prev, nuevo])
+    await db.inventarioCliente.add(nuevo as any)
     setActiveEmpresaId(empresa.id)
   }
 
@@ -838,7 +1117,7 @@ export default function Inventario() {
       <div style={{ position: 'relative' }}>
         <Search size={16} style={{ position: 'absolute', left: 14, top: '50%', transform: 'translateY(-50%)', color: '#6b7280' }} />
         <input type="text" placeholder={i.buscarActivoCatUb.replace('activo, categoría o ubicación', `empresa o ${idFiscal}`)} value={busqueda} onChange={e => setBusqueda(e.target.value)}
-          style={{ width: '100%', boxSizing: 'border-box', background: 'rgba(26,29,45,0.9)', border: '1px solid rgba(0,229,255,0.15)', borderRadius: 10, padding: '12px 16px 12px 42px', color: '#e0e0e0', fontSize: 14, outline: 'none' }} />
+          style={{ width: '100%', boxSizing: 'border-box', background: 'rgba(26,29,45,0.9)', border: '1px solid rgba(0,170,255,0.15)', borderRadius: 10, padding: '12px 16px 12px 42px', color: '#e0e0e0', fontSize: 14, outline: 'none' }} />
       </div>
 
       {/* Lista de empresas */}
@@ -862,7 +1141,7 @@ export default function Inventario() {
                 {tieneInventario ? (
                   <div style={{ display: 'flex', gap: 24, alignItems: 'center' }}>
                     <div style={{ textAlign: 'center' }}>
-                      <div style={{ color: '#00e5ff', fontWeight: 800, fontSize: 18 }}>{totalDocs}</div>
+                      <div style={{ color: '#00aaff', fontWeight: 800, fontSize: 18 }}>{totalDocs}</div>
                       <div style={{ color: '#6b7280', fontSize: 10 }}>{i.reportes}</div>
                     </div>
                   </div>

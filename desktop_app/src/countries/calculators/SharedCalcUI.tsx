@@ -18,7 +18,7 @@ export const labelStyle: React.CSSProperties = {
   marginBottom: 5, textTransform: 'uppercase', letterSpacing: '0.06em'
 }
 
-export function ResultBox({ label, value, color = '#00e5ff', sub }: { label: string; value: string; color?: string; sub?: string }) {
+export function ResultBox({ label, value, color = '#00aaff', sub }: { label: string; value: string; color?: string; sub?: string }) {
   const [copied, setCopied] = useState(false)
   return (
     <div style={{ background: `${color}08`, border: `1px solid ${color}25`, borderRadius: 10, padding: '14px 18px', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
@@ -47,8 +47,8 @@ export function SectionTitle({ children }: { children: React.ReactNode }) {
 
 export function InfoCard({ text }: { text: string }) {
   return (
-    <div style={{ background: 'rgba(0,229,255,0.05)', border: '1px solid rgba(0,229,255,0.15)', borderRadius: 8, padding: 12, display: 'flex', gap: 10, margin: '10px 0' }}>
-      <Info size={16} style={{ color: '#00e5ff', flexShrink: 0 }} />
+    <div style={{ background: 'rgba(0,170,255,0.05)', border: '1px solid rgba(0,170,255,0.15)', borderRadius: 8, padding: 12, display: 'flex', gap: 10, margin: '10px 0' }}>
+      <Info size={16} style={{ color: '#00aaff', flexShrink: 0 }} />
       <span style={{ color: '#9ca3af', fontSize: 11, lineHeight: 1.5 }}>{text}</span>
     </div>
   )

@@ -9,7 +9,7 @@ export const USAModule: CountryModule = {
   getRegimenesTributarios: () => ['Federal Corporate Tax', 'Pass-through', 'Non-profit (501c3)'],
   getTiposContribuyente: () => ['Employer (W-2)', 'Independent Contractor (1099)', 'Corporate Entity'],
 
-  generateEvents: (clients, currentMonth, doneEvents, _customRules, extraObligations) => {
+  generateEvents: (clients, currentMonth, doneEvents, customRules, extraObligations) => {
     const events: TaxEvent[] = []
     const year = currentMonth.getFullYear()
     const month = currentMonth.getMonth()
@@ -34,13 +34,23 @@ export const USAModule: CountryModule = {
         return { id: eventId, client: c, type, title, date: d, status, daysLeft: diffDays }
       }
 
-      // USA typical monthly/quarterly (simplified)
-      events.push(createEvent('principal', `Sales Tax Return (${c.ruc})`, new Date(year, month, 20)))
+      // USA: Federal deadline overridable per PDF import
+      const taxDay = (customRules && customRules[0]) ? customRules[0] : 20
+      events.push(createEvent('principal', `Sales Tax Return (${c.ruc})`, new Date(year, month, taxDay)))
 
-      // Federal Tax Day (April 15th)
-      if (month === 3) {
-        events.push(createEvent('income', `Form 1040/1120 IRS (${c.ruc})`, new Date(year, month, 15)))
-      }
+      // Estimated Quarterly Tax Payments (Form 1040-ES)
+      // Q1 → April 15 | Q2 → June 17 | Q3 → Sept 15 | Q4 → Jan 15 next year
+      const estimatedDates: [number, number, string][] = [
+        [3, 15, 'Q1'],  // April
+        [5, 17, 'Q2'],  // June
+        [8, 15, 'Q3'],  // September
+        [0, 15, 'Q4'],  // January (next year)
+      ]
+      estimatedDates.forEach(([m, d, q]) => {
+        if (month === m) {
+          events.push(createEvent('income', `Estimated Tax Payment ${q} (${c.ruc})`, new Date(year, m, d)))
+        }
+      })
       
       // W-2 / 1099 Deadlines (January 31st)
       if (month === 0) {
