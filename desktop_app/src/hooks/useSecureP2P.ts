@@ -6,7 +6,8 @@ const p2pApi = isElectron ? (window as any).makiElectron.p2p : null
 export interface P2PInfo {
   running: boolean
   localIP: string
-  publicIP: string | null
+  wireguardIP: string | null
+  lanIP: string | null
   port: number
   upnpActive: boolean
   inviteToken: string | null
