@@ -35,7 +35,7 @@ if (!fs.existsSync(coreSource) || !fs.statSync(coreSource).isDirectory()) {
 }
 
 const coreFiles = fs.readdirSync(coreSource)
-  .filter(name => /lstm\\.wasm\\.js$/i.test(name))
+  .filter(name => /lstm\.wasm\.js$/i.test(name))
   .sort();
 
 if (coreFiles.length === 0) {
