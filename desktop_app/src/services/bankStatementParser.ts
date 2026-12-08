@@ -34,7 +34,7 @@ export interface ValidacionSaldos {
   saldoInicialInferido?: number
   saldoFinalDocumento?: number
   discrepancias: DiscrepanciaSaldo[]
-  metodo: 'saldo posterior al movimiento'
+  metodo: 'saldo posterior al movimiento' | 'saldo posterior al movimiento con acumulación de filas sin saldo'
 }
 
 export interface ParseBankStatementResult {
