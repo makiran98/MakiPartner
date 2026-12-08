@@ -656,14 +656,17 @@ export function MakiBridgeProvider({ children }: { children: ReactNode }) {
     return () => window.removeEventListener('bridge-send-mutation', handleBridgeSendMutation)
   }, [sendMessage])
 
-  // ─── Autoiniciar el puente cuando el Jefe hace login o Empleado tiene código ──
+  // El equipo principal inicia el servidor local. Los empleados conectan desde el panel LAN/WireGuard.
+  // No se inicia MQTT público ni WebRTC como ruta automática.
   useEffect(() => {
     if (isHost && currentUser?.codigoDespacho) {
       startAsHost(currentUser.codigoDespacho)
-    } else if (!isHost && currentUser?.codigoDespacho && !isConnected && !isConnectingRef.current) {
-      connectToDespacho(currentUser.codigoDespacho, currentUser.email, currentUser.pin || '')
     } else if (!currentUser) {
       disconnect()
+    } else if (!isHost) {
+      setIsConnected(false)
+      setBridgeMode('offline')
+      setCodigoConectado(null)
     }
   }, [isHost, currentUser?.codigoDespacho, currentUser?.email, currentUser?.pin, isConnected, connectToDespacho, startAsHost, disconnect])
 
