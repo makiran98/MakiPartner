@@ -80,7 +80,7 @@ export default function LibroMayor() {
           </div>
           <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
             <div style={{ background: 'rgba(239,68,68,0.08)', border: '1px solid rgba(239,68,68,0.2)', padding: '10px 16px', borderRadius: 8 }}>
-              <div style={{ color: '#fca5a5', fontSize: 11, fontWeight: 700, textTransform: 'uppercase' }}>Descuadrados</div>
+              <div style={{ color: '#fca5a5', fontSize: 11, fontWeight: 700, textTransform: 'uppercase' }} >Asientos con errores</div>
               <div style={{ color: '#fff', fontSize: 18, fontWeight: 800 }}>{asientosConObservaciones.length}</div>
             </div>
             <div style={{ background: 'rgba(34, 197, 94, 0.1)', border: '1px solid rgba(34, 197, 94, 0.2)', padding: '10px 16px', borderRadius: 8 }}>
