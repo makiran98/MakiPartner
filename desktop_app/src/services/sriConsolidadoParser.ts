@@ -28,6 +28,14 @@ export interface ComprobanteConsolidadoSRI {
   asientoId?: string
 }
 
+export interface DesgloseTributarioSRI { subtotal: number; iva: number; total: number }
+
+export function validarDesgloseTributarioSRI(subtotal: number, iva: number, total: number): DesgloseTributarioSRI | null {
+  if (![subtotal, iva, total].every(Number.isFinite) || subtotal < 0 || iva < 0 || total <= 0) return null
+  const diferenciaCentavos = Math.round((subtotal + iva - total) * 100)
+  return Math.abs(diferenciaCentavos) <= 2 ? { subtotal, iva, total } : null
+}
+
 export interface ResultadoImportacionSRI {
   ok: boolean
   nombreArchivo: string
@@ -83,7 +91,7 @@ function parseMonto(val: any): number {
  * Parsea fechas variadas a formato estándar YYYY-MM-DD
  */
 function parseFechaISO(val: any): string {
-  if (!val) return new Date().toISOString().split('T')[0]
+  if (!val) return ''
   const str = String(val).trim()
   if (/^\d{4}-\d{2}-\d{2}/.test(str)) {
     return str.substring(0, 10)
@@ -96,7 +104,7 @@ function parseFechaISO(val: any): string {
     const y = m[3].length === 2 ? `20${m[3]}` : m[3]
     return `${y}-${mo}-${d}`
   }
-  return new Date().toISOString().split('T')[0]
+  return ''
 }
 
 /**
@@ -168,7 +176,7 @@ export async function procesarConsolidadoSRI(
       if (colRucReceptor === -1 && (col.includes('receptor') || col.includes('cliente'))) colRucReceptor = i
       if (colFecha === -1 && (col.includes('fecha') || col.includes('emision'))) colFecha = i
       if (colClave === -1 && (col.includes('clave') || col.includes('autorizacion'))) colClave = i
-      if (colSubtotal === -1 && (col === 'subtotal' || col.includes('base imponible'))) colSubtotal = i
+      if (colSubtotal === -1 && (col.startsWith('subtotal') || col.includes('base imponible'))) colSubtotal = i
       if (colIva === -1 && (col === 'iva' || col.includes('valor iva') || col.includes('iva total'))) colIva = i
       if (colTotal === -1 && (col === 'total' || col.includes('importe total') || col.includes('total comprobante'))) colTotal = i
     })
@@ -222,7 +230,7 @@ export async function procesarConsolidadoSRI(
     const tipoComp = colTipo !== -1 ? (rawCols[colTipo] || '') : ''
     const secuencial = colSec !== -1 ? rawCols[colSec] : `SRI-${r}`
     const claveAcceso = colClave !== -1 ? rawCols[colClave] : ''
-    const fechaEmision = colFecha !== -1 ? parseFechaISO(rawCols[colFecha]) : new Date().toISOString().split('T')[0]
+    const fechaEmision = colFecha !== -1 ? parseFechaISO(rawCols[colFecha]) : ''
     const rucReceptor = colRucReceptor !== -1 ? rawCols[colRucReceptor] : rucEmpresa
     const total = colTotal !== -1 ? parseMonto(rawCols[colTotal]) : 0
     const subtotal = colSubtotal !== -1 ? parseMonto(rawCols[colSubtotal]) : NaN
@@ -237,12 +245,17 @@ export async function procesarConsolidadoSRI(
     }
 
     if (total <= 0) continue
+    if (!fechaEmision) {
+      omitidosTipoNoSoportado++
+      advertencias.push('Fila ' + (r + 1) + ': fecha de emisión ausente o inválida; comprobante omitido.')
+      continue
+    }
     if (!Number.isFinite(subtotal) || !Number.isFinite(iva)) {
       omitidosTipoNoSoportado++
       advertencias.push('Fila ' + (r + 1) + ': faltan subtotal e IVA explícitos; no se aplica una tarifa supuesta y el comprobante queda omitido.')
       continue
     }
-    if (subtotal < 0 || iva < 0 || Math.abs(Math.round((subtotal + iva - total) * 100) / 100) > 0.02) {
+    if (!validarDesgloseTributarioSRI(subtotal, iva, total)) {
       omitidosTipoNoSoportado++
       advertencias.push('Fila ' + (r + 1) + ': subtotal + IVA no coincide con el total; comprobante omitido para revisión.')
       continue
@@ -280,7 +293,15 @@ export async function procesarConsolidadoSRI(
     montoTotalProcesado += total
 
     // Determinar si es Venta o Compra
-    const esVenta = rucEmisor.toLowerCase() === rucEmpresa.toLowerCase()
+    const rucEmisorNormalizado = rucEmisor.replace(/\\D/g, '')
+    const rucReceptorNormalizado = rucReceptor.replace(/\\D/g, '')
+    const rucEmpresaNormalizado = rucEmpresa.replace(/\\D/g, '')
+    const esVenta = rucEmisorNormalizado === rucEmpresaNormalizado
+    const esCompra = rucReceptorNormalizado === rucEmpresaNormalizado
+    if (esVenta === esCompra) {
+      advertencias.push('Fila ' + (r + 1) + ': los RUC de emisor y receptor no identifican una compra o venta de la empresa seleccionada; comprobante omitido.')
+      continue
+    }
 
     const lineasAsiento: AsientoContableEntity['lineas'] = []
 
