@@ -1,18 +1,7 @@
 import { useEffect, useCallback, useRef } from 'react';
 import { db } from '../db/database';
 import { exportDB, importInto } from 'dexie-export-import';
-
-// Tablas que participan en la sincronización bilateral
-const TABLES_TO_SYNC = [
-  'empresas',
-  'activosEstudio',
-  'empleadosCliente',
-  'inventarioCliente',
-  'eventosFiscales',
-];
-
-// Tablas protegidas que NUNCA se borran en el cliente (sesión local)
-const PROTECTED_TABLES = new Set(['miembrosEquipo', 'syncQueue']);
+import { TABLES_TO_SYNC, PROTECTED_TABLES } from '../services/syncTables';
 
 export function useDBSync(isHost: boolean, currentUser: any, wsClient: WebSocket | null) {
   const isElectron = typeof window !== 'undefined' && !!(window as any).makiElectron?.p2p;
