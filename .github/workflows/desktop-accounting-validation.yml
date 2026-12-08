@@ -41,3 +41,14 @@ jobs:
 
       - name: Build Desktop application
         run: npm run build
+
+      - name: Verify packaged offline OCR assets
+        run: |
+          test -s dist/tesseract/worker.min.js
+          test -s dist/tesseract/lang/spa.traineddata.gz
+          test -s dist/tesseract/core/tesseract-core-lstm.wasm.js
+          test -s dist/tesseract/core/tesseract-core-lstm.wasm
+          test -s dist/tesseract/THIRD_PARTY_NOTICES.txt
+          core_files="$(find dist/tesseract/core -maxdepth 1 -type f | wc -l)"
+          test "$core_files" -ge 12
+          echo "Verified offline OCR assets: $core_files local WASM/core files."
