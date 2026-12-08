@@ -204,7 +204,7 @@ export async function procesarConsolidadoSRI(
     if (!rucEmisor || rucEmisor.length < 10) continue
 
     const razonSocialEmisor = colRazonEmisor !== -1 ? rawCols[colRazonEmisor] : 'PROVEEDOR SRI'
-    const tipoComp = colTipo !== -1 ? rawCols[colTipo] : 'Factura'
+    const tipoComp = colTipo !== -1 ? (rawCols[colTipo] || '') : ''
     const secuencial = colSec !== -1 ? rawCols[colSec] : `SRI-${r}`
     const claveAcceso = colClave !== -1 ? rawCols[colClave] : ''
     const fechaEmision = colFecha !== -1 ? parseFechaISO(rawCols[colFecha]) : new Date().toISOString().split('T')[0]
