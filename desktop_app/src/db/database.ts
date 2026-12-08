@@ -110,6 +110,7 @@ export interface EmpleadoClienteEntity {
   tipoCuentaBancaria?: 'AHO' | 'CTE';
   numeroCuentaBancaria?: string;
   ciudad?: string;
+  direccion?: string;
   contratoNombre?: string;
 }
 
