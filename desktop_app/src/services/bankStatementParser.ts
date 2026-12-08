@@ -359,10 +359,10 @@ type TipoColumnaPdf =
 function identificarCabeceraPdf(texto: string): TipoColumnaPdf | null {
   const valor = normalizar(texto);
   if (valor.includes('fecha') || valor === 'date' || valor === 'fec') return 'Fecha';
-  if (valor.includes('debito') || valor.includes('cargo') || valor.includes('egreso') || valor === 'debe') return 'Débito';
-  if (valor.includes('credito') || valor.includes('abono') || valor.includes('ingreso') || valor === 'haber') return 'Crédito';
+  if (valor.includes('debito') || valor.includes('cargo') || valor.includes('egreso') || valor.includes('retiro') || valor.includes('cheque') || valor === 'debe') return 'Débito';
+  if (valor.includes('credito') || valor.includes('abono') || valor.includes('ingreso') || valor.includes('deposito') || valor.includes('consignacion') || valor === 'haber') return 'Crédito';
   if (valor.includes('saldo')) return 'Saldo';
-  if (valor.includes('referencia') || valor.includes('comprobante') || valor.includes('secuencial') || valor === 'ref' || valor === 'numero') return 'Referencia';
+  if (valor.includes('referencia') || valor.includes('comprobante') || valor.includes('secuencial') || valor.includes('documento') || valor === 'ref' || valor === 'numero' || valor === 'nro') return 'Referencia';
   if (valor.includes('codigo cuenta') || valor.includes('codigo de cuenta') || valor === 'codigo') return 'Código de cuenta';
   if (valor === 'cuenta' || valor.includes('nombre cuenta')) return 'Cuenta';
   if (valor.includes('concepto') || valor.includes('descripcion') || valor.includes('detalle') || valor.includes('movimiento') || valor.includes('beneficiario')) return 'Descripción';
