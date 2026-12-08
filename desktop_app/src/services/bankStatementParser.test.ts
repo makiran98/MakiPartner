@@ -61,6 +61,40 @@ describe('parsearEstadoCuentaBancario', () => {
   })
 })
 
+describe('parsearEstadoCuentaBancario en modo libro', () => {
+  it('interpreta Cargo como salida y Abono como entrada en el Libro Mayor de demostración', async () => {
+    const csv = [
+      'Fecha,Concepto,Referencia,Cargo,Abono',
+      '2026-07-01,Cobro Factura 001,DEP-100,0,1500.00',
+      '2026-07-05,Pago Proveedor A (Cheque),CHQ-055,500.00,0',
+      '2026-07-10,Cobro Factura 002 (Transferencia),TRF-889,0,3200.00',
+      '2026-07-14,Pago Proveedor B (Cheque no cobrado aún),CHQ-056,800.00,0',
+      '2026-07-20,Cobro Factura 003,DEP-101,0,1200.00',
+      '2026-07-25,Pago Nómina,NOM-07,2500.00,0'
+    ].join('\n')
+
+    const file = new File([csv], 'libro-mayor.csv', { type: 'text/csv' })
+    const result = await parsearEstadoCuentaBancario(file, 'libro')
+
+    expect(result.totalMovimientos).toBe(6)
+    expect(result.movimientos.map(item => item.monto)).toEqual([1500, -500, 3200, -800, 1200, -2500])
+  })
+
+  it('interpreta Debe como entrada y Haber como salida en la cuenta bancaria', async () => {
+    const csv = [
+      'Fecha;Concepto;Referencia;Debe;Haber',
+      '01/07/2026;Cobro cliente;DEP-100;1500,00;0',
+      '05/07/2026;Pago proveedor;CHQ-055;0;500,00'
+    ].join('\n')
+
+    const file = new File([csv], 'mayor-debe-haber.csv', { type: 'text/csv' })
+    const result = await parsearEstadoCuentaBancario(file, 'libro')
+
+    expect(result.totalMovimientos).toBe(2)
+    expect(result.movimientos.map(item => item.monto)).toEqual([1500, -500])
+  })
+})
+
 describe('parsearItemsPDF', () => {
   it('separa las filas y asigna el signo usando las columnas Retiros y Depósitos', () => {
     const items = [
