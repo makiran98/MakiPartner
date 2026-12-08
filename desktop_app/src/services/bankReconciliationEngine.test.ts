@@ -369,3 +369,55 @@ describe('validarGrupoConciliacion', () => {
     expect(resultado.mensaje).toContain('inválido');
   });
 });
+
+
+describe('detección de posibles movimientos duplicados', () => {
+  const mov = (id: string, fecha: string, monto: number, referencia: string, descripcion = 'Transferencia recibida') => ({
+    id, fecha, monto, referencia, descripcion,
+  });
+
+  it('marca movimientos bancarios repetidos con misma fecha, importe y referencia', () => {
+    const result = conciliarMovimientos(
+      [
+        mov('b1', '01/07/2026', 100, 'TRF-001'),
+        mov('b2', '01/07/2026', 100, 'TRF-001'),
+      ],
+      [mov('c1', '01/07/2026', 100, 'TRF-001')],
+    );
+
+    const duplicados = result.filter(item =>
+      item.tipoIncidencia === 'posible_duplicado_bancario'
+    );
+    expect(duplicados).toHaveLength(2);
+    expect(duplicados.every(item => item.estado === 'por_revisar')).toBe(true);
+    expect(result.some(item => item.estado === 'perfecto')).toBe(false);
+  });
+
+  it('marca líneas contables repetidas antes de asignarlas a un movimiento bancario', () => {
+    const result = conciliarMovimientos(
+      [mov('b1', '01/07/2026', -50, 'CHQ-010', 'Pago proveedor')],
+      [
+        mov('c1', '01/07/2026', -50, 'CHQ-010', 'Pago proveedor'),
+        mov('c2', '01/07/2026', -50, 'CHQ-010', 'Pago proveedor'),
+      ],
+    );
+
+    expect(result.filter(item =>
+      item.tipoIncidencia === 'posible_duplicado_contable'
+    )).toHaveLength(2);
+    expect(result.every(item => item.estado !== 'perfecto')).toBe(true);
+  });
+
+  it('no marca como duplicado si la fecha, importe o referencia son diferentes', () => {
+    const result = conciliarMovimientos(
+      [
+        mov('b1', '01/07/2026', 100, 'TRF-001'),
+        mov('b2', '02/07/2026', 100, 'TRF-001'),
+        mov('b3', '01/07/2026', 100, 'TRF-002'),
+      ],
+      [],
+    );
+
+    expect(result.some(item => item.tipoIncidencia?.includes('duplicado'))).toBe(false);
+  });
+});
