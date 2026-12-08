@@ -193,9 +193,8 @@ export default function ConciliacionBancaria() {
     const tick = setInterval(() => setProgress(p => Math.min(p + 8, 85)), 300)
 
     try {
-      // 1. Extraer texto de TODOS los archivos de banco concurrentemente
-      const textosBancoArr = await Promise.all(filesBanco.map(f => extraerTexto(f)))
-      const textoBanco = textosBancoArr.join('\n')
+      // 1. El estado de cuenta se lee con el parser estructurado (PDF/CSV/Excel/TXT).
+      // No se usa extracción de texto plano como respaldo para evitar importes ambiguos.
 
       // Extraer texto contable de archivos subidos O directamente de la base de datos local
       let textoContable = ''
@@ -243,7 +242,6 @@ export default function ConciliacionBancaria() {
           .map(l => l.trim())
           .filter(l => FECHA_RE.test(l) && l.length > 10)
 
-      const lineasBanco = parsearLineas(textoBanco)
       const lineasContable = parsearLineas(textoContable)
 
       let nuevosResultados: MatchResult[] = []
@@ -328,13 +326,10 @@ export default function ConciliacionBancaria() {
           }
         } catch (e: any) {
           advertenciasLecturaBanco.push('Error al leer el estado de cuenta: ' + (e?.message || 'error desconocido'))
-          console.warn('[Conciliacion] Falló parseo estructurado, usando fallback regex:', e)
+          console.warn('[Conciliacion] Falló parseo estructurado del estado de cuenta:', e)
         }
 
-        // Si no hubo parseo estructurado (ej. PDF o texto plano), usar fallback regex
-        if (parsedBanco.length === 0) {
-          parsedBanco = lineasBanco.map(l => parseLineaData(l)).filter(x => x !== null) as any[]
-        }
+        // Sin movimientos estructurados no se intenta adivinar importes desde texto plano.
         const parsedContable = movimientosContablesBD !== null
           ? movimientosContablesBD
           : lineasContable.map(l => parseLineaData(l, true)).filter(x => x !== null) as any[]
