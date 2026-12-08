@@ -320,6 +320,13 @@ export default function EstadosFinancieros() {
         ))}
       </div>
 
+      {!loading && cuentas.length === 0 && (
+        <div role="status" style={{ padding: '14px 18px', background: 'rgba(245,158,11,0.08)', border: '1px solid rgba(245,158,11,0.25)', borderRadius: 10 }}>
+          <div style={{ color: '#f59e0b', fontWeight: 700, fontSize: 13 }}>Sin movimientos contables para este período</div>
+          <div style={{ color: '#9ca3af', fontSize: 12, marginTop: 4 }}>Este reporte no muestra saldos de demostración. Registra o importa asientos reales y actualiza el informe.</div>
+        </div>
+      )}
+
       {/* Contenido */}
       <div style={{ flex: 1, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 12 }}>
         {pestana === 'balance' ? (
