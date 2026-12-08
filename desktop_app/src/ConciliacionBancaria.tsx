@@ -1,16 +1,17 @@
 // @ts-nocheck
 import { useState, useRef, useEffect } from 'react'
 import {
-  Upload, Download, CheckCircle2, AlertCircle, Check, AlertTriangle, FileSpreadsheet, Play, Loader2, X, Search, Sparkles
+  Upload, Download, CheckCircle2, AlertCircle, Check, AlertTriangle, FileSpreadsheet, Play, Loader2, X, Search
 } from 'lucide-react'
 import { motion, AnimatePresence } from 'framer-motion'
-import { clasificarParaConciliacion, extraerTexto } from './localAnalyzer'
+import { clasificarParaConciliacion } from './localAnalyzer'
 import { useT } from './context/i18nContext'
 import { useFiles } from './context/FilesContext'
 import ExcelJS from 'exceljs'
 import { db } from './db/database'
 import { useEmpresas } from './context/EmpresasContext'
 import { parsearEstadoCuentaBancario } from './services/bankStatementParser'
+import { conciliarMovimientos } from './services/bankReconciliationEngine'
 
 // ─── Tipos y Datos ────────────────────────────────────────────────────────────
 interface MatchResult {
@@ -21,20 +22,9 @@ interface MatchResult {
   fechaContable: string
   descripcion: string
   monto: number
-  estado: 'perfecto' | 'parcial' | 'no_registrado'
+  estado: 'perfecto' | 'parcial' | 'no_registrado' | 'por_revisar'
   detalles: string
 }
-
-const getResultadosInit = (t: any): MatchResult[] => [
-  { id: '1', comprobanteBanco: 'DEP-100', comprobanteContable: 'F-001', fechaBanco: '01/07/2026', fechaContable: '01/07/2026', descripcion: 'COBRO FACTURA 001', monto: 1500.00, estado: 'perfecto', detalles: '' },
-  { id: '2', comprobanteBanco: 'CHQ-055', comprobanteContable: 'PAGO-055', fechaBanco: '08/07/2026', fechaContable: '05/07/2026', descripcion: 'PAGO PROVEEDOR A', monto: -500.00, estado: 'parcial', detalles: 'Diferencia de 3 días en cobro' },
-  { id: '3', comprobanteBanco: 'TRF-889', comprobanteContable: 'TRF-889', fechaBanco: '10/07/2026', fechaContable: '10/07/2026', descripcion: 'COBRO FACTURA 002', monto: 3200.00, estado: 'perfecto', detalles: '' },
-  { id: '4', comprobanteBanco: 'ND-001', comprobanteContable: '---', fechaBanco: '15/07/2026', fechaContable: '---', descripcion: 'NOTA DE DÉBITO - MANTENIMIENTO', monto: -25.00, estado: 'no_registrado', detalles: 'Cargo del banco no registrado en contabilidad' },
-  { id: '5', comprobanteBanco: 'COM-01', comprobanteContable: '---', fechaBanco: '16/07/2026', fechaContable: '---', descripcion: 'COMISIÓN TRANSFERENCIAS', monto: -5.50, estado: 'no_registrado', detalles: 'Comisión bancaria' },
-  { id: '6', comprobanteBanco: '---', comprobanteContable: 'CHQ-056', fechaBanco: '---', fechaContable: '14/07/2026', descripcion: 'PAGO PROVEEDOR B', monto: -800.00, estado: 'no_registrado', detalles: 'Cheque entregado, aún no cobrado (Tránsito)' },
-  { id: '7', comprobanteBanco: 'NOM-07', comprobanteContable: 'NOM-07', fechaBanco: '25/07/2026', fechaContable: '25/07/2026', descripcion: 'TRANSFERENCIA PAGO NÓMINA', monto: -2500.00, estado: 'perfecto', detalles: '' },
-]
-
 
 const fmtMonto = (n: number) => `${n < 0 ? '-' : ''}$${Math.abs(n).toLocaleString('es-EC', { minimumFractionDigits: 2 })}`
 
@@ -135,7 +125,7 @@ export default function ConciliacionBancaria() {
   }, [files.bancoCruce, files.contableCruce, clearCategory])
   const [progress, setProgress] = useState(0)
   const [isAgentScanning, setIsAgentScanning] = useState(false)
-  const [resultados, setResultados] = useState<MatchResult[]>(getResultadosInit(t))
+  const [resultados, setResultados] = useState<MatchResult[]>([])
   const dirInputRef = useRef<HTMLInputElement>(null)
 
   const handleAgentScan = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -158,383 +148,147 @@ export default function ConciliacionBancaria() {
     }
   }
 
-  const handleResolve = (id: string) => {
-    setResultados(prev => prev.map(r => r.id === id ? { ...r, estado: 'perfecto', detalles: c.resueltoManualmente } : r))
-  }
-
-  const handleDelete = (id: string) => {
-    setResultados(prev => prev.filter(r => r.id !== id))
-  }
-
-  // ─── Funciones de Normalización Matemática ───
-  const parseDateToTime = (dateStr: string) => {
-    const parts = dateStr.split(/[-/]/)
-    if (parts.length === 3) {
-      // YYYY-MM-DD
-      if (parts[0].length === 4) return new Date(`${parts[0]}-${parts[1]}-${parts[2]}T00:00:00`).getTime()
-      // DD-MM-YYYY
-      return new Date(`${parts[2]}-${parts[1]}-${parts[0]}T00:00:00`).getTime() 
-    }
-    return 0
-  }
-
-  const cleanMonto = (montoStr: string) => {
-    // Remover todo lo que no sea dígito, punto o coma
-    let clean = montoStr.replace(/[^\d.,-]/g, '')
-    // Si tiene comas como separador de miles y punto decimal (ej 1,500.00)
-    if (clean.includes(',') && clean.includes('.')) {
-      clean = clean.replace(/,/g, '')
-    } else if (clean.includes(',') && !clean.includes('.')) {
-      // Si tiene coma como decimal (ej 1500,00)
-      clean = clean.replace(',', '.')
-    }
-    return parseFloat(clean)
-  }
-
-  // Análisis real: Motor Heurístico Matemático y Multi-Archivo
+  // ─── Conciliación con movimientos estructurados ───────────────────────────
   const handleAnalyze = async () => {
-    if (filesBanco.length === 0) return
-    setStep(2)
-    setProgress(0)
-    const tick = setInterval(() => setProgress(p => Math.min(p + 8, 85)), 300)
+    if (filesBanco.length === 0) return;
+    setStep(2);
+    setProgress(0);
+    const tick = setInterval(() => setProgress(p => Math.min(p + 8, 85)), 300);
 
     try {
-      // 1. Extraer texto de TODOS los archivos de banco concurrentemente
-      const textosBancoArr = await Promise.all(filesBanco.map(f => extraerTexto(f)))
-      const textoBanco = textosBancoArr.join('\n')
+      const advertencias: string[] = [];
+      const convertirArchivo = async (archivo: File, origen: 'banco' | 'contable') => {
+        const resultado = await parsearEstadoCuentaBancario(archivo);
+        if (!resultado.ok || resultado.movimientos.length === 0) {
+          const detalle = resultado.advertencias.join(' ');
+          throw new Error(
+            `${origen === 'banco' ? 'Estado bancario' : 'Libro mayor'} "${archivo.name}": ${detalle || 'no se encontraron movimientos estructurados.'}`
+          );
+        }
+        if (resultado.advertencias.length) {
+          advertencias.push(`${archivo.name}: ${resultado.advertencias.join(' ')}`);
+        }
+        return resultado.movimientos.map((movimiento, indice) => ({
+          id: `${origen}:${archivo.name}:${archivo.size}:${archivo.lastModified}:${indice}`,
+          fecha: movimiento.fecha,
+          referencia: movimiento.referencia,
+          descripcion: movimiento.descripcion,
+          monto: movimiento.monto,
+        }));
+      };
 
-      // Extraer texto contable de archivos subidos O directamente de la base de datos local
-      let textoContable = ''
+      const movimientosBanco = (await Promise.all(
+        filesBanco.map(archivo => convertirArchivo(archivo, 'banco'))
+      )).flat();
+
+      let movimientosContables: Array<{
+        id: string;
+        fecha: string;
+        referencia: string;
+        descripcion: string;
+        monto: number;
+      }> = [];
+
       if (filesContable.length > 0) {
-        const textosContableArr = await Promise.all(filesContable.map(f => extraerTexto(f)))
-        textoContable = textosContableArr.join('\n')
+        movimientosContables = (await Promise.all(
+          filesContable.map(archivo => convertirArchivo(archivo, 'contable'))
+        )).flat();
       } else {
-        // Ingesta automática desde la Base de Datos Local de MakiPartner
-        const targetEmpresaId = String(activeEmpresaId || '1')
-        const allAsientos = await db.asientosContables.toArray()
-        const asientosEmpresa = allAsientos.filter(a => !a.empresaId || String(a.empresaId) === targetEmpresaId || a.empresaId === '1')
-
-        const lineasDb: string[] = []
-        for (const a of asientosEmpresa) {
-          const lineaBanco = a.lineas?.find(l => l.cuentaCodigo?.startsWith('1.1.01') || l.cuentaCodigo?.startsWith('1.1.02'))
-          let montoStr = ''
-          if (lineaBanco) {
-            if (lineaBanco.debe > 0) montoStr = `DEP ${lineaBanco.debe.toFixed(2)}`
-            else if (lineaBanco.haber > 0) montoStr = `EGR -${lineaBanco.haber.toFixed(2)}`
-          } else {
-            montoStr = `${a.total.toFixed(2)}`
-          }
-          lineasDb.push(`${a.fecha} ${a.documentoRef || 'ASIENTO'} ${a.descripcion} ${montoStr}`)
-        }
-        textoContable = lineasDb.join('\n')
-      }
-
-      clearInterval(tick)
-      setProgress(100)
-
-      // 2. Extraer líneas con fecha + monto
-      const FECHA_RE = /(\d{1,2}[/-]\d{1,2}[/-]\d{2,4}|\d{4}[/-]\d{1,2}[/-]\d{1,2})/
-
-      const parsearLineas = (texto: string) =>
-        texto.split('\n')
-          .map(l => l.trim())
-          .filter(l => FECHA_RE.test(l) && l.length > 10)
-
-      const lineasBanco = parsearLineas(textoBanco)
-      const lineasContable = parsearLineas(textoContable)
-
-      let nuevosResultados: MatchResult[] = []
-
-      if (lineasBanco.length > 0 || lineasContable.length > 0) {
-        
-        const parseLineaData = (l: string, isContable: boolean = false) => {
-          const fMatch = l.match(FECHA_RE);
-          if (!fMatch) return null;
-          const f = fMatch[0];
-          let lineNoDate = l.replace(f, '');
-          const tokens = lineNoDate.split(/[\s,;\t]+/).filter(Boolean);
-          let amount = 0;
-          
-          for (let i = tokens.length - 1; i >= 0; i--) {
-            let t = tokens[i].replace(/[$]/g, '');
-            if (/^\d{1,3}(?:[.,]\d{3})*(?:[.,]\d{1,2})?$/.test(t)) {
-               let val = cleanMonto(t);
-               if (val > 0) { amount = val; break; }
-            }
-          }
-          if (amount === 0) return null;
-          
-          const upper = lineNoDate.toUpperCase();
-          let isNegative = false;
-          if (upper.includes('PAGO') || upper.includes('EGR') || upper.includes('COMISION') || upper.includes('RETIRO') || upper.includes('DEBITO') || upper.includes('TRF-') || (isContable && upper.includes('CHEQUE'))) {
-            isNegative = true;
-          }
-          // Si es contabilidad de ingresos, a veces es positivo, pero para Egresos es negativo
-          if (upper.includes('ING-') || upper.includes('DEPOSITO') || upper.includes('COBRO') || upper.includes('APERTURA') || upper.includes('VENTAS')) {
-            isNegative = false; // Fuerza positivo
-          }
-          
-          if (isNegative) amount = -amount;
-
-          let comprobante = '---'
-          const compMatch = upper.match(/(ING-\d+|EGR-\d+|DEP-\d+|CHQ-\d+|TRF-\d+|TR-\d+|ND-\d+|COM-\d+)/)
-          if (compMatch) comprobante = compMatch[1]
-
-          return { 
-            linea: l, 
-            fechaRaw: f, 
-            fechaTime: parseDateToTime(f), 
-            montoNum: amount, 
-            desc: lineNoDate.replace(/[,;|\t]+/g, ' ').trim().slice(0, 60),
-            comprobante
-          }
+        const empresaId = activeEmpresaId == null ? '' : String(activeEmpresaId);
+        if (!empresaId) {
+          throw new Error('Selecciona una empresa antes de conciliar contra el libro mayor local.');
         }
 
-        // Intentar parseo estructurado universal de estados de cuenta (CSV / XLSX / TXT)
-        let parsedBanco: any[] = []
-        try {
-          const structuredItems: any[] = []
-          for (const f of filesBanco) {
-            const ext = f.name.split('.').pop()?.toLowerCase() || ''
-            if (['csv', 'xlsx', 'xls', 'txt'].includes(ext)) {
-              const res = await parsearEstadoCuentaBancario(f)
-              if (res.ok && res.movimientos.length > 0) {
-                for (const m of res.movimientos) {
-                  structuredItems.push({
-                    linea: `${m.fecha} ${m.referencia} ${m.descripcion} ${m.monto}`,
-                    fechaRaw: m.fecha,
-                    fechaTime: parseDateToTime(m.fecha),
-                    montoNum: m.monto,
-                    desc: m.descripcion,
-                    comprobante: m.referencia,
-                    esGastoBancario: m.esGastoBancario
-                  })
-                }
+        const [asientos, cuentas] = await Promise.all([
+          db.asientosContables.where('empresaId').equals(empresaId).toArray(),
+          db.cuentasContables.where('empresaId').equals(empresaId).toArray(),
+        ]);
+
+        const codigosBanco = new Set(
+          cuentas
+            .filter(cuenta =>
+              /banco/i.test(cuenta.nombre || '') ||
+              /^1\.1\.(01|02)(?:\.|$)/.test(cuenta.codigo || '')
+            )
+            .map(cuenta => cuenta.codigo)
+        );
+        const idsBanco = new Set(
+          cuentas.filter(cuenta => codigosBanco.has(cuenta.codigo)).map(cuenta => cuenta.id)
+        );
+
+        movimientosContables = asientos
+          .filter(asiento => asiento.estado === 'asentado')
+          .flatMap(asiento =>
+            (asiento.lineas || []).flatMap((linea, indice) => {
+              const esCuentaBanco =
+                codigosBanco.has(linea.cuentaCodigo) ||
+                idsBanco.has(linea.cuentaId) ||
+                /^1\.1\.(01|02)(?:\.|$)/.test(linea.cuentaCodigo || '');
+              if (!esCuentaBanco) return [];
+
+              const debe = Number(linea.debe || 0);
+              const haber = Number(linea.haber || 0);
+              if (!Number.isFinite(debe) || !Number.isFinite(haber) || (debe === 0 && haber === 0)) {
+                return [];
               }
-            }
-          }
-          if (structuredItems.length > 0) {
-            parsedBanco = structuredItems
-          }
-        } catch (e) {
-          console.warn('[Conciliacion] Falló parseo estructurado, usando fallback regex:', e)
-        }
 
-        // Si no hubo parseo estructurado (ej. PDF o texto plano), usar fallback regex
-        if (parsedBanco.length === 0) {
-          parsedBanco = lineasBanco.map(l => parseLineaData(l)).filter(x => x !== null) as any[]
-        }
-        const parsedContable = lineasContable.map(l => parseLineaData(l, true)).filter(x => x !== null) as any[]
-
-        // 3. Algoritmo de Cruce Matemático Bidireccional
-        const matchContable = new Set<number>()
-
-        parsedBanco.forEach((bItem, bIdx) => {
-          // Buscar coincidencia en contabilidad
-          let mejorMatchIdx = -1
-          let menorDiffDias = Infinity
-
-          for (let i = 0; i < parsedContable.length; i++) {
-            if (matchContable.has(i)) continue // Ya cruzado
-            if (parsedContable[i].montoNum === bItem.montoNum) {
-              const diffMs = Math.abs(parsedContable[i].fechaTime - bItem.fechaTime)
-              const diffDias = Math.floor(diffMs / (1000 * 60 * 60 * 24))
-              if (diffDias <= 3 && diffDias < menorDiffDias) {
-                mejorMatchIdx = i
-                menorDiffDias = diffDias
-              }
-            }
-          }
-
-          const compBanco = bItem.comprobante && bItem.comprobante !== '---' ? bItem.comprobante : `L${bIdx+1}`
-
-          if (mejorMatchIdx !== -1) {
-            // Match encontrado
-            matchContable.add(mejorMatchIdx)
-            const cItem = parsedContable[mejorMatchIdx]
-            nuevosResultados.push({
-              id: `B${bIdx}`, comprobanteBanco: compBanco, comprobanteContable: `C${mejorMatchIdx+1}`,
-              fechaBanco: bItem.fechaRaw, fechaContable: cItem.fechaRaw,
-              descripcion: bItem.desc, monto: bItem.montoNum,
-              estado: menorDiffDias === 0 ? 'perfecto' : 'parcial',
-              detalles: menorDiffDias === 0 ? '' : `Diferencia de ${menorDiffDias} días en registro`
+              return [{
+                id: `asiento:${asiento.id || 'sin-id'}:${indice}`,
+                fecha: asiento.fecha,
+                referencia: asiento.documentoRef || '',
+                descripcion: asiento.descripcion || linea.cuentaNombre || 'Movimiento de cuenta bancaria',
+                // En una cuenta de activo, Debe aumenta el saldo y Haber lo reduce.
+                monto: debe - haber,
+              }];
             })
-          } else {
-            // Faltante en contabilidad (Analizar heurística)
-            const descLower = bItem.desc.toLowerCase()
-            let obs = c.soloEnBanco
-            if (bItem.esGastoBancario) obs = 'Cargo / Comisión Bancaria detectada automáticamente'
-            else if (descLower.includes('comision') || descLower.includes('comisión')) obs = 'Comisión bancaria'
-            else if (descLower.includes('mantenimiento') || descLower.includes('debito')) obs = 'Cargo bancario no registrado'
-            
-            nuevosResultados.push({
-              id: `B${bIdx}`, comprobanteBanco: compBanco, comprobanteContable: '---',
-              fechaBanco: bItem.fechaRaw, fechaContable: '---',
-              descripcion: bItem.desc, monto: bItem.montoNum,
-              estado: 'no_registrado', detalles: obs
-            })
-          }
-        })
-
-        parsedContable.forEach((cItem, cIdx) => {
-          if (!matchContable.has(cIdx)) {
-            nuevosResultados.push({
-              id: `C${cIdx}`, comprobanteBanco: '---', comprobanteContable: cItem.comprobante,
-              fechaBanco: '---', fechaContable: cItem.fechaRaw,
-              descripcion: cItem.desc, monto: cItem.montoNum,
-              estado: 'no_registrado', detalles: 'Solo en contabilidad (Tránsito/Cheque no cobrado)'
-            })
-          }
-        })
-
+          );
       }
 
-      if (nuevosResultados.length === 0) {
-        nuevosResultados = getResultadosInit(t)
-        alert(c.alertaSinTransacciones)
+      if (movimientosBanco.length === 0) {
+        throw new Error('No se extrajeron movimientos del estado bancario. No se generó ningún resultado.');
       }
 
-      setResultados(nuevosResultados)
-      setTimeout(() => setStep(3), 400)
+      clearInterval(tick);
+      setProgress(100);
+
+      const cruces = conciliarMovimientos(movimientosBanco, movimientosContables, 3);
+      const nuevosResultados: MatchResult[] = cruces.map(resultado => {
+        const banco = resultado.banco;
+        const contable = resultado.contabilidad;
+        const fechaTexto = (fecha: string | Date | number | undefined) => {
+          if (fecha instanceof Date) return fecha.toLocaleDateString('es-EC');
+          return fecha == null ? '---' : String(fecha);
+        };
+        const referenciaTexto = (referencia: string | null | undefined, id: string | undefined) =>
+          referencia?.trim() || (id ? `ID ${id}` : '---');
+
+        return {
+          id: resultado.id,
+          comprobanteBanco: referenciaTexto(banco?.referencia, banco?.id),
+          comprobanteContable: referenciaTexto(contable?.referencia, contable?.id),
+          fechaBanco: fechaTexto(banco?.fecha),
+          fechaContable: fechaTexto(contable?.fecha),
+          descripcion: banco?.descripcion || contable?.descripcion || 'Movimiento sin descripción',
+          monto: banco?.monto !== undefined ? Number(banco.monto) : Number(contable?.monto || 0),
+          estado: resultado.estado,
+          detalles: resultado.observacion,
+        };
+      });
+
+      setResultados(nuevosResultados);
+      if (advertencias.length) {
+        alert(`Conciliación realizada con advertencias:\n\n${advertencias.join('\n')}`);
+      } else if (movimientosContables.length === 0) {
+        alert('Se importó el estado bancario, pero no se encontraron movimientos bancarios en el libro mayor local. Todos los movimientos del banco se muestran como pendientes; revisa la empresa y sus asientos asentados.');
+      }
+      setTimeout(() => setStep(3), 250);
     } catch (err: any) {
-      clearInterval(tick)
-      alert(`${c.alertaErrorAnalisis} ${err.message}`)
-      setStep(1)
+      clearInterval(tick);
+      alert(`No fue posible completar la conciliación: ${err?.message || String(err)}`);
+      setResultados([]);
+      setStep(1);
     }
-  }
-
-  const [gastosAsentadosNotif, setGastosAsentadosNotif] = useState<string | null>(null)
-  const [isAsentando, setIsAsentando] = useState(false)
-
-  // ─── PLUS ASISTENTE SENIOR: Asentar Gasto Bancario Individual (Auto-Contabilizar) ─
-  const handleCrearAsientoGastoBancario = async (item: MatchResult) => {
-    try {
-      const targetEmpresaId = String(activeEmpresaId || '1')
-      const montoAbs = Math.abs(item.monto)
-      const fechaHoy = new Date().toISOString().split('T')[0]
-      let fechaAsiento = fechaHoy
-      if (item.fechaBanco && item.fechaBanco !== '---') {
-        if (item.fechaBanco.includes('-')) {
-          fechaAsiento = item.fechaBanco
-        } else if (item.fechaBanco.includes('/')) {
-          const p = item.fechaBanco.split('/')
-          if (p.length === 3) {
-            fechaAsiento = `${p[2].length === 4 ? p[2] : '20' + p[2]}-${p[1].padStart(2, '0')}-${p[0].padStart(2, '0')}`
-          }
-        }
-      }
-
-      await db.asientosContables.add({
-        empresaId: targetEmpresaId,
-        fecha: fechaAsiento,
-        descripcion: `AJUSTE BANCARIO: ${item.descripcion} (${item.comprobanteBanco !== '---' ? item.comprobanteBanco : 'DÉBITO BANCARIO'})`,
-        documentoRef: item.comprobanteBanco !== '---' ? item.comprobanteBanco : 'ND-AUTO',
-        lineas: [
-          {
-            cuentaId: '5.3.01',
-            cuentaCodigo: '5.3.01',
-            cuentaNombre: 'Comisiones y Servicios Bancarios',
-            debe: montoAbs,
-            haber: 0,
-          },
-          {
-            cuentaId: '1.1.02',
-            cuentaCodigo: '1.1.02',
-            cuentaNombre: 'Bancos e Instituciones Financieras',
-            debe: 0,
-            haber: montoAbs,
-          }
-        ],
-        total: montoAbs,
-        estado: 'asentado'
-      })
-
-      // Marcar el item como resuelto en la lista
-      setResultados(prev => prev.map(r => r.id === item.id ? {
-        ...r,
-        estado: 'perfecto',
-        comprobanteContable: 'ND-AUTO',
-        detalles: '⚡ Auto-contabilizado en Diario'
-      } : r))
-
-      window.dispatchEvent(new CustomEvent('maki_db_reload', { detail: { source: 'conciliacion_bancaria_item' } }))
-      setGastosAsentadosNotif(`⚡ ¡Asiento generado! Comisión bancaria de $${montoAbs.toFixed(2)} contabilizada en Libro Diario.`)
-      setTimeout(() => setGastosAsentadosNotif(null), 5000)
-    } catch (err: any) {
-      alert(`Error al auto-contabilizar gasto: ${err.message}`)
-    }
-  }
-
-  // ─── PLUS ASISTENTE SENIOR: Asentar Todos los Gastos Bancarios Huérfanos en Libro Diario ─
-  const handleAutoAsentarGastosBancarios = async () => {
-    const gastosFaltantes = resultados.filter(r => r.estado === 'no_registrado' && r.monto < 0)
-    if (gastosFaltantes.length === 0) {
-      alert('No se detectaron gastos bancarios huérfanos pendientes de asentar.')
-      return
-    }
-    setIsAsentando(true)
-    try {
-      const targetEmpresaId = String(activeEmpresaId || '1')
-      let count = 0
-      const fechaHoy = new Date().toISOString().split('T')[0]
-      for (const item of gastosFaltantes) {
-        const montoAbs = Math.abs(item.monto)
-        let fechaAsiento = fechaHoy
-        if (item.fechaBanco && item.fechaBanco !== '---') {
-          if (item.fechaBanco.includes('-')) {
-            fechaAsiento = item.fechaBanco
-          } else if (item.fechaBanco.includes('/')) {
-            const p = item.fechaBanco.split('/')
-            if (p.length === 3) {
-              fechaAsiento = `${p[2].length === 4 ? p[2] : '20' + p[2]}-${p[1].padStart(2, '0')}-${p[0].padStart(2, '0')}`
-            }
-          }
-        }
-        await db.asientosContables.add({
-          empresaId: targetEmpresaId,
-          fecha: fechaAsiento,
-          descripcion: `AJUSTE BANCARIO: ${item.descripcion} (${item.comprobanteBanco !== '---' ? item.comprobanteBanco : 'EXTRACTO'})`,
-          documentoRef: item.comprobanteBanco !== '---' ? item.comprobanteBanco : 'ND-AUTO',
-          lineas: [
-            {
-              cuentaId: '5.3.01',
-              cuentaCodigo: '5.3.01',
-              cuentaNombre: 'Comisiones y Servicios Bancarios',
-              debe: montoAbs,
-              haber: 0,
-            },
-            {
-              cuentaId: '1.1.02',
-              cuentaCodigo: '1.1.02',
-              cuentaNombre: 'Bancos e Instituciones Financieras',
-              debe: 0,
-              haber: montoAbs,
-            }
-          ],
-          total: montoAbs,
-          estado: 'asentado'
-        })
-        count++
-      }
-
-      // Marcar todos los gastos como resueltos
-      setResultados(prev => prev.map(r => (r.estado === 'no_registrado' && r.monto < 0) ? {
-        ...r,
-        estado: 'perfecto',
-        comprobanteContable: 'ND-AUTO',
-        detalles: '⚡ Auto-contabilizado en Diario'
-      } : r))
-
-      window.dispatchEvent(new CustomEvent('maki_db_reload', { detail: { source: 'conciliacion_bancaria' } }))
-      setGastosAsentadosNotif(`⚡ ¡Éxito! Se generaron ${count} asientos de comisiones bancarias en el Libro Diario.`)
-      setTimeout(() => setGastosAsentadosNotif(null), 6000)
-    } catch (err: any) {
-      alert(`Error al asentar gastos bancarios: ${err.message}`)
-    } finally {
-      setIsAsentando(false)
-    }
-  }
-
+  };
 
   // ─── Exportar Excel PROFESIONAL COMPLETO ───────────────────────────────────
   const exportarExcel = async () => {
@@ -615,19 +369,19 @@ export default function ConciliacionBancaria() {
       cell.alignment = { vertical: 'middle', horizontal: 'center', wrapText: true }
     })
 
-    const orden: Record<string, number> = { perfecto: 1, parcial: 2, no_registrado: 3 }
+    const orden: Record<string, number> = { perfecto: 1, parcial: 2, por_revisar: 3, no_registrado: 4 }
     const ordenados = [...resultados].sort((a, b) => orden[a.estado] - orden[b.estado])
 
     ordenados.forEach(r => {
-      const label = r.estado === 'perfecto' ? '✓ VERIFICADO' : r.estado === 'parcial' ? '⚠ PARCIAL' : '✗ FALTANTE'
+      const label = r.estado === 'perfecto' ? '✓ VERIFICADO' : r.estado === 'parcial' ? '⚠ PARCIAL' : r.estado === 'por_revisar' ? '⌕ POR REVISAR' : '✗ FALTANTE'
       const dataRow = sheet.addRow([
         label, r.comprobanteBanco || '-', r.comprobanteContable || '-',
         r.fechaBanco || '-', r.fechaContable || '-', r.descripcion || '-',
         r.monto > 0 ? r.monto : '', r.monto < 0 ? Math.abs(r.monto) : '', r.detalles || '-'
       ])
       dataRow.height = 20
-      const bgArgb = r.estado === 'perfecto' ? 'FFF0FDF4' : r.estado === 'parcial' ? 'FFFEFCE8' : 'FFFEF2F2'
-      const fgArgb = r.estado === 'perfecto' ? 'FF15803D' : r.estado === 'parcial' ? 'FFB45309' : 'FFB91C1C'
+      const bgArgb = r.estado === 'perfecto' ? 'FFF0FDF4' : r.estado === 'parcial' ? 'FFFEFCE8' : r.estado === 'por_revisar' ? 'FFF5F3FF' : 'FFFEF2F2'
+      const fgArgb = r.estado === 'perfecto' ? 'FF15803D' : r.estado === 'parcial' ? 'FFB45309' : r.estado === 'por_revisar' ? 'FF7C3AED' : 'FFB91C1C'
       dataRow.eachCell(cell => {
         cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: bgArgb } }
         cell.border = { bottom: { style: 'thin', color: { argb: 'FFE5E7EB' } } }
@@ -753,35 +507,11 @@ export default function ConciliacionBancaria() {
               <div style={{ display: 'flex', gap: 24 }}>
                 <div><div style={{ fontSize: 10, color: '#9ca3af', textTransform: 'uppercase', letterSpacing: '0.1em' }}>{c.analizados}</div><div style={{ fontSize: 20, color: '#fff', fontWeight: 800 }}>{resultados.length}</div></div>
                 <div><div style={{ fontSize: 10, color: '#9ca3af', textTransform: 'uppercase', letterSpacing: '0.1em' }}>{c.perfectos}</div><div style={{ fontSize: 20, color: '#22c55e', fontWeight: 800 }}>{resultados.filter(r=>r.estado==='perfecto').length}</div></div>
-                <div><div style={{ fontSize: 10, color: '#9ca3af', textTransform: 'uppercase', letterSpacing: '0.1em' }}>{c.observaciones}</div><div style={{ fontSize: 20, color: '#f59e0b', fontWeight: 800 }}>{resultados.filter(r=>r.estado==='parcial').length}</div></div>
+                <div><div style={{ fontSize: 10, color: '#9ca3af', textTransform: 'uppercase', letterSpacing: '0.1em' }}>{c.observaciones}</div><div style={{ fontSize: 20, color: '#f59e0b', fontWeight: 800 }}>{resultados.filter(r=>r.estado==='parcial' || r.estado==='por_revisar').length}</div></div>
                 <div><div style={{ fontSize: 10, color: '#9ca3af', textTransform: 'uppercase', letterSpacing: '0.1em' }}>{c.faltantes}</div><div style={{ fontSize: 20, color: '#ff003c', fontWeight: 800 }}>{resultados.filter(r=>r.estado==='no_registrado').length}</div></div>
               </div>
               
               <div style={{ display: 'flex', gap: 12, alignItems: 'center' }}>
-                {resultados.some(r => r.estado === 'no_registrado' && r.monto < 0) && (
-                  <button
-                    onClick={handleAutoAsentarGastosBancarios}
-                    disabled={isAsentando}
-                    title="Crea automáticamente los asientos de débito por comisiones y notas bancarias en el Libro Diario con partida doble balanceada"
-                    style={{
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: 8,
-                      padding: '10px 18px',
-                      borderRadius: 8,
-                      border: '1px solid rgba(0,229,255,0.4)',
-                      background: 'linear-gradient(90deg, #00aaff, #0055ff)',
-                      color: '#000',
-                      fontWeight: 800,
-                      fontSize: 13,
-                      cursor: isAsentando ? 'not-allowed' : 'pointer',
-                      boxShadow: '0 4px 14px rgba(0,170,255,0.25)',
-                    }}
-                  >
-                    {isAsentando ? <Loader2 size={16} className="animate-spin" /> : <Sparkles size={16} />}
-                    ⚡ Asentar Comisiones en Diario
-                  </button>
-                )}
                 <button onClick={() => { setStep(1); setFilesBanco([]); setFilesContable([]) }} style={{ padding: '10px 16px', borderRadius: 8, border: '1px solid rgba(255,255,255,0.1)', background: 'transparent', color: '#e0e0e0', fontWeight: 600, fontSize: 13, cursor: 'pointer' }}>
                   {c.nuevaConciliacion}
                 </button>
@@ -790,17 +520,6 @@ export default function ConciliacionBancaria() {
                 </button>
               </div>
             </div>
-
-            {/* Notificación Toast PLUS */}
-            {gastosAsentadosNotif && (
-              <motion.div
-                initial={{ opacity: 0, y: -10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }}
-                style={{ background: 'rgba(0,170,255,0.15)', border: '1px solid #00aaff', borderRadius: 10, padding: '12px 18px', color: '#00e5ff', fontWeight: 700, fontSize: 13, display: 'flex', alignItems: 'center', gap: 10 }}
-              >
-                <Sparkles size={18} />
-                {gastosAsentadosNotif}
-              </motion.div>
-            )}
 
             {/* Tabla de Resultados */}
             <div style={{ background: 'rgba(26,29,45,0.9)', border: '1px solid rgba(255,255,255,0.05)', borderRadius: 12, overflow: 'hidden' }}>
@@ -815,9 +534,10 @@ export default function ConciliacionBancaria() {
               <div style={{ overflowY: 'auto', maxHeight: 'calc(100vh - 360px)' }}>
                 {resultados.map((row, idx) => {
                   const isGreen = row.estado === 'perfecto'
-                  const isOrange = row.estado === 'parcial'
-                  const color = isGreen ? '#22c55e' : isOrange ? '#f59e0b' : '#ff003c'
-                  const icon = isGreen ? <CheckCircle2 size={16} /> : isOrange ? <AlertTriangle size={16} /> : <AlertCircle size={16} />
+                  const isReview = row.estado === 'por_revisar'
+                  const isOrange = row.estado === 'parcial' || isReview
+                  const color = isGreen ? '#22c55e' : isReview ? '#a78bfa' : isOrange ? '#f59e0b' : '#ff003c'
+                  const icon = isGreen ? <CheckCircle2 size={16} /> : isReview ? <Search size={16} /> : isOrange ? <AlertTriangle size={16} /> : <AlertCircle size={16} />
                   
                   return (
                     <div key={idx} style={{ display: 'grid', gridTemplateColumns: '50px 1fr 1fr 100px 180px', gap: 16, padding: '14px 20px', borderBottom: '1px solid rgba(255,255,255,0.02)', alignItems: 'center', background: `linear-gradient(90deg, ${color}08, transparent)`, borderLeft: `3px solid ${color}` }}>
@@ -844,30 +564,8 @@ export default function ConciliacionBancaria() {
                           {row.detalles}
                         </div>
                         {!isGreen && (
-                          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                            {row.estado === 'no_registrado' && row.monto < 0 && (
-                              <button
-                                onClick={() => handleCrearAsientoGastoBancario(row)}
-                                title="Auto-contabilizar gasto/comisión bancaria en Libro Diario con partida doble"
-                                style={{
-                                  background: 'linear-gradient(90deg, rgba(0,170,255,0.2), rgba(0,85,255,0.2))',
-                                  color: '#00e5ff',
-                                  border: '1px solid rgba(0,229,255,0.4)',
-                                  padding: '4px 8px',
-                                  borderRadius: 6,
-                                  cursor: 'pointer',
-                                  display: 'flex',
-                                  alignItems: 'center',
-                                  gap: 4,
-                                  fontSize: 10,
-                                  fontWeight: 800
-                                }}
-                              >
-                                <Sparkles size={11} /> Auto-Contabilizar
-                              </button>
-                            )}
-                            <button onClick={() => handleResolve(row.id)} title="Marcar como resuelto" style={{ background: 'rgba(34,197,94,0.1)', color: '#22c55e', border: '1px solid rgba(34,197,94,0.3)', padding: '4px 8px', borderRadius: 6, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 4, fontSize: 10, fontWeight: 700 }}><Check size={12} /> {c.resolver}</button>
-                            <button onClick={() => handleDelete(row.id)} title="Eliminar" style={{ background: 'rgba(255,0,60,0.1)', color: '#ff003c', border: '1px solid rgba(255,0,60,0.3)', padding: '4px 8px', borderRadius: 6, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 4, fontSize: 10, fontWeight: 700 }}><X size={12} /> {c.ignorar}</button>
+                          <div style={{ color: '#9ca3af', fontSize: 10 }}>
+                            Revisión manual requerida. No se modificó el libro mayor.
                           </div>
                         )}
                       </div>
@@ -965,12 +663,12 @@ export default function ConciliacionBancaria() {
           </thead>
           <tbody>
             {[...resultados].sort((a,b) => {
-              const o: Record<string,number> = { perfecto:1, parcial:2, no_registrado:3 }
+              const o: Record<string,number> = { perfecto:1, parcial:2, por_revisar:3, no_registrado:4 }
               return o[a.estado] - o[b.estado]
             }).map((r, i) => (
-              <tr key={i} className={r.estado === 'perfecto' ? 'row-green' : r.estado === 'parcial' ? 'row-orange' : 'row-red'}>
-                <td className={r.estado === 'perfecto' ? 'text-green' : r.estado === 'parcial' ? 'text-orange' : 'text-red'}>
-                  {r.estado === 'perfecto' ? '✓ VERIFICADO' : r.estado === 'parcial' ? '⚠ PARCIAL' : '✗ FALTANTE'}
+              <tr key={i} className={r.estado === 'perfecto' ? 'row-green' : r.estado === 'parcial' ? 'row-orange' : r.estado === 'por_revisar' ? 'row-orange' : 'row-red'}>
+                <td className={r.estado === 'perfecto' ? 'text-green' : r.estado === 'parcial' ? 'text-orange' : r.estado === 'por_revisar' ? 'text-orange' : 'text-red'}>
+                  {r.estado === 'perfecto' ? '✓ VERIFICADO' : r.estado === 'parcial' ? '⚠ PARCIAL' : r.estado === 'por_revisar' ? '⌕ POR REVISAR' : '✗ FALTANTE'}
                 </td>
                 <td>{r.comprobanteBanco}</td>
                 <td>{r.comprobanteContable}</td>
