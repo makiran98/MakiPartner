@@ -331,7 +331,7 @@ export function MakiBridgeProvider({ children }: { children: ReactNode }) {
     if (!codigo || !userName) return false
 
     // Si ya estamos conectados con un cliente activo al mismo código, no reiniciar conexión
-    if (isConnected && mqttClientRef.current?.connected && activeCodigo.current === codigo) {
+    if (isConnected && activeCodigo.current === codigo && (wsClientRef.current?.readyState === WebSocket.OPEN || mqttClientRef.current?.connected)) {
       console.log('[Bridge] Ya conectado activamente al despacho:', codigo)
       return true
     }
