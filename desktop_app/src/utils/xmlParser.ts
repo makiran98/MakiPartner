@@ -12,6 +12,11 @@ export interface XMLFacturaData {
   fechaEmision: string
   subtotal: number
   totalImpuestos: number
+  subtotal0?: number
+  subtotalGravado?: number
+  ivaTotal?: number
+  porcentajeIva?: number
+  porcentajesIva?: number[]
   total: number
   moneda: string
   items: Array<{
@@ -81,6 +86,35 @@ export async function parsearFacturaXML(file: File): Promise<XMLFacturaData> {
     res.total = parseFloat(getTagText(infoFactura, 'importeTotal')) || 0
     res.totalImpuestos = res.total - res.subtotal
     res.moneda = 'USD'
+
+    // Conservar el desglose fiscal del SRI para no contabilizar una factura
+    // con tarifa mixta como si toda su base tuviera una sola tarifa.
+    let subtotal0 = 0
+    let subtotalGravado = 0
+    let ivaTotal = 0
+    const porcentajesIva = new Set<number>()
+    const impuestos = infoFactura?.querySelectorAll('totalConImpuestos > totalImpuesto') || []
+    impuestos.forEach(impuesto => {
+      if (getTagText(impuesto, 'codigo') !== '2') return
+      const codigoPorcentaje = getTagText(impuesto, 'codigoPorcentaje')
+      const base = parseFloat(getTagText(impuesto, 'baseImponible')) || 0
+      const valor = parseFloat(getTagText(impuesto, 'valor')) || 0
+      if (codigoPorcentaje === '0') {
+        subtotal0 += base
+      } else {
+        subtotalGravado += base
+        ivaTotal += valor
+        if (codigoPorcentaje === '4') porcentajesIva.add(15)
+        else if (codigoPorcentaje === '2') porcentajesIva.add(12)
+        else if (codigoPorcentaje === '5') porcentajesIva.add(5)
+        else porcentajesIva.add(-1)
+      }
+    })
+    res.subtotal0 = Math.round(subtotal0 * 100) / 100
+    res.subtotalGravado = Math.round(subtotalGravado * 100) / 100
+    res.ivaTotal = Math.round(ivaTotal * 100) / 100
+    res.porcentajesIva = [...porcentajesIva]
+    res.porcentajeIva = porcentajesIva.size === 1 ? [...porcentajesIva][0] : undefined
 
     const detalles = getTag(xml, 'detalles')
     if (detalles) {
