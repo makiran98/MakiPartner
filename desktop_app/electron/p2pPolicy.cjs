@@ -47,7 +47,7 @@ function isFolderAllowed(allowedFolders, requestedPath) {
   return allowedFolders.some(folder => {
     const allowed = normalizeRelativePath(folder);
     if (allowed == null) return false;
-    return allowed === '' || requested === allowed || requested.startsWith(allowed + '/');
+    return allowed === '' || requested === allowed || requested.startsWith(allowed + '/') || allowed.startsWith(requested + '/');
   });
 }
 
