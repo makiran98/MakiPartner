@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
+import { createRequire } from 'node:module';
 import { PROTECTED_TABLES, TABLES_TO_SYNC } from './syncTables';
+
+const require = createRequire(import.meta.url);
+const { SYNCABLE_TABLES } = require('../../electron/p2pPolicy.cjs');
 
 describe('política de sincronización local-first', () => {
   it('incluye las tablas contables y de nómina en la sincronización entre equipos', () => {
@@ -15,6 +19,10 @@ describe('política de sincronización local-first', () => {
     expect(PROTECTED_TABLES.has('configuracion')).toBe(true);
     expect(PROTECTED_TABLES.has('syncQueue')).toBe(true);
     expect(TABLES_TO_SYNC.some(table => PROTECTED_TABLES.has(table))).toBe(false);
+  });
+
+  it('mantiene sincronizada la lista de tablas del cliente con la política del servidor', () => {
+    expect(new Set(TABLES_TO_SYNC)).toEqual(SYNCABLE_TABLES);
   });
 
   it('no repite tablas en la lista compartida', () => {
