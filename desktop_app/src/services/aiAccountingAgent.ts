@@ -96,10 +96,15 @@ export async function generarAsientoDesdeComprobante(
       return fallo(`El asiento no pasó la validación de partida doble: Debe $${sumaDebe.toFixed(2)} / Haber $${sumaHaber.toFixed(2)}. No se guardó.`)
     }
 
-    const documentoRef = comprobante.numeroComprobante.trim()
+    const numeroDocumento = comprobante.numeroComprobante.trim()
     const nombreTercero = construccion.tipoOperacion === 'compra'
       ? comprobante.emisor.razonSocial
       : comprobante.receptor.razonSocial
+    const rucTercero = construccion.tipoOperacion === 'compra'
+      ? comprobante.emisor.ruc
+      : comprobante.receptor.identificacion
+    // FiscalAuditorService consume la referencia como numero|RUC|razón social.
+    const documentoRef = `${numeroDocumento}|${(rucTercero || '').replace(/\\D/g, '')}|${nombreTercero || ''}`
     const descripcionDetalle = Array.isArray(comprobante.detalles)
       ? comprobante.detalles.map(item => item.descripcion || '').filter(Boolean).slice(0, 3).join(', ')
       : ''
@@ -107,7 +112,7 @@ export async function generarAsientoDesdeComprobante(
       id: `asiento-${eid}-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`,
       empresaId: eid,
       fecha: construccion.fecha,
-      descripcion: `FACTURA ${construccion.tipoOperacion.toUpperCase()}: ${documentoRef} - ${nombreTercero || 'Tercero'}${descripcionDetalle ? ` (${descripcionDetalle})` : ''}`,
+      descripcion: `FACTURA ${construccion.tipoOperacion.toUpperCase()}: ${numeroDocumento} - ${nombreTercero || 'Tercero'}${descripcionDetalle ? ` (${descripcionDetalle})` : ''}`,
       documentoRef,
       lineas,
       total: sumaDebe,
