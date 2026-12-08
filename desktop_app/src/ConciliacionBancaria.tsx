@@ -213,6 +213,7 @@ export default function ConciliacionBancaria() {
 
     try {
       const advertencias: string[] = [];
+      const resumenValidacionSaldos: string[] = [];
       const convertirArchivo = async (archivo: File, origen: 'banco' | 'contable') => {
         const resultado = origen === 'banco'
           ? await parsearEstadoCuentaBancario(archivo)
@@ -225,6 +226,12 @@ export default function ConciliacionBancaria() {
         }
         if (resultado.advertencias.length) {
           advertencias.push(`${archivo.name}: ${resultado.advertencias.join(' ')}`);
+        }
+        if (resultado.validacionSaldos?.validable) {
+          const validacion = resultado.validacionSaldos;
+          resumenValidacionSaldos.push(
+            `${archivo.name}: ${validacion.consistente ? 'saldos continuos' : 'inconsistencias detectadas'}; saldo inicial inferido ${fmtMonto(validacion.saldoInicialInferido || 0)}; saldo final ${fmtMonto(validacion.saldoFinalDocumento || 0)}; ${validacion.movimientosConSaldo} movimientos con saldo.`,
+          );
         }
         return resultado.movimientos.map((movimiento, indice) => ({
           id: `${origen}:${archivo.name}:${archivo.size}:${archivo.lastModified}:${indice}`,
@@ -313,24 +320,44 @@ export default function ConciliacionBancaria() {
       const nuevosResultados: MatchResult[] = cruces.map(resultado => {
         const banco = resultado.banco;
         const contable = resultado.contabilidad;
+        const bancosRelacionados = resultado.bancosRelacionados || (banco ? [banco] : []);
+        const contabilidadesRelacionadas = resultado.contabilidadesRelacionadas || (contable ? [contable] : []);
         const fechaTexto = (fecha: string | Date | number | undefined) => {
           if (fecha instanceof Date) return fecha.toLocaleDateString('es-EC');
           return fecha == null ? '---' : String(fecha);
         };
         const referenciaTexto = (referencia: string | null | undefined, id: string | undefined) =>
           referencia?.trim() || (id ? `ID ${id}` : '---');
+        const referenciasBanco = bancosRelacionados.map(item =>
+          referenciaTexto(item.referencia, item.id)
+        );
+        const referenciasContables = contabilidadesRelacionadas.map(item =>
+          referenciaTexto(item.referencia, item.id)
+        );
+        const esGrupoBanco = bancosRelacionados.length > 1;
+        const esGrupoContable = contabilidadesRelacionadas.length > 1;
+        const detalleGrupo = [
+          esGrupoBanco ? `Movimientos bancarios: ${referenciasBanco.join(' + ')}` : '',
+          esGrupoContable ? `Asientos contables: ${referenciasContables.join(' + ')}` : '',
+        ].filter(Boolean).join(' | ');
 
         return {
           id: resultado.id,
-          comprobanteBanco: referenciaTexto(banco?.referencia, banco?.id),
-          comprobanteContable: referenciaTexto(contable?.referencia, contable?.id),
+          comprobanteBanco: esGrupoBanco
+            ? `${bancosRelacionados.length} movimientos agrupados`
+            : referenciaTexto(banco?.referencia, banco?.id),
+          comprobanteContable: esGrupoContable
+            ? `${contabilidadesRelacionadas.length} asientos agrupados`
+            : referenciaTexto(contable?.referencia, contable?.id),
           fechaBanco: fechaTexto(banco?.fecha),
           fechaContable: fechaTexto(contable?.fecha),
           descripcion: banco?.descripcion || contable?.descripcion || 'Movimiento sin descripción',
-          monto: banco?.monto !== undefined ? Number(banco.monto) : Number(contable?.monto || 0),
+          monto: esGrupoBanco
+            ? bancosRelacionados.reduce((total, item) => total + Number(item.monto || 0), 0)
+            : banco?.monto !== undefined ? Number(banco.monto) : Number(contable?.monto || 0),
           estado: resultado.estado,
-          detalles: resultado.observacion,
-          contableId: contable?.id,
+          detalles: [resultado.observacion, detalleGrupo].filter(Boolean).join(' · '),
+          contableId: esGrupoContable ? undefined : contable?.id,
           candidatosContables: (resultado.candidatosContables || [])
             .map(id => movimientosContables.find(movimiento => movimiento.id === id))
             .filter((movimiento): movimiento is NonNullable<typeof movimiento> => Boolean(movimiento))
@@ -345,8 +372,14 @@ export default function ConciliacionBancaria() {
       });
 
       setResultados(nuevosResultados);
-      if (advertencias.length) {
-        alert(`Conciliación realizada con advertencias:\n\n${advertencias.join('\n')}`);
+      if (advertencias.length || resumenValidacionSaldos.length) {
+        const seccionSaldos = resumenValidacionSaldos.length
+          ? `\n\nValidación de continuidad de saldos:\n${resumenValidacionSaldos.join('\n')}`
+          : '';
+        const seccionAdvertencias = advertencias.length
+          ? `Advertencias:\n${advertencias.join('\n')}`
+          : 'No se detectaron advertencias de extracción.';
+        alert(`Resumen de conciliación:\n\n${seccionAdvertencias}${seccionSaldos}`);
       } else if (movimientosContables.length === 0) {
         alert('Se importó el estado bancario, pero no se encontraron movimientos bancarios en el libro mayor local. Todos los movimientos del banco se muestran como pendientes; revisa la empresa y sus asientos asentados.');
       }
