@@ -435,7 +435,7 @@ export default function ConciliacionBancaria() {
         if (resultado.validacionSaldos?.validable) {
           const validacion = resultado.validacionSaldos;
           validacionesSaldoActuales.push(
-            `${archivo.name}: ${validacion.consistente ? 'saldos continuos' : 'inconsistencias detectadas'}; saldo inicial inferido ${fmtMonto(validacion.saldoInicialInferido || 0)}; saldo final ${fmtMonto(validacion.saldoFinalDocumento || 0)}; ${validacion.movimientosConSaldo} movimientos con saldo.`,
+            `${archivo.name}: ${validacion.consistente ? 'saldos continuos' : 'inconsistencias detectadas'}; saldo inicial inferido ${fmtMonto(validacion.saldoInicialInferido || 0)}; último saldo mostrado ${fmtMonto(validacion.saldoFinalDocumento || 0)}; ${validacion.movimientosConSaldo} movimientos con saldo.`,
           );
         }
         return resultado.movimientos.map((movimiento, indice) => ({
