@@ -329,8 +329,19 @@ export async function parsearEstadoCuentaBancario(file: File): Promise<ParseBank
     }
   }
 
-  if (extension === 'xlsx' || extension === 'xls') {
-    // Parser Excel con ExcelJS
+  if (extension === 'xls') {
+    // Los XLS binarios heredados no son compatibles con ExcelJS; usar SheetJS.
+    const xlsx = await import('xlsx')
+    const buffer = await file.arrayBuffer()
+    const workbook = xlsx.read(buffer, { type: 'array', cellDates: true })
+    const sheetName = workbook.SheetNames[0]
+    const worksheet = sheetName ? workbook.Sheets[sheetName] : undefined
+    if (!worksheet) {
+      return { ok: false, banco: 'Desconocido', totalMovimientos: 0, totalDebitos: 0, totalCreditos: 0, movimientos: [], advertencias: ['El archivo XLS está vacío.'] }
+    }
+    rawRows = xlsx.utils.sheet_to_json(worksheet, { header: 1, raw: true, defval: '' }) as any[][]
+  } else if (extension === 'xlsx') {
+    // Parser XLSX con ExcelJS
     const buffer = await file.arrayBuffer()
     const workbook = new ExcelJS.Workbook()
     await workbook.xlsx.load(buffer)
