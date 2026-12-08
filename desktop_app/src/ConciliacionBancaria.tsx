@@ -136,7 +136,7 @@ function FileDropZone({ title, files, setFiles, accept = ".csv,.xlsx,.xls,.pdf" 
           </div>
           <h3 style={{ color: '#e0e0e0', fontWeight: 700, fontSize: 15, marginBottom: 8, textAlign: 'center' }}>{title}</h3>
           <p style={{ color: '#6b7280', fontSize: 12, textAlign: 'center', maxWidth: 200 }}>{c.arrastraArchivo} (Múltiples permitidos)</p>
-          <div style={{ marginTop: 12, fontSize: 10, color: '#4b5563', fontWeight: 700, letterSpacing: '0.1em' }}>PDF, CSV, EXCEL</div>
+          <div style={{ marginTop: 12, fontSize: 10, color: '#4b5563', fontWeight: 700, letterSpacing: '0.1em' }}>PDF · OCR local · CSV · EXCEL</div>
         </>
       )}
     </div>
@@ -850,8 +850,8 @@ export default function ConciliacionBancaria() {
         {step === 1 && (
           <motion.div key="step1" initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -10 }} style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 24 }}>
             <div style={{ display: 'flex', gap: 24, marginBottom: 24 }}>
-              <FileDropZone title={"1. Estado de cuenta bancario (PDF con texto / CSV / Excel / TXT)"} files={filesBanco} setFiles={setFilesBanco} accept=".csv,.xlsx,.xls,.pdf,.txt" />
-              <FileDropZone title={filesContable.length === 0 ? "2. Libro Mayor (Opcional - Usa BD Local si está vacío)" : "2. Libro Mayor (PDF con texto / CSV / Excel / TXT)"} files={filesContable} setFiles={setFilesContable} accept=".csv,.xlsx,.xls,.pdf,.txt" />
+              <FileDropZone title={"1. Estado de cuenta bancario (PDF con texto o escaneado · OCR local / CSV / Excel / TXT)"} files={filesBanco} setFiles={setFilesBanco} accept=".csv,.xlsx,.xls,.pdf,.txt" />
+              <FileDropZone title={filesContable.length === 0 ? "2. Libro Mayor (Opcional - Usa BD Local si está vacío)" : "2. Libro Mayor (PDF con texto o escaneado · OCR local / CSV / Excel / TXT)"} files={filesContable} setFiles={setFilesContable} accept=".csv,.xlsx,.xls,.pdf,.txt" />
             </div>
 
             <div style={{ display: 'flex', gap: 16, justifyContent: 'center' }}>
