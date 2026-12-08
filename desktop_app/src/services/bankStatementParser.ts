@@ -235,6 +235,199 @@ export function validarContinuidadSaldos(
   };
 }
 
+
+export interface FragmentoTextoPdf {
+  texto: string;
+  x: number;
+  y: number;
+  ancho: number;
+}
+
+export interface LineaTextoPdf {
+  y: number;
+  fragmentos: FragmentoTextoPdf[];
+  texto: string;
+}
+
+/**
+ * Agrupa fragmentos de PDF por línea visual usando su coordenada vertical.
+ * Conserva las coordenadas horizontales para reconstruir columnas sin aplanar
+ * toda la página en una única cadena.
+ */
+export function agruparItemsTextoPdf(items: any[], toleranciaY = 2.5): LineaTextoPdf[] {
+  const fragmentos: FragmentoTextoPdf[] = items
+    .filter(item => typeof item?.str === 'string' && item.str.trim().length > 0)
+    .map(item => ({
+      texto: item.str.trim(),
+      x: Number(item.transform?.[4] ?? 0),
+      y: Number(item.transform?.[5] ?? 0),
+      ancho: Number(item.width ?? 0),
+    }))
+    .filter(item => Number.isFinite(item.x) && Number.isFinite(item.y))
+    .sort((a, b) => b.y - a.y || a.x - b.x);
+
+  const lineas: LineaTextoPdf[] = [];
+  for (const fragmento of fragmentos) {
+    let linea = lineas.find(item => Math.abs(item.y - fragmento.y) <= toleranciaY);
+    if (!linea) {
+      linea = { y: fragmento.y, fragmentos: [], texto: '' };
+      lineas.push(linea);
+    }
+    linea.fragmentos.push(fragmento);
+    linea.y = linea.fragmentos.reduce((total, item) => total + item.y, 0) / linea.fragmentos.length;
+  }
+
+  return lineas
+    .map(linea => {
+      const ordenados = [...linea.fragmentos].sort((a, b) => a.x - b.x);
+      return {
+        y: linea.y,
+        fragmentos: ordenados,
+        texto: ordenados.map(item => item.texto).join(' '),
+      };
+    })
+    .sort((a, b) => b.y - a.y);
+}
+
+type TipoColumnaPdf =
+  | 'Fecha'
+  | 'Referencia'
+  | 'Descripción'
+  | 'Débito'
+  | 'Crédito'
+  | 'Monto'
+  | 'Saldo'
+  | 'Código de cuenta'
+  | 'Cuenta';
+
+function identificarCabeceraPdf(texto: string): TipoColumnaPdf | null {
+  const valor = normalizar(texto);
+  if (valor.includes('fecha') || valor === 'date' || valor === 'fec') return 'Fecha';
+  if (valor.includes('debito') || valor.includes('cargo') || valor.includes('egreso') || valor === 'debe') return 'Débito';
+  if (valor.includes('credito') || valor.includes('abono') || valor.includes('ingreso') || valor === 'haber') return 'Crédito';
+  if (valor.includes('saldo')) return 'Saldo';
+  if (valor.includes('referencia') || valor.includes('comprobante') || valor.includes('secuencial') || valor === 'ref' || valor === 'numero') return 'Referencia';
+  if (valor.includes('codigo cuenta') || valor.includes('codigo de cuenta') || valor === 'codigo') return 'Código de cuenta';
+  if (valor === 'cuenta' || valor.includes('nombre cuenta')) return 'Cuenta';
+  if (valor.includes('concepto') || valor.includes('descripcion') || valor.includes('detalle') || valor.includes('movimiento') || valor.includes('beneficiario')) return 'Descripción';
+  if (valor.includes('monto') || valor === 'valor' || valor === 'importe' || valor === 'amount') return 'Monto';
+  return null;
+}
+
+function inferirColumnasPdf(linea: LineaTextoPdf): Array<{ nombre: TipoColumnaPdf; x: number }> {
+  const columnas: Array<{ nombre: TipoColumnaPdf; x: number }> = [];
+  for (const fragmento of linea.fragmentos) {
+    const nombre = identificarCabeceraPdf(fragmento.texto);
+    if (!nombre || columnas.some(columna => columna.nombre === nombre)) continue;
+    columnas.push({ nombre, x: fragmento.x });
+  }
+  return columnas.sort((a, b) => a.x - b.x);
+}
+
+async function extraerFilasPdf(
+  file: File,
+  advertencias: string[],
+): Promise<{ filas: any[][]; textoCabecera: string }> {
+  const pdfjsLib = await import('pdfjs-dist');
+  pdfjsLib.GlobalWorkerOptions.workerSrc = new URL(
+    'pdfjs-dist/build/pdf.worker.min.mjs',
+    import.meta.url,
+  ).toString();
+
+  const buffer = await file.arrayBuffer();
+  const documento = await pdfjsLib.getDocument({ data: buffer }).promise;
+  const filas: any[][] = [];
+  let columnasActuales: Array<{ nombre: TipoColumnaPdf; x: number }> = [];
+  let textoCabecera = '';
+  let paginasSinTexto = 0;
+
+  try {
+    for (let numeroPagina = 1; numeroPagina <= documento.numPages; numeroPagina++) {
+      const pagina = await documento.getPage(numeroPagina);
+      const contenido = await pagina.getTextContent();
+      const lineas = agruparItemsTextoPdf(contenido.items as any[]);
+
+      if (lineas.length === 0) {
+        paginasSinTexto++;
+        continue;
+      }
+
+      textoCabecera += ' ' + lineas.slice(0, 12).map(linea => linea.texto).join(' ');
+      const indiceCabecera = lineas.findIndex(linea => {
+        const tipos = inferirColumnasPdf(linea).map(columna => columna.nombre);
+        return tipos.includes('Fecha') &&
+          (tipos.includes('Monto') || tipos.includes('Débito') || tipos.includes('Crédito'));
+      });
+
+      if (indiceCabecera >= 0) {
+        const inferidas = inferirColumnasPdf(lineas[indiceCabecera]);
+        if (inferidas.length >= 2) {
+          columnasActuales = inferidas;
+          if (filas.length === 0) {
+            filas.push(columnasActuales.map(columna => columna.nombre));
+          }
+        }
+      }
+
+      if (columnasActuales.length < 2) continue;
+
+      const filaInicio = indiceCabecera >= 0 ? indiceCabecera + 1 : 0;
+      for (let i = filaInicio; i < lineas.length; i++) {
+        const linea = lineas[i];
+        if (inferirColumnasPdf(linea).some(columna => columna.nombre === 'Fecha') &&
+            (linea.texto.toLowerCase().includes('debito') ||
+             linea.texto.toLowerCase().includes('crédito') ||
+             linea.texto.toLowerCase().includes('credito') ||
+             linea.texto.toLowerCase().includes('monto'))) {
+          continue;
+        }
+
+        const celdas = new Map<TipoColumnaPdf, string[]>();
+        for (const fragmento of linea.fragmentos) {
+          let columnaCercana = columnasActuales[0];
+          let menorDistancia = Math.abs(fragmento.x - columnaCercana.x);
+          for (const columna of columnasActuales.slice(1)) {
+            const distancia = Math.abs(fragmento.x - columna.x);
+            if (distancia < menorDistancia) {
+              menorDistancia = distancia;
+              columnaCercana = columna;
+            }
+          }
+          const lista = celdas.get(columnaCercana.nombre) || [];
+          lista.push(fragmento.texto);
+          celdas.set(columnaCercana.nombre, lista);
+        }
+
+        const valores = columnasActuales.map(columna =>
+          (celdas.get(columna.nombre) || []).join(' ').trim()
+        );
+        const indiceFecha = columnasActuales.findIndex(columna => columna.nombre === 'Fecha');
+        const fechaTexto = indiceFecha >= 0 ? valores[indiceFecha] : '';
+        if (!fechaTexto || !/^\d{1,2}[/-]\d{1,2}[/-]\d{2,4}$|^\d{4}-\d{1,2}-\d{1,2}$/.test(fechaTexto)) {
+          continue;
+        }
+        filas.push(valores);
+      }
+    }
+  } finally {
+    await documento.destroy();
+  }
+
+  if (paginasSinTexto > 0) {
+    advertencias.push(
+      `${paginasSinTexto} página(s) del PDF no contienen texto seleccionable. El OCR local para documentos escaneados todavía no está habilitado.`,
+    );
+  }
+
+  if (filas.length < 2) {
+    advertencias.push(
+      'No se pudo reconstruir una tabla de movimientos desde el PDF. Comprueba que el documento tenga texto seleccionable y cabeceras de fecha e importe.',
+    );
+  }
+
+  return { filas, textoCabecera };
+}
+
 /**
  * Parsea un archivo de extracto bancario (CSV, TXT, XLSX o XLS)
  */
@@ -246,18 +439,21 @@ export async function parsearEstadoCuentaBancario(file: File): Promise<ParseBank
   let fullTextHeader = file.name
 
   if (extension === 'pdf') {
-    return {
-      ok: false,
-      banco: 'Desconocido',
-      totalMovimientos: 0,
-      totalDebitos: 0,
-      totalCreditos: 0,
-      movimientos: [],
-      advertencias: ['La lectura estructurada de PDF todavía no está habilitada. No se intentó interpretar el PDF como texto plano para evitar extraer importes incorrectos.'],
-    };
-  }
-
-  if (extension === 'xlsx' || extension === 'xls') {
+    const resultadoPdf = await extraerFilasPdf(file, advertencias);
+    rawRows = resultadoPdf.filas;
+    fullTextHeader += ' ' + resultadoPdf.textoCabecera;
+    if (rawRows.length < 2) {
+      return {
+        ok: false,
+        banco: detectarBanco(fullTextHeader),
+        totalMovimientos: 0,
+        totalDebitos: 0,
+        totalCreditos: 0,
+        movimientos: [],
+        advertencias,
+      };
+    }
+  } else if (extension === 'xlsx' || extension === 'xls') {
     const buffer = await file.arrayBuffer();
     const workbook = XLSX.read(buffer, { type: 'array', cellDates: true });
     const worksheetName = workbook.SheetNames[0];
