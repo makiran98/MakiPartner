@@ -43,7 +43,8 @@ interface MatchResult {
   detalles: string
   contableId?: string
   grupoConfirmadoManualmente?: boolean
-  tipoCoincidencia?: 'uno_a_uno' | 'uno_a_varios' | 'varios_a_uno'\n  tipoIncidencia?: 'posible_duplicado_bancario' | 'posible_duplicado_contable'
+  tipoCoincidencia?: 'uno_a_uno' | 'uno_a_varios' | 'varios_a_uno'
+  tipoIncidencia?: 'posible_duplicado_bancario' | 'posible_duplicado_contable'
   bancosRelacionados?: Array<{
     id: string
     referencia: string
@@ -227,7 +228,8 @@ export default function ConciliacionBancaria() {
           detalles: resultado.detalles,
           contableId: resultado.contableId,
           grupoConfirmadoManualmente: resultado.grupoConfirmadoManualmente,
-          tipoCoincidencia: resultado.tipoCoincidencia,\n          tipoIncidencia: resultado.tipoIncidencia,
+          tipoCoincidencia: resultado.tipoCoincidencia,
+          tipoIncidencia: resultado.tipoIncidencia,
           bancosRelacionados: resultado.bancosRelacionados?.map(item => ({ ...item })),
           contabilidadesRelacionadas: resultado.contabilidadesRelacionadas?.map(item => ({ ...item })),
           candidatosContables: resultado.candidatosContables?.map(candidato => ({ ...candidato })),
