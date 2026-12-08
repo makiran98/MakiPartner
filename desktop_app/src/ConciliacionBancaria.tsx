@@ -4,7 +4,7 @@ import {
   Upload, Download, CheckCircle2, AlertCircle, Check, AlertTriangle, FileSpreadsheet, Play, Loader2, X, Search, Sparkles
 } from 'lucide-react'
 import { motion, AnimatePresence } from 'framer-motion'
-import { clasificarParaConciliacion, extraerTexto } from './localAnalyzer'
+import { clasificarParaConciliacion } from './localAnalyzer'
 import { useT } from './context/i18nContext'
 import { useFiles } from './context/FilesContext'
 import ExcelJS from 'exceljs'
@@ -168,19 +168,6 @@ export default function ConciliacionBancaria() {
     return 0
   }
 
-  const cleanMonto = (montoStr: string) => {
-    // Remover todo lo que no sea dígito, punto o coma
-    let clean = montoStr.replace(/[^\d.,-]/g, '')
-    // Si tiene comas como separador de miles y punto decimal (ej 1,500.00)
-    if (clean.includes(',') && clean.includes('.')) {
-      clean = clean.replace(/,/g, '')
-    } else if (clean.includes(',') && !clean.includes('.')) {
-      // Si tiene coma como decimal (ej 1500,00)
-      clean = clean.replace(',', '.')
-    }
-    return parseFloat(clean)
-  }
-
   // Análisis real: Motor Heurístico Matemático y Multi-Archivo
   const handleAnalyze = async () => {
     if (filesBanco.length === 0) return
@@ -196,12 +183,26 @@ export default function ConciliacionBancaria() {
       // 1. El estado de cuenta se lee con el parser estructurado (PDF/CSV/Excel/TXT).
       // No se usa extracción de texto plano como respaldo para evitar importes ambiguos.
 
-      // Extraer texto contable de archivos subidos O directamente de la base de datos local
-      let textoContable = ''
+      // Leer el Libro Mayor desde archivos estructurados o desde los asientos reales de la empresa.
       let movimientosContablesBD: any[] | null = null
+      let movimientosContablesArchivo: any[] | null = null
       if (filesContable.length > 0) {
-        const textosContableArr = await Promise.all(filesContable.map(f => extraerTexto(f)))
-        textoContable = textosContableArr.join('\n')
+        movimientosContablesArchivo = []
+        for (const file of filesContable) {
+          const resultadoLibro = await parsearEstadoCuentaBancario(file, 'libro')
+          if (!resultadoLibro.ok || resultadoLibro.movimientos.length === 0) {
+            const detalle = resultadoLibro.advertencias?.join(' ') || 'No se reconocieron filas de movimientos.'
+            throw new Error('No se pudo leer el Libro Mayor "' + file.name + '": ' + detalle)
+          }
+          movimientosContablesArchivo.push(...resultadoLibro.movimientos.map(movimiento => ({
+            linea: movimiento.fecha + ' ' + movimiento.referencia + ' ' + movimiento.descripcion + ' ' + movimiento.monto,
+            fechaRaw: movimiento.fecha,
+            fechaTime: parseDateToTime(movimiento.fecha),
+            montoNum: movimiento.monto,
+            desc: movimiento.descripcion,
+            comprobante: movimiento.referencia
+          })))
+        }
       } else {
         // Solo se leen asientos asentados de la empresa activa y de la cuenta real de Bancos (1.1.03).
         const targetEmpresaId = String(activeEmpresaId)
@@ -234,117 +235,50 @@ export default function ConciliacionBancaria() {
       clearInterval(tick)
       setProgress(100)
 
-      // 2. Extraer líneas con fecha + monto
-      const FECHA_RE = /(\d{1,2}[/-]\d{1,2}[/-]\d{2,4}|\d{4}[/-]\d{1,2}[/-]\d{1,2})/
-
-      const parsearLineas = (texto: string) =>
-        texto.split('\n')
-          .map(l => l.trim())
-          .filter(l => FECHA_RE.test(l) && l.length > 10)
-
-      const lineasContable = parsearLineas(textoContable)
-
-      let nuevosResultados: MatchResult[] = []
-
-      if (lineasBanco.length > 0 || lineasContable.length > 0 || filesBanco.length > 0) {
-        
-        const parseLineaData = (l: string, isContable: boolean = false) => {
-          const fMatch = l.match(FECHA_RE);
-          if (!fMatch) return null;
-          const f = fMatch[0];
-          let lineNoDate = l.replace(f, '');
-          const tokens = lineNoDate.split(/[\s,;\t]+/).filter(Boolean)
-          let amount = 0
-          let amountWasNegative = false
-
-          for (let i = tokens.length - 1; i >= 0; i--) {
-            const token = tokens[i].replace(/[$]/g, '')
-            if (/^-?\d{1,3}(?:[.,]\d{3})*(?:[.,]\d{1,2})?$/.test(token)) {
-              const value = cleanMonto(token)
-              if (Number.isFinite(value) && value !== 0) {
-                amount = Math.abs(value)
-                amountWasNegative = value < 0
-                break
-              }
+      const parsedBanco: any[] = []
+      const advertenciasLecturaBanco: string[] = []
+      try {
+        const structuredItems: any[] = []
+        for (const f of filesBanco) {
+          const res = await parsearEstadoCuentaBancario(f, 'banco')
+          if (res.advertencias?.length) {
+            advertenciasLecturaBanco.push(f.name + ': ' + res.advertencias.join(' '))
+          }
+          if (res.ok && res.movimientos.length > 0) {
+            for (const m of res.movimientos) {
+              structuredItems.push({
+                linea: `${m.fecha} ${m.referencia} ${m.descripcion} ${m.monto}`,
+                fechaRaw: m.fecha,
+                fechaTime: parseDateToTime(m.fecha),
+                montoNum: m.monto,
+                desc: m.descripcion,
+                comprobante: m.referencia,
+                esGastoBancario: m.esGastoBancario
+              })
             }
           }
-          if (amount === 0) return null
-
-          const upper = lineNoDate.toUpperCase()
-          let isNegative = amountWasNegative
-          if (upper.includes('PAGO') || upper.includes('EGR') || upper.includes('COMISION') || upper.includes('RETIRO') || upper.includes('DEBITO') || upper.includes('TRF-') || (isContable && upper.includes('CHEQUE'))) {
-            isNegative = true
-          }
-          if (upper.includes('ING-') || upper.includes('DEPOSITO') || upper.includes('COBRO') || upper.includes('APERTURA') || upper.includes('VENTAS')) {
-            isNegative = false
-          }
-          if (isNegative) amount = -amount
-
-          let comprobante = '---'
-          const compMatch = upper.match(/(ING-\d+|EGR-\d+|DEP-\d+|CHQ-\d+|TRF-\d+|TR-\d+|ND-\d+|COM-\d+)/)
-          if (compMatch) comprobante = compMatch[1]
-
-          return { 
-            linea: l, 
-            fechaRaw: f, 
-            fechaTime: parseDateToTime(f), 
-            montoNum: amount, 
-            desc: lineNoDate.replace(/[,;|\t]+/g, ' ').trim().slice(0, 60),
-            comprobante
-          }
         }
+        parsedBanco.push(...structuredItems)
+      } catch (e: any) {
+        advertenciasLecturaBanco.push('Error al leer el estado de cuenta: ' + (e?.message || 'error desconocido'))
+        console.warn('[Conciliacion] Error al parsear el estado de cuenta:', e)
+      }
 
-        // Intentar parseo estructurado universal de estados de cuenta (CSV / XLSX / TXT)
-        let parsedBanco: any[] = []
-        const advertenciasLecturaBanco: string[] = []
-        try {
-          const structuredItems: any[] = []
-          for (const f of filesBanco) {
-            const ext = f.name.split('.').pop()?.toLowerCase() || ''
-            if (['csv', 'xlsx', 'xls', 'txt', 'pdf'].includes(ext)) {
-              const res = await parsearEstadoCuentaBancario(f)
-              if (res.advertencias?.length) {
-                advertenciasLecturaBanco.push(f.name + ': ' + res.advertencias.join(' '))
-              }
-              if (res.ok && res.movimientos.length > 0) {
-                for (const m of res.movimientos) {
-                  structuredItems.push({
-                    linea: `${m.fecha} ${m.referencia} ${m.descripcion} ${m.monto}`,
-                    fechaRaw: m.fecha,
-                    fechaTime: parseDateToTime(m.fecha),
-                    montoNum: m.monto,
-                    desc: m.descripcion,
-                    comprobante: m.referencia,
-                    esGastoBancario: m.esGastoBancario
-                  })
-                }
-              }
-            }
-          }
-          if (structuredItems.length > 0) {
-            parsedBanco = structuredItems
-          }
-        } catch (e: any) {
-          advertenciasLecturaBanco.push('Error al leer el estado de cuenta: ' + (e?.message || 'error desconocido'))
-          console.warn('[Conciliacion] Falló parseo estructurado del estado de cuenta:', e)
-        }
+      const parsedContable = movimientosContablesBD !== null
+        ? movimientosContablesBD
+        : (movimientosContablesArchivo || [])
 
-        // Sin movimientos estructurados no se intenta adivinar importes desde texto plano.
-        const parsedContable = movimientosContablesBD !== null
-          ? movimientosContablesBD
-          : lineasContable.map(l => parseLineaData(l, true)).filter(x => x !== null) as any[]
+      if (parsedBanco.length === 0) {
+        setResultados([])
+        const detalle = advertenciasLecturaBanco.length
+          ? '\\n' + advertenciasLecturaBanco.join('\\n')
+          : ''
+        alert('No se pudo extraer ningún movimiento del estado de cuenta. No se generó una conciliación para evitar resultados incorrectos.' + detalle + '\\nSi el PDF es una imagen escaneada, todavía requiere OCR.')
+        setStep(1)
+        return
+      }
 
-        if (parsedBanco.length === 0) {
-          setResultados([])
-          const detalle = advertenciasLecturaBanco.length
-            ? '\\n' + advertenciasLecturaBanco.join('\\n')
-            : ''
-          alert('No se pudo extraer ningún movimiento del estado de cuenta. No se generó una conciliación para evitar resultados incorrectos.' + detalle + '\\nSi el PDF es una imagen escaneada, todavía requiere OCR.')
-          setStep(1)
-          return
-        }
-
-        // 3. Algoritmo de Cruce Matemático Bidireccional
+              // 3. Algoritmo de Cruce Matemático Bidireccional
         const matchContable = new Set<number>()
 
         parsedBanco.forEach((bItem, bIdx) => {
