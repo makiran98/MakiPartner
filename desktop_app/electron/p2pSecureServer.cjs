@@ -914,7 +914,7 @@ function persistAuthorizedDevices() {
 function authorizeDevice(deviceId) {
   const pending = pendingDevices.get(deviceId)
   if (!pending) return { ok: false, error: 'DISPOSITIVO_NO_PENDIENTE' }
-  authorizedDevices.set(deviceId, { ...pending, approvedAt: new Date().toISOString(), lastSeen: null, role: 'empleado_full' })
+  authorizedDevices.set(deviceId, { ...pending, approvedAt: new Date().toISOString(), lastSeen: null, role: 'empleado_lectura' })
   pendingDevices.delete(deviceId)
   persistAuthorizedDevices()
   mainWindowRef?.webContents.send('p2p-device-approved', { deviceId })
