@@ -6,6 +6,8 @@ on:
       - fix/fase1-conciliacion-bancaria
       - fix/fase1-motor-asientos-cuentas
     paths:
+      - "desktop_app/src/services/invoiceDocumentIdentity.ts"
+      - "desktop_app/src/services/invoiceDocumentIdentity.test.ts"
       - "desktop_app/src/services/cashManagementGenerator.test.ts"
       - "desktop_app/src/RecursosHumanos.tsx"
       - "desktop_app/src/services/nominaAsientoGenerator.ts"
@@ -51,6 +53,8 @@ on:
     branches:
       - main
     paths:
+      - "desktop_app/src/services/invoiceDocumentIdentity.ts"
+      - "desktop_app/src/services/invoiceDocumentIdentity.test.ts"
       - "desktop_app/src/services/cashManagementGenerator.test.ts"
       - "desktop_app/src/RecursosHumanos.tsx"
       - "desktop_app/src/services/nominaAsientoGenerator.ts"
