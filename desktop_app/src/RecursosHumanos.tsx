@@ -590,7 +590,7 @@ function ContabilizadorNomina() {
 type RRHHTab = 'empleados' | 'vacaciones' | 'referencias' | 'nomina' | 'asientoNomina'
 
 interface Empleado {
-  id: number; nombre: string; rol: string; departamento: string
+  id: number; empresaId?: string; nombre: string; rol: string; departamento: string
   salario: string; estado: 'Activo' | 'Inactivo' | 'Postulante' | 'Entrevista' | 'Prueba'; avatar: string
   email?: string; telefono?: string; ciudad?: string
   contratoNombre?: string
