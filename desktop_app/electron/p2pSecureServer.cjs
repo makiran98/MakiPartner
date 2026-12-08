@@ -17,7 +17,7 @@ const path = require('path')
 const crypto = require('crypto')
 const http = require('http')
 const { getConfig } = require('./database.cjs')
-const { createInviteToken, isPrivateNetworkAddress, isValidDeviceIdentity, isFolderAllowed, isSafeFileName, isPathInside: isPathSafelyInside } = require('./p2pPolicy.cjs')
+const { createInviteToken, isPrivateNetworkAddress, isValidDeviceIdentity, isFolderAllowed, isFolderVisible, isSafeFileName, isPathInside: isPathSafelyInside } = require('./p2pPolicy.cjs')
 
 // ─── Constantes ──────────────────────────────────────────────────────────────
 const FILE_PORT = 7432         // Puerto del servidor de archivos seguro
@@ -610,7 +610,7 @@ function handleListDir(ws, msg, client) {
   try {
     const entries = fs.readdirSync(targetPath, { withFileTypes: true })
     const nodes = entries
-      .filter(e => !e.name.startsWith('.'))
+      .filter(e => !e.name.startsWith('.') && isFolderVisible(permissions.allowedFolders, parts.join(path.sep), e.name))
       .map(e => {
         if (e.isDirectory()) return { name: e.name, kind: 'directory' }
         let size = 0
