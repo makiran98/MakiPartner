@@ -593,6 +593,8 @@ interface Empleado {
   id: number; empresaId?: string; nombre: string; rol: string; departamento: string
   salario: string; estado: 'Activo' | 'Inactivo' | 'Postulante' | 'Entrevista' | 'Prueba'; avatar: string
   email?: string; telefono?: string; ciudad?: string
+  identificacion?: string; codigoBanco?: string
+  tipoCuentaBancaria?: 'AHO' | 'CTE'; numeroCuentaBancaria?: string
   contratoNombre?: string
 }
 
@@ -743,6 +745,21 @@ function ModalEditarEmpleado({ emp, empresas, onSave, onClose }: { emp: Empleado
               {empresas.map(empresa => <option key={empresa.id} value={String(empresa.id)}>{empresa.nombre}</option>)}
             </select>
           </div>
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
+            <div><label style={LS}>Cédula / RUC para pago</label><input style={IS} value={form.identificacion || ''} onChange={e => set('identificacion', e.target.value)} /></div>
+            <div><label style={LS}>Código de banco destino</label><input style={IS} value={form.codigoBanco || ''} onChange={e => set('codigoBanco', e.target.value)} /></div>
+          </div>
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
+            <div>
+              <label style={LS}>Tipo de cuenta bancaria</label>
+              <select style={{ ...IS, cursor: 'pointer' }} value={form.tipoCuentaBancaria || ''} onChange={e => set('tipoCuentaBancaria', e.target.value)}>
+                <option value="">Selecciona tipo</option>
+                <option value="AHO">Ahorros</option>
+                <option value="CTE">Corriente</option>
+              </select>
+            </div>
+            <div><label style={LS}>Número de cuenta bancaria</label><input style={IS} value={form.numeroCuentaBancaria || ''} onChange={e => set('numeroCuentaBancaria', e.target.value)} /></div>
+          </div>
           <div>
             <label style={LS}>{r.contrato}</label>
             <label style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '10px 14px', background: 'rgba(0,170,255,0.04)', border: '1px dashed rgba(0,170,255,0.25)', borderRadius: 7, cursor: 'pointer', color: '#9ca3af', fontSize: 12 }}>
@@ -789,6 +806,21 @@ function ModalNuevo({ tab, empleadosNombres, empresas, empresaInicialId, onSave,
                   <option value="">Sin empresa asignada — excluido de nómina</option>
                   {empresas.map(empresa => <option key={empresa.id} value={String(empresa.id)}>{empresa.nombre}</option>)}
                 </select>
+              </div>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
+                <div><label style={LS}>Cédula / RUC para pago</label><input style={IS} onChange={e => set('identificacion', e.target.value)} /></div>
+                <div><label style={LS}>Código de banco destino</label><input style={IS} onChange={e => set('codigoBanco', e.target.value)} /></div>
+              </div>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
+                <div>
+                  <label style={LS}>Tipo de cuenta bancaria</label>
+                  <select style={{ ...IS, cursor: 'pointer' }} onChange={e => set('tipoCuentaBancaria', e.target.value)}>
+                    <option value="">Selecciona tipo</option>
+                    <option value="AHO">Ahorros</option>
+                    <option value="CTE">Corriente</option>
+                  </select>
+                </div>
+                <div><label style={LS}>Número de cuenta bancaria</label><input style={IS} onChange={e => set('numeroCuentaBancaria', e.target.value)} /></div>
               </div>
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
                 <div><label style={LS}>{r.salario}</label><input style={IS} placeholder="$800" onChange={e => set('salario', e.target.value)} /></div>
@@ -975,6 +1007,10 @@ export default function RecursosHumanos() {
         avatar: (data.nombre || 'NN').substring(0, 2).toUpperCase(),
         email: generatedEmail,
         empresaId: String(data.empresaId || activeEmpresaId || ''),
+        identificacion: data.identificacion,
+        codigoBanco: data.codigoBanco,
+        tipoCuentaBancaria: data.tipoCuentaBancaria,
+        numeroCuentaBancaria: data.numeroCuentaBancaria,
         telefono: data.telefono,
         contratoNombre: data.contratoNombre
       })
