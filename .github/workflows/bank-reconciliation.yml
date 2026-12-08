@@ -38,8 +38,6 @@ on:
       - "desktop_app/src/services/invoiceSettlement.test.ts"
       - "desktop_app/src/services/invoicePaymentService.ts"
       - "desktop_app/src/services/invoicePaymentService.test.ts"
-      - "desktop_app/src/services/invoicePaymentService.ts"
-      - "desktop_app/src/services/invoicePaymentService.test.ts"
       - "desktop_app/src/localAnalyzer.ts"
       - "desktop_app/src/services/bankStatementParser.ts"
       - "desktop_app/src/services/bankStatementParser.test.ts"
