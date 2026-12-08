@@ -11,6 +11,7 @@ import { USAModule } from './countries/usa'
 import { EspanaModule } from './countries/espana'
 import { MexicoModule } from './countries/mexico'
 import type { ResultadoAnalisis } from './countries/types'
+import { crearRutasOcrOffline } from './services/offlineOcrConfig'
 export type { ResultadoAnalisis }
 
 // ── Lector de archivos ────────────────────────────────────────────────────────
@@ -59,9 +60,12 @@ export async function extraerTexto(file: File): Promise<string> {
   if (['jpg', 'jpeg', 'png'].includes(ext)) {
     try {
       const Tesseract = await import('tesseract.js')
-      // Utilizamos el worker por defecto de Tesseract (eng+spa recomendados para facturas en latam)
-      const result = await Tesseract.recognize(file, 'spa+eng', {
-        logger: m => console.log(m)
+      // Worker, WASM y modelo español incluidos en el instalador. Sin CDN.
+      const baseUrl = new URL(import.meta.env.BASE_URL, document.baseURI).toString()
+      const rutasLocales = crearRutasOcrOffline(baseUrl)
+      const result = await Tesseract.recognize(file, 'spa', {
+        ...rutasLocales,
+        logger: m => console.log(m),
       })
       return result.data.text
     } catch (e) {
