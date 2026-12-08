@@ -26,7 +26,7 @@ export interface ItemPagoCash {
   telefono?: string
   direccion?: string
   ciudad?: string
-
+}
 
 /**
  * Normaliza nombres eliminando tildes y caracteres extraños que rechazan los bancos
@@ -46,8 +46,8 @@ function limpiarTextoBanco(str: string, maxLen = 40): string {
  */
 function inferirTipoId(doc: string): 'C' | 'R' | 'P' {
   const d = (doc || '').trim()
-  if (/^\\d{13}$/.test(d)) return 'R'
-  if (/^\\d{10}$/.test(d)) return 'C'
+  if (/^\d{13}$/.test(d)) return 'R'
+  if (/^\d{10}$/.test(d)) return 'C'
   return 'P'
 }
 
@@ -145,8 +145,8 @@ export function generarArchivoProdubancoSPI(
   cuentaDebitoEmpresa: string
 ): string {
   validarDatosArchivo(items, cuentaDebitoEmpresa)
-  const cuentaEmpresa = (cuentaDebitoEmpresa || '').replace(/\\D/g, '')
-  if (!/^\\d{1,11}$/.test(cuentaEmpresa)) {
+  const cuentaEmpresa = (cuentaDebitoEmpresa || '').replace(/\D/g, '')
+  if (!/^\d{1,11}$/.test(cuentaEmpresa)) {
     throw new Error('Produbanco requiere la cuenta de la empresa con máximo 11 dígitos.')
   }
   const cuentaEmpresaFormato = cuentaEmpresa.padStart(11, '0')
@@ -156,12 +156,12 @@ export function generarArchivoProdubancoSPI(
       throw new Error('La secuencia de pagos excede los 7 dígitos permitidos por Produbanco.')
     }
 
-    const codigoBanco = (item.bancoDestinoCodigo || '').replace(/\\D/g, '').padStart(4, '0')
-    if (!/^\\d{4}$/.test(codigoBanco)) {
+    const codigoBanco = (item.bancoDestinoCodigo || '').replace(/\D/g, '').padStart(4, '0')
+    if (!/^\d{4}$/.test(codigoBanco)) {
       throw new Error(`Código de institución financiera inválido para ${item.nombreBeneficiario}.`)
     }
 
-    const numeroCuentaRaw = (item.numeroCuenta || '').replace(/\\D/g, '')
+    const numeroCuentaRaw = (item.numeroCuenta || '').replace(/\D/g, '')
     const esProdubanco = codigoBanco === '0036'
     if (esProdubanco && numeroCuentaRaw.length > 11) {
       throw new Error(`La cuenta Produbanco de ${item.nombreBeneficiario} no puede superar 11 dígitos.`)
@@ -175,7 +175,7 @@ export function generarArchivoProdubancoSPI(
     const referencia = limpiarTextoBanco(item.referencia || '', 200)
     const referenciaAdicional = item.email ? `|${item.email.trim()}` : ''
 
-    if (item.email && !/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(item.email.trim())) {
+    if (item.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(item.email.trim())) {
       throw new Error(`Correo electrónico inválido para ${item.nombreBeneficiario}.`)
     }
 
@@ -283,8 +283,8 @@ export async function prepararItemsNominaParaBanco(
  * Valida que no se creen archivos con cuentas o beneficiarios ficticios.
  */
 function validarDatosArchivo(items: ItemPagoCash[], cuentaDebitoEmpresa: string): void {
-  const cuentaOrigen = (cuentaDebitoEmpresa || '').replace(/\\D/g, '')
-  if (!/^\\d{1,20}$/.test(cuentaOrigen)) {
+  const cuentaOrigen = (cuentaDebitoEmpresa || '').replace(/\D/g, '')
+  if (!/^\d{1,20}$/.test(cuentaOrigen)) {
     throw new Error('Ingresa el número real de la cuenta de débito de la empresa (máximo 20 dígitos).')
   }
   if (!items.length) throw new Error('No hay beneficiarios que exportar.')
@@ -292,16 +292,16 @@ function validarDatosArchivo(items: ItemPagoCash[], cuentaDebitoEmpresa: string)
   for (const item of items) {
     const identificacion = (item.identificacion || '').trim().toUpperCase()
     const identificacionValida =
-      (item.tipoId === 'C' && /^\\d{10}$/.test(identificacion)) ||
-      (item.tipoId === 'R' && /^\\d{13}$/.test(identificacion)) ||
+      (item.tipoId === 'C' && /^\d{10}$/.test(identificacion)) ||
+      (item.tipoId === 'R' && /^\d{13}$/.test(identificacion)) ||
       (item.tipoId === 'P' && /^[A-Z0-9]{1,13}$/.test(identificacion))
     if (!identificacionValida) {
       throw new Error(`Identificación o tipo de documento inválido para ${item.nombreBeneficiario}.`)
     }
-    if (!/^\\d{2,4}$/.test((item.bancoDestinoCodigo || '').replace(/\\D/g, ''))) {
+    if (!/^\d{2,4}$/.test((item.bancoDestinoCodigo || '').replace(/\D/g, ''))) {
       throw new Error(`Código de banco inválido para ${item.nombreBeneficiario}.`)
     }
-    if (!/^\\d{1,30}$/.test((item.numeroCuenta || '').replace(/\\D/g, ''))) {
+    if (!/^\d{1,30}$/.test((item.numeroCuenta || '').replace(/\D/g, ''))) {
       throw new Error(`Número de cuenta inválido para ${item.nombreBeneficiario}.`)
     }
     if (item.tipoCuenta !== 'AHO' && item.tipoCuenta !== 'CTE') {
