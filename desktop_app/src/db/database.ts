@@ -104,6 +104,22 @@ export interface ConciliacionBancariaDetalleEntity {
   monto: number;
   estado: 'perfecto' | 'parcial' | 'no_registrado' | 'por_revisar';
   detalles: string;
+  contableId?: string;
+  tipoCoincidencia?: 'uno_a_uno' | 'uno_a_varios' | 'varios_a_uno';
+  bancosRelacionados?: Array<{
+    id: string;
+    referencia: string;
+    fecha: string;
+    descripcion: string;
+    monto: number;
+  }>;
+  contabilidadesRelacionadas?: Array<{
+    id: string;
+    referencia: string;
+    fecha: string;
+    descripcion: string;
+    monto: number;
+  }>;
   candidatosContables?: Array<{
     id: string;
     referencia: string;
