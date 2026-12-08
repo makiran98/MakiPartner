@@ -106,7 +106,7 @@ export interface ConciliacionBancariaDetalleEntity {
   detalles: string;
   contableId?: string;
   grupoConfirmadoManualmente?: boolean;
-  tipoCoincidencia?: 'uno_a_uno' | 'uno_a_varios' | 'varios_a_uno';
+  tipoCoincidencia?: 'uno_a_uno' | 'uno_a_varios' | 'varios_a_uno';\n  tipoIncidencia?: 'posible_duplicado_bancario' | 'posible_duplicado_contable';
   bancosRelacionados?: Array<{
     id: string;
     referencia: string;
