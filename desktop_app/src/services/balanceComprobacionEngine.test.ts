@@ -127,4 +127,23 @@ describe('balanceComprobacionEngine', () => {
     expect(result.lineas.find(linea => linea.codigo === '1.1.01')?.movimientoDebe).toBe(100)
   })
 
+  it('refleja un cobro por su asiento y reduce una sola vez el saldo de clientes', () => {
+    const asientos = [
+      asiento('factura-venta', '2026-02-01', 'asentado', [
+        { cuentaId: 'empresa-1.1.01', cuentaCodigo: '1.1.01', cuentaNombre: 'Caja General', debe: 100, haber: 0 },
+        { cuentaId: 'empresa-4.1.01', cuentaCodigo: '4.1.01', cuentaNombre: 'Ventas', debe: 0, haber: 100 },
+      ]),
+      asiento('cobro-factura', '2026-02-10', 'asentado', [
+        { cuentaId: 'empresa-1.1.01', cuentaCodigo: '1.1.01', cuentaNombre: 'Caja General', debe: 40, haber: 0 },
+        { cuentaId: 'empresa-2.1.01', cuentaCodigo: '2.1.01', cuentaNombre: 'Proveedores', debe: 0, haber: 40 },
+      ]),
+    ]
+    const result = construirBalanceComprobacion(cuentas, asientos, 2026, 2)
+    expect(result.totalDebitos).toBe(140)
+    expect(result.totalHaberes).toBe(140)
+    expect(result.lineas.find(linea => linea.codigo === '1.1.01')?.movimientoDebe).toBe(140)
+    expect(result.lineas.find(linea => linea.codigo === '2.1.01')?.movimientoHaber).toBe(40)
+    expect(result.cuadra).toBe(true)
+  })
+
 })
