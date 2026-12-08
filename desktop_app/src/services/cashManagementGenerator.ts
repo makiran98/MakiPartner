@@ -61,40 +61,13 @@ export function generarArchivoBancoPichincha(
   cuentaDebitoEmpresa: string,
   esNomina = true
 ): string {
-  validarDatosArchivo(items, cuentaDebitoEmpresa)
-  const lineas: string[] = []
-  const tipoTrx = esNomina ? 'RO' : 'PA' // RO = Rol de Pagos, PA = Pago a Proveedores
-
-  items.forEach((item, index) => {
-    const sec = String(index + 1)
-    const tipoCtaPichincha = item.tipoCuenta === 'CTE' ? 'CTE' : 'AHO'
-    const valorFormateado = item.monto.toFixed(2)
-    const nombreLimpio = limpiarTextoBanco(item.nombreBeneficiario, 40)
-    const refLimpia = limpiarTextoBanco(item.referencia, 30)
-
-    // Formato estándar tabulado de importación masiva Banco Pichincha
-    const linea = [
-      tipoTrx,
-      cuentaDebitoEmpresa.trim(),
-      sec,
-      'USD',
-      valorFormateado,
-      'REC',
-      tipoCtaPichincha,
-      item.numeroCuenta.trim(),
-      item.tipoId,
-      item.identificacion.trim(),
-      nombreLimpio,
-      item.bancoDestinoCodigo || '10',
-      refLimpia
-    ].join('\t')
-
-    lineas.push(linea)
-  })
-
-  return lineas.join('\r\n')
+  void items
+  void cuentaDebitoEmpresa
+  void esNomina
+  throw new Error(
+    'La exportación de Banco Pichincha está temporalmente deshabilitada: falta validar la estructura exacta del archivo de pagos con la plantilla oficial vigente del banco.'
+  )
 }
-
 /**
  * 2. BANCO GUAYAQUIL — Formato MultiCash Estándar (.txt / .prn)
  * Formato delimitado por comas / posiciones fijas estándar
@@ -103,37 +76,12 @@ export function generarArchivoBancoGuayaquil(
   items: ItemPagoCash[],
   cuentaDebitoEmpresa: string
 ): string {
-  validarDatosArchivo(items, cuentaDebitoEmpresa)
-  const lineas: string[] = []
-  const fechaHoy = new Date().toISOString().split('T')[0].replace(/-/g, '')
-
-  items.forEach((item, idx) => {
-    const tipoCta = item.tipoCuenta === 'CTE' ? '1' : '2' // 1: Corriente, 2: Ahorros
-    const valorCentavos = Math.round(item.monto * 100).toString().padStart(12, '0')
-    const nombre = limpiarTextoBanco(item.nombreBeneficiario, 35).padEnd(35, ' ')
-    const ref = limpiarTextoBanco(item.referencia, 20).padEnd(20, ' ')
-
-    const linea = [
-      'PA',
-      cuentaDebitoEmpresa.padStart(10, '0'),
-      String(idx + 1).padStart(6, '0'),
-      item.tipoId,
-      item.identificacion.padEnd(13, ' '),
-      nombre,
-      item.bancoDestinoCodigo === '17' ? '00' : (item.bancoDestinoCodigo || '17'),
-      tipoCta,
-      item.numeroCuenta.padEnd(12, ' '),
-      valorCentavos,
-      fechaHoy,
-      ref
-    ].join(';')
-
-    lineas.push(linea)
-  })
-
-  return lineas.join('\r\n')
+  void items
+  void cuentaDebitoEmpresa
+  throw new Error(
+    'La exportación de Banco Guayaquil está temporalmente deshabilitada: falta validar la estructura exacta del archivo de nómina con la guía oficial del banco.'
+  )
 }
-
 /**
  * 3. PRODUBANCO — PAGOS FULL / CASH MANAGEMENT (archivo plano TXT).
  * La guía oficial exige 20 campos separados por TABULADOR.
