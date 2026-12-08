@@ -216,3 +216,22 @@ describe('reconstrucción de columnas PDF', () => {
     expect(celdas).toEqual(['', '']);
   });
 });
+
+
+describe('selección segura de cuenta bancaria en libros mayores', () => {
+  it('rechaza mezclar dos cuentas bancarias distintas', async () => {
+    const { parsearLibroMayorBancario } = await import('./bankStatementParser');
+    const resultado = await parsearLibroMayorBancario(file(
+      'mayor-dos-bancos.csv',
+      [
+        'Fecha;Referencia;Código de cuenta;Cuenta;Descripción;Debe;Haber',
+        '01/07/2026;TRF-001;1.1.02.01;Banco Pichincha;Depósito;100,00;0',
+        '02/07/2026;TRF-002;1.1.02.02;Banco Guayaquil;Depósito;200,00;0',
+      ].join('\n'),
+    ));
+
+    expect(resultado.ok).toBe(false);
+    expect(resultado.movimientos).toHaveLength(0);
+    expect(resultado.advertencias.join(' ')).toContain('una sola cuenta bancaria');
+  });
+});
