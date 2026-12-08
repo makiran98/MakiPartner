@@ -45,7 +45,7 @@ export async function extraerTexto(file: File): Promise<string> {
       const page = await pdf.getPage(p)
       const pageContent = await page.getTextContent()
       const items = pageContent.items
-        .filter((item: any) => typeof item?.str === 'string' && item.str.trim() && Array.isArray(item.transform))
+        .filter((item: any) => typeof item?.str === 'string' && item.str.trim() && item.transform && typeof item.transform.length === 'number' && item.transform.length >= 6)
         .map((item: any) => ({
           str: item.str.trim(),
           x: Number(item.transform[4]) || 0,
