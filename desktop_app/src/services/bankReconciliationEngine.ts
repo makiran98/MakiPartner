@@ -47,8 +47,8 @@ export function conciliarMovimientos(
     const fechaLibro = Number(libro.fechaTime)
     if (!Number.isFinite(diferenciaMonto) || diferenciaMonto > toleranciaMonto + 0.000001) return false
     if (!Number.isFinite(fechaBanco) || !Number.isFinite(fechaLibro) || !fechaBanco || !fechaLibro) return false
-    const diferenciaDias = Math.round(Math.abs(fechaLibro - fechaBanco) / 86400000)
-    return diferenciaDias <= toleranciaDias
+    const diferenciaMilisegundos = Math.abs(fechaLibro - fechaBanco)
+    return diferenciaMilisegundos <= toleranciaDias * 86400000
   }
 
   // Reservar primero las coincidencias inequívocas por referencia. Así una
