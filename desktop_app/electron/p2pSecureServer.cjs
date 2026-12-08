@@ -20,6 +20,7 @@ const https = require('https')
 const http = require('http')
 const { getConfig } = require('./database.cjs')
 const { validateExternalPin } = require('./p2pAuth.cjs')
+const { createInviteToken, isValidDeviceIdentity, isPathInside: isPathSafelyInside } = require('./p2pPolicy.cjs')
 
 // ─── Constantes ──────────────────────────────────────────────────────────────
 const FILE_PORT = 7432         // Puerto del servidor de archivos seguro
@@ -62,8 +63,7 @@ let onMessageCallback = null
  * Formato: MAKI-XXXX-XXXX-XXXX (letras y números)
  */
 function generateToken(prefix = 'MAKI') {
-  // Credencial generada con aleatoriedad criptográfica.
-  return `${prefix}-${crypto.randomBytes(12).toString('hex').toUpperCase()}`
+  return createInviteToken(prefix)
 }
 
 /**
@@ -309,7 +309,7 @@ async function startSecureServer(mainWindow) {
         const resolvedTarget = path.resolve(filePath)
         const resolvedActive = path.resolve(activeFolderPath)
 
-        if (!resolvedTarget.startsWith(resolvedActive)) {
+        if (!isPathInside(resolvedActive, resolvedTarget)) {
           res.writeHead(403, { 'Content-Type': 'application/json' })
           return res.end(JSON.stringify({ error: 'Path Traversal bloqueado' }))
         }
@@ -571,8 +571,7 @@ function handleAuth(ws, msg, clientIP, authTimeout) {
   }
 
   // ── Verificar identidad y aprobación explícita del dispositivo ──
-  if (typeof deviceId !== 'string' || deviceId.length < 8 || deviceId.length > 128 ||
-      typeof userId !== 'string' || !userId.trim() || typeof userName !== 'string' || !userName.trim()) {
+  if (!isValidDeviceIdentity(deviceId, userId, userName)) {
     registerFailedAttempt(clientIP)
     ws.send(JSON.stringify({ type: 'auth_failed', reason: 'IDENTITY_INVALID' }))
     ws.close(1008, 'Identidad de dispositivo inválida')
@@ -647,12 +646,7 @@ function handleAuth(ws, msg, clientIP, authTimeout) {
 
 // ─── Helper de seguridad de rutas case-insensitive y anti-traversal ─────────
 function isPathInside(basePath, targetPath) {
-  if (!basePath || !targetPath) return false
-  const base = path.resolve(basePath).toLowerCase()
-  const target = path.resolve(targetPath).toLowerCase()
-  if (base === target) return true
-  const rel = path.relative(base, target)
-  return !rel.startsWith('..') && !path.isAbsolute(rel)
+  return isPathSafelyInside(basePath, targetPath)
 }
 
 /**
