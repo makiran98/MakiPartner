@@ -6,6 +6,7 @@
 
 import { db, type AsientoContableEntity } from '../db/database'
 import type { ComprobanteFiscalData } from './xmlFiscalParser'
+import { validarAsientoContable } from './accountingValidation'
 
 export interface GeneracionAsientoResultado {
   ok: boolean
@@ -183,33 +184,13 @@ export async function generarAsientoDesdeComprobante(
     })
   }
 
-  // ─── VALIDACIÓN ESTRICTA DE PARTIDA DOBLE (DEBE === HABER) ────────────────
-  const sumaDebe = Math.round(lineas.reduce((s, l) => s + l.debe, 0) * 100) / 100
-  const sumaHaber = Math.round(lineas.reduce((s, l) => s + l.haber, 0) * 100) / 100
-  const diferencia = Math.round((sumaDebe - sumaHaber) * 100) / 100
-
-  if (Math.abs(diferencia) > 0.001) {
-    if (Math.abs(diferencia) <= 0.05) {
-      // Ajuste automático por redondeo de centavos
-      lineas[0].debe = Math.round((lineas[0].debe - diferencia) * 100) / 100
-      advertencias.push(`Ajuste de centavos por redondeo aplicado ($${diferencia.toFixed(2)})`)
-    } else {
-      advertencias.push(`Descuadre en partida doble: Debe ($${sumaDebe}) ≠ Haber ($${sumaHaber})`)
-      return {
-        ok: false,
-        advertencias,
-        esAutomatizado: true,
-        explicacion: `El comprobante no pudo balancearse automáticamente. Diferencia: $${diferencia}`,
-      }
-    }
-  }
-
   // Alerta de bancarización obligatoria (SRI: compras > $1,000)
   if (total >= 1000) {
     advertencias.push('Monto ≥ $1,000. Requiere respaldo bancario (transferencia/cheque) para deducibilidad del SRI.')
   }
 
   const nuevoAsiento: AsientoContableEntity = {
+    id: crypto.randomUUID(),
     empresaId,
     fecha: comprobante.fechaEmision || new Date().toISOString().split('T')[0],
     descripcion: `${comprobante.tipoDoc.toUpperCase()}: ${comprobante.numeroComprobante} - ${comprobante.emisor.razonSocial || comprobante.receptor.razonSocial} (${itemsDesc})`,
@@ -219,13 +200,29 @@ export async function generarAsientoDesdeComprobante(
     estado: autoAsentar ? 'asentado' : 'borrador',
   }
 
-  // Guardar en la base de datos Dexie
+  const validacion = validarAsientoContable(nuevoAsiento);
+  if (!validacion.valido) {
+    return {
+      ok: false,
+      advertencias: [...advertencias, ...validacion.errores],
+      esAutomatizado: true,
+      explicacion: `El comprobante no fue contabilizado porque el asiento no cumple partida doble: ${validacion.errores.join(' ')}`,
+    };
+  }
+
+  // Guardar en la base de datos Dexie.
   try {
     await db.asientosContables.add(nuevoAsiento)
     window.dispatchEvent(new CustomEvent('maki_db_reload', { detail: { source: 'ai_bookkeeper' } }))
     window.dispatchEvent(new Event('db_synced'))
-  } catch (dbErr) {
+  } catch (dbErr: any) {
     console.warn('[aiAccountingAgent] Error guardando asiento en Dexie:', dbErr)
+    return {
+      ok: false,
+      advertencias: [...advertencias, dbErr?.message || String(dbErr)],
+      esAutomatizado: true,
+      explicacion: 'El asiento se validó, pero no pudo guardarse. No se registró como contabilizado.',
+    };
   }
 
   return {
