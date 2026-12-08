@@ -78,9 +78,9 @@ export default function P2PPanel() {
                 isRunning ? (
                   <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
                     <div style={{ background: 'rgba(34,197,94,0.1)', border: '1px solid rgba(34,197,94,0.3)', padding: 12, borderRadius: 8 }}>
-                      <div style={{ fontSize: 11, color: '#9ca3af', marginBottom: 4 }}>{t.p2p?.estadoUpnp || 'Estado UPnP (Internet)'}</div>
+                      <div style={{ fontSize: 11, color: '#9ca3af', marginBottom: 4 }}>Conectividad privada</div>
                       <div style={{ color: info.upnpActive ? '#22c55e' : '#f59e0b', fontWeight: 'bold', fontSize: 13 }}>
-                        {info.upnpActive ? (t.p2p?.puertoAbierto || '✅ Port open (Global Access)') : (t.p2p?.soloLan || '⚠️ LAN Only')}
+                        {info.upnpActive ? 'UPnP activo (no recomendado)' : 'LAN / WireGuard · sin abrir puertos P2P'}
                       </div>
                     </div>
 
@@ -89,7 +89,7 @@ export default function P2PPanel() {
                       
                       <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: 10 }}>
                         <span style={{ color: '#6b7280', fontSize: 12 }}>{t.p2p?.ipServidor || 'Server IP:'}</span>
-                        <strong style={{ color: '#00aaff', fontSize: 13 }}>{info.publicIP || info.localIP}</strong>
+                        <strong style={{ color: '#00aaff', fontSize: 13 }}>{info.localIP}</strong>
                       </div>
                       
                       <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: 6, alignItems: 'center' }}>
@@ -141,7 +141,7 @@ export default function P2PPanel() {
                     <Server size={40} color="#00aaff" style={{ marginBottom: 16 }} />
                     <h4 style={{ color: '#fff', margin: '0 0 8px 0' }}>{t.p2p?.activaDespacho || 'Activate Your Office'}</h4>
                     <p style={{ color: '#9ca3af', fontSize: 12, lineHeight: 1.5, marginBottom: 20 }}>
-                      {t.p2p?.permiteContadores || 'Allow your accountants to connect to your computer securely (AES-256) without installing additional software like Tailscale.'}
+                      {t.p2p?.permiteContadores || 'Conecta equipos autorizados por la red local o por WireGuard. El servidor no abre puertos P2P automáticamente.'}
                     </p>
                     
                     {error && (
