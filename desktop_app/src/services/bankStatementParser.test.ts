@@ -169,4 +169,41 @@ describe('parsearItemsPDF', () => {
     expect(second[0].monto).toBe(-500)
   })
 
+  it('invierte Debe/Haber al leer un Libro Mayor en PDF', () => {
+    const items = [
+      pdfItem('FECHA', 10, 700, 40),
+      pdfItem('DESCRIPCIÓN', 100, 700, 100),
+      pdfItem('DEBE', 300, 700, 40),
+      pdfItem('HABER', 430, 700, 45),
+      pdfItem('01/07/2026', 10, 675, 55),
+      pdfItem('COBRO CLIENTE DEP-100', 100, 675, 160),
+      pdfItem('1.500,00', 300, 675, 55),
+      pdfItem('05/07/2026', 10, 655, 55),
+      pdfItem('PAGO PROVEEDOR CHQ-055', 100, 655, 160),
+      pdfItem('500,00', 430, 655, 55)
+    ]
+
+    const result = parsearItemsPDF(items, 1, {}, 'libro')
+
+    expect(result.map(item => item.monto)).toEqual([1500, -500])
+  })
+
+  it('reconoce un débito PDF con importe encerrado entre paréntesis', () => {
+    const items = [
+      pdfItem('FECHA', 10, 700, 40),
+      pdfItem('DESCRIPCIÓN', 100, 700, 100),
+      pdfItem('RETIROS (-)', 300, 700, 60),
+      pdfItem('DEPÓSITOS (+)', 430, 700, 80),
+      pdfItem('09/07/2026', 10, 675, 55),
+      pdfItem('COMISIÓN BANCARIA', 100, 675, 150),
+      pdfItem('($25.00)', 310, 675, 55)
+    ]
+
+    const result = parsearItemsPDF(items)
+
+    expect(result).toHaveLength(1)
+    expect(result[0].monto).toBe(-25)
+    expect(result[0].esGastoBancario).toBe(true)
+  })
+
 })
