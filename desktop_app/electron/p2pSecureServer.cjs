@@ -648,6 +648,10 @@ function handleListDir(ws, msg, client) {
   }
 
   const permissions = getUserPermissions(client.userId)
+  if (!permissions.canDownload && !permissions.canUpload) {
+    ws.send(JSON.stringify({ type: 'fs_error', message: 'No tienes permiso para acceder a archivos.' }))
+    return
+  }
   let parts = (msg.subdir || '').split(/[\/\\]/).filter(Boolean)
   const rootBase = path.basename(activeFolderPath).toLowerCase()
   if (parts.length > 0 && parts[0].toLowerCase() === rootBase) {
