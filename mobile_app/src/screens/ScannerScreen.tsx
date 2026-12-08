@@ -127,11 +127,11 @@ export const ScannerScreen: React.FC<ScannerScreenProps> = ({
    * hasta que el usuario presione "Enviar Lote" en la pantalla de Actividad.
    */
   const handleSendToDesktop = async () => {
-    const empresa = empresas.find(e => e.id === selectedEmpresaId) || {
-      id: 'general',
-      razonSocial: 'General / No Asignado',
-      ruc: '9999999999999'
-    };
+    const empresa = empresas.find(e => e.id === selectedEmpresaId);
+    if (!empresa) {
+      setErrorMessage('Selecciona una empresa válida antes de enviar el comprobante.');
+      return;
+    }
 
     if (!tipoComprobante) {
       setErrorMessage('Selecciona el tipo de documento antes de enviarlo.');
