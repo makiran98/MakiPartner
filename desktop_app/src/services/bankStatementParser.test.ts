@@ -23,6 +23,10 @@ describe('parsearEstadoCuentaBancario', () => {
     expect(resultado.movimientos[1].monto).toBe(-2.5);
     expect(resultado.totalDebitos).toBe(2.5);
     expect(resultado.totalCreditos).toBe(150.5);
+    expect(resultado.validacionSaldos?.validable).toBe(true);
+    expect(resultado.validacionSaldos?.consistente).toBe(true);
+    expect(resultado.validacionSaldos?.saldoInicialInferido).toBe(0);
+    expect(resultado.validacionSaldos?.saldoFinalDocumento).toBe(148);
   });
 
   it('rechaza un PDF en lugar de intentar leer sus bytes como texto', async () => {
@@ -99,3 +103,34 @@ describe('parsearEstadoCuentaBancario', () => {
      expect(resultado.advertencias.join(' ')).toContain('Código de cuenta');
    });
  });
+
+
+describe('validación de continuidad de saldos', () => {
+  it('detecta un saldo posterior que no cuadra con el movimiento', async () => {
+    const resultado = await parsearEstadoCuentaBancario(file(
+      'saldo-inconsistente.csv',
+      [
+        'Fecha;Referencia;Descripción;Débito;Crédito;Saldo',
+        '01/07/2026;DEP-001;Depósito;0;10,00;110,00',
+        '02/07/2026;COM-002;Comisión;5,00;0;106,00',
+      ].join('\n'),
+    ));
+
+    expect(resultado.validacionSaldos?.validable).toBe(true);
+    expect(resultado.validacionSaldos?.consistente).toBe(false);
+    expect(resultado.validacionSaldos?.discrepancias).toHaveLength(1);
+    expect(resultado.advertencias.join(' ')).toContain('continuidad de saldos');
+  });
+
+  it('no declara validación cuando solo existe un saldo', async () => {
+    const resultado = await parsearEstadoCuentaBancario(file(
+      'un-saldo.csv',
+      [
+        'Fecha;Referencia;Descripción;Débito;Crédito;Saldo',
+        '01/07/2026;DEP-001;Depósito;0;10,00;110,00',
+      ].join('\n'),
+    ));
+
+    expect(resultado.validacionSaldos).toBeUndefined();
+  });
+});
