@@ -10,7 +10,7 @@ import { useT } from './context/i18nContext'
 export default function P2PPanel() {
   const { currentUser } = useAuth()
   const t = useT().archivos
-  const { info, error, loading, startServer, stopServer, rotateToken, authorizeDevice, isAvailable } = useSecureP2P()
+  const { info, error, loading, startServer, stopServer, rotateToken, authorizeDevice, revokeDevice, setPermissions, isAvailable } = useSecureP2P()
 
   const [open, setOpen] = useState(false)
   const isJefe = currentUser?.role === 'jefe'
@@ -122,6 +122,40 @@ export default function P2PPanel() {
                             </button>
                           </div>
                         ))}
+                      </div>
+                    )}
+
+                    {!!info.authorizedDevices?.length && (
+                      <div style={{ background: 'rgba(0,170,255,0.06)', border: '1px solid rgba(0,170,255,0.2)', padding: 12, borderRadius: 8 }}>
+                        <div style={{ color: '#7dd3fc', fontWeight: 800, fontSize: 12, marginBottom: 8 }}>
+                          Dispositivos autorizados ({info.authorizedDevices.length})
+                        </div>
+                        {info.authorizedDevices.map((device: any) => {
+                          const perms = info.userPermissions?.[device.userId] || {}
+                          const syncEnabled = perms.canSyncDatabase === true
+                          const writeEnabled = perms.canModifyData === true
+                          return (
+                            <div key={device.deviceId} style={{ padding: '8px 0', borderTop: '1px solid rgba(255,255,255,0.06)' }}>
+                              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+                                <div style={{ minWidth: 0 }}>
+                                  <div style={{ color: '#fff', fontSize: 12, fontWeight: 700 }}>{device.userName}</div>
+                                  <div style={{ color: '#9ca3af', fontSize: 10, overflowWrap: 'anywhere' }}>{device.deviceId}</div>
+                                </div>
+                                <button onClick={() => revokeDevice(device.deviceId)} style={{ background: 'rgba(255,0,60,0.12)', color: '#fb7185', border: '1px solid rgba(255,0,60,0.25)', borderRadius: 6, padding: '6px 8px', cursor: 'pointer', fontSize: 10 }}>
+                                  Revocar
+                                </button>
+                              </div>
+                              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 8 }}>
+                                <button onClick={() => setPermissions(device.userId, { canDownload: perms.canDownload ?? true, canUpload: perms.canUpload ?? false, canDelete: perms.canDelete ?? false, canSyncDatabase: !syncEnabled, canModifyData: writeEnabled, allowedFolders: perms.allowedFolders ?? null })} style={{ background: syncEnabled ? 'rgba(34,197,94,0.16)' : 'rgba(255,255,255,0.08)', color: syncEnabled ? '#4ade80' : '#d1d5db', border: '1px solid rgba(255,255,255,0.12)', borderRadius: 6, padding: '6px 8px', cursor: 'pointer', fontSize: 10 }}>
+                                  Sincronización {syncEnabled ? 'activada' : 'desactivada'}
+                                </button>
+                                <button disabled={!syncEnabled} onClick={() => setPermissions(device.userId, { canDownload: perms.canDownload ?? true, canUpload: perms.canUpload ?? false, canDelete: perms.canDelete ?? false, canSyncDatabase: true, canModifyData: !writeEnabled, allowedFolders: perms.allowedFolders ?? null })} style={{ background: writeEnabled ? 'rgba(245,158,11,0.16)' : 'rgba(255,255,255,0.08)', color: writeEnabled ? '#fbbf24' : '#d1d5db', border: '1px solid rgba(255,255,255,0.12)', borderRadius: 6, padding: '6px 8px', cursor: syncEnabled ? 'pointer' : 'not-allowed', opacity: syncEnabled ? 1 : 0.45, fontSize: 10 }}>
+                                  Modificación {writeEnabled ? 'permitida' : 'bloqueada'}
+                                </button>
+                              </div>
+                            </div>
+                          )
+                        })}
                       </div>
                     )}
 
