@@ -159,4 +159,16 @@ describe('conciliarMovimientos', () => {
     expect(result[1].estado).toBe('no_registrado')
   })
 
+  it('no acepta una diferencia de más de tres días aunque el redondeo la acerque', () => {
+    const banco = [movimiento('2026-07-01', -100, 'REF-1', 'Pago')]
+    const libro = [movimiento('2026-07-04', -100, 'REF-1', 'Pago')]
+    banco[0].fechaTime = fecha('2026-07-01')
+    libro[0].fechaTime = fecha('2026-07-01') + 3.5 * 86400000
+
+    const result = conciliarMovimientos(banco, libro, { toleranciaDias: 3 })
+
+    expect(result).toHaveLength(2)
+    expect(result.every(item => item.estado === 'no_registrado')).toBe(true)
+  })
+
 })
