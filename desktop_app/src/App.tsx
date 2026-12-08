@@ -39,6 +39,7 @@ import { ErrorBoundary } from './components/ErrorBoundary'
 import SeniorAgentPanel from './components/SeniorAgentPanel'
 import { iniciarScheduler } from './services/agentScheduler'
 import { db } from './db/database'
+import { registrarBorradorEscaneoMovil } from './services/mobileInvoiceAccounting'
 
 // ─── Tipos ─────────────────────────────────────────────────────────────────
 type TabId = 'dashboard' | 'empresas' | 'calendario' | 'conciliacion' | 'archivos' | 'archivero' | 'documentos' | 'inventario' | 'comunicaciones' | 'rrhh' | 'equipo' | 'tributaria' | 'agente'
@@ -349,44 +350,39 @@ function App() {
         icon: '📱'
       })
 
-      // ── Ingesta Contable Automática ──
+      // ── Ingesta contable móvil validada ──
       try {
-        const asientoId = `mob_${scan.id || Date.now()}`
-        const subtotal = scan.subtotal || 0
-        const iva = scan.iva || 0
-        const total = scan.total || 0
-        const tipo = (scan.tipoComprobante || 'Factura Compra').toLowerCase()
-        const esCompra = tipo.includes('compra') || tipo.includes('recibo') || tipo.includes('liquidación')
+        const resultado = await registrarBorradorEscaneoMovil(scan)
 
-        const asientoExistente = await db.asientosContables.get(asientoId).catch(() => null)
-        if (!asientoExistente) {
-          await db.asientosContables.add({
-            id: asientoId,
-            empresaId: String(scan.empresaId || 'general'),
-            fecha: scan.fechaEmision || scan.fecha || new Date().toISOString().split('T')[0],
-            descripcion: `[📱 Móvil] ${scan.tipoComprobante || 'Factura'} ${scan.numeroComprobante || ''} — ${scan.emisorNombre || scan.empresaNombre || 'Cliente'}`,
-            documentoRef: scan.id,
-            lineas: esCompra
-              ? [
-                  { cuentaId: '5.1.01', cuentaCodigo: '5.1.01', cuentaNombre: 'Gasto / Costo de Ventas', debe: subtotal, haber: 0 },
-                  { cuentaId: '1.1.05', cuentaCodigo: '1.1.05', cuentaNombre: 'IVA Crédito Tributario', debe: iva, haber: 0 },
-                  { cuentaId: '2.1.01', cuentaCodigo: '2.1.01', cuentaNombre: 'Cuentas por Pagar', debe: 0, haber: total }
-                ]
-              : [
-                  { cuentaId: '1.1.01', cuentaCodigo: '1.1.01', cuentaNombre: 'Cuentas por Cobrar', debe: total, haber: 0 },
-                  { cuentaId: '2.1.06', cuentaCodigo: '2.1.06', cuentaNombre: 'IVA en Ventas', debe: 0, haber: iva },
-                  { cuentaId: '4.1.01', cuentaCodigo: '4.1.01', cuentaNombre: 'Ventas / Ingresos', debe: 0, haber: subtotal }
-                ],
-            total,
-            estado: 'borrador'
+        if (!resultado.ok || !resultado.asientoId) {
+          // Mantener el escaneo pendiente para corregir sus datos en lugar de
+          // marcar como procesada una factura que no llegó al Libro Diario.
+          addNotif({
+            type: 'sistema',
+            title: '⚠️ Comprobante pendiente de revisión',
+            message: resultado.mensaje,
+            icon: '⚠️'
           })
-          window.dispatchEvent(new CustomEvent('maki_db_reload'))
+        } else {
+          // Solo se marca como procesado cuando hay un asiento guardado
+          // o se detecta el comprobante duplicado de forma segura.
+          await markScanProcessed(codigo, scan.id, 'procesado', resultado.asientoId)
+          addNotif({
+            type: 'sistema',
+            title: resultado.duplicado ? 'Comprobante ya registrado' : 'Borrador contable creado',
+            message: resultado.mensaje,
+            icon: resultado.duplicado ? 'ℹ️' : '✅'
+          })
         }
-
-        // Marcar como procesado en Firestore para que el celular lo vea en verde
-        await markScanProcessed(codigo, scan.id, 'procesado', asientoId)
       } catch (e) {
+        const detalle = e instanceof Error ? e.message : String(e)
         console.warn('[App] Error creando asiento desde escaneo móvil:', e)
+        addNotif({
+          type: 'sistema',
+          title: '⚠️ Comprobante pendiente de revisión',
+          message: detalle,
+          icon: '⚠️'
+        })
       }
 
       window.dispatchEvent(new CustomEvent('maki_mobile_scan_received', { detail: scan }))
