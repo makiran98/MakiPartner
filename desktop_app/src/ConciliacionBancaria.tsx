@@ -11,7 +11,7 @@ import ExcelJS from 'exceljs'
 import { db, type ConciliacionBancariaEntity } from './db/database'
 import { useEmpresas } from './context/EmpresasContext'
 import { parsearEstadoCuentaBancario, parsearLibroMayorBancario } from './services/bankStatementParser'
-import { conciliarMovimientos, normalizarFechaConciliacion } from './services/bankReconciliationEngine'
+import { conciliarMovimientos, convertirACentavos, normalizarFechaConciliacion } from './services/bankReconciliationEngine'
 
 // ─── Tipos y Datos ────────────────────────────────────────────────────────────
 interface ResumenConciliacion {
@@ -316,7 +316,8 @@ export default function ConciliacionBancaria() {
 
       const yaAsignado = prev.some(otro =>
         otro.id !== resultadoId &&
-        otro.contableId === candidato.id &&
+        (otro.contableId === candidato.id ||
+          otro.contabilidadesRelacionadas?.some(item => item.id === candidato.id)) &&
         (otro.estado === 'perfecto' || otro.estado === 'parcial')
       );
       if (yaAsignado) {
@@ -346,6 +347,47 @@ export default function ConciliacionBancaria() {
   };
 
   // ─── Conciliación con movimientos estructurados ───────────────────────────
+  const confirmarGrupoManual = (resultadoId: string) => {
+    setConciliacionGuardadaId(null);
+    setResultados(prev => prev.map(resultado => {
+      if (resultado.id !== resultadoId || resultado.estado !== 'parcial' || !resultado.tipoCoincidencia) return resultado;
+      const bancos = resultado.bancosRelacionados || [];
+      const contabilidades = resultado.contabilidadesRelacionadas || [];
+      const totalBanco = bancos.reduce((total, item) => total + (convertirACentavos(item.monto) || 0), 0);
+      const totalContable = contabilidades.reduce((total, item) => total + (convertirACentavos(item.monto) || 0), 0);
+      const estructuraValida =
+        (resultado.tipoCoincidencia === 'uno_a_varios' && bancos.length === 1 && contabilidades.length > 1) ||
+        (resultado.tipoCoincidencia === 'varios_a_uno' && bancos.length > 1 && contabilidades.length === 1);
+
+      if (!estructuraValida || totalBanco !== totalContable) {
+        return { ...resultado, detalles: 'No se pudo confirmar el grupo: la estructura o la suma en centavos no coincide.' };
+      }
+
+      const idsBanco = new Set(bancos.map(item => item.id));
+      const idsContables = new Set(contabilidades.map(item => item.id));
+      const yaAsignado = prev.some(otro => {
+        if (otro.id === resultadoId || (otro.estado !== 'perfecto' && otro.estado !== 'parcial')) return false;
+        const otrosBancos = new Set((otro.bancosRelacionados || []).map(item => item.id));
+        const otrosContables = new Set([
+          otro.contableId || '',
+          ...(otro.contabilidadesRelacionadas || []).map(item => item.id),
+        ]);
+        return [...idsBanco].some(id => otrosBancos.has(id)) ||
+          [...idsContables].some(id => otrosContables.has(id));
+      });
+
+      if (yaAsignado) {
+        return { ...resultado, detalles: 'Una o más partidas ya están vinculadas a otra conciliación. No se confirmó el grupo.' };
+      }
+
+      return {
+        ...resultado,
+        estado: 'perfecto',
+        detalles: `${resultado.detalles} · Grupo revisado y confirmado manualmente; total exacto y partidas verificadas.`,
+      };
+    }));
+  };
+
   const handleAnalyze = async () => {
     if (filesBanco.length === 0) return;
     setStep(2);
