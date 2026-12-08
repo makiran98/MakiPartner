@@ -19,7 +19,7 @@ const crypto = require('crypto')
 const https = require('https')
 const http = require('http')
 const { getConfig } = require('./database.cjs')
-const { createInviteToken, isValidDeviceIdentity, isPathInside: isPathSafelyInside } = require('./p2pPolicy.cjs')
+const { createInviteToken, isPrivateNetworkAddress, isValidDeviceIdentity, isPathInside: isPathSafelyInside } = require('./p2pPolicy.cjs')
 
 // ─── Constantes ──────────────────────────────────────────────────────────────
 const FILE_PORT = 7432         // Puerto del servidor de archivos seguro
@@ -210,7 +210,7 @@ function cleanupUPnP() {
 function generateInviteToken() {
   inviteToken = generateToken('MP')
   inviteExpires = Date.now() + TOKEN_TTL_MS
-  console.log(`[P2P Seguro] Nuevo token generado: ${inviteToken} (válido 30 días)`)
+  console.log('[P2P Seguro] Invitación temporal nueva generada (válida 10 minutos)')
   return inviteToken
 }
 
@@ -283,6 +283,11 @@ async function startSecureServer(mainWindow) {
 
   // 4. Iniciar servidor HTTP para archivos grandes
   httpServer = http.createServer((req, res) => {
+    const remoteAddress = req.socket.remoteAddress || ''
+    if (!isPrivateNetworkAddress(remoteAddress)) {
+      res.writeHead(403)
+      return res.end('Forbidden')
+    }
     res.setHeader('Access-Control-Allow-Origin', '*')
     res.setHeader('Access-Control-Allow-Methods', 'GET, OPTIONS')
 
@@ -399,6 +404,11 @@ async function startSecureServer(mainWindow) {
 
   wss.on('connection', (ws, req) => {
     const clientIP = req.socket.remoteAddress?.replace('::ffff:', '') || 'unknown'
+    if (!isPrivateNetworkAddress(clientIP)) {
+      ws.close(1008, 'Conexión permitida solo desde LAN o WireGuard')
+      console.warn(`[P2P Seguro] Conexión pública rechazada: ${clientIP}`)
+      return
+    }
     
     // ── Verificar bloqueo por IP ──
     if (isIPBlocked(clientIP)) {
@@ -627,7 +637,6 @@ function handleAuth(ws, msg, clientIP, authTimeout) {
     hasFolder: !!activeFolderPath,
     licenseStatus: 'active',
     licensePlan: 'Pro (Vitalicio)',
-    httpToken: httpToken,
     httpPort: HTTP_FILE_PORT
   }))
 }
