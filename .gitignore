@@ -8,7 +8,7 @@ dist-electron/
 *.zip
 *.7z
 *.tsbuildinfo
-desktop_app/builder-debug*.yml
+desktop_app/builder-debug*.yml\ndesktop_app/public/tesseract/
 instalador de linux/
 instalador de mac/
 instalador de windows/
