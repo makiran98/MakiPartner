@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 
 const require = createRequire(import.meta.url);
-const { createInviteToken, isPrivateNetworkAddress, isValidDeviceIdentity, isFolderAllowed, isSafeFileName, isPathInside } = require('./p2pPolicy.cjs');
+const { createInviteToken, isPrivateNetworkAddress, isValidDeviceIdentity, isFolderAllowed, isFolderVisible, isSafeFileName, isPathInside } = require('./p2pPolicy.cjs');
 
 describe('políticas P2P', () => {
   it('genera invitaciones criptográficamente aleatorias y con formato inequívoco', () => {
@@ -39,6 +39,14 @@ describe('políticas P2P', () => {
     expect(isFolderAllowed(['facturas'], '../privado')).toBe(false);
     expect(isFolderAllowed([], 'facturas')).toBe(false);
     expect(isFolderAllowed(null, 'cualquier-carpeta')).toBe(true);
+  });
+
+  it('filtra la raíz para mostrar solo carpetas autorizadas y sus ancestros', () => {
+    expect(isFolderVisible(['facturas/2026'], '', 'facturas')).toBe(true);
+    expect(isFolderVisible(['facturas/2026'], '', 'nomina')).toBe(false);
+    expect(isFolderVisible(['facturas/2026'], 'facturas', '2026')).toBe(true);
+    expect(isFolderVisible(['facturas/2026'], 'facturas', '2025')).toBe(false);
+    expect(isFolderVisible(['facturas'], 'facturas', 'enero.pdf')).toBe(true);
   });
 
   it('rechaza nombres de archivo con separadores, traversal o caracteres nulos', () => {
