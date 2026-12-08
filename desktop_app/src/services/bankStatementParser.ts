@@ -142,8 +142,8 @@ function detectarBanco(texto: string): string {
 
 
 function ordinalFecha(fecha: string): number | null {
-  const iso = fecha.match(/^(\\d{4})-(\\d{1,2})-(\\d{1,2})$/);
-  const local = fecha.match(/^(\\d{1,2})[/-](\\d{1,2})[/-](\\d{2,4})$/);
+  const iso = fecha.match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/);
+  const local = fecha.match(/^(\d{1,2})[/-](\d{1,2})[/-](\d{2,4})$/);
   let anio = 0;
   let mes = 0;
   let dia = 0;
