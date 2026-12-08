@@ -407,7 +407,7 @@ export default function ConciliacionBancaria() {
     mkRes('⌕ COINCIDENCIAS POR REVISAR', porRevisar, 'Hay varios asientos posibles: el contador debe elegir uno', 'FF7C3AED', 'FF7C3AED')
     mkRes('✗ FALTANTES / NO REGISTRADOS', faltante, 'Sólo aparecen en un lado — requieren revisión contable', 'FFB91C1C', 'FFB91C1C')
 
-    const totRow = sheet.addRow(['', '', '', '', '', `INGRESOS: $${totalIng.toLocaleString('es-EC',{minimumFractionDigits:2})}`, `EGRESOS: $${totalEg.toLocaleString('es-EC',{minimumFractionDigits:2})}`, `DIFERENCIA: $${(totalIng-totalEg).toLocaleString('es-EC',{minimumFractionDigits:2})}`, ''])
+    const totRow = sheet.addRow(['', '', '', '', '', `INGRESOS: $${totalIng.toLocaleString('es-EC',{minimumFractionDigits:2})}`, `EGRESOS: $${totalEg.toLocaleString('es-EC',{minimumFractionDigits:2})}`, `NETO LISTADO: ${(totalIng-totalEg).toLocaleString('es-EC',{minimumFractionDigits:2})}`, ''])
     totRow.font = { bold: true, size: 11 }
     totRow.getCell(6).font = { bold: true, color: { argb: 'FF15803D' }, size: 11 }
     totRow.getCell(7).font = { bold: true, color: { argb: 'FFB91C1C' }, size: 11 }
