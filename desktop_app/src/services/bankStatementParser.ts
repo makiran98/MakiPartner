@@ -4,7 +4,7 @@
  * Banco del Pacífico, Cooperativas y formatos bancarios internacionales (CSV / TXT / Excel).
  */
 
-import ExcelJS from 'exceljs'
+import * as XLSX from 'xlsx'
 
 export interface MovimientoBancarioParsed {
   id: string
@@ -69,7 +69,7 @@ function parseMonto(val: any): number {
   }
 
   const num = parseFloat(str)
-  return isNaN(num) ? 0 : Math.round(num * 100) / 100
+  if (isNaN(num)) return 0\n  const redondeado = Math.round(num * 100) / 100\n  return negativoParentesis || negativoFinal ? -Math.abs(redondeado) : redondeado
 }
 
 /**
@@ -122,53 +122,76 @@ export async function parsearEstadoCuentaBancario(file: File): Promise<ParseBank
   let rawRows: any[][] = []
   let fullTextHeader = file.name
 
+  if (extension === 'pdf') {
+    return {
+      ok: false,
+      banco: 'Desconocido',
+      totalMovimientos: 0,
+      totalDebitos: 0,
+      totalCreditos: 0,
+      movimientos: [],
+      advertencias: ['La lectura estructurada de PDF todavía no está habilitada. No se intentó interpretar el PDF como texto plano para evitar extraer importes incorrectos.'],
+    };
+  }
+
   if (extension === 'xlsx' || extension === 'xls') {
-    // Parser Excel con ExcelJS
-    const buffer = await file.arrayBuffer()
-    const workbook = new ExcelJS.Workbook()
-    await workbook.xlsx.load(buffer)
-    const worksheet = workbook.worksheets[0]
+    const buffer = await file.arrayBuffer();
+    const workbook = XLSX.read(buffer, { type: 'array', cellDates: true });
+    const worksheetName = workbook.SheetNames[0];
+    const worksheet = worksheetName ? workbook.Sheets[worksheetName] : undefined;
     if (!worksheet) {
-      return { ok: false, banco: 'Desconocido', totalMovimientos: 0, totalDebitos: 0, totalCreditos: 0, movimientos: [], advertencias: ['El archivo Excel está vacío.'] }
+      return { ok: false, banco: 'Desconocido', totalMovimientos: 0, totalDebitos: 0, totalCreditos: 0, movimientos: [], advertencias: ['El archivo Excel está vacío.'] };
     }
 
-    worksheet.eachRow({ includeEmpty: false }, (row) => {
-      const values = (row.values as any[]) || []
-      // values[0] suele ser undefined en ExcelJS (1-indexed)
-      rawRows.push(values.slice(1))
-    })
+    rawRows = XLSX.utils.sheet_to_json(worksheet, {
+      header: 1,
+      raw: false,
+      defval: '',
+      blankrows: false,
+      dateNF: 'dd/mm/yyyy',
+    }) as any[][];
+  } else if (extension !== 'csv' && extension !== 'txt') {
+    return {
+      ok: false,
+      banco: 'Desconocido',
+      totalMovimientos: 0,
+      totalDebitos: 0,
+      totalCreditos: 0,
+      movimientos: [],
+      advertencias: [`Formato .${extension || 'desconocido'} no soportado. Usa XLSX, XLS, CSV o TXT.`],
+    };
   } else {
     // Parser CSV / TXT
     const text = await file.text()
     fullTextHeader += ' ' + text.substring(0, 1000)
 
-    // Detectar delimitador (, ; \t |)
-    const lineas = text.split(/\r?\n/).filter(l => l.trim().length > 0)
+    const lineas = text.split(/\\r?\\n/).filter(l => l.trim().length > 0)
     if (lineas.length === 0) {
       return { ok: false, banco: 'Desconocido', totalMovimientos: 0, totalDebitos: 0, totalCreditos: 0, movimientos: [], advertencias: ['El archivo de texto está vacío.'] }
     }
 
-    const firstSample = lineas.slice(0, 5).join('\n')
-    let sep = ','
+    const firstSample = lineas.slice(0, 5).join('\\n')
     const counts = {
       ';': (firstSample.match(/;/g) || []).length,
       ',': (firstSample.match(/,/g) || []).length,
-      '\t': (firstSample.match(/\t/g) || []).length,
-      '|': (firstSample.match(/\|/g) || []).length,
+      '\\t': (firstSample.match(/\\t/g) || []).length,
+      '|': (firstSample.match(/\\|/g) || []).length,
     }
-    if (counts[';'] > counts[','] && counts[';'] > counts['\t']) sep = ';'
-    else if (counts['\t'] > counts[',']) sep = '\t'
-    else if (counts['|'] > counts[',']) sep = '|'
+    const sep = Object.entries(counts).sort((a, b) => b[1] - a[1])[0][0]
 
     rawRows = lineas.map(line => {
-      // Split básico respetando comillas
       const cols: string[] = []
       let cur = ''
       let inQuotes = false
       for (let i = 0; i < line.length; i++) {
         const c = line[i]
         if (c === '"') {
-          inQuotes = !inQuotes
+          if (inQuotes && line[i + 1] === '"') {
+            cur += '"'
+            i++
+          } else {
+            inQuotes = !inQuotes
+          }
         } else if (c === sep && !inQuotes) {
           cols.push(cur.trim())
           cur = ''
@@ -226,14 +249,17 @@ export async function parsearEstadoCuentaBancario(file: File): Promise<ParseBank
     }
   }
 
-  // Si no se encontró fila de cabecera formal, inferir columnas por posición
+  // No adivinar posiciones cuando faltan cabeceras: una columna equivocada puede producir cifras falsas.
   if (headerIndex === -1) {
-    headerIndex = 0
-    colFecha = 0
-    colRef = 1
-    colDesc = 2
-    colMonto = 3
-    advertencias.push('No se detectaron cabeceras explícitas; se usó la distribución estándar.')
+    return {
+      ok: false,
+      banco: bancoDetectado,
+      totalMovimientos: 0,
+      totalDebitos: 0,
+      totalCreditos: 0,
+      movimientos: [],
+      advertencias: ['No se identificaron las columnas de fecha y monto/débito/crédito. Se requiere configurar o corregir las cabeceras del archivo; no se asumió una posición por defecto.'],
+    };
   }
 
   const movimientos: MovimientoBancarioParsed[] = []
@@ -281,7 +307,7 @@ export async function parsearEstadoCuentaBancario(file: File): Promise<ParseBank
     const esGastoBancario = monto < 0 && PATRONES_GASTO_BANCARIO.some(p => descNorm.includes(p))
 
     movimientos.push({
-      id: `mov-${r}-${Date.now()}`,
+      id: `mov-${file.name}-${file.size}-${file.lastModified}-${r}`,
       fecha,
       referencia,
       descripcion,
