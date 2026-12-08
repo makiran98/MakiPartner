@@ -6,6 +6,11 @@ on:
       - fix/fase1-conciliacion-bancaria
       - fix/fase1-motor-asientos-cuentas
     paths:
+      - "desktop_app/src/RecursosHumanos.tsx"
+      - "desktop_app/src/services/nominaAsientoGenerator.ts"
+      - "desktop_app/src/services/nominaEmployeeRules.ts"
+      - "desktop_app/src/services/nominaEmployeeRules.test.ts"
+      - "desktop_app/src/services/cashManagementGenerator.ts"
       - "desktop_app/src/services/ocrAmountParser.ts"
       - "desktop_app/src/services/ocrAmountParser.test.ts"
       - "desktop_app/src/OCRFacturas.tsx"
@@ -45,6 +50,11 @@ on:
     branches:
       - main
     paths:
+      - "desktop_app/src/RecursosHumanos.tsx"
+      - "desktop_app/src/services/nominaAsientoGenerator.ts"
+      - "desktop_app/src/services/nominaEmployeeRules.ts"
+      - "desktop_app/src/services/nominaEmployeeRules.test.ts"
+      - "desktop_app/src/services/cashManagementGenerator.ts"
       - "desktop_app/src/services/ocrAmountParser.ts"
       - "desktop_app/src/services/ocrAmountParser.test.ts"
       - "desktop_app/src/OCRFacturas.tsx"
