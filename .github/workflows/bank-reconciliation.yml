@@ -27,6 +27,8 @@ on:
     branches:
       - main
     paths:
+      - "desktop_app/src/services/mobileInvoiceAccounting.ts"
+      - "desktop_app/src/App.tsx"
       - "desktop_app/src/ConciliacionBancaria.tsx"
       - "desktop_app/src/localAnalyzer.ts"
       - "desktop_app/src/services/bankStatementParser.ts"
