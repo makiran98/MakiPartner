@@ -211,7 +211,7 @@ export async function parsearEstadoCuentaBancario(file: File): Promise<ParseBank
     })
   }
 
-  const bancoDetectado = detectarBanco(fullTextHeader)
+  fullTextHeader += ' ' + rawRows.slice(0, 5).flat().join(' ')\n  const bancoDetectado = detectarBanco(fullTextHeader)
 
   // Encontrar fila de encabezados
   let headerIndex = -1
@@ -242,7 +242,7 @@ export async function parsearEstadoCuentaBancario(file: File): Promise<ParseBank
       if (colCredito === -1 && (cell.includes('credito') || cell.includes('abono') || cell.includes('ingreso') || cell.includes('deposito') || cell === 'haber')) {
         colCredito = c
       }
-      if (colMonto === -1 && (cell === 'monto' || cell === 'valor' || cell === 'importe' || cell === 'amount')) {
+      if (colMonto === -1 && (cell.includes('monto') || cell === 'valor' || cell === 'importe' || cell === 'amount')) {
         colMonto = c
       }
       if (colSaldo === -1 && cell.includes('saldo')) {
@@ -250,7 +250,7 @@ export async function parsearEstadoCuentaBancario(file: File): Promise<ParseBank
       }
     }
 
-    if (colFecha !== -1 && (colDesc !== -1 || colMonto !== -1 || colDebito !== -1)) {
+    if (colFecha !== -1 && (colDesc !== -1 || colMonto !== -1 || colDebito !== -1 || colCredito !== -1)) {
       headerIndex = r
       break
     }
@@ -297,6 +297,14 @@ export async function parsearEstadoCuentaBancario(file: File): Promise<ParseBank
       } else {
         continue
       }
+    } else if (colDebito !== -1) {
+      const d = parseMonto(row[colDebito])
+      if (d === 0) continue
+      monto = -Math.abs(d)
+    } else if (colCredito !== -1) {
+      const c = parseMonto(row[colCredito])
+      if (c === 0) continue
+      monto = Math.abs(c)
     } else if (colMonto !== -1) {
       monto = parseMonto(row[colMonto])
       if (monto === 0) continue
