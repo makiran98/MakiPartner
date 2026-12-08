@@ -86,7 +86,12 @@ export function listenToRemoteConciliaciones(
         if (change.type === 'added') {
           const item = { id: change.doc.id, ...change.doc.data() } as RemoteConciliacionItem
           await processRemoteConciliacion(c, item)
-          if (onProcessed) onProcessed(item)
+          if (onProcessed) onProcessed({
+            ...item,
+            estado: 'error',
+            progreso: 0,
+            mensaje: 'Conciliación móvil temporalmente no disponible: el proceso remoto aún no lee los archivos reales. No se generó un reporte simulado.'
+          })
         }
       })
     }, (err) => {
