@@ -24,18 +24,25 @@ import {
   prepararItemsNominaParaBanco,
   type BancoSoporteCash
 } from './services/cashManagementGenerator'
+import { calcularAportesIess } from './services/nominaEmployeeRules'
 
 // ─── Panel de Nómina Localizada ────────────────────────────────────────────────
 function NominaLocalizada({ pais }: { pais: string }) {
   const [salario, setSalario] = useState('')
+  const [fechaIngreso, setFechaIngreso] = useState('')
   const s = parseFloat(salario) || 0
 
   const calcEcuador = () => {
     const decimoTercero = s / 12
-    const decimoCuarto = 460 / 12 // SBU 2026 prorrateado
-    const fondosReserva = s * 0.0833
-    const aporteTrabajador = s * 0.0945
-    const aportePatronal = s * 0.1215
+    const decimoCuarto = 482 / 12 // SBU oficial 2026
+    const fecha = fechaIngreso ? new Date(`${fechaIngreso}T00:00:00`) : null
+    const aniversario = fecha ? new Date(fecha) : null
+    if (aniversario) aniversario.setFullYear(aniversario.getFullYear() + 1)
+    const cumpleAnio = !!aniversario && !Number.isNaN(aniversario.getTime()) && aniversario <= new Date()
+    const fondosReserva = cumpleAnio ? s * 0.0833 : 0
+    const aportesIess = calcularAportesIess(s)
+    const aporteTrabajador = aportesIess.personal
+    const aportePatronal = aportesIess.patronal
     const neto = s - aporteTrabajador
     return { decimoTercero, decimoCuarto, fondosReserva, aporteTrabajador, aportePatronal, neto }
   }
@@ -81,9 +88,9 @@ function NominaLocalizada({ pais }: { pais: string }) {
       rows: [
         { label: 'Décimo Tercero (mensualizado)', val: c.decimoTercero, color: '#00aaff' },
         { label: 'Décimo Cuarto (mensualizado)', val: c.decimoCuarto, color: '#00aaff' },
-        { label: 'Fondos de Reserva', val: c.fondosReserva, color: '#8b5cf6' },
+        { label: 'Fondos de Reserva (8.33%, desde el segundo año)', val: c.fondosReserva, color: '#8b5cf6' },
         { label: 'Aporte IESS Empleado (9.45%)', val: c.aporteTrabajador, color: '#ef4444' },
-        { label: 'Aporte Patronal IESS (12.15%)', val: c.aportePatronal, color: '#f59e0b' },
+        { label: 'Aporte Patronal IESS (11.15%)', val: c.aportePatronal, color: '#f59e0b' },
       ]
     }})(),
     colombia: (() => { const c = calcColombia(); return {
@@ -154,6 +161,15 @@ function NominaLocalizada({ pais }: { pais: string }) {
             />
           </div>
         </div>
+        {pais === 'ecuador' && (
+          <div style={{ marginTop: 12 }}>
+            <label style={{ display: 'block', color: '#9ca3af', fontSize: 11, marginBottom: 6 }}>
+              Fecha de ingreso (para determinar si corresponde fondo de reserva)
+            </label>
+            <input type="date" value={fechaIngreso} onChange={e => setFechaIngreso(e.target.value)}
+              style={{ width: '100%', boxSizing: 'border-box', background: '#111320', border: '1px solid rgba(255,255,255,0.12)', borderRadius: 8, padding: '10px 12px', color: '#fff' }} />
+          </div>
+        )}
       </div>
 
       {s > 0 && (
