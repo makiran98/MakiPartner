@@ -48,6 +48,36 @@ describe('parsearEstadoCuentaBancario', () => {
     expect(result.movimientos[3].esGastoBancario).toBe(true)
   })
 
+  it('descarta fechas imposibles y advierte cuántas filas omitió', async () => {
+    const csv = [
+      'Fecha;Referencia;Descripción;Débito;Crédito;Saldo',
+      '31/02/2026;INV-01;Pago proveedor;100,00;0;900,00',
+      '2026-03-01;DEP-01;Depósito válido;0;50,00;950,00'
+    ].join('\n')
+
+    const file = new File([csv], 'fechas-invalidas.csv', { type: 'text/csv' })
+    const result = await parsearEstadoCuentaBancario(file)
+
+    expect(result.totalMovimientos).toBe(1)
+    expect(result.movimientos[0].fecha).toBe('01/03/2026')
+    expect(result.advertencias.some(texto => texto.includes('1 fila(s)'))).toBe(true)
+  })
+
+  it('valida las fechas ISO y DD/MM/AAAA sin aceptar días fuera del mes', async () => {
+    const csv = [
+      'Fecha;Referencia;Descripción;Débito;Crédito',
+      '2026-02-30;BAD-01;Fecha imposible;100,00;0',
+      '29/02/2028;OK-01;Fecha bisiesta;0;100,00'
+    ].join('\n')
+
+    const file = new File([csv], 'fechas-bisiestas.csv', { type: 'text/csv' })
+    const result = await parsearEstadoCuentaBancario(file)
+
+    expect(result.totalMovimientos).toBe(1)
+    expect(result.movimientos[0].fecha).toBe('29/02/2028')
+    expect(result.advertencias.some(texto => texto.includes('1 fila(s)'))).toBe(true)
+  })
+
   it('determina el signo desde tipo de operación cuando solo existe una columna valor', async () => {
     const csv = [
       'Fecha;Tipo;Descripción;Valor',
