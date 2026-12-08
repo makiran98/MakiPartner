@@ -2,7 +2,8 @@ import { useState, useEffect } from 'react'
 import { motion } from 'framer-motion'
 import { db, type AsientoContableEntity } from './db/database'
 import { useEmpresas } from './context/EmpresasContext'
-import { BookOpen, Calendar, Search, CheckCircle2, Hash, FileText } from 'lucide-react'
+import { BookOpen, Calendar, Search, CheckCircle2, Hash, FileText, AlertTriangle } from 'lucide-react'
+import { validarAsientoContable } from './services/accountingValidation'
 
 const fmt = (n: number) => `$${n.toLocaleString('es-EC', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
 
@@ -32,8 +33,24 @@ export default function LibroMayor() {
     a.lineas.some(l => l.cuentaNombre.toLowerCase().includes(busqueda.toLowerCase()))
   )
 
-  const debeTotal = asientosFiltrados.reduce((sum, a) => sum + a.total, 0)
-  const haberTotal = debeTotal // En un sistema de partida doble, siempre cuadran a nivel global si los asientos cuadran
+  const sumarCentavos = (valor: unknown) => {
+    const numero = Number(valor)
+    return Number.isFinite(numero) ? Math.round(numero * 100) : 0
+  }
+  const debeTotalCentavos = asientosFiltrados.reduce(
+    (sum, asiento) => sum + asiento.lineas.reduce((subtotal, linea) => subtotal + sumarCentavos(linea.debe), 0),
+    0,
+  )
+  const haberTotalCentavos = asientosFiltrados.reduce(
+    (sum, asiento) => sum + asiento.lineas.reduce((subtotal, linea) => subtotal + sumarCentavos(linea.haber), 0),
+    0,
+  )
+  const debeTotal = debeTotalCentavos / 100
+  const haberTotal = haberTotalCentavos / 100
+  const asientosConObservaciones = asientosFiltrados.filter(
+    asiento => !validarAsientoContable(asiento).valido,
+  )
+  const diferenciaGlobal = (debeTotalCentavos - haberTotalCentavos) / 100
 
   if (!activeEmpresaId) {
     return (
@@ -60,6 +77,10 @@ export default function LibroMayor() {
             </p>
           </div>
           <div style={{ display: 'flex', gap: 12 }}>
+            <div style={{ background: 'rgba(239,68,68,0.08)', border: '1px solid rgba(239,68,68,0.2)', padding: '10px 16px', borderRadius: 8 }}>
+              <div style={{ color: '#fca5a5', fontSize: 11, fontWeight: 700, textTransform: 'uppercase' }}>Descuadrados</div>
+              <div style={{ color: '#fff', fontSize: 18, fontWeight: 800 }}>{asientosConObservaciones.length}</div>
+            </div>
             <div style={{ background: 'rgba(34, 197, 94, 0.1)', border: '1px solid rgba(34, 197, 94, 0.2)', padding: '10px 16px', borderRadius: 8 }}>
               <div style={{ color: '#22c55e', fontSize: 11, fontWeight: 700, textTransform: 'uppercase' }}>Debe Total</div>
               <div style={{ color: '#fff', fontSize: 18, fontWeight: 800 }}>{fmt(debeTotal)}</div>
@@ -99,7 +120,12 @@ export default function LibroMayor() {
               <p style={{ color: '#9ca3af', margin: 0 }}>No hay transacciones registradas. Importa una factura XML para ver la magia.</p>
             </div>
           ) : (
-            asientosFiltrados.map((asiento) => (
+            asientosFiltrados.map((asiento) => {
+              const validacion = validarAsientoContable(asiento)
+              const sumaDebeReal = validacion.sumaDebeCentavos / 100
+              const sumaHaberReal = validacion.sumaHaberCentavos / 100
+              const diferenciaAsiento = validacion.diferenciaCentavos / 100
+              return (
               <motion.div 
                 key={asiento.id}
                 initial={{ opacity: 0, y: 10 }}
@@ -111,9 +137,17 @@ export default function LibroMayor() {
                   <div>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
                       <div style={{ color: '#fff', fontWeight: 600, fontSize: 14 }}>{asiento.descripcion}</div>
-                      {asiento.estado === 'asentado' && (
+                      {asiento.estado === 'asentado' && validacion.valido ? (
                         <div style={{ display: 'flex', alignItems: 'center', gap: 4, background: 'rgba(34,197,94,0.1)', color: '#22c55e', padding: '2px 8px', borderRadius: 10, fontSize: 11, fontWeight: 700 }}>
-                          <CheckCircle2 size={12} /> Auto-Asentado
+                          <CheckCircle2 size={12} /> Asentado · Cuadrado
+                        </div>
+                      ) : asiento.estado === 'asentado' ? (
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 4, background: 'rgba(239,68,68,0.12)', color: '#fca5a5', padding: '2px 8px', borderRadius: 10, fontSize: 11, fontWeight: 800 }}>
+                          <AlertTriangle size={12} /> Asiento descuadrado
+                        </div>
+                      ) : (
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 4, background: 'rgba(245,158,11,0.1)', color: '#fbbf24', padding: '2px 8px', borderRadius: 10, fontSize: 11, fontWeight: 700 }}>
+                          Borrador
                         </div>
                       )}
                     </div>
@@ -124,7 +158,8 @@ export default function LibroMayor() {
                     </div>
                   </div>
                   <div style={{ textAlign: 'right' }}>
-                    <div style={{ color: '#00aaff', fontSize: 18, fontWeight: 800 }}>{fmt(asiento.total)}</div>
+                    <div style={{ color: '#00aaff', fontSize: 18, fontWeight: 800 }}>{fmt(sumaDebeReal)}</div>
+                    <div style={{ color: '#9ca3af', fontSize: 10 }}>Debe real del asiento</div>
                   </div>
                 </div>
 
@@ -155,15 +190,23 @@ export default function LibroMayor() {
                         </tr>
                       ))}
                       <tr style={{ background: 'rgba(255,255,255,0.02)' }}>
-                        <td colSpan={2} style={{ padding: '12px 20px', textAlign: 'right', color: '#9ca3af', fontWeight: 700, fontSize: 12, textTransform: 'uppercase' }}>Sumas Iguales</td>
-                        <td style={{ padding: '12px 20px', textAlign: 'right', color: '#22c55e', fontWeight: 800 }}>{fmt(asiento.total)}</td>
-                        <td style={{ padding: '12px 20px', textAlign: 'right', color: '#22c55e', fontWeight: 800 }}>{fmt(asiento.total)}</td>
+                        <td colSpan={2} style={{ padding: '12px 20px', textAlign: 'right', color: '#9ca3af', fontWeight: 700, fontSize: 12, textTransform: 'uppercase' }}>Totales reales del asiento</td>
+                        <td style={{ padding: '12px 20px', textAlign: 'right', color: validacion.valido ? '#22c55e' : '#fca5a5', fontWeight: 800 }}>{fmt(sumaDebeReal)}</td>
+                        <td style={{ padding: '12px 20px', textAlign: 'right', color: validacion.valido ? '#22c55e' : '#fca5a5', fontWeight: 800 }}>{fmt(sumaHaberReal)}</td>
                       </tr>
+                      {!validacion.valido && (
+                        <tr>
+                          <td colSpan={4} style={{ padding: '10px 20px', color: '#fca5a5', background: 'rgba(127,29,29,0.15)', fontSize: 11 }}>
+                            {validacion.errores.join(' ')} Diferencia real Debe - Haber: {fmt(diferenciaAsiento)}.
+                          </td>
+                        </tr>
+                      )}
                     </tbody>
                   </table>
                 </div>
               </motion.div>
-            ))
+              )
+            })
           )}
         </div>
       </div>
