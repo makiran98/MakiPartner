@@ -30,8 +30,7 @@ export interface ParseBankStatementResult {
 // Palabras clave para detectar gastos y comisiones del banco
 const PATRONES_GASTO_BANCARIO = [
   'comision', 'comisión', 'cargo por', 'mantenimiento', 'costo por',
-  'transferencia enviada', 'transf interbancaria', 'nota debito', 'nota de debito',
-  'nd-', 'tarifa', 'emision cheque', 'emisión chequera', 'retencion iva banco',
+  'tarifa', 'emision cheque', 'emisión chequera', 'retencion iva banco',
   'retencion fuente banco', 'iva comision', 'servicios bancarios', 'spi recibido costo',
   'costo servicio', 'banca web servicio', 'tasa administrativa'
 ]
@@ -51,25 +50,29 @@ function normalizar(str: string): string {
  * Limpia y parsea números en formato latino (1.250,50) o anglosajón (1,250.50)
  */
 function parseMonto(val: any): number {
-  if (typeof val === 'number') return isNaN(val) ? 0 : val
-  if (!val) return 0
-  let str = String(val).trim()
-  // Eliminar signos de moneda o espacios
-  str = str.replace(/[$€£\s]/g, '')
+  if (typeof val === 'number') return Number.isFinite(val) ? Math.round(val * 100) / 100 : 0
+  if (val === null || val === undefined || val === '') return 0
 
-  // Si tiene formato latino: 1.250,50 -> reemplazar '.' por '' y ',' por '.'
-  if (str.includes(',') && str.includes('.')) {
-    if (str.lastIndexOf(',') > str.lastIndexOf('.')) {
-      str = str.replace(/\./g, '').replace(',', '.')
-    } else {
-      str = str.replace(/,/g, '')
-    }
-  } else if (str.includes(',')) {
-    str = str.replace(',', '.')
+  let str = String(val).trim()
+  const negativo = /^\s*-/.test(str) || /-$/.test(str) || /^\(.*\)$/.test(str)
+  str = str.replace(/[()$€£\s+]/g, '').replace(/-$/g, '').replace(/^-/, '')
+  if (!str) return 0
+
+  const lastComma = str.lastIndexOf(',')
+  const lastDot = str.lastIndexOf('.')
+  if (lastComma !== -1 && lastDot !== -1) {
+    if (lastComma > lastDot) str = str.replace(/\./g, '').replace(',', '.')
+    else str = str.replace(/,/g, '')
+  } else if (lastComma !== -1 || lastDot !== -1) {
+    const sep = lastComma !== -1 ? ',' : '.'
+    const decimals = str.length - str.lastIndexOf(sep) - 1
+    if (decimals === 3) str = str.replace(/[.,]/g, '')
+    else str = str.replace(sep, '.')
   }
 
-  const num = parseFloat(str)
-  return isNaN(num) ? 0 : Math.round(num * 100) / 100
+  const num = Number(str)
+  if (!Number.isFinite(num)) return 0
+  return Math.round((negativo ? -num : num) * 100) / 100
 }
 
 /**
@@ -112,6 +115,168 @@ function detectarBanco(texto: string): string {
   return 'Extracto Bancario General'
 }
 
+interface PdfTextItem {
+  str: string
+  x: number
+  y: number
+  width: number
+}
+
+interface PdfTextRow {
+  y: number
+  items: PdfTextItem[]
+}
+
+function agruparFilasPDF(items: any[]): PdfTextRow[] {
+  const textos: PdfTextItem[] = items
+    .filter(item => typeof item?.str === 'string' && item.str.trim() && Array.isArray(item.transform))
+    .map(item => ({
+      str: item.str.trim(),
+      x: Number(item.transform[4]) || 0,
+      y: Number(item.transform[5]) || 0,
+      width: Number(item.width) || 0
+    }))
+    .sort((a, b) => b.y - a.y || a.x - b.x)
+
+  const filas: PdfTextRow[] = []
+  for (const item of textos) {
+    let fila = filas.find(candidate => Math.abs(candidate.y - item.y) <= 2.5)
+    if (!fila) {
+      fila = { y: item.y, items: [] }
+      filas.push(fila)
+    }
+    fila.items.push(item)
+  }
+
+  return filas
+    .map(fila => ({ ...fila, items: fila.items.sort((a, b) => a.x - b.x) }))
+    .sort((a, b) => b.y - a.y)
+}
+
+function esImportePDF(item: PdfTextItem): boolean {
+  const token = item.str.replace(/\s+/g, '')
+  if (!token || /^\d{1,2}[/-]\d{1,2}[/-]\d{2,4}$/.test(token)) return false
+  if (/^[$€£]$/.test(token)) return false
+  return /^(?:[$€£])?[-+]?\d[\d.,]*(?:\d)?-?$/.test(token) &&
+    (/[.,]\d{2}-?$/.test(token) || /^[$€£]/.test(token) || /-$/.test(token) || /^\(/.test(token))
+}
+
+function posicionColumnaPDF(row: PdfTextRow, pattern: RegExp): number | undefined {
+  const item = row.items.find(part => pattern.test(normalizar(part.str)))
+  return item ? item.x + item.width : undefined
+}
+
+async function parsearMovimientosPDF(file: File, advertencias: string[]): Promise<MovimientoBancarioParsed[]> {
+  const pdfjs = await import('pdfjs-dist')
+  pdfjs.GlobalWorkerOptions.workerSrc = new URL(
+    'pdfjs-dist/build/pdf.worker.min.mjs',
+    import.meta.url
+  ).toString()
+
+  const pdf = await pdfjs.getDocument({ data: await file.arrayBuffer(), useSystemFonts: true }).promise
+  const movimientos: MovimientoBancarioParsed[] = []
+  let bancoTexto = file.name
+  let debitX: number | undefined
+  let creditX: number | undefined
+  let amountX: number | undefined
+  let balanceX: number | undefined
+
+  for (let pageNo = 1; pageNo <= pdf.numPages; pageNo++) {
+    const page = await pdf.getPage(pageNo)
+    const textContent = await page.getTextContent()
+    const filas = agruparFilasPDF(textContent.items as any[])
+    bancoTexto += ' ' + filas.map(row => row.items.map(item => item.str).join(' ')).join(' ')
+
+    const headerIndex = filas.findIndex(row => {
+      const texto = normalizar(row.items.map(item => item.str).join(' '))
+      return texto.includes('fecha') &&
+        /(retiro|debito|deposito|credito|monto|importe|valor)/.test(texto)
+    })
+
+    if (headerIndex >= 0) {
+      const header = filas[headerIndex]
+      debitX = posicionColumnaPDF(header, /(retiro|debito|cargo|egreso|debe)/)
+      creditX = posicionColumnaPDF(header, /(deposito|abono|credito|ingreso|haber)/)
+      amountX = posicionColumnaPDF(header, /^(monto|importe|valor|amount)$/)
+      balanceX = posicionColumnaPDF(header, /(saldo|balance)/)
+    }
+
+    const firstDataRow = headerIndex >= 0 ? headerIndex + 1 : 0
+    for (let rowIndex = firstDataRow; rowIndex < filas.length; rowIndex++) {
+      const row = filas[rowIndex]
+      const textoFila = row.items.map(item => item.str).join(' ').replace(/\s+/g, ' ').trim()
+      const matchFecha = textoFila.match(/\b(?:\d{1,2}[/-]\d{1,2}[/-]\d{2,4}|\d{4}[/-]\d{1,2}[/-]\d{1,2})\b/)
+      if (!matchFecha) continue
+
+      const candidatos = row.items.filter(esImportePDF)
+      if (candidatos.length === 0) continue
+
+      const anclasMovimiento = [debitX, creditX, amountX].filter((x): x is number => x !== undefined)
+      let elegido: PdfTextItem
+      if (anclasMovimiento.length > 0) {
+        elegido = [...candidatos].sort((a, b) => {
+          const ax = a.x + a.width
+          const bx = b.x + b.width
+          const da = Math.min(...anclasMovimiento.map(x => Math.abs(ax - x)))
+          const db = Math.min(...anclasMovimiento.map(x => Math.abs(bx - x)))
+          const balancePenaltyA = balanceX === undefined ? 0 : Math.max(0, 80 - Math.abs(ax - balanceX))
+          const balancePenaltyB = balanceX === undefined ? 0 : Math.max(0, 80 - Math.abs(bx - balanceX))
+          return (da + balancePenaltyA) - (db + balancePenaltyB)
+        })[0]
+      } else {
+        elegido = candidatos.length > 1 ? candidatos[candidatos.length - 2] : candidatos[0]
+      }
+
+      let monto = parseMonto(elegido.str)
+      if (!monto) continue
+
+      const columnasDetectadas = debitX !== undefined || creditX !== undefined
+      if (columnasDetectadas) {
+        const x = elegido.x + elegido.width
+        const debitDistance = debitX === undefined ? Infinity : Math.abs(x - debitX)
+        const creditDistance = creditX === undefined ? Infinity : Math.abs(x - creditX)
+        if (debitDistance < creditDistance) monto = -Math.abs(monto)
+        else if (creditDistance < Infinity) monto = Math.abs(monto)
+        else if (debitX !== undefined) monto = -Math.abs(monto)
+      } else {
+        const descripcionNorm = normalizar(textoFila)
+        const esDebito = /(retiro|cheque|pago|debito|comision|mantenimiento|cargo|egreso|transferencia enviada|nomina)/.test(descripcionNorm)
+        const esCredito = /(deposito|abono|credito|recibida|recibido|cobro|ingreso|venta|transferencia recibida)/.test(descripcionNorm)
+        if (esDebito && !esCredito) monto = -Math.abs(monto)
+        else if (esCredito) monto = Math.abs(monto)
+      }
+
+      const sinFecha = textoFila.replace(matchFecha[0], ' ')
+      const partesDescripcion = row.items
+        .filter(item => !esImportePDF(item) && !/^[\s$€£]+$/.test(item.str) && !item.str.includes(matchFecha[0]))
+        .map(item => item.str)
+      const descripcion = partesDescripcion.join(' ').replace(/\s+/g, ' ').trim() || sinFecha.trim() || 'Movimiento bancario'
+      const referenciaMatch = descripcion.match(/\b[A-Z]{2,8}[-/][A-Z0-9][A-Z0-9-]*\b/i)
+      const referencia = referenciaMatch ? referenciaMatch[0] : 'BCO-P' + pageNo + '-F' + (rowIndex + 1)
+      const descNorm = normalizar(descripcion)
+      const esGastoBancario = monto < 0 && PATRONES_GASTO_BANCARIO.some(pattern => descNorm.includes(normalizar(pattern)))
+
+      movimientos.push({
+        id: 'pdf-p' + pageNo + '-r' + rowIndex,
+        fecha: parseFecha(matchFecha[0]),
+        referencia,
+        descripcion,
+        monto: Math.round(monto * 100) / 100,
+        esGastoBancario,
+        bancoDetectado: 'Extracto Bancario General'
+      })
+    }
+  }
+
+  if (movimientos.length === 0) {
+    advertencias.push('No se detectaron movimientos legibles en el PDF. Si es un escaneo, se necesita OCR; si contiene texto, revisa que la tabla tenga fecha e importe.')
+  }
+
+  const banco = detectarBanco(bancoTexto)
+  movimientos.forEach(movimiento => { movimiento.bancoDetectado = banco })
+  return movimientos
+}
+
 /**
  * Parsea un archivo de extracto bancario (CSV, TXT, XLSX o XLS)
  */
@@ -121,6 +286,35 @@ export async function parsearEstadoCuentaBancario(file: File): Promise<ParseBank
 
   let rawRows: any[][] = []
   let fullTextHeader = file.name
+
+  if (extension === 'pdf') {
+    try {
+      const movimientos = await parsearMovimientosPDF(file, advertencias)
+      const banco = movimientos[0]?.bancoDetectado || detectarBanco(file.name)
+      const totalDebitos = movimientos.filter(m => m.monto < 0).reduce((sum, m) => sum + Math.abs(m.monto), 0)
+      const totalCreditos = movimientos.filter(m => m.monto > 0).reduce((sum, m) => sum + m.monto, 0)
+      return {
+        ok: movimientos.length > 0,
+        banco,
+        totalMovimientos: movimientos.length,
+        totalDebitos: Math.round(totalDebitos * 100) / 100,
+        totalCreditos: Math.round(totalCreditos * 100) / 100,
+        movimientos,
+        advertencias
+      }
+    } catch (error: any) {
+      advertencias.push('No se pudo leer el PDF: ' + (error?.message || 'error desconocido'))
+      return {
+        ok: false,
+        banco: detectarBanco(file.name),
+        totalMovimientos: 0,
+        totalDebitos: 0,
+        totalCreditos: 0,
+        movimientos: [],
+        advertencias
+      }
+    }
+  }
 
   if (extension === 'xlsx' || extension === 'xls') {
     // Parser Excel con ExcelJS
