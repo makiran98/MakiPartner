@@ -24,7 +24,7 @@ import { ConfigProvider, useConfig } from './context/ConfigContext'
 import RecursosHumanos from './RecursosHumanos'
 import ActivosEstudio from './ActivosEstudio'
 import { AuthProvider, useAuth } from './context/AuthContext'
-import { MakiBridgeProvider, useMakiBridge } from './context/MakiBridgeContext'
+import { MakiBridgeProvider } from './context/MakiBridgeContext'
 import { LanP2PProvider, useLanP2P } from './context/LanP2PContext'
 import { EmpresasProvider, useEmpresas } from './context/EmpresasContext'
 import { FilesProvider } from './context/FilesContext'
@@ -476,6 +476,10 @@ function App() {
 
   const activeUser = currentUser || { id: 'local', nombre: 'Despacho Local', email: 'No conectado', role: 'jefe', pin: '', codigoDespacho: '' }
   const isJefe = activeUser.role === 'jefe'
+
+  useEffect(() => {
+    if (p2pConnected) setProfileInviteToken('')
+  }, [p2pConnected])
 
   useEffect(() => {
     if (currentUser) {
