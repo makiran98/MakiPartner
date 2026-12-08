@@ -20,7 +20,8 @@ const { getConfig } = require('./database.cjs')
 const { createInviteToken, isPrivateNetworkAddress, isValidDeviceIdentity, isFolderAllowed, isFolderAccessible, isFolderVisible, isSafeFileName, isPathInside: isPathSafelyInside } = require('./p2pPolicy.cjs')
 
 // ─── Constantes ──────────────────────────────────────────────────────────────
-const FILE_PORT = 7432         // Puerto del servidor de archivos seguro
+const FILE_PORT = 7432
+const SYNCABLE_TABLES = new Set(['empresas', 'activosEstudio', 'empleadosCliente', 'inventarioCliente', 'eventosFiscales', 'vacacionesCliente', 'referenciasCliente', 'cuentasContables', 'asientosContables', 'cobrosPagos'])         // Puerto del servidor de archivos seguro
 const HTTP_FILE_PORT = 8081    // Puerto del micro-servidor HTTP de archivos gigantes
 const TOKEN_TTL_MS = 10 * 60 * 1000  // Invitación temporal: 10 minutos
 const MAX_FAILED_ATTEMPTS = 5              // Intentos antes de bloqueo
@@ -339,7 +340,7 @@ async function startSecureServer(mainWindow) {
   // 5. Iniciar servidor WebSocket con límite de reintentos.
   await new Promise((resolve, reject) => {
     const tryWss = (port) => {
-      const server = new WebSocketServer({ port, host: '0.0.0.0', maxPayload: 2 * 1024 * 1024, perMessageDeflate: false })
+      const server = new WebSocketServer({ port, host: '0.0.0.0', maxPayload: 16 * 1024 * 1024, perMessageDeflate: false })
       server.once('error', (err) => {
         if (err.code === 'EADDRINUSE' && port < FILE_PORT + 10) {
           console.warn(`[P2P Seguro] Puerto WS ${port} ocupado, intentando ${port + 1}...`)
@@ -482,9 +483,17 @@ function handleSecureMessage(ws, msg, clientIP, authTimeout) {
         mainWindowRef.webContents.send('p2p-db-sync-request', { clientId, requestMsg: msg })
       }
       break
-    case 'db_mutation':
+    case 'db_mutation': {
       if (!getUserPermissions(client.userId).canModifyData) {
         ws.send(JSON.stringify({ type: 'error', code: 'MUTATION_NOT_ALLOWED', message: 'El administrador no autorizó modificaciones de datos para este usuario.' }))
+        break
+      }
+      const mutation = msg.mutation
+      if (!mutation || !SYNCABLE_TABLES.has(mutation.table) ||
+          !['add', 'put', 'delete'].includes(mutation.action) ||
+          (mutation.action !== 'delete' && (!mutation.obj || typeof mutation.obj !== 'object')) ||
+          JSON.stringify(mutation).length > 1024 * 1024) {
+        ws.send(JSON.stringify({ type: 'error', code: 'MUTATION_INVALID', message: 'Mutación inválida o fuera de las tablas compartidas.' }))
         break
       }
       // Un cliente (o el Jefe local) hizo una mutación.
@@ -504,6 +513,7 @@ function handleSecureMessage(ws, msg, clientIP, authTimeout) {
         }
       }
       break
+    }
     default:
       // Mensaje desconocido — ignorar silenciosamente
       break
@@ -954,12 +964,33 @@ function setMessageCallback(cb) {
  */
 function sendDbSyncResponse(clientId, dbDump) {
   const client = clients.get(clientId)
-  if (client && getUserPermissions(client.userId).canSyncDatabase) {
-    client.ws.send(JSON.stringify({
-      type: 'db_sync_response',
-      dbDump
-    }))
+  if (!client || !getUserPermissions(client.userId).canSyncDatabase || typeof dbDump !== 'string') return false
+  const chunkSize = 256 * 1024
+  const total = Math.ceil(dbDump.length / chunkSize)
+  if (total < 1 || total > 512) {
+    client.ws.send(JSON.stringify({ type: 'error', code: 'SYNC_SNAPSHOT_TOO_LARGE', message: 'El snapshot supera el límite de sincronización configurado.' }))
+    return false
   }
+  const syncId = crypto.randomUUID()
+  let index = 0
+  const sendNext = () => {
+    if (client.ws.readyState !== WebSocket.OPEN) return
+    if (index >= total) {
+      client.ws.send(JSON.stringify({ type: 'db_sync_complete', syncId, total }))
+      return
+    }
+    const payload = JSON.stringify({ type: 'db_sync_chunk', syncId, index, total, data: dbDump.slice(index * chunkSize, (index + 1) * chunkSize) })
+    client.ws.send(payload, (error) => {
+      if (error) {
+        console.error('[P2P Seguro] Error enviando chunk de sincronización:', error.message)
+        return
+      }
+      index += 1
+      sendNext()
+    })
+  }
+  sendNext()
+  return true
 }
 
 /**
