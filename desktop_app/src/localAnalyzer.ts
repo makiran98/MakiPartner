@@ -43,8 +43,30 @@ export async function extraerTexto(file: File): Promise<string> {
     let text = ''
     for (let p = 1; p <= pdf.numPages; p++) {
       const page = await pdf.getPage(p)
-      const content = await page.getTextContent()
-      text += content.items.map((i: any) => i.str).join(' ') + '\n'
+      const pageContent = await page.getTextContent()
+      const items = pageContent.items
+        .filter((item: any) => typeof item?.str === 'string' && item.str.trim() && Array.isArray(item.transform))
+        .map((item: any) => ({
+          str: item.str.trim(),
+          x: Number(item.transform[4]) || 0,
+          y: Number(item.transform[5]) || 0
+        }))
+        .sort((a: any, b: any) => b.y - a.y || a.x - b.x)
+
+      const rows: { y: number; items: { str: string; x: number; y: number }[] }[] = []
+      for (const item of items) {
+        let row = rows.find(candidate => Math.abs(candidate.y - item.y) <= 2.5)
+        if (!row) {
+          row = { y: item.y, items: [] }
+          rows.push(row)
+        }
+        row.items.push(item)
+      }
+
+      text += rows
+        .sort((a, b) => b.y - a.y)
+        .map(row => row.items.sort((a, b) => a.x - b.x).map(item => item.str).join(' '))
+        .join('\n') + '\n'
     }
     return text
   }
