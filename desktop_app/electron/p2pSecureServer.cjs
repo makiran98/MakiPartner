@@ -17,7 +17,7 @@ const path = require('path')
 const crypto = require('crypto')
 const http = require('http')
 const { getConfig } = require('./database.cjs')
-const { createInviteToken, isPrivateNetworkAddress, isValidDeviceIdentity, isFolderAllowed, isFolderAccessible, isFolderVisible, isSafeFileName, isPathInside: isPathSafelyInside } = require('./p2pPolicy.cjs')
+const { SYNCABLE_TABLES, createInviteToken, isValidSyncMutation, isPrivateNetworkAddress, isValidDeviceIdentity, isFolderAllowed, isFolderAccessible, isFolderVisible, isSafeFileName, isPathInside: isPathSafelyInside } = require('./p2pPolicy.cjs')
 
 // ─── Constantes ──────────────────────────────────────────────────────────────
 const FILE_PORT = 7432
@@ -489,10 +489,7 @@ function handleSecureMessage(ws, msg, clientIP, authTimeout) {
         break
       }
       const mutation = msg.mutation
-      if (!mutation || !SYNCABLE_TABLES.has(mutation.table) ||
-          !['add', 'put', 'delete'].includes(mutation.action) ||
-          (mutation.action !== 'delete' && (!mutation.obj || typeof mutation.obj !== 'object')) ||
-          JSON.stringify(mutation).length > 1024 * 1024) {
+      if (!isValidSyncMutation(mutation)) {
         ws.send(JSON.stringify({ type: 'error', code: 'MUTATION_INVALID', message: 'Mutación inválida o fuera de las tablas compartidas.' }))
         break
       }
