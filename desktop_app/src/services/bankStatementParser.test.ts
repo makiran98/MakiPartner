@@ -60,3 +60,42 @@ describe('parsearEstadoCuentaBancario', () => {
     expect(resultado.movimientos[0].monto).toBe(-55.25);
   });
 });
+
+ 
+ describe('parsearLibroMayorBancario', () => {
+   it('filtra el diario y conserva solo las cuentas bancarias e invierte Debe/Haber', async () => {
+     const { parsearLibroMayorBancario } = await import('./bankStatementParser');
+     const resultado = await parsearLibroMayorBancario(file(
+       'libro-mayor.csv',
+       [
+         'Fecha;Referencia;Código de cuenta;Cuenta;Descripción;Debe;Haber',
+         '01/07/2026;TRF-001;1.1.01;Banco Pichincha;Transferencia recibida;150,50;0',
+         '01/07/2026;FAC-001;2.1.01;Proveedores;Factura proveedor;150,50;0',
+         '02/07/2026;EGR-002;1.1.01;Banco Pichincha;Pago proveedor;0;55,25',
+       ].join('\n'),
+     ));
+
+     expect(resultado.ok).toBe(true);
+     expect(resultado.movimientos).toHaveLength(2);
+     expect(resultado.movimientos[0].cuentaCodigo).toBe('1.1.01');
+     expect(resultado.movimientos[0].monto).toBe(-150.5);
+     expect(resultado.movimientos[1].monto).toBe(55.25);
+     expect(resultado.totalDebitos).toBe(150.5);
+     expect(resultado.totalCreditos).toBe(55.25);
+   });
+
+   it('rechaza un diario sin cuenta identificable', async () => {
+     const { parsearLibroMayorBancario } = await import('./bankStatementParser');
+     const resultado = await parsearLibroMayorBancario(file(
+       'diario-completo.csv',
+       [
+         'Fecha;Referencia;Descripción;Debe;Haber',
+         '01/07/2026;FAC-001;Factura proveedor;150,50;0',
+       ].join('\n'),
+     ));
+
+     expect(resultado.ok).toBe(false);
+     expect(resultado.movimientos).toHaveLength(0);
+     expect(resultado.advertencias.join(' ')).toContain('Código de cuenta');
+   });
+ });
