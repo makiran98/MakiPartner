@@ -192,18 +192,27 @@ export function MakiBridgeProvider({ children }: { children: ReactNode }) {
   // ─── MODO HOST: iniciar puente cuando el Jefe hace login ────────────────────
   const startAsHost = useCallback((codigoDespacho: string) => {
     if (!codigoDespacho) return
-    // Solo iniciar el servidor local. El acceso remoto entra por WireGuard.
     const isElectron = !!(window as any).makiElectron?.p2p
-    if (isElectron) {
-      ;(window as any).makiElectron.p2p.startServer()
-        .then(() => console.log('[MakiPartner] Servidor local LAN/WireGuard iniciado'))
-        .catch((e: Error) => console.error('[MakiPartner] Error iniciando servidor P2P:', e))
-    }
-    setupElectronBridgeListeners()
     activeCodigo.current = codigoDespacho
     setCodigoConectado(codigoDespacho)
-    setBridgeMode('lan')
-    setIsConnected(true)
+    setBridgeMode('connecting')
+    if (!isElectron) {
+      setIsConnected(false)
+      setBridgeMode('offline')
+      return
+    }
+    setupElectronBridgeListeners()
+    ;(window as any).makiElectron.p2p.startServer()
+      .then(() => {
+        console.log('[MakiPartner] Servidor local LAN/WireGuard iniciado')
+        setBridgeMode('lan')
+        setIsConnected(true)
+      })
+      .catch((e: Error) => {
+        console.error('[MakiPartner] Error iniciando servidor P2P:', e)
+        setIsConnected(false)
+        setBridgeMode('offline')
+      })
   }, [])
 
   const stopHost = useCallback(() => {
