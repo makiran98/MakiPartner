@@ -434,8 +434,8 @@ export async function parsearEstadoCuentaBancario(
           }
         }
         return total
-      }).filter(total => total > 0)
-      if (conteos.length === 0) return 0
+      })
+      if (conteos.length === 0 || !conteos.some(total => total > 0)) return 0
       const promedio = conteos.reduce((suma, n) => suma + n, 0) / conteos.length
       const variacion = conteos.reduce((suma, n) => suma + Math.abs(n - promedio), 0) / conteos.length
       return promedio - variacion * 0.5
