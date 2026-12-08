@@ -96,6 +96,7 @@ export interface AsientoContableEntity {
 
 export interface EmpleadoClienteEntity {
   id?: number;
+  empresaId?: string; // empresa legal a la que pertenece el empleado; undefined = pendiente de asignación
   nombre: string;
   rol: string;
   departamento: string;
@@ -256,6 +257,13 @@ export class MakiDatabase extends Dexie {
     // Esquema versión 9: asegura que 'estado' esté indexado para asientos borrador y asentados
     this.version(9).stores({
       asientosContables: 'id, empresaId, fecha, documentoRef, estado'
+    });
+
+    // Esquema versión 10: vincula cada empleado de RRHH con una empresa.
+    // Los registros históricos se conservan sin asignación para evitar
+    // atribuirlos automáticamente a una empresa equivocada.
+    this.version(10).stores({
+      empleadosCliente: '++id, estado, departamento, empresaId'
     });
   }
 }
