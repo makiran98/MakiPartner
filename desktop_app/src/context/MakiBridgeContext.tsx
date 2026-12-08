@@ -114,7 +114,17 @@ export function MakiBridgeProvider({ children }: { children: ReactNode }) {
   const wsClientRef = useRef<WebSocket | null>(null)
   // MQTT client (para ambos modos — host y client)
   const mqttClientRef = useRef<ReturnType<typeof mqtt.connect> | null>(null)
-  const myClientIdRef = useRef<string>('cli_' + Date.now() + '_' + Math.random().toString(16).slice(2, 6))
+  const myClientIdRef = useRef<string>(() => {
+    try {
+      const saved = localStorage.getItem('maki_p2p_device_id')
+      if (saved) return saved
+      const id = 'maki-' + crypto.randomUUID()
+      localStorage.setItem('maki_p2p_device_id', id)
+      return id
+    } catch {
+      return 'maki-' + crypto.randomUUID()
+    }
+  } as any)
   const brokerIndexRef = useRef(0)
   const activeCodigo = useRef<string | null>(null)
   const isConnectingRef = useRef(false)
@@ -182,25 +192,17 @@ export function MakiBridgeProvider({ children }: { children: ReactNode }) {
   // ─── MODO HOST: iniciar puente cuando el Jefe hace login ────────────────────
   const startAsHost = useCallback((codigoDespacho: string) => {
     if (!codigoDespacho) return
-    // El servidor WebSocket local (LAN) lo inicia Electron (main.cjs)
-    // Aquí solo iniciamos la escucha MQTT para empleados remotos
+    // Solo iniciar el servidor local. El acceso remoto entra por WireGuard.
     const isElectron = !!(window as any).makiElectron?.p2p
     if (isElectron) {
-      ;(window as any).makiElectron.p2p.startServer(codigoDespacho)
-        .then(() => console.log('[Bridge] Servidor P2P y puente MQTT iniciados'))
-        .catch((e: Error) => console.error('[Bridge] Error iniciando servidor:', e))
+      ;(window as any).makiElectron.p2p.startServer()
+        .then(() => console.log('[MakiPartner] Servidor local LAN/WireGuard iniciado'))
+        .catch((e: Error) => console.error('[MakiPartner] Error iniciando servidor P2P:', e))
     }
-
-    // Activar el listener global WebRTC DataChannel para el Jefe
-    if (!stopWebRTCHostRef.current) {
-      stopWebRTCHostRef.current = startWebRTCHostListener()
-    }
-
-    // Escuchar eventos del puente que vienen del proceso Electron (main)
     setupElectronBridgeListeners()
     activeCodigo.current = codigoDespacho
     setCodigoConectado(codigoDespacho)
-    setBridgeMode('bridge')
+    setBridgeMode('lan')
     setIsConnected(true)
   }, [])
 
@@ -361,22 +363,18 @@ export function MakiBridgeProvider({ children }: { children: ReactNode }) {
     myClientIdRef.current = clientId
 
     try {
-      // ── Estrategia 1: WebSocket LAN (misma red) ─────────────────────────
-      const lanResult = await tryLanConnection(codigo, userName, pin, clientId)
+      // Solo conexión directa a la computadora por LAN o WireGuard.
+      const hostAddress = localStorage.getItem('maki_lan_ip') || codigo
+      const inviteToken = localStorage.getItem('maki_lan_token') || ''
+      if (!hostAddress || !inviteToken) {
+        setBridgeMode('offline')
+        isConnectingRef.current = false
+        return false
+      }
+      const lanResult = await tryLanConnection(hostAddress, userName, pin, clientId, currentUser?.id || userName, inviteToken)
       if (lanResult) {
         setIsConnected(true)
         setBridgeMode('lan')
-        setCodigoConectado(codigo)
-        activeCodigo.current = codigo
-        isConnectingRef.current = false
-        return true
-      }
-
-      // ── Estrategia 2: Puente Digital MQTT (cualquier red/ciudad) ─────────
-      const mqttResult = await tryMqttBridge(codigo, userName, pin, clientId)
-      if (mqttResult) {
-        setIsConnected(true)
-        setBridgeMode('bridge')
         setCodigoConectado(codigo)
         activeCodigo.current = codigo
         isConnectingRef.current = false
@@ -392,35 +390,34 @@ export function MakiBridgeProvider({ children }: { children: ReactNode }) {
       isConnectingRef.current = false
       return false
     }
-  }, [isConnected, stopHeartbeat])
+  }, [isConnected, stopHeartbeat, currentUser?.id])
 
   // ─── Intentar conexión LAN via WebSocket ─────────────────────────────────────
   const tryLanConnection = async (
-    codigo: string,
+    hostAddress: string,
     userName: string,
     pin: string,
-    clientId: string
+    clientId: string,
+    userId: string,
+    inviteToken: string
   ): Promise<boolean> => {
-    // LAN solo funciona si detectamos la IP del Jefe por mDNS o la conocemos
-    // En esta versión usamos el código como IP si parece una IP (192.168.x.x)
-    const isIp = /^\d{1,3}\.\d{1,3}/.test(codigo)
-    if (!isIp) return false
+    const isIp = /^\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}(:\d+)?$/.test(hostAddress.trim())
+    if (!isIp || !inviteToken) return false
 
     return new Promise((resolve) => {
       try {
-        const wsUrl = `ws://${codigo}:7432`
+        const wsUrl = `ws://${hostAddress.includes(':') ? hostAddress : hostAddress + ':7432'}`
         const ws = new WebSocket(wsUrl)
         const timeout = setTimeout(() => { ws.close(); resolve(false) }, 8000)
 
         ws.onopen = () => {
           ws.send(JSON.stringify({
             type: 'auth',
-            token: 'OPEN',
-            userId: userName,
+            token: inviteToken.trim(),
+            userId,
             userName,
-            role: 'empleado_full',
+            role: 'empleado_lectura',
             deviceId: clientId,
-            pin,
           }))
         }
 
@@ -429,8 +426,10 @@ export function MakiBridgeProvider({ children }: { children: ReactNode }) {
             const msg = JSON.parse(e.data)
             if (msg.type === 'auth_ok') {
               clearTimeout(timeout)
+              localStorage.removeItem('maki_lan_token')
               wsClientRef.current = ws
               setupWsClientListeners(ws)
+              if (msg.permissions?.canSyncDatabase) ws.send(JSON.stringify({ type: 'db_sync_request' }))
               resolve(true)
             } else if (msg.type === 'auth_failed') {
               clearTimeout(timeout)
@@ -637,11 +636,7 @@ export function MakiBridgeProvider({ children }: { children: ReactNode }) {
       wsClientRef.current.send(JSON.stringify(msg))
       return
     }
-    // MQTT
-    if (mqttClientRef.current?.connected) {
-      const t = topics(codigo)
-      sendMqttMessage(mqttClientRef.current, t.toHost(clientId), msg)
-    }
+    // No se publica por brokers públicos; si no hay WebSocket, la cola local conserva el cambio.
   }, [sendMqttMessage])
 
   // ─── Jefe envía mensaje a un cliente específico ──────────────────────────────
