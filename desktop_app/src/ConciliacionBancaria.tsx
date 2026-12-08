@@ -134,7 +134,8 @@ export default function ConciliacionBancaria() {
   }, [files.bancoCruce, files.contableCruce, clearCategory])
   const [progress, setProgress] = useState(0)
   const [isAgentScanning, setIsAgentScanning] = useState(false)
-  const [resultados, setResultados] = useState<MatchResult[]>([])\n  const [validacionesSaldos, setValidacionesSaldos] = useState<string[]>([])
+  const [resultados, setResultados] = useState<MatchResult[]>([])
+  const [validacionesSaldos, setValidacionesSaldos] = useState<string[]>([])
   const dirInputRef = useRef<HTMLInputElement>(null)
 
   const handleAgentScan = async (e: React.ChangeEvent<HTMLInputElement>) => {
