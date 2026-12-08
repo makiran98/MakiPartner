@@ -231,16 +231,6 @@ export function MakiBridgeProvider({ children }: { children: ReactNode }) {
       handleIncomingAuthRequest(data)
     })
 
-    // Cuando el empleado solicita sincronización de BD
-    p2pApi.onDbSyncRequest?.((data: any) => {
-      handleDbSyncRequest(data)
-    })
-
-    // Cuando el empleado envía una mutación
-    p2pApi.onDbMutationReceived?.((msg: any) => {
-      window.dispatchEvent(new CustomEvent('p2p-mutation', { detail: msg }))
-    })
-
     // Señalización WebRTC (Empleado -> Jefe)
     p2pApi.onWebRTCSignal?.((data: any) => {
       window.dispatchEvent(new CustomEvent('webrtc-signal-host', { detail: data }))
