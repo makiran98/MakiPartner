@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { agruparItemsTextoPdf, reconstruirCeldasPdf, convertirPalabrasOcrEnLineasPdf, extraerPalabrasDesdeBloquesOcr, parsearEstadoCuentaBancario, validarContinuidadSaldos } from './bankStatementParser';
+import { agruparItemsTextoPdf, reconstruirCeldasPdf, convertirPalabrasOcrEnLineasPdf, extraerPalabrasDesdeBloquesOcr, puedeProcesarPaginaConOcr, parsearEstadoCuentaBancario, validarContinuidadSaldos } from './bankStatementParser';
 const { mockGetDocument } = vi.hoisted(() => ({
   mockGetDocument: vi.fn(),
 }));
@@ -13,6 +13,22 @@ vi.mock('pdfjs-dist', () => ({
 function file(nombre: string, contenido: string): File {
   return new File([contenido], nombre, { type: 'text/csv' });
 }
+
+describe('límite de páginas del OCR local', () => {
+  it('cuenta intentos aunque una página no genere palabras reconocidas', () => {
+    expect(puedeProcesarPaginaConOcr(0)).toBe(true);
+    expect(puedeProcesarPaginaConOcr(29)).toBe(true);
+    expect(puedeProcesarPaginaConOcr(30)).toBe(false);
+    expect(puedeProcesarPaginaConOcr(31)).toBe(false);
+    expect(puedeProcesarPaginaConOcr(-1)).toBe(false);
+  });
+
+  it('acepta un límite configurable y rechaza valores no finitos', () => {
+    expect(puedeProcesarPaginaConOcr(1, 2)).toBe(true);
+    expect(puedeProcesarPaginaConOcr(2, 2)).toBe(false);
+    expect(puedeProcesarPaginaConOcr(Number.NaN)).toBe(false);
+  });
+});
 
 describe('salida de bloques de Tesseract v7', () => {
   it('extrae palabras y sus cajas desde bloques, párrafos y líneas', () => {
