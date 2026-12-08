@@ -128,6 +128,7 @@ export function MakiBridgeProvider({ children }: { children: ReactNode }) {
   const myClientIdRef = useRef<string>(getStableDeviceId())
   const brokerIndexRef = useRef(0)
   const activeCodigo = useRef<string | null>(null)
+  const hostStartAttemptRef = useRef<string | null>(null)
   const isConnectingRef = useRef(false)
   const heartbeatIntervalRef = useRef<any>(null)
   const lastPongRef = useRef<number>(Date.now())
@@ -191,7 +192,8 @@ export function MakiBridgeProvider({ children }: { children: ReactNode }) {
 
   // ─── MODO HOST: iniciar puente cuando el Jefe hace login ────────────────────
   const startAsHost = useCallback((codigoDespacho: string) => {
-    if (!codigoDespacho) return
+    if (!codigoDespacho || hostStartAttemptRef.current === codigoDespacho) return
+    hostStartAttemptRef.current = codigoDespacho
     const isElectron = !!(window as any).makiElectron?.p2p
     activeCodigo.current = codigoDespacho
     setCodigoConectado(codigoDespacho)
@@ -199,6 +201,7 @@ export function MakiBridgeProvider({ children }: { children: ReactNode }) {
     if (!isElectron) {
       setIsConnected(false)
       setBridgeMode('offline')
+      hostStartAttemptRef.current = null
       return
     }
     setupElectronBridgeListeners()
@@ -212,10 +215,12 @@ export function MakiBridgeProvider({ children }: { children: ReactNode }) {
         console.error('[MakiPartner] Error iniciando servidor P2P:', e)
         setIsConnected(false)
         setBridgeMode('offline')
+        hostStartAttemptRef.current = null
       })
   }, [])
 
   const stopHost = useCallback(() => {
+    hostStartAttemptRef.current = null
     const isElectron = !!(window as any).makiElectron?.p2p
     if (isElectron) {
       ;(window as any).makiElectron.p2p.stopServer().catch(() => {})
