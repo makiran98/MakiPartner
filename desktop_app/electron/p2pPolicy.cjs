@@ -54,7 +54,7 @@ function isFolderAllowed(allowedFolders, requestedPath) {
 function isSafeFileName(fileName) {
   return typeof fileName === 'string' && fileName.length > 0 && fileName.length <= 255 &&
     fileName !== '.' && fileName !== '..' && !fileName.includes('/') &&
-    !fileName.includes('\\\\') && !fileName.includes('\0') &&
+    !fileName.includes('\\') && !fileName.includes('\0') &&
     path.basename(fileName) === fileName;
 }
 
