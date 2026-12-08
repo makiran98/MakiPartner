@@ -56,9 +56,10 @@ function inferirTipoId(doc: string): 'C' | 'R' | 'P' {
  */
 export function generarArchivoBancoPichincha(
   items: ItemPagoCash[],
-  cuentaDebitoEmpresa = '2100000000',
+  cuentaDebitoEmpresa: string,
   esNomina = true
 ): string {
+  validarDatosArchivo(items, cuentaDebitoEmpresa)
   const lineas: string[] = []
   const tipoTrx = esNomina ? 'RO' : 'PA' // RO = Rol de Pagos, PA = Pago a Proveedores
 
@@ -98,8 +99,9 @@ export function generarArchivoBancoPichincha(
  */
 export function generarArchivoBancoGuayaquil(
   items: ItemPagoCash[],
-  cuentaDebitoEmpresa = '0010000000'
+  cuentaDebitoEmpresa: string
 ): string {
+  validarDatosArchivo(items, cuentaDebitoEmpresa)
   const lineas: string[] = []
   const fechaHoy = new Date().toISOString().split('T')[0].replace(/-/g, '')
 
@@ -135,8 +137,9 @@ export function generarArchivoBancoGuayaquil(
  */
 export function generarArchivoProdubancoSPI(
   items: ItemPagoCash[],
-  cuentaDebitoEmpresa = '12000000000'
+  cuentaDebitoEmpresa: string
 ): string {
+  validarDatosArchivo(items, cuentaDebitoEmpresa)
   const lineas: string[] = []
   // Cabecera CSV estándar
   lineas.push('CUENTA_ORIGEN,TIPO_ID,IDENTIFICACION,NOMBRE_BENEFICIARIO,BANCO_DESTINO,TIPO_CUENTA,CUENTA_DESTINO,MONTO,CONCEPTO')
@@ -160,8 +163,8 @@ export function generarArchivoProdubancoSPI(
 }
 
 /**
- * Extrae los pagos líquidos de nómina desde la base de datos de empleados
- * y genera los items para el archivo bancario
+ * Prepara pagos bancarios con datos reales del beneficiario.
+ * Nunca inventa cédulas, banco, cuenta ni cuenta de débito de la empresa.
  */
 export async function prepararItemsNominaParaBanco(
   empresaId: string | number,
@@ -170,31 +173,83 @@ export async function prepararItemsNominaParaBanco(
 ): Promise<{ items: ItemPagoCash[]; totalPagar: number }> {
   const calculo = await calcularLiquidacionNominaMes(empresaId, mes, anio)
   const empleados: EmpleadoClienteEntity[] = await db.empleadosCliente.toArray()
-
   const items: ItemPagoCash[] = []
-  let totalPagar = 0
+  const faltantes: string[] = []
 
-  calculo.detalles.forEach((empCalc: DetalleLiquidacionEmpleado, idx: number) => {
-    const empEnt = empleados.find(e => e.nombre.toLowerCase().trim() === empCalc.nombre.toLowerCase().trim())
-    const doc = empEnt?.email?.match(/\d{10,13}/)?.[0] || '1710000000' // O fallback a cédula
-    const tipoId = inferirTipoId(doc)
-    const neto = empCalc.sueldoNeto
+  for (const empCalc of calculo.detalles) {
+    const empEnt = empleados.find(e => String(e.id) === String(empCalc.empleadoId))
+    if (!empEnt) {
+      faltantes.push(`${empCalc.nombre}: ficha de empleado no encontrada`)
+      continue
+    }
 
-    totalPagar += neto
+    const doc = (empEnt.identificacion || '').replace(/\D/g, '')
+    const banco = (empEnt.codigoBanco || '').replace(/\D/g, '')
+    const numeroCuenta = (empEnt.numeroCuentaBancaria || '').replace(/\D/g, '')
+    const tipoCuenta = empEnt.tipoCuentaBancaria
+    const errores: string[] = []
+    if (!/^\d{10}$|^\d{13}$/.test(doc)) errores.push('cédula/RUC de pago inválido')
+    if (!/^\d{2,4}$/.test(banco)) errores.push('código de banco faltante o inválido')
+    if (tipoCuenta !== 'AHO' && tipoCuenta !== 'CTE') errores.push('tipo de cuenta no seleccionado')
+    if (!/^\d{6,20}$/.test(numeroCuenta)) errores.push('número de cuenta faltante o inválido')
+    if (empCalc.sueldoNeto <= 0 || !Number.isFinite(empCalc.sueldoNeto)) errores.push('sueldo neto no pagable')
+
+    if (errores.length) {
+      faltantes.push(`${empCalc.nombre}: ${errores.join(', ')}`)
+      continue
+    }
 
     items.push({
       identificacion: doc,
-      tipoId,
+      tipoId: inferirTipoId(doc),
       nombreBeneficiario: empCalc.nombre,
-      bancoDestinoCodigo: '10', // Pichincha por defecto
-      tipoCuenta: 'AHO',
-      numeroCuenta: `2200${String(idx + 1).padStart(6, '0')}`, // Generar o tomar cuenta guardada
-      monto: Math.round(neto * 100) / 100,
-      referencia: `ROL ${String(mes).padStart(2, '0')}-${anio}`
+      bancoDestinoCodigo: banco,
+      tipoCuenta,
+      numeroCuenta,
+      monto: Math.round(empCalc.sueldoNeto * 100) / 100,
+      referencia: `ROL ${String(mes).padStart(2, '0')}-${anio}`,
+      email: empEnt.email,
+      telefono: empEnt.telefono,
     })
-  })
+  }
 
+  if (faltantes.length) {
+    throw new Error(
+      `No se generó el archivo bancario. Completa los datos reales de pago para: ${faltantes.join('; ')}. No se usaron cuentas ni identificaciones de ejemplo.`
+    )
+  }
+  if (items.length === 0) throw new Error('No hay pagos netos válidos para exportar.')
+
+  const totalPagar = Math.round(items.reduce((total, item) => total + item.monto, 0) * 100) / 100
   return { items, totalPagar }
+}
+
+/**
+ * Valida que no se creen archivos con cuentas o beneficiarios ficticios.
+ */
+function validarDatosArchivo(items: ItemPagoCash[], cuentaDebitoEmpresa: string): void {
+  const cuentaOrigen = (cuentaDebitoEmpresa || '').replace(/\D/g, '')
+  if (!/^\d{6,20}$/.test(cuentaOrigen)) {
+    throw new Error('Ingresa el número real de la cuenta de débito de la empresa (6 a 20 dígitos).')
+  }
+  if (!items.length) throw new Error('No hay beneficiarios que exportar.')
+  for (const item of items) {
+    if (!/^\d{10}$|^\d{13}$/.test((item.identificacion || '').replace(/\D/g, ''))) {
+      throw new Error(`Identificación inválida para ${item.nombreBeneficiario}.`)
+    }
+    if (!/^\d{2,4}$/.test((item.bancoDestinoCodigo || '').replace(/\D/g, ''))) {
+      throw new Error(`Código de banco inválido para ${item.nombreBeneficiario}.`)
+    }
+    if (!/^\d{6,20}$/.test((item.numeroCuenta || '').replace(/\D/g, ''))) {
+      throw new Error(`Número de cuenta inválido para ${item.nombreBeneficiario}.`)
+    }
+    if (item.tipoCuenta !== 'AHO' && item.tipoCuenta !== 'CTE') {
+      throw new Error(`Tipo de cuenta inválido para ${item.nombreBeneficiario}.`)
+    }
+    if (!Number.isFinite(item.monto) || item.monto <= 0) {
+      throw new Error(`Monto no pagable para ${item.nombreBeneficiario}.`)
+    }
+  }
 }
 
 /**
@@ -207,6 +262,7 @@ export function descargarArchivoCash(
   esNomina: boolean,
   periodoStr: string
 ): void {
+  validarDatosArchivo(items, cuentaDebito)
   let contenido = ''
   let extension = 'txt'
 
