@@ -36,11 +36,9 @@ export function conciliarMovimientos(
   const indicesContablesConciliados = new Set<number>()
 
   movimientosBanco.forEach((banco, indiceBanco) => {
-    let mejorIndice = -1
-    let mejorDiferenciaDias = Infinity
-    let mejorDiferenciaMonto = Infinity
     let mejorPuntuacion = Infinity
     let mejoresIndices: number[] = []
+    const referenciaBanco = String(banco.comprobante || '').toUpperCase().trim()
 
     for (let indiceLibro = 0; indiceLibro < movimientosContables.length; indiceLibro++) {
       if (indicesContablesConciliados.has(indiceLibro)) continue
@@ -57,7 +55,6 @@ export function conciliarMovimientos(
       const diferenciaDias = Math.round(Math.abs(fechaLibro - fechaBanco) / 86400000)
       if (diferenciaDias > toleranciaDias) continue
 
-      const referenciaBanco = String(banco.comprobante || '').toUpperCase().trim()
       const referenciaLibro = String(libro.comprobante || '').toUpperCase().trim()
       const mismaReferencia = Boolean(
         referenciaBanco &&
@@ -69,9 +66,6 @@ export function conciliarMovimientos(
 
       const puntuacion = diferenciaDias * 100 + diferenciaMonto * 10 - (mismaReferencia ? 1000 : 0)
       if (puntuacion < mejorPuntuacion - 0.000001) {
-        mejorIndice = indiceLibro
-        mejorDiferenciaDias = diferenciaDias
-        mejorDiferenciaMonto = diferenciaMonto
         mejorPuntuacion = puntuacion
         mejoresIndices = [indiceLibro]
       } else if (Math.abs(puntuacion - mejorPuntuacion) <= 0.000001) {
@@ -84,8 +78,8 @@ export function conciliarMovimientos(
       : 'L' + (indiceBanco + 1)
 
     if (mejoresIndices.length > 1) {
-      // Si dos o más líneas tienen la misma puntuación no se debe elegir
-      // arbitrariamente una: podría vincular pagos distintos del mismo importe.
+      // No elegir arbitrariamente cuando varios asientos tienen la misma
+      // prioridad de fecha/importe/referencia: requiere revisión manual.
       resultados.push({
         id: 'B' + indiceBanco,
         comprobanteBanco,
@@ -95,14 +89,21 @@ export function conciliarMovimientos(
         descripcion: banco.desc,
         monto: banco.montoNum,
         estado: 'no_registrado',
-        detalles: `Coincidencia ambigua: ${mejoresIndices.length} movimientos contables tienen la misma fecha, importe y prioridad. Requiere revisión manual.`
+        detalles: 'Coincidencia ambigua: ' + mejoresIndices.length +
+          ' movimientos contables tienen la misma fecha, importe y prioridad. Requiere revisión manual.'
       })
-    } else if (mejorIndice >= 0) {
-      indicesContablesConciliados.add(mejorIndice)
+      return
+    }
+
+    if (mejoresIndices.length === 1) {
+      const mejorIndice = mejoresIndices[0]
       const libro = movimientosContables[mejorIndice]
-      const referenciaBanco = String(banco.comprobante || '').toUpperCase().trim()
+      const diferenciaMonto = Math.abs(Number(libro.montoNum) - Number(banco.montoNum))
+      const diferenciaDias = Math.round(
+        Math.abs(Number(libro.fechaTime) - Number(banco.fechaTime)) / 86400000
+      )
       const referenciaLibro = String(libro.comprobante || '').toUpperCase().trim()
-      const mismaReferencia = Boolean(
+      const referenciaCoincide = Boolean(
         referenciaBanco &&
         referenciaLibro &&
         referenciaBanco !== '---' &&
@@ -110,10 +111,11 @@ export function conciliarMovimientos(
         referenciaBanco === referenciaLibro
       )
       const coincidenciaExacta =
-        mejorDiferenciaDias === 0 &&
-        mejorDiferenciaMonto < 0.005 &&
-        mismaReferencia
+        diferenciaDias === 0 &&
+        diferenciaMonto < 0.005 &&
+        referenciaCoincide
 
+      indicesContablesConciliados.add(mejorIndice)
       resultados.push({
         id: 'B' + indiceBanco,
         comprobanteBanco,
@@ -125,77 +127,41 @@ export function conciliarMovimientos(
         estado: coincidenciaExacta ? 'perfecto' : 'parcial',
         detalles: coincidenciaExacta
           ? 'Coincidencia exacta de fecha, importe y referencia'
-          : 'Coincidencia parcial: diferencia de ' + mejorDiferenciaDias +
-            ' día(s) y 
-      const descripcionNormalizada = String(banco.desc || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
-      let observacion = 'Movimiento presente solo en el banco'
-      if (banco.esGastoBancario) {
-        observacion = 'Cargo / Comisión Bancaria detectada automáticamente'
-      } else if (descripcionNormalizada.includes('comision')) {
-        observacion = 'Comisión bancaria pendiente de registrar'
-      } else if (descripcionNormalizada.includes('mantenimiento') || descripcionNormalizada.includes('debito')) {
-        observacion = 'Cargo bancario pendiente de registrar'
-      }
-
-      resultados.push({
-        id: 'B' + indiceBanco,
-        comprobanteBanco,
-        comprobanteContable: '---',
-        fechaBanco: banco.fechaRaw,
-        fechaContable: '---',
-        descripcion: banco.desc,
-        monto: banco.montoNum,
-        estado: 'no_registrado',
-        detalles: observacion,
-        esGastoBancario: banco.esGastoBancario === true
+          : 'Coincidencia parcial: diferencia de ' + diferenciaDias +
+            ' día(s) y $' + diferenciaMonto.toFixed(2) +
+            (referenciaCoincide ? '; referencia coincidente' : '; referencia distinta o no disponible')
       })
+      return
     }
-  })
 
-  movimientosContables.forEach((libro, indiceLibro) => {
-    if (indicesContablesConciliados.has(indiceLibro)) return
+    const descripcionNormalizada = String(banco.desc || '')
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .toLowerCase()
+    let observacion = 'Movimiento presente solo en el banco'
+    if (banco.esGastoBancario) {
+      observacion = 'Cargo / Comisión Bancaria detectada automáticamente'
+    } else if (descripcionNormalizada.includes('comision')) {
+      observacion = 'Comisión bancaria pendiente de registrar'
+    } else if (
+      descripcionNormalizada.includes('mantenimiento') ||
+      descripcionNormalizada.includes('debito')
+    ) {
+      observacion = 'Cargo bancario pendiente de registrar'
+    }
+
     resultados.push({
-      id: 'C' + indiceLibro,
-      comprobanteBanco: '---',
-      comprobanteContable: libro.comprobante || 'ASIENTO',
-      fechaBanco: '---',
-      fechaContable: libro.fechaRaw,
-      descripcion: libro.desc,
-      monto: libro.montoNum,
+      id: 'B' + indiceBanco,
+      comprobanteBanco,
+      comprobanteContable: '---',
+      fechaBanco: banco.fechaRaw,
+      fechaContable: '---',
+      descripcion: banco.desc,
+      monto: banco.montoNum,
       estado: 'no_registrado',
-      detalles: 'Solo en contabilidad (Tránsito/Cheque no cobrado)'
+      detalles: observacion,
+      esGastoBancario: banco.esGastoBancario === true
     })
-  })
-
-  return resultados
-}
- + mejorDiferenciaMonto.toFixed(2) +
-            (mismaReferencia ? '; referencia coincidente' : '; referencia distinta o no disponible')
-      })
-    } else {
-      const descripcionNormalizada = String(banco.desc || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
-      let observacion = 'Movimiento presente solo en el banco'
-      if (banco.esGastoBancario) {
-        observacion = 'Cargo / Comisión Bancaria detectada automáticamente'
-      } else if (descripcionNormalizada.includes('comision')) {
-        observacion = 'Comisión bancaria pendiente de registrar'
-      } else if (descripcionNormalizada.includes('mantenimiento') || descripcionNormalizada.includes('debito')) {
-        observacion = 'Cargo bancario pendiente de registrar'
-      }
-
-      resultados.push({
-        id: 'B' + indiceBanco,
-        comprobanteBanco,
-        comprobanteContable: '---',
-        fechaBanco: banco.fechaRaw,
-        fechaContable: '---',
-        descripcion: banco.desc,
-        monto: banco.montoNum,
-        estado: 'no_registrado',
-        detalles: observacion,
-        esGastoBancario: banco.esGastoBancario === true
-      })
-    }
   })
 
   movimientosContables.forEach((libro, indiceLibro) => {
