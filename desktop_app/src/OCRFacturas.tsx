@@ -68,7 +68,7 @@ function parsearImporteOCR(valor: string): number {
     const decimales = texto.length - ultimoPunto - 1
     // En formato ecuatoriano, "1.234" suele ser mil doscientos treinta y cuatro,
     // mientras que "1234.56" conserva el punto decimal.
-    if ((texto.match(/\\./g) || []).length > 1 || decimales === 3) {
+    if ((texto.match(/\./g) || []).length > 1 || decimales === 3) {
       const partes = texto.split('.')
       const ultimaParte = partes.pop() || ''
       texto = ultimaParte.length <= 2
