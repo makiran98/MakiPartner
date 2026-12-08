@@ -92,4 +92,20 @@ describe('balanceComprobacionEngine', () => {
   it('rechaza un mes fuera del rango', () => {
     expect(() => construirBalanceComprobacion(cuentas, [], 2026, 13)).toThrow(/mes/i)
   })
+  it('no marca como cuadrado un balance que contiene cuentas inexistentes en el plan', () => {
+    const asientos = [
+      asiento('cuenta-desconocida', '2026-02-10', 'asentado', [
+        { cuentaId: 'cuenta-antigua-9.9.99', cuentaCodigo: '9.9.99', cuentaNombre: 'Cuenta antigua', debe: 100, haber: 0 },
+        { cuentaId: 'empresa-1.1.01', cuentaCodigo: '1.1.01', cuentaNombre: 'Caja General', debe: 0, haber: 100 },
+      ]),
+    ]
+    const result = construirBalanceComprobacion(cuentas, asientos, 2026, 2)
+
+    expect(result.cuadraMovimientos).toBe(true)
+    expect(result.cuadraIntegridadCuentas).toBe(false)
+    expect(result.cuentasNoEncontradas).toEqual(['9.9.99'])
+    expect(result.lineas.find(linea => linea.codigo === '9.9.99')?.tipo).toBe('sin_clasificar')
+    expect(result.cuadra).toBe(false)
+  })
+
 })
