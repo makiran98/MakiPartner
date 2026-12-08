@@ -134,6 +134,13 @@ interface PdfTextRow {
   items: PdfTextItem[]
 }
 
+interface PdfColumnAnchors {
+  debitX?: number
+  creditX?: number
+  amountX?: number
+  balanceX?: number
+}
+
 function agruparFilasPDF(items: any[]): PdfTextRow[] {
   const textos: PdfTextItem[] = items
     .filter(item => typeof item?.str === 'string' && item.str.trim() && item.transform && typeof item.transform.length === 'number' && item.transform.length >= 6)
@@ -173,7 +180,11 @@ function posicionColumnaPDF(row: PdfTextRow, pattern: RegExp): number | undefine
   return item ? item.x + item.width : undefined
 }
 
-export function parsearItemsPDF(items: any[], pageNo = 1): MovimientoBancarioParsed[] {
+export function parsearItemsPDF(
+  items: any[],
+  pageNo = 1,
+  sharedAnchors: PdfColumnAnchors = {}
+): MovimientoBancarioParsed[] {
   const filas = agruparFilasPDF(items)
   const movimientos: MovimientoBancarioParsed[] = []
   const headerIndex = filas.findIndex(row => {
@@ -182,17 +193,14 @@ export function parsearItemsPDF(items: any[], pageNo = 1): MovimientoBancarioPar
       /(retiro|debito|deposito|credito|monto|importe|valor)/.test(texto)
   })
 
-  let debitX: number | undefined
-  let creditX: number | undefined
-  let amountX: number | undefined
-  let balanceX: number | undefined
   if (headerIndex >= 0) {
     const header = filas[headerIndex]
-    debitX = posicionColumnaPDF(header, /(retiro|debito|cargo|egreso|debe)/)
-    creditX = posicionColumnaPDF(header, /(deposito|abono|credito|ingreso|haber)/)
-    amountX = posicionColumnaPDF(header, /^(monto|importe|valor|amount)$/)
-    balanceX = posicionColumnaPDF(header, /(saldo|balance)/)
+    sharedAnchors.debitX = posicionColumnaPDF(header, /(retiro|debito|cargo|egreso|debe)/)
+    sharedAnchors.creditX = posicionColumnaPDF(header, /(deposito|abono|credito|ingreso|haber)/)
+    sharedAnchors.amountX = posicionColumnaPDF(header, /^(monto|importe|valor|amount)$/)
+    sharedAnchors.balanceX = posicionColumnaPDF(header, /(saldo|balance)/)
   }
+  const { debitX, creditX, amountX, balanceX } = sharedAnchors
 
   const firstDataRow = headerIndex >= 0 ? headerIndex + 1 : 0
   for (let rowIndex = firstDataRow; rowIndex < filas.length; rowIndex++) {
@@ -272,13 +280,14 @@ async function parsearMovimientosPDF(file: File, advertencias: string[]): Promis
   const pdf = await pdfjs.getDocument({ data: await file.arrayBuffer(), useSystemFonts: true }).promise
   const movimientos: MovimientoBancarioParsed[] = []
   let bancoTexto = file.name
+  const anclasColumnas: PdfColumnAnchors = {}
 
   for (let pageNo = 1; pageNo <= pdf.numPages; pageNo++) {
     const page = await pdf.getPage(pageNo)
     const textContent = await page.getTextContent()
     const filas = agruparFilasPDF(textContent.items as any[])
     bancoTexto += ' ' + filas.map(row => row.items.map(item => item.str).join(' ')).join(' ')
-    movimientos.push(...parsearItemsPDF(textContent.items as any[], pageNo))
+    movimientos.push(...parsearItemsPDF(textContent.items as any[], pageNo, anclasColumnas))
   }
 
   if (movimientos.length === 0) {
@@ -438,7 +447,7 @@ export async function parsearEstadoCuentaBancario(file: File): Promise<ParseBank
       }
     }
 
-    if (colFecha !== -1 && (colDesc !== -1 || colMonto !== -1 || colDebito !== -1)) {
+    if (colFecha !== -1 && (colDesc !== -1 || colMonto !== -1 || colDebito !== -1 || colCredito !== -1)) {
       headerIndex = r
       break
     }
