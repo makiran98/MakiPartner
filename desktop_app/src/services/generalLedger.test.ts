@@ -51,6 +51,24 @@ describe('construirLibroMayor', () => {
     expect(rows[1].saldoTipo).toBe('deudor');
   });
 
+  it('ordena correctamente fechas DD/MM/YYYY mezcladas con fechas ISO', () => {
+    const entries = [
+      asiento('a2', '02/07/2026', 'TRF-002', 'asentado', [
+        { cuentaId: cuenta.id, cuentaCodigo: cuenta.codigo, cuentaNombre: 'Banco', debe: 0, haber: 30 },
+        { cuentaId: 'p', cuentaCodigo: '2.1.01', cuentaNombre: 'Proveedor', debe: 30, haber: 0 },
+      ]),
+      asiento('a1', '2026-07-01', 'DEP-001', 'asentado', [
+        { cuentaId: cuenta.id, cuentaCodigo: cuenta.codigo, cuentaNombre: 'Banco', debe: 100, haber: 0 },
+        { cuentaId: 'i', cuentaCodigo: '4.1.01', cuentaNombre: 'Ingreso', debe: 0, haber: 100 },
+      ]),
+    ];
+
+    const rows = construirLibroMayor(cuenta, entries);
+    expect(rows[0].asientoId).toBe('a1');
+    expect(rows[1].asientoId).toBe('a2');
+    expect(rows[1].saldoAcumulado).toBe(70);
+  });
+
   it('calcula saldo acumulado de naturaleza acreedora', () => {
     const pasivo = { ...cuenta, codigo: '2.1.01', naturaleza: 'acreedora' as const };
     const entries = [
