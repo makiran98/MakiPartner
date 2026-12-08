@@ -103,7 +103,7 @@ describe('clasificación conservadora de cargos bancarios', () => {
       '11/07/2026;Cargo por compra con tarjeta;12,00',
       '12/07/2026;Mantenimiento cuenta corriente;5,00',
       '13/07/2026;Comisión transferencias;1,00'
-    ].join('\\n')
+    ].join('\n')
 
     const file = new File([csv], 'cargos.csv', { type: 'text/csv' })
     const result = await parsearEstadoCuentaBancario(file)
