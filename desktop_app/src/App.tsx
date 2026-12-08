@@ -264,8 +264,7 @@ function Dashboard() {
 
 // ─── Componente Layout Principal ─────────────────────────────────────────────
 function App() {
-  const { isConnected: p2pConnected, connectToDespacho } = useMakiBridge()
-  useLanP2P() // Just keeping it so it mounts hooks if any (or we can remove it)
+  const { isConnected: p2pConnected, connectToHost } = useLanP2P()
   const { logout, currentUser, isHost, updateUser } = useAuth()
   const { config, updateConfig } = useConfig()
   const { addNotif } = useNotif()
@@ -461,6 +460,8 @@ function App() {
   const [profileNombre, setProfileNombre] = useState('')
   const [profileCodigo, setProfileCodigo] = useState('')
   const [profilePin, setProfilePin] = useState('')
+  const [profileHostIp, setProfileHostIp] = useState('')
+  const [profileInviteToken, setProfileInviteToken] = useState('')
   const [showProfilePin, setShowProfilePin] = useState(false)
   const [profileSavedMsg, setProfileSavedMsg] = useState<string | null>(null)
   const [copiedHostCode, setCopiedHostCode] = useState(false)
@@ -481,6 +482,8 @@ function App() {
       setProfileNombre(currentUser.nombre || '')
       setProfileCodigo(currentUser.codigoDespacho || '')
       setProfilePin(currentUser.pin || '')
+      setProfileHostIp(localStorage.getItem('maki_lan_ip') || '')
+      setProfileInviteToken(localStorage.getItem('maki_lan_token') || '')
     }
   }, [currentUser, showProfileModal])
 
@@ -501,8 +504,8 @@ function App() {
         pin: cleanPin
       })
 
-      if (!isJefe && cleanCode && !p2pConnected) {
-        connectToDespacho(cleanCode, currentUser.email, cleanPin)
+      if (!isJefe && profileHostIp.trim() && profileInviteToken.trim()) {
+        await connectToHost(profileHostIp.trim(), profileInviteToken.trim())
       }
 
       setProfileSavedMsg('¡Perfil y configuración guardados correctamente!')
@@ -1082,6 +1085,34 @@ function App() {
                           PIN de seguridad para verificar tu equipo con el despacho.
                         </span>
                       </div>
+                      {!isJefe && (
+                        <div style={{ marginTop: 14, paddingTop: 14, borderTop: '1px solid rgba(0,170,255,0.15)' }}>
+                          <label style={{ display: 'block', color: '#d1d5db', fontSize: 11, fontWeight: 600, marginBottom: 5 }}>
+                            IP WireGuard o LAN de la computadora principal
+                          </label>
+                          <input
+                            type="text"
+                            value={profileHostIp}
+                            onChange={e => setProfileHostIp(e.target.value.trim())}
+                            placeholder="10.77.0.1 o 192.168.1.20"
+                            style={{ width: '100%', boxSizing: 'border-box', background: 'rgba(0,0,0,0.35)', border: '1px solid rgba(255,255,255,0.12)', borderRadius: 8, padding: '9px 12px', color: '#fff', fontSize: 13, outline: 'none' }}
+                          />
+                          <label style={{ display: 'block', color: '#d1d5db', fontSize: 11, fontWeight: 600, margin: '10px 0 5px' }}>
+                            Invitación temporal del despacho
+                          </label>
+                          <input
+                            type="password"
+                            value={profileInviteToken}
+                            onChange={e => setProfileInviteToken(e.target.value.trim())}
+                            placeholder="MP-..."
+                            autoComplete="off"
+                            style={{ width: '100%', boxSizing: 'border-box', background: 'rgba(0,0,0,0.35)', border: '1px solid rgba(255,255,255,0.12)', borderRadius: 8, padding: '9px 12px', color: '#fff', fontSize: 13, fontFamily: 'monospace', letterSpacing: '1px', outline: 'none' }}
+                          />
+                          <span style={{ color: '#6b7280', fontSize: 10.5, marginTop: 5, display: 'block' }}>
+                            Usa la IP privada WireGuard para conectarte desde fuera de la oficina o la IP LAN dentro de ella. Cada invitación se usa una sola vez.
+                          </span>
+                        </div>
+                      )}
                     </div>
 
                     {profileSavedMsg && (
