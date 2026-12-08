@@ -257,12 +257,16 @@ export interface LineaTextoPdf {
 export function agruparItemsTextoPdf(items: any[], toleranciaY = 2.5): LineaTextoPdf[] {
   const fragmentos: FragmentoTextoPdf[] = items
     .filter(item => typeof item?.str === 'string' && item.str.trim().length > 0)
-    .map(item => ({
-      texto: item.str.trim(),
-      x: Number(item.transform?.[4] ?? 0),
-      y: Number(item.transform?.[5] ?? 0),
-      ancho: Number(item.width ?? 0),
-    }))
+    .map(item => {
+      const transform = item.transform;
+      const tieneCoordenadas = Array.isArray(transform) && transform.length >= 6;
+      return {
+        texto: item.str.trim(),
+        x: tieneCoordenadas ? Number(transform[4]) : Number.NaN,
+        y: tieneCoordenadas ? Number(transform[5]) : Number.NaN,
+        ancho: Number(item.width ?? 0),
+      };
+    })
     .filter(item => Number.isFinite(item.x) && Number.isFinite(item.y))
     .sort((a, b) => b.y - a.y || a.x - b.x);
 
@@ -439,6 +443,18 @@ export async function parsearEstadoCuentaBancario(file: File): Promise<ParseBank
   let fullTextHeader = file.name
 
   if (extension === 'pdf') {
+    const cabeceraPdf = await file.slice(0, 1024).text();
+    if (!cabeceraPdf.includes('%PDF-')) {
+      return {
+        ok: false,
+        banco: 'Desconocido',
+        totalMovimientos: 0,
+        totalDebitos: 0,
+        totalCreditos: 0,
+        movimientos: [],
+        advertencias: ['El archivo tiene extensión PDF, pero no contiene una cabecera PDF válida.'],
+      };
+    }
     const resultadoPdf = await extraerFilasPdf(file, advertencias);
     rawRows = resultadoPdf.filas;
     fullTextHeader += ' ' + resultadoPdf.textoCabecera;
