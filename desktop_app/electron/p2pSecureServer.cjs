@@ -72,7 +72,7 @@ function generateSessionId() {
 /**
  * Obtiene la IP local en la red LAN
  */
-function getLocalIP() {
+function getNetworkAddresses() {
   const interfaces = os.networkInterfaces()
   const candidates = []
   for (const name of Object.keys(interfaces)) {
@@ -81,11 +81,16 @@ function getLocalIP() {
       candidates.push({ name, address: iface.address })
     }
   }
-  // Priorizar la IP del túnel WireGuard MakiPartner (10.77.0.0/24).
   const vpn = candidates.find(item =>
     item.address.startsWith('10.77.0.') || /wireguard|wg[-_ ]?maki/i.test(item.name)
   )
-  return (vpn || candidates[0])?.address || '127.0.0.1'
+  const lan = candidates.find(item => item !== vpn)
+  return { wireguardIP: vpn?.address || null, lanIP: lan?.address || null }
+}
+
+function getLocalIP() {
+  const addresses = getNetworkAddresses()
+  return addresses.wireguardIP || addresses.lanIP || '127.0.0.1'
 }
 
 /**
@@ -860,6 +865,8 @@ function getServerInfo() {
   return {
     running: wss !== null,
     localIP,
+    wireguardIP: getNetworkAddresses().wireguardIP,
+    lanIP: getNetworkAddresses().lanIP,
     port: activeP2PPort || FILE_PORT,
     httpPort: activeHttpPort || HTTP_FILE_PORT,
     upnpActive: false,
