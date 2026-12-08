@@ -95,8 +95,6 @@ export default function P2PPanel() {
                         <div style={{ color: '#9ca3af', fontSize: 10, textAlign: 'right', marginTop: 4 }}>LAN: {info.lanIP}</div>
                       )}
                       <div style={{ color: '#9ca3af', fontSize: 10, textAlign: 'right', marginTop: 4 }}>Puerto P2P: {info.port}</div>
-                      <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: 6, alignItems: 'center' }}>
-                      </div>
                       
                       <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: 6, alignItems: 'center' }}>
                         <span style={{ color: '#6b7280', fontSize: 12 }}>{t.p2p?.tokenAcceso || 'Access Token:'}</span>
