@@ -14,8 +14,8 @@ export function crearRutasOcrOffline(baseUrl: string): OfflineOcrPaths {
   const root = baseUrl.endsWith('/') ? baseUrl : `${baseUrl}/`;
   return {
     workerPath: `${root}tesseract/worker.min.js`,
-    corePath: `${root}tesseract/core/`,
-    langPath: `${root}tesseract/lang/`,
+    corePath: `${root}tesseract/core`,
+    langPath: `${root}tesseract/lang`,
     workerBlobURL: false,
     gzip: true,
   };
