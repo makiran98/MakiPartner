@@ -32,6 +32,32 @@ function isValidDeviceIdentity(deviceId, userId, userName) {
  * a filesystem operation. For a not-yet-created file, validates its nearest
  * existing parent directory.
  */
+function normalizeRelativePath(value) {
+  if (typeof value !== 'string') return null;
+  const normalized = value.replace(/\\/g, '/').replace(/^\.\//, '').replace(/\/$/, '');
+  if (normalized.startsWith('/') || normalized.split('/').some(part => part === '..' || part === '.')) return null;
+  return normalized;
+}
+
+function isFolderAllowed(allowedFolders, requestedPath) {
+  if (allowedFolders == null) return true;
+  if (!Array.isArray(allowedFolders)) return false;
+  const requested = normalizeRelativePath(requestedPath || '');
+  if (requested == null) return false;
+  return allowedFolders.some(folder => {
+    const allowed = normalizeRelativePath(folder);
+    if (allowed == null) return false;
+    return allowed === '' || requested === allowed || requested.startsWith(allowed + '/');
+  });
+}
+
+function isSafeFileName(fileName) {
+  return typeof fileName === 'string' && fileName.length > 0 && fileName.length <= 255 &&
+    fileName !== '.' && fileName !== '..' && !fileName.includes('/') &&
+    !fileName.includes('\\\\') && !fileName.includes('\0') &&
+    path.basename(fileName) === fileName;
+}
+
 function isPathInside(basePath, targetPath, fsImpl = fs) {
   if (typeof basePath !== 'string' || typeof targetPath !== 'string') return false;
   try {
@@ -59,4 +85,4 @@ function isPathInside(basePath, targetPath, fsImpl = fs) {
   }
 }
 
-module.exports = { createInviteToken, isPrivateNetworkAddress, isValidDeviceIdentity, isPathInside };
+module.exports = { createInviteToken, isPrivateNetworkAddress, isValidDeviceIdentity, isFolderAllowed, isSafeFileName, isPathInside };
