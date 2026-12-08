@@ -22,7 +22,17 @@ export interface ResultadoRegistroPago {
   error?: string
 }
 
-function aCentavos(valor: number): number | null {
+export function normalizarFechaPago(valor: string): string | null {
+  const match = String(valor || '').match(/^(\\d{4})-(\\d{2})-(\\d{2})$/)
+  if (!match) return null
+  const year = Number(match[1]), month = Number(match[2]), day = Number(match[3])
+  const date = new Date(Date.UTC(year, month - 1, day))
+  return date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day
+    ? `${match[1]}-${match[2]}-${match[3]}`
+    : null
+}
+
+export function convertirImporteACentavos(valor: number): number | null {
   if (!Number.isFinite(valor) || valor <= 0) return null
   const centavos = Math.round((valor + Number.EPSILON) * 100)
   return Number.isSafeInteger(centavos) && centavos > 0 ? centavos : null
@@ -39,15 +49,16 @@ export async function registrarPagoDocumento(datos: NuevoPagoDocumento): Promise
   const terceroRuc = String(datos.terceroRuc || '').replace(/\D/g, '')
   const idempotencyKey = String(datos.idempotencyKey || '').trim()
   const referencia = String(datos.referencia || '').trim()
-  const importeCentavos = aCentavos(datos.importe)
+  const importeCentavos = convertirImporteACentavos(datos.importe)
 
   if (!empresaId) return { ok: false, error: 'Selecciona una empresa válida.' }
   if (!documentoRef || !/^\d{13}$/.test(terceroRuc)) return { ok: false, error: 'La factura y el RUC de 13 dígitos son obligatorios.' }
-  if (!idempotencyKey) return { ok: false, error: 'Se requiere una clave única del pago para impedir duplicados.' }
+  if (!idempotencyKey || idempotencyKey.length > 200) return { ok: false, error: 'Se requiere una clave única del pago (máximo 200 caracteres) para impedir duplicados.' }
   if (!/^\d{4}-\d{2}-\d{2}$/.test(datos.fecha) || Number.isNaN(Date.parse(datos.fecha))) {
     return { ok: false, error: 'La fecha del pago debe tener formato AAAA-MM-DD.' }
   }
   if (!importeCentavos) return { ok: false, error: 'El importe del pago debe ser mayor que cero y válido en centavos.' }
+  if (!['efectivo', 'transferencia', 'cheque', 'tarjeta', 'otro'].includes(datos.metodo)) return { ok: false, error: 'El método de pago no es válido.' }
   const identidad = extraerIdentidadComprobanteFiscal(documentoRef)
   if (!identidad || identidad.ruc !== terceroRuc) return { ok: false, error: 'La referencia fiscal no coincide con el RUC del tercero.' }
 
