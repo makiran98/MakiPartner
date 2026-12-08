@@ -139,6 +139,7 @@ interface PdfColumnAnchors {
   creditX?: number
   amountX?: number
   balanceX?: number
+  libroDebeHaber?: boolean
 }
 
 function agruparFilasPDF(items: any[]): PdfTextRow[] {
@@ -183,7 +184,8 @@ function posicionColumnaPDF(row: PdfTextRow, pattern: RegExp): number | undefine
 export function parsearItemsPDF(
   items: any[],
   pageNo = 1,
-  sharedAnchors: PdfColumnAnchors = {}
+  sharedAnchors: PdfColumnAnchors = {},
+  modo: 'banco' | 'libro' = 'banco'
 ): MovimientoBancarioParsed[] {
   const filas = agruparFilasPDF(items)
   const movimientos: MovimientoBancarioParsed[] = []
@@ -195,8 +197,14 @@ export function parsearItemsPDF(
 
   if (headerIndex >= 0) {
     const header = filas[headerIndex]
-    sharedAnchors.debitX = posicionColumnaPDF(header, /(retiro|debito|cargo|egreso|debe)/)
-    sharedAnchors.creditX = posicionColumnaPDF(header, /(deposito|abono|credito|ingreso|haber)/)
+    const headerText = normalizar(header.items.map(item => item.str).join(' '))
+    sharedAnchors.libroDebeHaber = modo === 'libro' && /\bdebe\b/.test(headerText) && /\bhaber\b/.test(headerText)
+    sharedAnchors.debitX = posicionColumnaPDF(header, modo === 'libro' && sharedAnchors.libroDebeHaber
+      ? /^(debe)$/
+      : /(retiro|debito|cargo|egreso|debe)/)
+    sharedAnchors.creditX = posicionColumnaPDF(header, modo === 'libro' && sharedAnchors.libroDebeHaber
+      ? /^(haber)$/
+      : /(deposito|abono|credito|ingreso|haber)/)
     sharedAnchors.amountX = posicionColumnaPDF(header, /^(monto|importe|valor|amount)$/)
     sharedAnchors.balanceX = posicionColumnaPDF(header, /(saldo|balance)/)
   }
@@ -236,9 +244,14 @@ export function parsearItemsPDF(
       const x = elegido.x + elegido.width
       const debitDistance = debitX === undefined ? Infinity : Math.abs(x - debitX)
       const creditDistance = creditX === undefined ? Infinity : Math.abs(x - creditX)
-      if (debitDistance < creditDistance) monto = -Math.abs(monto)
-      else if (creditDistance < Infinity) monto = Math.abs(monto)
-      else if (debitX !== undefined) monto = -Math.abs(monto)
+      if (sharedAnchors.libroDebeHaber) {
+        if (debitDistance < creditDistance) monto = Math.abs(monto)
+        else if (creditDistance < Infinity) monto = -Math.abs(monto)
+      } else {
+        if (debitDistance < creditDistance) monto = -Math.abs(monto)
+        else if (creditDistance < Infinity) monto = Math.abs(monto)
+        else if (debitX !== undefined) monto = -Math.abs(monto)
+      }
     } else {
       const descripcionNorm = normalizar(textoFila)
       const esDebito = /(retiro|cheque|pago|debito|comision|mantenimiento|cargo|egreso|transferencia enviada|nomina)/.test(descripcionNorm)
@@ -270,7 +283,7 @@ export function parsearItemsPDF(
   return movimientos
 }
 
-async function parsearMovimientosPDF(file: File, advertencias: string[]): Promise<MovimientoBancarioParsed[]> {
+async function parsearMovimientosPDF(file: File, advertencias: string[], modo: 'banco' | 'libro'): Promise<MovimientoBancarioParsed[]> {
   const pdfjs = await import('pdfjs-dist')
   pdfjs.GlobalWorkerOptions.workerSrc = new URL(
     'pdfjs-dist/build/pdf.worker.min.mjs',
@@ -287,7 +300,7 @@ async function parsearMovimientosPDF(file: File, advertencias: string[]): Promis
     const textContent = await page.getTextContent()
     const filas = agruparFilasPDF(textContent.items as any[])
     bancoTexto += ' ' + filas.map(row => row.items.map(item => item.str).join(' ')).join(' ')
-    movimientos.push(...parsearItemsPDF(textContent.items as any[], pageNo, anclasColumnas))
+    movimientos.push(...parsearItemsPDF(textContent.items as any[], pageNo, anclasColumnas, modo))
   }
 
   if (movimientos.length === 0) {
@@ -302,7 +315,10 @@ async function parsearMovimientosPDF(file: File, advertencias: string[]): Promis
 /**
  * Parsea un archivo de extracto bancario (CSV, TXT, XLSX o XLS)
  */
-export async function parsearEstadoCuentaBancario(file: File): Promise<ParseBankStatementResult> {
+export async function parsearEstadoCuentaBancario(
+  file: File,
+  modo: 'banco' | 'libro' = 'banco'
+): Promise<ParseBankStatementResult> {
   const extension = file.name.split('.').pop()?.toLowerCase() || ''
   const advertencias: string[] = []
 
@@ -311,7 +327,7 @@ export async function parsearEstadoCuentaBancario(file: File): Promise<ParseBank
 
   if (extension === 'pdf') {
     try {
-      const movimientos = await parsearMovimientosPDF(file, advertencias)
+      const movimientos = await parsearMovimientosPDF(file, advertencias, modo)
       const banco = movimientos[0]?.bancoDetectado || detectarBanco(file.name)
       const totalDebitos = movimientos.filter(m => m.monto < 0).reduce((sum, m) => sum + Math.abs(m.monto), 0)
       const totalCreditos = movimientos.filter(m => m.monto > 0).reduce((sum, m) => sum + m.monto, 0)
@@ -420,6 +436,8 @@ export async function parsearEstadoCuentaBancario(file: File): Promise<ParseBank
   let colMonto = -1
   let colSaldo = -1
   let colTipo = -1
+  let colDebeMayor = -1
+  let colHaberMayor = -1
 
   for (let r = 0; r < Math.min(rawRows.length, 25); r++) {
     const row = rawRows[r]
@@ -440,6 +458,8 @@ export async function parsearEstadoCuentaBancario(file: File): Promise<ParseBank
       if (colCredito === -1 && (cell.includes('credito') || cell.includes('abono') || cell.includes('ingreso') || cell.includes('deposito') || cell === 'haber')) {
         colCredito = c
       }
+      if (colDebeMayor === -1 && cell === 'debe') colDebeMayor = c
+      if (colHaberMayor === -1 && cell === 'haber') colHaberMayor = c
       if (colMonto === -1 && (cell === 'monto' || cell === 'valor' || cell === 'importe' || cell === 'amount')) {
         colMonto = c
       }
@@ -451,7 +471,7 @@ export async function parsearEstadoCuentaBancario(file: File): Promise<ParseBank
       }
     }
 
-    if (colFecha !== -1 && (colDesc !== -1 || colMonto !== -1 || colDebito !== -1 || colCredito !== -1)) {
+    if (colFecha !== -1 && (colDesc !== -1 || colMonto !== -1 || colDebito !== -1 || colCredito !== -1 || colDebeMayor !== -1 || colHaberMayor !== -1)) {
       headerIndex = r
       break
     }
@@ -485,7 +505,17 @@ export async function parsearEstadoCuentaBancario(file: File): Promise<ParseBank
 
     let monto = 0
 
-    if (colDebito !== -1 || colCredito !== -1) {
+    if (modo === 'libro' && (colDebeMayor !== -1 || colHaberMayor !== -1)) {
+      const debe = colDebeMayor !== -1 ? parseMonto(row[colDebeMayor]) : 0
+      const haber = colHaberMayor !== -1 ? parseMonto(row[colHaberMayor]) : 0
+      if (debe !== 0) {
+        monto = Math.abs(debe)
+      } else if (haber !== 0) {
+        monto = -Math.abs(haber)
+      } else {
+        continue
+      }
+    } else if (colDebito !== -1 || colCredito !== -1) {
       const d = colDebito !== -1 ? parseMonto(row[colDebito]) : 0
       const c = colCredito !== -1 ? parseMonto(row[colCredito]) : 0
       if (d !== 0) {
