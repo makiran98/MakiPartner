@@ -607,6 +607,7 @@ export default function ConciliacionBancaria() {
           detalles: [resultado.observacion, detalleGrupo].filter(Boolean).join(' · '),
           contableId: esGrupoContable ? undefined : contable?.id,
           tipoCoincidencia: resultado.tipoCoincidencia,
+          tipoIncidencia: resultado.tipoIncidencia,
           bancosRelacionados: resultado.tipoCoincidencia ? bancosRelacionados.map(item => ({
             id: item.id,
             referencia: referenciaTexto(item.referencia, item.id),
@@ -996,6 +997,11 @@ export default function ConciliacionBancaria() {
                       </div>
 
                       <div>
+                        {row.tipoIncidencia && (
+                          <div style={{ display: 'inline-block', padding: '3px 7px', borderRadius: 5, background: 'rgba(245,158,11,0.12)', border: '1px solid rgba(245,158,11,0.3)', color: '#fbbf24', fontSize: 9, fontWeight: 800, marginBottom: 6 }}>
+                            {row.tipoIncidencia === 'posible_duplicado_bancario' ? 'POSIBLE DUPLICADO BANCARIO' : 'POSIBLE DUPLICADO CONTABLE'}
+                          </div>
+                        )}
                         <div style={{ display: 'inline-block', padding: '4px 8px', borderRadius: 6, background: `${color}15`, border: `1px solid ${color}30`, color, fontSize: 10, fontWeight: 700, marginBottom: 8 }}>
                           {row.detalles}
                         </div>
