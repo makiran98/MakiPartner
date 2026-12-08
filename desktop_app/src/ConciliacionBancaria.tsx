@@ -10,7 +10,7 @@ import { useFiles } from './context/FilesContext'
 import ExcelJS from 'exceljs'
 import { db } from './db/database'
 import { useEmpresas } from './context/EmpresasContext'
-import { parsearEstadoCuentaBancario } from './services/bankStatementParser'
+import { parsearEstadoCuentaBancario, parsearLibroMayorBancario } from './services/bankStatementParser'
 import { conciliarMovimientos } from './services/bankReconciliationEngine'
 
 // ─── Tipos y Datos ────────────────────────────────────────────────────────────
@@ -158,7 +158,7 @@ export default function ConciliacionBancaria() {
     try {
       const advertencias: string[] = [];
       const convertirArchivo = async (archivo: File, origen: 'banco' | 'contable') => {
-        const resultado = await parsearEstadoCuentaBancario(archivo);
+        const resultado = origen === 'banco'\n          ? await parsearEstadoCuentaBancario(archivo)\n          : await parsearLibroMayorBancario(archivo);
         if (!resultado.ok || resultado.movimientos.length === 0) {
           const detalle = resultado.advertencias.join(' ');
           throw new Error(
