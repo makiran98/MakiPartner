@@ -6,6 +6,9 @@ on:
       - fix/fase1-conciliacion-bancaria
       - fix/fase1-motor-asientos-cuentas
     paths:
+      - "desktop_app/src/services/balanceComprobacion.ts"
+      - "desktop_app/src/services/balanceComprobacionEngine.ts"
+      - "desktop_app/src/services/balanceComprobacionEngine.test.ts"
       - "desktop_app/src/services/mobileRelay.ts"
       - "mobile_app/src/screens/ScannerScreen.tsx"
       - "mobile_app/package.json"
@@ -32,6 +35,9 @@ on:
     branches:
       - main
     paths:
+      - "desktop_app/src/services/balanceComprobacion.ts"
+      - "desktop_app/src/services/balanceComprobacionEngine.ts"
+      - "desktop_app/src/services/balanceComprobacionEngine.test.ts"
       - "desktop_app/src/services/mobileRelay.ts"
       - "mobile_app/src/screens/ScannerScreen.tsx"
       - "mobile_app/package.json"
