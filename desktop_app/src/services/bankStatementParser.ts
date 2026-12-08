@@ -340,7 +340,7 @@ export async function parsearEstadoCuentaBancario(file: File): Promise<ParseBank
       monto,
       saldo,
       esGastoBancario,
-      bancoDetectado
+      bancoDetectado,
       cuentaCodigo: colCuentaCodigo !== -1 ? String(row[colCuentaCodigo] || '').trim() : undefined,
       cuentaNombre: colCuentaNombre !== -1 ? String(row[colCuentaNombre] || '').trim() : undefined,
     })
