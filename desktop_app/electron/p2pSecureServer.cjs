@@ -175,7 +175,7 @@ function setUserPermissions(userId, permissions) {
     canUpload: permissions.canUpload === true,
     canDelete: permissions.canDelete === true,
     canSyncDatabase: permissions.canSyncDatabase === true,
-    canModifyData: permissions.canModifyData === true,
+    canModifyData: permissions.canSyncDatabase === true && permissions.canModifyData === true,
     allowedFolders: Array.isArray(permissions.allowedFolders)
       ? permissions.allowedFolders.filter(folder => typeof folder === 'string' && folder.trim()).map(folder => folder.trim())
       : null,
@@ -491,7 +491,7 @@ function handleSecureMessage(ws, msg, clientIP, authTimeout) {
       
       // Retransmitir a los demás clientes
       for (const [id, c] of clients.entries()) {
-        if (id !== clientId) {
+        if (id !== clientId && getUserPermissions(c.userId).canSyncDatabase) {
           c.ws.send(JSON.stringify({
             type: 'db_mutation_broadcast',
             mutation: msg.mutation
@@ -947,7 +947,7 @@ function setMessageCallback(cb) {
  */
 function sendDbSyncResponse(clientId, dbDump) {
   const client = clients.get(clientId)
-  if (client) {
+  if (client && getUserPermissions(client.userId).canSyncDatabase) {
     client.ws.send(JSON.stringify({
       type: 'db_sync_response',
       dbDump
@@ -960,10 +960,12 @@ function sendDbSyncResponse(clientId, dbDump) {
  */
 function broadcastLocalDbMutation(mutation) {
   for (const [id, c] of clients.entries()) {
-    c.ws.send(JSON.stringify({
-      type: 'db_mutation_broadcast',
-      mutation
-    }))
+    if (getUserPermissions(c.userId).canSyncDatabase) {
+      c.ws.send(JSON.stringify({
+        type: 'db_mutation_broadcast',
+        mutation
+      }))
+    }
   }
 }
 
