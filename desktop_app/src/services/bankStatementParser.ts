@@ -136,7 +136,7 @@ interface PdfTextRow {
 
 function agruparFilasPDF(items: any[]): PdfTextRow[] {
   const textos: PdfTextItem[] = items
-    .filter(item => typeof item?.str === 'string' && item.str.trim() && Array.isArray(item.transform))
+    .filter(item => typeof item?.str === 'string' && item.str.trim() && item.transform && typeof item.transform.length === 'number' && item.transform.length >= 6)
     .map(item => ({
       str: item.str.trim(),
       x: Number(item.transform[4]) || 0,
@@ -164,8 +164,8 @@ function esImportePDF(item: PdfTextItem): boolean {
   const token = item.str.replace(/\s+/g, '')
   if (!token || /^\d{1,2}[/-]\d{1,2}[/-]\d{2,4}$/.test(token)) return false
   if (/^[$€£]$/.test(token)) return false
-  return /^(?:[$€£])?[-+]?\d[\d.,]*(?:\d)?-?$/.test(token) &&
-    (/[.,]\d{2}-?$/.test(token) || /^[$€£]/.test(token) || /-$/.test(token) || /^\(/.test(token))
+  // También admite importes enteros, frecuentes en extractos sin centavos.
+  return /^(?:[$€£])?[-+]?\d[\d.,]*(?:\d)?-?$/.test(token)
 }
 
 function posicionColumnaPDF(row: PdfTextRow, pattern: RegExp): number | undefined {
