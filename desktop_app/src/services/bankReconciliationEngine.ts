@@ -29,7 +29,7 @@ export interface ResultadoConciliacion {
   confianza: 'alta' | 'media' | 'baja';
   observacion: string;
   candidatosContables?: string[];
-  tipoCoincidencia?: 'uno_a_uno' | 'uno_a_varios' | 'varios_a_uno';
+  tipoCoincidencia?: 'uno_a_uno' | 'uno_a_varios' | 'varios_a_uno';\n  tipoIncidencia?: 'posible_duplicado_bancario' | 'posible_duplicado_contable';
   bancosRelacionados?: MovimientoConciliable[];
   contabilidadesRelacionadas?: MovimientoConciliable[];
 }
@@ -467,6 +467,38 @@ function crearCandidato(
  * centavos y la fecha está dentro de la tolerancia. Los casos ambiguos quedan
  * pendientes de revisión y nunca se fuerzan como conciliados.
  */
+function detectarGruposDuplicados(
+  movimientos: MovimientoNormalizado[],
+): Map<number, number[]> {
+  const gruposPorHuella = new Map<string, number[]>();
+
+  movimientos.forEach((movimiento, index) => {
+    const referenciaUtil = movimiento.referencia &&
+      movimiento.referencia !== '---' &&
+      movimiento.referencia !== 'NA' &&
+      movimiento.referencia !== 'N A' &&
+      !movimiento.referencia.startsWith('BCO ');
+    const identificador = referenciaUtil
+      ? `ref:${movimiento.referencia}`
+      : movimiento.descripcion
+        ? `desc:${movimiento.descripcion}`
+        : '';
+    if (!identificador) return;
+
+    const huella = `${movimiento.fechaIso}|${movimiento.centavos}|${identificador}`;
+    const grupo = gruposPorHuella.get(huella) || [];
+    grupo.push(index);
+    gruposPorHuella.set(huella, grupo);
+  });
+
+  const duplicados = new Map<number, number[]>();
+  for (const indices of gruposPorHuella.values()) {
+    if (indices.length < 2) continue;
+    for (const index of indices) duplicados.set(index, indices);
+  }
+  return duplicados;
+}
+
 export function conciliarMovimientos(
   movimientosBanco: MovimientoConciliable[],
   movimientosContables: MovimientoConciliable[],
@@ -504,10 +536,19 @@ export function conciliarMovimientos(
     });
   });
 
+  const duplicadosBanco = detectarGruposDuplicados(bancoValidos);
+  const duplicadosContables = detectarGruposDuplicados(contablesValidos);
+  const indicesDuplicadosBanco = new Set(duplicadosBanco.keys());
+  const indicesDuplicadosContables = new Set(duplicadosContables.keys());
+
   const candidatosPorBanco: Candidato[][] = bancoValidos.map((banco, bancoIndex) =>
-    contablesValidos
+    indicesDuplicadosBanco.has(bancoIndex)
+      ? []
+      : contablesValidos
       .map((contable, contableIndex) =>
-        crearCandidato(banco, contable, bancoIndex, contableIndex, tolerancia),
+        indicesDuplicadosContables.has(contableIndex)
+          ? null
+          : crearCandidato(banco, contable, bancoIndex, contableIndex, tolerancia),
       )
       .filter((candidato): candidato is Candidato => candidato !== null)
       .sort((a, b) =>
@@ -531,7 +572,7 @@ export function conciliarMovimientos(
   });
 
   const ordenBanco = bancoValidos.map((_, index) => index)
-    .filter(index => !indicesAmbiguos.has(index))
+    .filter(index => !indicesAmbiguos.has(index) && !indicesDuplicadosBanco.has(index))
     .sort((a, b) => {
       const countA = candidatosPorBanco[a].length;
       const countB = candidatosPorBanco[b].length;
@@ -555,6 +596,26 @@ export function conciliarMovimientos(
   }
 
   const resultados: ResultadoConciliacion[] = [...resultadosInvalidos];
+  for (const [indice, grupo] of duplicadosBanco) {
+    resultados.push({
+      id: `duplicado-banco-${bancoValidos[indice].original.id}`,
+      banco: bancoValidos[indice].original,
+      estado: 'por_revisar',
+      confianza: 'baja',
+      tipoIncidencia: 'posible_duplicado_bancario',
+      observacion: `Posible duplicado: ${grupo.length} movimientos comparten fecha, importe y referencia o descripción. Comprueba si son operaciones repetidas antes de conciliarlas.`,
+    });
+  }
+  for (const [indice, grupo] of duplicadosContables) {
+    resultados.push({
+      id: `duplicado-contable-${contablesValidos[indice].original.id}`,
+      contabilidad: contablesValidos[indice].original,
+      estado: 'por_revisar',
+      confianza: 'baja',
+      tipoIncidencia: 'posible_duplicado_contable',
+      observacion: `Posible duplicado en el libro mayor: ${grupo.length} líneas comparten fecha, importe y referencia o descripción. Comprueba el asiento original.`,
+    });
+  }
   const contablesReservadosPorAmbiguedad = new Set<number>();
   for (const bancoIndex of indicesAmbiguos) {
     const candidatos = candidatosPorBanco[bancoIndex];
@@ -582,13 +643,14 @@ export function conciliarMovimientos(
   // líneas contables de la misma cuenta bancaria.
   const bancosPendientesGrupo = bancoValidos
     .map((_, index) => index)
-    .filter(index => !bancoAsignado.has(index) && !indicesAmbiguos.has(index));
+    .filter(index => !bancoAsignado.has(index) && !indicesAmbiguos.has(index) && !indicesDuplicadosBanco.has(index));
 
   for (const bancoIndex of bancosPendientesGrupo) {
     const disponibles = contablesValidos
       .map((_, index) => index)
       .filter(index =>
         !contablesUsados.has(index) &&
+        !indicesDuplicadosContables.has(index) &&
         !contablesReservadosPorAmbiguedad.has(index) &&
         !contablesReservadosPorGrupo.has(index)
       );
@@ -620,6 +682,7 @@ export function conciliarMovimientos(
     .map((_, index) => index)
     .filter(index =>
       !contablesUsados.has(index) &&
+      !indicesDuplicadosContables.has(index) &&
       !contablesReservadosPorAmbiguedad.has(index) &&
       !contablesReservadosPorGrupo.has(index)
     );
@@ -629,6 +692,7 @@ export function conciliarMovimientos(
       .map((_, index) => index)
       .filter(index =>
         !bancoAsignado.has(index) &&
+        !indicesDuplicadosBanco.has(index) &&
         !bancosAgrupados.has(index) &&
         !indicesAmbiguos.has(index) &&
         !bancosReservadosPorGrupo.has(index)
@@ -687,7 +751,7 @@ export function conciliarMovimientos(
   }
 
   bancoValidos.forEach((banco, bancoIndex) => {
-    if (indicesAmbiguos.has(bancoIndex) || bancosAgrupados.has(bancoIndex)) return;
+    if (indicesAmbiguos.has(bancoIndex) || indicesDuplicadosBanco.has(bancoIndex) || bancosAgrupados.has(bancoIndex)) return;
     const candidato = bancoAsignado.get(bancoIndex);
     if (!candidato) {
       const grupoAmbiguo = bancosConGrupoAmbiguo.has(bancoIndex) || bancosReservadosPorGrupo.has(bancoIndex);
@@ -723,7 +787,7 @@ export function conciliarMovimientos(
   });
 
   contablesValidos.forEach((contable, contableIndex) => {
-    if (contablesUsados.has(contableIndex) || contablesReservadosPorAmbiguedad.has(contableIndex)) return;
+    if (contablesUsados.has(contableIndex) || indicesDuplicadosContables.has(contableIndex) || contablesReservadosPorAmbiguedad.has(contableIndex)) return;
     const grupoAmbiguo = contablesConGrupoAmbiguo.has(contableIndex) || contablesReservadosPorGrupo.has(contableIndex);
     resultados.push({
       id: `solo-contabilidad-${contable.original.id}`,
