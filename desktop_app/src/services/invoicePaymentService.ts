@@ -1,4 +1,4 @@
-import { db, type CobroPagoDocumentoEntity } from '../db/database'
+import { db, type AsientoContableEntity, type CobroPagoDocumentoEntity } from '../db/database'
 import { extraerIdentidadComprobanteFiscal } from './invoiceDocumentIdentity'
 import { calcularSaldoDocumento, type ResultadoSaldoDocumento } from './invoiceSettlement'
 
@@ -9,6 +9,7 @@ export interface NuevoPagoDocumento {
   terceroRuc: string
   fecha: string
   importe: number
+  cuentaMovimientoCodigo: string
   metodo: CobroPagoDocumentoEntity['metodo']
   referencia: string
   /** Clave estable del origen (banco/importación/formulario) para impedir reintentos duplicados. */
@@ -63,7 +64,7 @@ export async function registrarPagoDocumento(datos: NuevoPagoDocumento): Promise
   if (!identidad || identidad.ruc !== terceroRuc) return { ok: false, error: 'La referencia fiscal no coincide con el RUC del tercero.' }
 
   try {
-    const resultado = await db.transaction('rw', db.asientosContables, db.cobrosPagos, async () => {
+    const resultado = await db.transaction('rw', db.asientosContables, db.cobrosPagos, db.cuentasContables, async () => {
       const claveExistente = await db.cobrosPagos
         .where('[empresaId+idempotencyKey]')
         .equals([empresaId, idempotencyKey])
@@ -82,8 +83,19 @@ export async function registrarPagoDocumento(datos: NuevoPagoDocumento): Promise
 
       const factura = candidatos[0]
       const cuentaControl = datos.tipoOperacion === 'venta' ? '1.1.05' : '2.1.01'
-      if (!factura.lineas.some(linea => linea.cuentaCodigo === cuentaControl)) {
+      const lineaControl = factura.lineas.find(linea => linea.cuentaCodigo === cuentaControl)
+      if (!lineaControl) {
         return { ok: false as const, error: 'El asiento no contiene la cuenta de control esperada para este tipo de factura.' }
+      }
+
+      const cuentaMovimiento = await db.cuentasContables
+        .where('empresaId').equals(empresaId)
+        .and(cuenta => cuenta.codigo === datos.cuentaMovimientoCodigo)
+        .first()
+      if (!cuentaMovimiento || !cuentaMovimiento.id || cuentaMovimiento.tipo !== 'activo' ||
+          cuentaMovimiento.naturaleza !== 'deudora' ||
+          !['1.1.01', '1.1.02', '1.1.03'].includes(cuentaMovimiento.codigo)) {
+        return { ok: false as const, error: 'Selecciona una cuenta de Caja, Caja Chica o Bancos válida de esta empresa.' }
       }
 
       const pagosPrevios = await db.cobrosPagos
@@ -100,8 +112,31 @@ export async function registrarPagoDocumento(datos: NuevoPagoDocumento): Promise
       )
       if (!saldo.valido) return { ok: false as const, error: saldo.error || 'El pago excede el saldo disponible.' }
 
+      const pagoId = `pago-${empresaId}-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`
+      const asientoPagoId = `asiento-pago-${pagoId}`
+      const importe = importeCentavos / 100
+      const lineasPago: AsientoContableEntity['lineas'] = datos.tipoOperacion === 'venta'
+        ? [
+            { cuentaId: String(cuentaMovimiento.id), cuentaCodigo: cuentaMovimiento.codigo, cuentaNombre: cuentaMovimiento.nombre, debe: importe, haber: 0 },
+            { cuentaId: lineaControl.cuentaId, cuentaCodigo: lineaControl.cuentaCodigo, cuentaNombre: lineaControl.cuentaNombre, debe: 0, haber: importe },
+          ]
+        : [
+            { cuentaId: lineaControl.cuentaId, cuentaCodigo: lineaControl.cuentaCodigo, cuentaNombre: lineaControl.cuentaNombre, debe: importe, haber: 0 },
+            { cuentaId: String(cuentaMovimiento.id), cuentaCodigo: cuentaMovimiento.codigo, cuentaNombre: cuentaMovimiento.nombre, debe: 0, haber: importe },
+          ]
+      const asientoPago: AsientoContableEntity = {
+        id: asientoPagoId,
+        empresaId,
+        fecha: datos.fecha,
+        descripcion: `${datos.tipoOperacion === 'venta' ? 'COBRO' : 'PAGO'} FACTURA ${identidad.numero} - ${terceroRuc} - ${referencia || datos.metodo}`,
+        documentoRef: `PAGO|${documentoRef}|${idempotencyKey}`,
+        lineas: lineasPago,
+        total: importe,
+        estado: 'asentado',
+      }
       const pago: CobroPagoDocumentoEntity = {
-        id: `pago-${empresaId}-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`,
+        id: pagoId,
+${empresaId}-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`,
         empresaId,
         documentoRef,
         tipoOperacion: datos.tipoOperacion,
@@ -111,8 +146,11 @@ export async function registrarPagoDocumento(datos: NuevoPagoDocumento): Promise
         metodo: datos.metodo,
         referencia,
         idempotencyKey,
+        asientoPagoId,
+        cuentaMovimientoCodigo: cuentaMovimiento.codigo,
         creadoEn: new Date().toISOString(),
       }
+      await db.asientosContables.add(asientoPago)
       await db.cobrosPagos.add(pago)
       return { ok: true as const, pago, saldo }
     })
