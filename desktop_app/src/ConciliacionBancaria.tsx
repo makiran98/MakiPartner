@@ -134,7 +134,7 @@ export default function ConciliacionBancaria() {
   }, [files.bancoCruce, files.contableCruce, clearCategory])
   const [progress, setProgress] = useState(0)
   const [isAgentScanning, setIsAgentScanning] = useState(false)
-  const [resultados, setResultados] = useState<MatchResult[]>([])
+  const [resultados, setResultados] = useState<MatchResult[]>([])\n  const [validacionesSaldos, setValidacionesSaldos] = useState<string[]>([])
   const dirInputRef = useRef<HTMLInputElement>(null)
 
   const handleAgentScan = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -213,7 +213,7 @@ export default function ConciliacionBancaria() {
 
     try {
       const advertencias: string[] = [];
-      const resumenValidacionSaldos: string[] = [];
+      const validacionesSaldoActuales: string[] = [];
       const convertirArchivo = async (archivo: File, origen: 'banco' | 'contable') => {
         const resultado = origen === 'banco'
           ? await parsearEstadoCuentaBancario(archivo)
@@ -229,7 +229,7 @@ export default function ConciliacionBancaria() {
         }
         if (resultado.validacionSaldos?.validable) {
           const validacion = resultado.validacionSaldos;
-          resumenValidacionSaldos.push(
+          validacionesSaldoActuales.push(
             `${archivo.name}: ${validacion.consistente ? 'saldos continuos' : 'inconsistencias detectadas'}; saldo inicial inferido ${fmtMonto(validacion.saldoInicialInferido || 0)}; saldo final ${fmtMonto(validacion.saldoFinalDocumento || 0)}; ${validacion.movimientosConSaldo} movimientos con saldo.`,
           );
         }
@@ -459,6 +459,20 @@ export default function ConciliacionBancaria() {
     mkRes('⌕ COINCIDENCIAS POR REVISAR', porRevisar, 'Hay varios asientos posibles: el contador debe elegir uno', 'FF7C3AED', 'FF7C3AED')
     mkRes('✗ FALTANTES / NO REGISTRADOS', faltante, 'Sólo aparecen en un lado — requieren revisión contable', 'FFB91C1C', 'FFB91C1C')
 
+    if (validacionesSaldos.length > 0) {
+      sheet.addRow([])
+      const balanceHeader = sheet.addRow(['VALIDACIÓN DE CONTINUIDAD DE SALDOS'])
+      sheet.mergeCells(`A${balanceHeader.number}:I${balanceHeader.number}`)
+      balanceHeader.getCell(1).font = { bold: true, color: { argb: 'FFFFFFFF' }, size: 10 }
+      balanceHeader.getCell(1).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF334155' } }
+      for (const resumen of validacionesSaldos) {
+        const row = sheet.addRow([resumen])
+        sheet.mergeCells(`A${row.number}:I${row.number}`)
+        row.getCell(1).alignment = { wrapText: true, vertical: 'middle' }
+        row.height = 26
+      }
+    }
+
     const totRow = sheet.addRow(['', '', '', '', '', `INGRESOS: $${totalIng.toLocaleString('es-EC',{minimumFractionDigits:2})}`, `EGRESOS: $${totalEg.toLocaleString('es-EC',{minimumFractionDigits:2})}`, `NETO LISTADO: ${(totalIng-totalEg).toLocaleString('es-EC',{minimumFractionDigits:2})}`, ''])
     totRow.font = { bold: true, size: 11 }
     totRow.getCell(6).font = { bold: true, color: { argb: 'FF15803D' }, size: 11 }
@@ -620,7 +634,7 @@ export default function ConciliacionBancaria() {
               </div>
               
               <div style={{ display: 'flex', gap: 12, alignItems: 'center' }}>
-                <button onClick={() => { setStep(1); setFilesBanco([]); setFilesContable([]) }} style={{ padding: '10px 16px', borderRadius: 8, border: '1px solid rgba(255,255,255,0.1)', background: 'transparent', color: '#e0e0e0', fontWeight: 600, fontSize: 13, cursor: 'pointer' }}>
+                <button onClick={() => { setStep(1); setFilesBanco([]); setFilesContable([]); setValidacionesSaldos([]) }} style={{ padding: '10px 16px', borderRadius: 8, border: '1px solid rgba(255,255,255,0.1)', background: 'transparent', color: '#e0e0e0', fontWeight: 600, fontSize: 13, cursor: 'pointer' }}>
                   {c.nuevaConciliacion}
                 </button>
                 <button onClick={exportarExcel} style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '10px 20px', borderRadius: 8, border: 'none', background: 'linear-gradient(90deg, #22c55e, #16a34a)', color: '#fff', fontWeight: 700, fontSize: 13, cursor: 'pointer', boxShadow: '0 4px 14px rgba(34,197,94,0.3)' }}>
@@ -776,6 +790,15 @@ export default function ConciliacionBancaria() {
             </span>
           </div>
         </div>
+
+        {validacionesSaldos.length > 0 && (
+          <div className="summary-box" style={{ marginBottom: 16, fontSize: 11 }}>
+            <strong>Validación de continuidad de saldos:</strong>
+            <ul style={{ margin: '8px 0 0 18px' }}>
+              {validacionesSaldos.map((resumen, indice) => <li key={indice}>{resumen}</li>)}
+            </ul>
+          </div>
+        )}
 
         {/* TABLA PRINCIPAL */}
         <table className="print-table">
