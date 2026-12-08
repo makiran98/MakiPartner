@@ -47,7 +47,20 @@ function isFolderAllowed(allowedFolders, requestedPath) {
   return allowedFolders.some(folder => {
     const allowed = normalizeRelativePath(folder);
     if (allowed == null) return false;
-    return allowed === '' || requested === allowed || requested.startsWith(allowed + '/') || allowed.startsWith(requested + '/');
+    return allowed === '' || requested === allowed || requested.startsWith(allowed + '/');
+  });
+}
+
+function isFolderAccessible(allowedFolders, requestedPath) {
+  if (allowedFolders == null) return true;
+  if (!Array.isArray(allowedFolders)) return false;
+  const requested = normalizeRelativePath(requestedPath || '');
+  if (requested == null) return false;
+  return allowedFolders.some(folder => {
+    const allowed = normalizeRelativePath(folder);
+    if (allowed == null) return false;
+    return allowed === '' || requested === allowed ||
+      requested.startsWith(allowed + '/') || allowed.startsWith(requested + '/');
   });
 }
 
@@ -100,4 +113,4 @@ function isPathInside(basePath, targetPath, fsImpl = fs) {
   }
 }
 
-module.exports = { createInviteToken, isPrivateNetworkAddress, isValidDeviceIdentity, isFolderAllowed, isFolderVisible, isSafeFileName, isPathInside };
+module.exports = { createInviteToken, isPrivateNetworkAddress, isValidDeviceIdentity, isFolderAllowed, isFolderAccessible, isFolderVisible, isSafeFileName, isPathInside };
