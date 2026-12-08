@@ -288,6 +288,8 @@ export async function generarAsientoContableNomina(
   return {
     ok: true,
     asiento: nuevoAsiento,
-    mensaje: autoAsentar\n      ? `Asiento de Nómina para ${nomina.nombreMes} ${nomina.anio} validado y asentado (${totalAsiento.toFixed(2)}).`\n      : `Borrador de Nómina para ${nomina.nombreMes} ${nomina.anio} guardado y validado (${totalAsiento.toFixed(2)}).`
+    mensaje: autoAsentar
+      ? `Asiento de Nómina para ${nomina.nombreMes} ${nomina.anio} validado y asentado (${totalAsiento.toFixed(2)}).`
+      : `Borrador de Nómina para ${nomina.nombreMes} ${nomina.anio} guardado y validado (${totalAsiento.toFixed(2)}).`
   }
 }
