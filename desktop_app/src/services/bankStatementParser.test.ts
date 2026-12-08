@@ -38,7 +38,7 @@ describe('parsearEstadoCuentaBancario', () => {
       '02/07/2026;RET-02;Retención fuente banco;2,00;0;993,00',
       '03/07/2026;IVA-01;IVA comisión banco;0,75;0;992,25',
       '04/07/2026;COM-01;Comisión bancaria;3,50;0;988,75'
-    ].join('\\n')
+    ].join('\n')
 
     const file = new File([csv], 'cargos-y-retenciones.csv', { type: 'text/csv' })
     const result = await parsearEstadoCuentaBancario(file)
