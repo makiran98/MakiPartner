@@ -19,6 +19,24 @@ export interface MovimientoBancarioParsed {
   cuentaNombre?: string
 }
 
+export interface DiscrepanciaSaldo {
+  movimientoId: string
+  fecha: string
+  saldoEsperado: number
+  saldoDocumento: number
+  diferencia: number
+}
+
+export interface ValidacionSaldos {
+  validable: boolean
+  consistente: boolean
+  movimientosConSaldo: number
+  saldoInicialInferido?: number
+  saldoFinalDocumento?: number
+  discrepancias: DiscrepanciaSaldo[]
+  metodo: 'saldo posterior al movimiento'
+}
+
 export interface ParseBankStatementResult {
   ok: boolean
   banco: string
@@ -119,6 +137,101 @@ function detectarBanco(texto: string): string {
   if (norm.includes('austro')) return 'Banco del Austro'
   if (norm.includes('cooperativa') || norm.includes('coop')) return 'Cooperativa de Ahorro y Crédito'
   return 'Extracto Bancario General'
+}
+
+
+function ordinalFecha(fecha: string): number | null {
+  const iso = fecha.match(/^(\\d{4})-(\\d{1,2})-(\\d{1,2})$/);
+  const local = fecha.match(/^(\\d{1,2})[/-](\\d{1,2})[/-](\\d{2,4})$/);
+  let anio = 0;
+  let mes = 0;
+  let dia = 0;
+
+  if (iso) {
+    anio = Number(iso[1]);
+    mes = Number(iso[2]);
+    dia = Number(iso[3]);
+  } else if (local) {
+    dia = Number(local[1]);
+    mes = Number(local[2]);
+    anio = Number(local[3]);
+    if (local[3].length === 2) anio += anio >= 50 ? 1900 : 2000;
+  } else {
+    return null;
+  }
+
+  const fechaUtc = new Date(Date.UTC(anio, mes - 1, dia));
+  if (
+    fechaUtc.getUTCFullYear() !== anio ||
+    fechaUtc.getUTCMonth() !== mes - 1 ||
+    fechaUtc.getUTCDate() !== dia
+  ) return null;
+  return Math.floor(fechaUtc.getTime() / (24 * 60 * 60 * 1000));
+}
+
+/**
+ * Comprueba la continuidad de los saldos después de cada movimiento.
+ * Se calcula un saldo inicial inferido a partir del primer movimiento, no se
+ * presume que el estado haya informado el saldo inicial explícitamente.
+ */
+export function validarContinuidadSaldos(
+  movimientos: MovimientoBancarioParsed[],
+): ValidacionSaldos | undefined {
+  const filas = movimientos
+    .map((movimiento, indice) => ({
+      movimiento,
+      indice,
+      ordinal: ordinalFecha(movimiento.fecha),
+    }))
+    .filter((fila): fila is typeof fila & { ordinal: number } =>
+      fila.ordinal !== null &&
+      typeof fila.movimiento.saldo === 'number' &&
+      Number.isFinite(fila.movimiento.saldo)
+    );
+
+  if (filas.length < 2) return undefined;
+
+  const primeraFecha = filas[0].ordinal;
+  const ultimaFecha = filas[filas.length - 1].ordinal;
+  const ordenadas = ultimaFecha < primeraFecha
+    ? [...filas].reverse()
+    : [...filas];
+
+  const primera = ordenadas[0].movimiento;
+  const ultima = ordenadas[ordenadas.length - 1].movimiento;
+  const saldoInicialCentavos =
+    Math.round((primera.saldo || 0) * 100) - Math.round(primera.monto * 100);
+  const discrepancias: DiscrepanciaSaldo[] = [];
+
+  for (let i = 1; i < ordenadas.length; i++) {
+    const anterior = ordenadas[i - 1].movimiento;
+    const actual = ordenadas[i].movimiento;
+    const saldoEsperadoCentavos =
+      Math.round((anterior.saldo || 0) * 100) +
+      Math.round(actual.monto * 100);
+    const saldoDocumentoCentavos = Math.round((actual.saldo || 0) * 100);
+    const diferenciaCentavos = saldoDocumentoCentavos - saldoEsperadoCentavos;
+
+    if (diferenciaCentavos !== 0) {
+      discrepancias.push({
+        movimientoId: actual.id,
+        fecha: actual.fecha,
+        saldoEsperado: saldoEsperadoCentavos / 100,
+        saldoDocumento: saldoDocumentoCentavos / 100,
+        diferencia: diferenciaCentavos / 100,
+      });
+    }
+  }
+
+  return {
+    validable: true,
+    consistente: discrepancias.length === 0,
+    movimientosConSaldo: ordenadas.length,
+    saldoInicialInferido: saldoInicialCentavos / 100,
+    saldoFinalDocumento: ultima.saldo,
+    discrepancias,
+    metodo: 'saldo posterior al movimiento',
+  };
 }
 
 /**
@@ -346,6 +459,13 @@ export async function parsearEstadoCuentaBancario(file: File): Promise<ParseBank
     })
   }
 
+  const validacionSaldos = validarContinuidadSaldos(movimientos);
+  if (validacionSaldos && !validacionSaldos.consistente) {
+    advertencias.push(
+      `Se encontraron ${validacionSaldos.discrepancias.length} inconsistencia(s) en la continuidad de saldos. Revisa los saldos de cada movimiento antes de aprobar la conciliación.`,
+    );
+  }
+
   return {
     ok: movimientos.length > 0,
     banco: bancoDetectado,
@@ -353,7 +473,8 @@ export async function parsearEstadoCuentaBancario(file: File): Promise<ParseBank
     totalDebitos: Math.round(totalDebitos * 100) / 100,
     totalCreditos: Math.round(totalCreditos * 100) / 100,
     movimientos,
-    advertencias
+    advertencias,
+    validacionSaldos,
   }
 }
 
@@ -432,5 +553,6 @@ export async function parsearLibroMayorBancario(file: File): Promise<ParseBankSt
       movimientosConSignoBancario.filter(m => m.monto > 0).reduce((total, m) => total + m.monto, 0) * 100,
     ) / 100,
     movimientos: movimientosConSignoBancario,
+    validacionSaldos: validarContinuidadSaldos(movimientosConSignoBancario),
   };
 }
