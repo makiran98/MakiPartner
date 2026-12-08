@@ -39,13 +39,18 @@ export interface ResumenNominaMes {
   totalSueldoNeto: number
   totalCostoEmpresa: number
   detalles: DetalleLiquidacionEmpleado[]
+  advertencias: string[]
 }
 
 const NOMBRES_MESES = [
   'Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio',
   'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'
 ]
-const SBU_ECUADOR_2026 = 460
+const SBU_ECUADOR_POR_ANIO: Record<number, number> = {
+  2024: 460,
+  2025: 470,
+  2026: 482,
+}
 
 const redondear = (valor: number) => Math.round((valor + Number.EPSILON) * 100) / 100
 const normalizarTexto = (valor: string) =>
@@ -67,6 +72,11 @@ export async function calcularLiquidacionNominaMes(
     throw new Error('El mes o año de nómina no es válido.')
   }
 
+  const sbu = SBU_ECUADOR_POR_ANIO[a]
+  if (!sbu) {
+    throw new Error(`No hay un SBU oficial configurado para ${a}. No calcules ni contabilices la nómina hasta actualizar el valor legal del año.`)
+  }
+
   const todosEmpleados = await db.empleadosCliente.toArray()
   const empleadosActivos = obtenerEmpleadosDeEmpresa(todosEmpleados, eid)
 
@@ -75,9 +85,10 @@ export async function calcularLiquidacionNominaMes(
     // Estas provisiones son estimaciones operativas; deben revisarse según
     // fecha de ingreso, modalidad laboral y elegibilidad de cada colaborador.
     const decimoTercero = redondear(salario / 12)
-    const decimoCuarto = redondear(SBU_ECUADOR_2026 / 12)
+    const decimoCuarto = redondear(sbu / 12)
     const vacaciones = redondear(salario / 24)
-    const fondosReserva = redondear(salario * 0.0833)
+    // No calcular fondos de reserva sin fecha de ingreso y elección de pago/acumulación.
+    const fondosReserva = 0
     const aportePatronalIess = redondear(salario * 0.1215)
     const aportePersonalIess = redondear(salario * 0.0945)
     const sueldoNeto = redondear(salario - aportePersonalIess)
@@ -134,6 +145,11 @@ export async function calcularLiquidacionNominaMes(
     totalSueldoNeto,
     totalCostoEmpresa,
     detalles,
+    advertencias: [
+      'Este cálculo es una estimación preliminar; revisa días trabajados, fecha de ingreso, modalidad y elegibilidad de beneficios antes de aprobar.',
+      'Fondos de reserva no calculados: la ficha no registra fecha de ingreso ni elección de pago mensual o acumulación.',
+      'La provisión del décimo cuarto utiliza el SBU oficial del año seleccionado; verifica proporcionalidad por días trabajados.',
+    ],
   }
 }
 
