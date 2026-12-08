@@ -75,17 +75,50 @@ describe('parsearItemsPDF', () => {
       pdfItem('COMISION TRANSFERENCIAS COM-01', 100, 595, 190),
       pdfItem('$5.50', 310, 595, 50),
 
-      pdfItem('30/07/2026', 10, 575, 55),
-      pdfItem('TRANSFERENCIA DESCONOCIDA TRF-999', 100, 575, 220),
-      pdfItem('$450.00', 455, 575, 50)
+      pdfItem('21/07/2026', 10, 585, 55),
+      pdfItem('DEPOSITO CHEQUE DEP-101', 100, 585, 190),
+      pdfItem('$1,200.00', 455, 585, 50),
+
+      pdfItem('25/07/2026', 10, 575, 55),
+      pdfItem('TRANSFERENCIA PAGO NOMINA', 100, 575, 190),
+      pdfItem('$2,500.00', 310, 575, 50),
+
+      pdfItem('30/07/2026', 10, 565, 55),
+      pdfItem('TRANSFERENCIA DESCONOCIDA', 100, 565, 220),
+      pdfItem('$450.00', 455, 565, 50)
     ]
 
     const result = parsearItemsPDF(items, 1)
 
-    expect(result).toHaveLength(6)
-    expect(result.map(item => item.monto)).toEqual([1500, -500, 3200, -25, -5.5, 450])
+    expect(result).toHaveLength(8)
+    expect(result.map(item => item.monto)).toEqual([1500, -500, 3200, -25, -5.5, 1200, -2500, 450])
     expect(result[0].referencia).toBe('DEP-100')
     expect(result[4].esGastoBancario).toBe(true)
-    expect(result[5].esGastoBancario).toBe(false)
+    expect(result[7].esGastoBancario).toBe(false)
   })
+
+  it('conserva las columnas detectadas cuando la página siguiente omite la cabecera', () => {
+    const anchors: any = {}
+    const firstPage = [
+      pdfItem('FECHA', 10, 700, 40),
+      pdfItem('DESCRIPCIÓN', 100, 700, 100),
+      pdfItem('RETIROS (-)', 300, 700, 60),
+      pdfItem('DEPÓSITOS (+)', 430, 700, 80),
+      pdfItem('01/07/2026', 10, 675, 55),
+      pdfItem('DEPÓSITO EN EFECTIVO DEP-100', 100, 675, 190),
+      pdfItem('$1,500.00', 455, 675, 50)
+    ]
+    const secondPage = [
+      pdfItem('08/07/2026', 10, 700, 55),
+      pdfItem('PAGO CHEQUE CHQ-055', 100, 700, 170),
+      pdfItem('$500.00', 310, 700, 50)
+    ]
+
+    const first = parsearItemsPDF(firstPage, 1, anchors)
+    const second = parsearItemsPDF(secondPage, 2, anchors)
+
+    expect(first[0].monto).toBe(1500)
+    expect(second[0].monto).toBe(-500)
+  })
+
 })
