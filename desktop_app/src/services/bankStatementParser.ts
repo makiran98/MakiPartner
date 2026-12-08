@@ -15,6 +15,8 @@ export interface MovimientoBancarioParsed {
   saldo?: number
   esGastoBancario: boolean
   bancoDetectado: string
+  cuentaCodigo?: string
+  cuentaNombre?: string
 }
 
 export interface ParseBankStatementResult {
@@ -223,6 +225,8 @@ export async function parsearEstadoCuentaBancario(file: File): Promise<ParseBank
   let colCredito = -1
   let colMonto = -1
   let colSaldo = -1
+  let colCuentaCodigo = -1
+  let colCuentaNombre = -1
 
   for (let r = 0; r < Math.min(rawRows.length, 25); r++) {
     const row = rawRows[r]
@@ -248,6 +252,12 @@ export async function parsearEstadoCuentaBancario(file: File): Promise<ParseBank
       }
       if (colSaldo === -1 && cell.includes('saldo')) {
         colSaldo = c
+      }
+      if (colCuentaCodigo === -1 && (cell.includes('codigo cuenta') || cell.includes('codigo contable') || cell === 'cod cuenta' || cell === 'codigo')) {
+        colCuentaCodigo = c
+      }
+      if (colCuentaNombre === -1 && (cell === 'cuenta' || cell.includes('nombre cuenta') || cell.includes('cuenta contable'))) {
+        colCuentaNombre = c
       }
     }
 
@@ -331,6 +341,8 @@ export async function parsearEstadoCuentaBancario(file: File): Promise<ParseBank
       saldo,
       esGastoBancario,
       bancoDetectado
+      cuentaCodigo: colCuentaCodigo !== -1 ? String(row[colCuentaCodigo] || '').trim() : undefined,
+      cuentaNombre: colCuentaNombre !== -1 ? String(row[colCuentaNombre] || '').trim() : undefined,
     })
   }
 
@@ -343,4 +355,74 @@ export async function parsearEstadoCuentaBancario(file: File): Promise<ParseBank
     movimientos,
     advertencias
   }
+}
+
+
+/**
+ * Interpreta una exportación de libro mayor y conserva solo las líneas
+ * pertenecientes a cuentas bancarias. No acepta un diario completo sin
+ * identificación de cuenta, porque podría comparar proveedores/gastos con
+ * movimientos del banco por coincidencia accidental de importe.
+ */
+export async function parsearLibroMayorBancario(file: File): Promise<ParseBankStatementResult> {
+  const resultado = await parsearEstadoCuentaBancario(file);
+  if (!resultado.ok) return resultado;
+
+  const tieneIdentificadorCuenta = resultado.movimientos.some(
+    movimiento => Boolean(movimiento.cuentaCodigo || movimiento.cuentaNombre),
+  );
+
+  if (!tieneIdentificadorCuenta) {
+    return {
+      ...resultado,
+      ok: false,
+      totalMovimientos: 0,
+      totalDebitos: 0,
+      totalCreditos: 0,
+      movimientos: [],
+      advertencias: [
+        ...resultado.advertencias,
+        'El libro mayor debe incluir Código de cuenta o Cuenta, o debe exportarse filtrado exclusivamente por la cuenta bancaria. No se comparó un diario completo sin identificar la cuenta.',
+      ],
+    };
+  }
+
+  const movimientosBanco = resultado.movimientos.filter(movimiento => {
+    const codigo = (movimiento.cuentaCodigo || '').trim();
+    const nombre = normalizar(movimiento.cuentaNombre || '');
+    return (
+      codigo.startsWith('1.1.01') ||
+      codigo.startsWith('1.1.02') ||
+      nombre.includes('banco') ||
+      nombre.includes('institucion financiera')
+    );
+  });
+
+  if (movimientosBanco.length === 0) {
+    return {
+      ...resultado,
+      ok: false,
+      totalMovimientos: 0,
+      totalDebitos: 0,
+      totalCreditos: 0,
+      movimientos: [],
+      advertencias: [
+        ...resultado.advertencias,
+        'No se encontraron cuentas bancarias en el libro mayor. Revisa el código y nombre de la cuenta exportada.',
+      ],
+    };
+  }
+
+  return {
+    ...resultado,
+    ok: true,
+    totalMovimientos: movimientosBanco.length,
+    totalDebitos: Math.round(
+      movimientosBanco.filter(m => m.monto < 0).reduce((total, m) => total + Math.abs(m.monto), 0) * 100,
+    ) / 100,
+    totalCreditos: Math.round(
+      movimientosBanco.filter(m => m.monto > 0).reduce((total, m) => total + m.monto, 0) * 100,
+    ) / 100,
+    movimientos: movimientosBanco,
+  };
 }
