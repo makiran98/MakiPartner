@@ -316,6 +316,16 @@ export default function ConciliacionBancaria() {
           monto: banco?.monto !== undefined ? Number(banco.monto) : Number(contable?.monto || 0),
           estado: resultado.estado,
           detalles: resultado.observacion,
+          candidatosContables: (resultado.candidatosContables || [])
+            .map(id => movimientosContables.find(movimiento => movimiento.id === id))
+            .filter((movimiento): movimiento is NonNullable<typeof movimiento> => Boolean(movimiento))
+            .map(movimiento => ({
+              id: movimiento.id,
+              referencia: movimiento.referencia || movimiento.id,
+              fecha: String(movimiento.fecha),
+              descripcion: movimiento.descripcion || '',
+              monto: movimiento.monto,
+            })),
         };
       });
 
