@@ -1,0 +1,62 @@
+import { describe, expect, it } from 'vitest';
+import { parsearEstadoCuentaBancario } from './bankStatementParser';
+
+function file(nombre: string, contenido: string): File {
+  return new File([contenido], nombre, { type: 'text/csv' });
+}
+
+describe('parsearEstadoCuentaBancario', () => {
+  it('lee archivos CSV con débito, crédito y saldo', async () => {
+    const resultado = await parsearEstadoCuentaBancario(file(
+      'pichincha.csv',
+      [
+        'Fecha;Referencia;Descripción;Débito;Crédito;Saldo',
+        '01/07/2026;TRF-001;Transferencia recibida;0;150,50;150,50',
+        '02/07/2026;COM-002;Comisión bancaria;(2,50);0;148,00',
+      ].join('\n'),
+    ));
+
+    expect(resultado.ok).toBe(true);
+    expect(resultado.banco).toBe('Banco Pichincha');
+    expect(resultado.movimientos).toHaveLength(2);
+    expect(resultado.movimientos[0].monto).toBe(150.5);
+    expect(resultado.movimientos[1].monto).toBe(-2.5);
+    expect(resultado.totalDebitos).toBe(2.5);
+    expect(resultado.totalCreditos).toBe(150.5);
+  });
+
+  it('rechaza un PDF en lugar de intentar leer sus bytes como texto', async () => {
+    const pdf = new File([new Uint8Array([37, 80, 68, 70])], 'estado.pdf', {
+      type: 'application/pdf',
+    });
+    const resultado = await parsearEstadoCuentaBancario(pdf);
+
+    expect(resultado.ok).toBe(false);
+    expect(resultado.movimientos).toHaveLength(0);
+    expect(resultado.advertencias[0]).toContain('PDF');
+  });
+
+  it('no inventa posiciones de columnas cuando no hay cabeceras', async () => {
+    const resultado = await parsearEstadoCuentaBancario(file(
+      'sin-cabeceras.csv',
+      '01/07/2026;TRF-001;Transferencia;150,50',
+    ));
+
+    expect(resultado.ok).toBe(false);
+    expect(resultado.movimientos).toHaveLength(0);
+    expect(resultado.advertencias.join(' ')).toContain('No se identificaron');
+  });
+
+  it('admite un archivo con una sola columna de débitos', async () => {
+    const resultado = await parsearEstadoCuentaBancario(file(
+      'debitos.csv',
+      [
+        'Fecha;Descripción;Débito',
+        '03/07/2026;Pago proveedor;55,25',
+      ].join('\n'),
+    ));
+
+    expect(resultado.ok).toBe(true);
+    expect(resultado.movimientos[0].monto).toBe(-55.25);
+  });
+});
