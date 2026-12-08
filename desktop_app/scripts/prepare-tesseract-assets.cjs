@@ -24,10 +24,10 @@ if (!fs.existsSync(coreSource) || !fs.statSync(coreSource).isDirectory()) {
 }
 
 const coreFiles = fs.readdirSync(coreSource)
-  .filter(name => /lstm\.wasm\.js$/i.test(name))
+  .filter(name => /lstm\.wasm(?:\.js)?$/i.test(name))
   .sort();
-if (coreFiles.length === 0) {
-  throw new Error('No se encontraron variantes WASM LSTM de Tesseract.js-core.');
+if (!coreFiles.some(name => name.endsWith('.wasm.js')) || !coreFiles.some(name => name.endsWith('.wasm'))) {
+  throw new Error('No se encontraron cargadores JavaScript y binarios WASM LSTM de Tesseract.js-core.');
 }
 
 fs.rmSync(publicDir, { recursive: true, force: true });
