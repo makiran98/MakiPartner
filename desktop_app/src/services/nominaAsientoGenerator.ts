@@ -5,7 +5,7 @@
  */
 import { db, type AsientoContableEntity } from '../db/database'
 import { asegurarPlanCuentas } from './planCuentasSeeder'
-import { obtenerEmpleadosDeEmpresa, parsearSalarioNomina } from './nominaEmployeeRules'
+import { calcularAportesIess, obtenerEmpleadosDeEmpresa, parsearSalarioNomina } from './nominaEmployeeRules'
 
 export interface DetalleLiquidacionEmpleado {
   empleadoId: number | string
@@ -89,8 +89,9 @@ export async function calcularLiquidacionNominaMes(
     const vacaciones = redondear(salario / 24)
     // No calcular fondos de reserva sin fecha de ingreso y elección de pago/acumulación.
     const fondosReserva = 0
-    const aportePatronalIess = redondear(salario * 0.1215)
-    const aportePersonalIess = redondear(salario * 0.0945)
+    const aportesIess = calcularAportesIess(salario)
+    const aportePatronalIess = aportesIess.patronal
+    const aportePersonalIess = aportesIess.personal
     const sueldoNeto = redondear(salario - aportePersonalIess)
     const costoTotalEmpleador = redondear(
       salario + aportePatronalIess + decimoTercero + decimoCuarto + vacaciones
