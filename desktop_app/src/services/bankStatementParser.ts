@@ -172,17 +172,17 @@ export async function parsearEstadoCuentaBancario(file: File): Promise<ParseBank
     const text = await file.text()
     fullTextHeader += ' ' + text.substring(0, 1000)
 
-    const lineas = text.split(/\\r?\\n/).filter(l => l.trim().length > 0)
+    const lineas = text.split(/\r?\n/).filter(l => l.trim().length > 0)
     if (lineas.length === 0) {
       return { ok: false, banco: 'Desconocido', totalMovimientos: 0, totalDebitos: 0, totalCreditos: 0, movimientos: [], advertencias: ['El archivo de texto está vacío.'] }
     }
 
-    const firstSample = lineas.slice(0, 5).join('\\n')
+    const firstSample = lineas.slice(0, 5).join('\n')
     const counts = {
       ';': (firstSample.match(/;/g) || []).length,
       ',': (firstSample.match(/,/g) || []).length,
       '\\t': (firstSample.match(/\\t/g) || []).length,
-      '|': (firstSample.match(/\\|/g) || []).length,
+      '|': (firstSample.match(/\|/g) || []).length,
     }
     const sep = Object.entries(counts).sort((a, b) => b[1] - a[1])[0][0]
 
