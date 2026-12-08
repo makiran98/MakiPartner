@@ -230,7 +230,8 @@ export class MakiDatabase extends Dexie {
   vacacionesCliente!: Table<VacacionEntity, number>;
   referenciasCliente!: Table<ReferenciaEntity, number>;
   cuentasContables!: Table<CuentaContableEntity, string>;
-  asientosContables!: Table<AsientoContableEntity, string>;\n  conciliacionesBancarias!: Table<ConciliacionBancariaEntity, string>;
+  asientosContables!: Table<AsientoContableEntity, string>;
+  conciliacionesBancarias!: Table<ConciliacionBancariaEntity, string>;
 
   constructor() {
     super('MakiPartnerDB');
@@ -331,7 +332,8 @@ export async function unlockDatabase(password: string) {
     vacacionesCliente: NON_INDEXED_FIELDS,
     referenciasCliente:NON_INDEXED_FIELDS,
     cuentasContables:  NON_INDEXED_FIELDS,
-    asientosContables: NON_INDEXED_FIELDS,\n    conciliacionesBancarias: NON_INDEXED_FIELDS,
+    asientosContables: NON_INDEXED_FIELDS,
+    conciliacionesBancarias: NON_INDEXED_FIELDS,
   }, async () => {});
 
   await db.open();
