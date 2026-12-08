@@ -147,6 +147,33 @@ describe('validación de continuidad de saldos', () => {
     expect(resultado.advertencias.join(' ')).toContain('continuidad de saldos');
   });
 
+  it('acumula movimientos intermedios que no informan saldo', () => {
+    const movimientos = [
+      { id: 'm1', fecha: '01/07/2026', referencia: 'R1', descripcion: 'Depósito', monto: 10, saldo: 110, esGastoBancario: false, bancoDetectado: 'Banco de prueba' },
+      { id: 'm2', fecha: '02/07/2026', referencia: 'R2', descripcion: 'Pago', monto: -5, saldo: undefined, esGastoBancario: false, bancoDetectado: 'Banco de prueba' },
+      { id: 'm3', fecha: '03/07/2026', referencia: 'R3', descripcion: 'Comisión', monto: -2, saldo: 103, esGastoBancario: false, bancoDetectado: 'Banco de prueba' },
+    ];
+
+    const validacion = validarContinuidadSaldos(movimientos);
+    expect(validacion?.validable).toBe(true);
+    expect(validacion?.consistente).toBe(true);
+    expect(validacion?.saldoInicialInferido).toBe(100);
+    expect(validacion?.saldoFinalDocumento).toBe(103);
+  });
+
+  it('detecta discrepancia tras acumular varias filas sin saldo', () => {
+    const movimientos = [
+      { id: 'm1', fecha: '01/07/2026', referencia: 'R1', descripcion: 'Depósito', monto: 10, saldo: 110, esGastoBancario: false, bancoDetectado: 'Banco de prueba' },
+      { id: 'm2', fecha: '02/07/2026', referencia: 'R2', descripcion: 'Pago', monto: -5, saldo: undefined, esGastoBancario: false, bancoDetectado: 'Banco de prueba' },
+      { id: 'm3', fecha: '03/07/2026', referencia: 'R3', descripcion: 'Comisión', monto: -2, saldo: 104, esGastoBancario: false, bancoDetectado: 'Banco de prueba' },
+    ];
+
+    const validacion = validarContinuidadSaldos(movimientos);
+    expect(validacion?.consistente).toBe(false);
+    expect(validacion?.discrepancias[0].saldoEsperado).toBe(103);
+    expect(validacion?.discrepancias[0].diferencia).toBe(1);
+  });
+
   it('no declara validación cuando solo existe un saldo', async () => {
     const resultado = await parsearEstadoCuentaBancario(file(
       'un-saldo.csv',
