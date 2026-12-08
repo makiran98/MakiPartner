@@ -109,6 +109,25 @@ export async function ejecutarCierreContable(
     db.asientosContables.where('empresaId').equals(eid).toArray(),
     db.cuentasContables.where('empresaId').equals(eid).toArray(),
   ])
+
+  // Detectar cierres con el identificador nuevo y con el formato histórico
+  // anterior, que era global en localStorage y no incluía año-mes numérico.
+  const referenciaCierreAntigua = `CIERRE-${nombreMeses[mes - 1]}-${anio}`
+  const descripcionCierre = `ASIENTO DE CIERRE CONTABLE - ${periodo.toUpperCase()}`
+  const cierreExistente = asientosEmpresa.find(asiento =>
+    asiento.documentoRef === documentoCierre ||
+    asiento.documentoRef === referenciaCierreAntigua ||
+    asiento.descripcion === descripcionCierre
+  )
+  if (cierreExistente) {
+    return respuestaFallida(
+      periodo,
+      0,
+      0,
+      `Ya existe un asiento de cierre registrado para ${periodo} (referencia ${cierreExistente.documentoRef || cierreExistente.id}). No se generó otro; revisa el cierre existente.`
+    )
+  }
+
   const asientosMes = asientosEmpresa.filter(asiento => asiento.fecha?.startsWith(prefijo))
   const borradores = asientosMes.filter(asiento => asiento.estado === 'borrador')
   const asentados = asientosMes.filter(asiento => asiento.estado === 'asentado')
@@ -133,14 +152,60 @@ export async function ejecutarCierreContable(
   }
 
   for (const asiento of asentados) {
-    const debe = Math.round(asiento.lineas.reduce((sum, linea) => sum + Number(linea.debe || 0), 0) * 100) / 100
-    const haber = Math.round(asiento.lineas.reduce((sum, linea) => sum + Number(linea.haber || 0), 0) * 100) / 100
-    if (Math.abs(debe - haber) > 0.01) {
+    if (!Array.isArray(asiento.lineas) || asiento.lineas.length === 0) {
       return respuestaFallida(
         periodo,
         0,
         asentados.length,
-        `No se cerró ${periodo}: el asiento "${asiento.descripcion}" está descuadrado por $${Math.abs(debe - haber).toFixed(2)}.`,
+        `No se cerró ${periodo}: el asiento "${asiento.descripcion}" no tiene líneas contables válidas.`,
+        ['Repara o revierte los asientos incompletos antes de cerrar.']
+      )
+    }
+
+    let debeCentavos = 0
+    let haberCentavos = 0
+    for (const linea of asiento.lineas) {
+      const debe = Number(linea.debe)
+      const haber = Number(linea.haber)
+      if (
+        !Number.isFinite(debe) ||
+        !Number.isFinite(haber) ||
+        debe < 0 ||
+        haber < 0 ||
+        (debe > 0 && haber > 0)
+      ) {
+        return respuestaFallida(
+          periodo,
+          0,
+          asentados.length,
+          `No se cerró ${periodo}: el asiento "${asiento.descripcion}" contiene importes inválidos.`,
+          ['Cada línea debe tener importes positivos o cero y solo un lado (Debe o Haber).']
+        )
+      }
+      debeCentavos += Math.round(debe * 100)
+      haberCentavos += Math.round(haber * 100)
+
+      const cuentaExiste = cuentas.some(cuenta =>
+        cuenta.codigo === linea.cuentaCodigo ||
+        (linea.cuentaId && String(cuenta.id) === String(linea.cuentaId))
+      )
+      if (!cuentaExiste) {
+        return respuestaFallida(
+          periodo,
+          0,
+          asentados.length,
+          `No se cerró ${periodo}: no se encontró la cuenta ${linea.cuentaCodigo || linea.cuentaId} del asiento "${asiento.descripcion}" en el plan de esta empresa.`,
+          ['Revisa la integridad del plan de cuentas antes del cierre.']
+        )
+      }
+    }
+
+    if (Math.abs(debeCentavos - haberCentavos) > 1) {
+      return respuestaFallida(
+        periodo,
+        0,
+        asentados.length,
+        `No se cerró ${periodo}: el asiento "${asiento.descripcion}" está descuadrado por ${(Math.abs(debeCentavos - haberCentavos) / 100).toFixed(2)}.`,
         ['Corrige primero todos los asientos asentados que no cumplen partida doble.']
       )
     }
@@ -157,7 +222,7 @@ export async function ejecutarCierreContable(
     id: `cierre-${eid}-${anio}-${mesPad}`,
     empresaId: eid,
     fecha: fechaCierre,
-    descripcion: `ASIENTO DE CIERRE CONTABLE - ${periodo.toUpperCase()}`,
+    descripcion: descripcionCierre,
     documentoRef: documentoCierre,
     lineas: calculo.lineas,
     total: calculo.totalDebe,
@@ -169,7 +234,11 @@ export async function ejecutarCierreContable(
     const existente = await db.asientosContables
       .where('empresaId')
       .equals(eid)
-      .and(asiento => asiento.documentoRef === documentoCierre)
+      .and(asiento =>
+        asiento.documentoRef === documentoCierre ||
+        asiento.documentoRef === referenciaCierreAntigua ||
+        asiento.descripcion === descripcionCierre
+      )
       .first()
     if (existente) return false
     await db.asientosContables.add(asientoCierre)
