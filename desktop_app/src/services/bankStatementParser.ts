@@ -36,7 +36,8 @@ const PATRONES_GASTO_BANCARIO = [
   'mantenimiento cuenta corriente', 'costo servicio bancario',
   'cargo por servicio bancario', 'cargo de servicio bancario',
   'tarifa bancaria', 'emision chequera', 'emision de chequera',
-  'retencion iva banco', 'retencion fuente banco', 'iva comision banco',
+  // Retenciones e IVA de comisiones no se clasifican como gasto bancario:
+  // requieren tratamiento fiscal/cuentas separadas y revisión del contador.
   'servicios bancarios', 'spi recibido costo', 'costo banca web',
   'banca web servicio', 'tasa administrativa bancaria'
 ]
