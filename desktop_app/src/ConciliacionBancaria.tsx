@@ -179,6 +179,7 @@ export default function ConciliacionBancaria() {
     setStep(2)
     setProgress(0)
     const tick = setInterval(() => setProgress(p => Math.min(p + 8, 85)), 300)
+    let nuevosResultados: MatchResult[] = []
 
     try {
       // 1. El estado de cuenta se lee con el parser estructurado (PDF/CSV/Excel/TXT).
@@ -280,12 +281,10 @@ export default function ConciliacionBancaria() {
       }
 
         // 3. Ejecutar motor determinista de conciliación (monto, fecha y referencia).
-        nuevosResultados = conciliarMovimientos(parsedBanco, parsedContable, {
-          toleranciaDias: 3,
-          toleranciaMonto: 0.01
-        })
-
-      }
+      nuevosResultados = conciliarMovimientos(parsedBanco, parsedContable, {
+        toleranciaDias: 3,
+        toleranciaMonto: 0.01
+      })
 
       if (nuevosResultados.length === 0) {
         setResultados([])
