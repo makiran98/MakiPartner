@@ -139,6 +139,9 @@ export interface ConciliacionBancariaResumenEntity {
   egresosContables: number;
   netoContable: number;
   diferenciaNeta: number;
+  periodoDesde?: string | null;
+  periodoHasta?: string | null;
+  cantidadMovimientosContablesFueraPeriodo?: number;
 }
 
 export interface ConciliacionBancariaEntity {
