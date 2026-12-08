@@ -29,7 +29,8 @@ export interface ResultadoConciliacion {
   confianza: 'alta' | 'media' | 'baja';
   observacion: string;
   candidatosContables?: string[];
-  tipoCoincidencia?: 'uno_a_uno' | 'uno_a_varios' | 'varios_a_uno';\n  tipoIncidencia?: 'posible_duplicado_bancario' | 'posible_duplicado_contable';
+  tipoCoincidencia?: 'uno_a_uno' | 'uno_a_varios' | 'varios_a_uno';
+  tipoIncidencia?: 'posible_duplicado_bancario' | 'posible_duplicado_contable';
   bancosRelacionados?: MovimientoConciliable[];
   contabilidadesRelacionadas?: MovimientoConciliable[];
 }
