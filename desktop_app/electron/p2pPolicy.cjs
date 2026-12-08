@@ -44,6 +44,7 @@ function isFolderAllowed(allowedFolders, requestedPath) {
   if (!Array.isArray(allowedFolders)) return false;
   const requested = normalizeRelativePath(requestedPath || '');
   if (requested == null) return false;
+  if (requested === '') return allowedFolders.some(folder => normalizeRelativePath(folder) !== null);
   return allowedFolders.some(folder => {
     const allowed = normalizeRelativePath(folder);
     if (allowed == null) return false;
