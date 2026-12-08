@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 
 const require = createRequire(import.meta.url);
-const { createInviteToken, isValidDeviceIdentity, isPathInside } = require('./p2pPolicy.cjs');
+const { createInviteToken, isPrivateNetworkAddress, isValidDeviceIdentity, isPathInside } = require('./p2pPolicy.cjs');
 
 describe('políticas P2P', () => {
   it('genera invitaciones criptográficamente aleatorias y con formato inequívoco', () => {
@@ -14,6 +14,15 @@ describe('políticas P2P', () => {
     expect(first).toMatch(/^MP-[A-F0-9]{32}$/);
     expect(second).toMatch(/^MP-[A-F0-9]{32}$/);
     expect(first).not.toBe(second);
+  });
+
+  it('solo acepta conexiones directas desde LAN, loopback o rangos privados VPN', () => {
+    expect(isPrivateNetworkAddress('10.77.0.2')).toBe(true);
+    expect(isPrivateNetworkAddress('192.168.1.20')).toBe(true);
+    expect(isPrivateNetworkAddress('172.20.1.10')).toBe(true);
+    expect(isPrivateNetworkAddress('::ffff:10.77.0.2')).toBe(true);
+    expect(isPrivateNetworkAddress('8.8.8.8')).toBe(false);
+    expect(isPrivateNetworkAddress('203.0.113.10')).toBe(false);
   });
 
   it('rechaza identidades incompletas o excesivamente largas', () => {
