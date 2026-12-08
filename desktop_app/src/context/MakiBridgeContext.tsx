@@ -365,7 +365,7 @@ export function MakiBridgeProvider({ children }: { children: ReactNode }) {
         isConnectingRef.current = false
         return false
       }
-      const lanResult = await tryLanConnection(hostAddress, userName, pin, clientId, currentUser?.id || userName, inviteToken)
+      const lanResult = await tryLanConnection(hostAddress, userName, clientId, currentUser?.id || userName, inviteToken)
       if (lanResult) {
         setIsConnected(true)
         setBridgeMode('lan')
@@ -390,7 +390,6 @@ export function MakiBridgeProvider({ children }: { children: ReactNode }) {
   const tryLanConnection = async (
     hostAddress: string,
     userName: string,
-    pin: string,
     clientId: string,
     userId: string,
     inviteToken: string
@@ -543,6 +542,9 @@ export function MakiBridgeProvider({ children }: { children: ReactNode }) {
     })
   }
 
+  // MQTT legacy queda deshabilitado: las conexiones se realizan por LAN/WireGuard.
+  void tryMqttBridge
+
   // ─── Escuchar mensajes del Jefe (para el Empleado) ───────────────────────────
   const setupMqttClientListeners = (
     client: ReturnType<typeof mqtt.connect>,
@@ -625,14 +627,13 @@ export function MakiBridgeProvider({ children }: { children: ReactNode }) {
   const sendMessage = useCallback((msg: object) => {
     const codigo = activeCodigo.current
     if (!codigo) return
-    const clientId = myClientIdRef.current
     // LAN WebSocket
     if (wsClientRef.current?.readyState === WebSocket.OPEN) {
       wsClientRef.current.send(JSON.stringify(msg))
       return
     }
     // No se publica por brokers públicos; si no hay WebSocket, la cola local conserva el cambio.
-  }, [sendMqttMessage])
+  }, [])
 
   // ─── Jefe envía mensaje a un cliente específico ──────────────────────────────
   const sendToClient = useCallback((clientId: string, msg: object) => {
