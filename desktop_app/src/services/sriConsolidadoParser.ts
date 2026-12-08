@@ -94,7 +94,10 @@ function parseFechaISO(val: any): string {
   if (!val) return ''
   const str = String(val).trim()
   if (/^\d{4}-\d{2}-\d{2}/.test(str)) {
-    return str.substring(0, 10)
+    const iso = str.substring(0, 10)
+    const [year, month, day] = iso.split('-').map(Number)
+    const date = new Date(Date.UTC(year, month - 1, day))
+    return date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day ? iso : ''
   }
   // DD/MM/YYYY o DD-MM-YYYY
   const m = str.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{2,4})/)
@@ -102,7 +105,10 @@ function parseFechaISO(val: any): string {
     const d = m[1].padStart(2, '0')
     const mo = m[2].padStart(2, '0')
     const y = m[3].length === 2 ? `20${m[3]}` : m[3]
-    return `${y}-${mo}-${d}`
+    const iso = `${y}-${mo}-${d}`
+    const [year, month, day] = iso.split('-').map(Number)
+    const date = new Date(Date.UTC(year, month - 1, day))
+    return date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day ? iso : ''
   }
   return ''
 }
