@@ -29,7 +29,7 @@ describe('parsearEstadoCuentaBancario', () => {
     expect(resultado.validacionSaldos?.saldoFinalDocumento).toBe(148);
   });
 
-  it('rechaza un PDF en lugar de intentar leer sus bytes como texto', async () => {
+  it('rechaza un archivo con extensión PDF que no tiene cabecera PDF válida', async () => {
     const pdf = new File([new Uint8Array([37, 80, 68, 70])], 'estado.pdf', {
       type: 'application/pdf',
     });
