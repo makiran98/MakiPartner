@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { agruparItemsTextoPdf, reconstruirCeldasPdf, convertirPalabrasOcrEnLineasPdf, parsearEstadoCuentaBancario, validarContinuidadSaldos } from './bankStatementParser';
+import { agruparItemsTextoPdf, reconstruirCeldasPdf, convertirPalabrasOcrEnLineasPdf, extraerPalabrasDesdeBloquesOcr, parsearEstadoCuentaBancario, validarContinuidadSaldos } from './bankStatementParser';
 const { mockGetDocument } = vi.hoisted(() => ({
   mockGetDocument: vi.fn(),
 }));
@@ -14,6 +14,23 @@ function file(nombre: string, contenido: string): File {
   return new File([contenido], nombre, { type: 'text/csv' });
 }
 
+describe('salida de bloques de Tesseract v7', () => {
+  it('extrae palabras y sus cajas desde bloques, párrafos y líneas', () => {
+    const palabras = extraerPalabrasDesdeBloquesOcr([{
+      paragraphs: [{
+        lines: [{
+          words: [
+            { text: 'Fecha', bbox: { x0: 10, y0: 20, x1: 55, y1: 38 } },
+            { text: 'Importe', bbox: { x0: 300, y0: 20, x1: 355, y1: 38 } },
+          ],
+        }],
+      }],
+    }]);
+    expect(palabras.map(palabra => palabra.text)).toEqual(['Fecha', 'Importe']);
+    expect(palabras[1].bbox).toEqual({ x0: 300, y0: 20, x1: 355, y1: 38 });
+    expect(extraerPalabrasDesdeBloquesOcr(null)).toEqual([]);
+  });
+});
 describe('conversión de coordenadas OCR a filas PDF', () => {
   it('agrupa palabras por línea y conserva las posiciones de columnas', () => {
     const lineas = convertirPalabrasOcrEnLineasPdf([
