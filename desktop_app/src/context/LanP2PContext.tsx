@@ -10,7 +10,7 @@ interface LanP2PContextType {
   setHostIp: (ip: string) => void;
   setInviteToken: (token: string) => void;
   inheritedPlan: string | null;
-  connectToHost: () => void;
+  connectToHost: (hostAddress?: string, token?: string) => void;
   disconnectFromHost: () => void;
 }
 
@@ -93,10 +93,14 @@ export function LanP2PProvider({ children }: { children: ReactNode }) {
   // Invocar la sincronización de DB usando este wsClient
   useDBSync(isHost, currentUser, wsClient);
 
-  const connectToHost = async () => {
-    if (!hostIp.trim() || !inviteToken.trim() || !currentUser || isHost) {
+  const connectToHost = async (hostAddressOverride?: string, tokenOverride?: string) => {
+    const targetHost = (hostAddressOverride || hostIp).trim();
+    const targetToken = (tokenOverride || inviteToken).trim();
+    if (!targetHost || !targetToken || !currentUser || isHost) {
       return;
     }
+    if (hostAddressOverride) setHostIp(targetHost);
+    if (tokenOverride) setInviteToken(targetToken);
 
     let deviceId = localStorage.getItem('maki_p2p_device_id') || ('web-' + crypto.randomUUID());
     localStorage.setItem('maki_p2p_device_id', deviceId);
@@ -104,14 +108,14 @@ export function LanP2PProvider({ children }: { children: ReactNode }) {
       deviceId = await (window as any).makiElectron.system.getMachineId();
     }
 
-    const wsUrl = buildWsUrl(hostIp)
+    const wsUrl = buildWsUrl(targetHost)
     console.log('[LanP2P] Conectando a:', wsUrl)
     const ws = new WebSocket(wsUrl);
 
     ws.onopen = () => {
       const authMsg: Record<string, string> = { 
         type: 'auth', 
-        token: inviteToken.trim(),
+        token: targetToken,
         userId: currentUser.id, 
         userName: currentUser.nombre, 
         role: currentUser.role,
