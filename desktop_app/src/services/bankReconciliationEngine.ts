@@ -446,6 +446,7 @@ export function conciliarMovimientos(
 
     if (grupo.ambiguo) {
       bancosConGrupoAmbiguo.add(bancoIndex);
+      bancosReservadosPorGrupo.add(bancoIndex);
       grupo.elegibles.forEach(index => {
         contablesConGrupoAmbiguo.add(index);
         contablesReservadosPorGrupo.add(index);
