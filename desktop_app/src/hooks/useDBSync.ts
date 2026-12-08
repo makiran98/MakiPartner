@@ -298,19 +298,6 @@ export function useDBSync(isHost: boolean, currentUser: any, wsClient: WebSocket
     return () => wsClient.removeEventListener('message', onMessage);
   }, [isHost, wsClient, handleSyncResponse, handleMutationReceived]);
 
-  // Solicitudes de sincronización local dirigidas al proceso principal.
-    const handleP2PDbSyncReq = (e: any) => {
-      if (isHost) {
-        console.log('[DB Sync] Solicitud de dump recibida en Host:', e.detail);
-        handleSyncRequest(e.detail);
-      }
-    };
 
-    window.addEventListener('p2p-db-sync-request', handleP2PDbSyncReq);
-
-    return () => {
-      window.removeEventListener('p2p-db-sync-request', handleP2PDbSyncReq);
-    };
-  }, [isHost, handleSyncResponse, handleMutationReceived, handleSyncRequest]);
 }
 
