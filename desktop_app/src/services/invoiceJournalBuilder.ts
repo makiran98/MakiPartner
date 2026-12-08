@@ -122,7 +122,7 @@ export function normalizarFechaFactura(fecha: string): string | null {
 function cuentaGastoPorDescripcion(descripcion: string): CuentaSugeridaFactura {
   const texto = normalizarTexto(descripcion)
 
-  if (texto.includes('materia prima')) return CUENTAS.INVENTARIO_MATERIAS_PRIMAS
+  if (/materias? primas?/.test(texto)) return CUENTAS.INVENTARIO_MATERIAS_PRIMAS
   if (texto.includes('inventario') || texto.includes('mercaderia')) return CUENTAS.INVENTARIO_MERCADERIAS
   if (/honorario|abogado|asesoria|auditoria|legal/.test(texto)) return CUENTAS.GASTO_HONORARIOS
   if (/papel|toner|suministro|impresora|utiles/.test(texto)) return CUENTAS.GASTO_SUMINISTROS
