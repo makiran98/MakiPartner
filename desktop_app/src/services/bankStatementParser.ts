@@ -45,6 +45,7 @@ export interface ParseBankStatementResult {
   totalCreditos: number
   movimientos: MovimientoBancarioParsed[]
   advertencias: string[]
+  validacionSaldos?: ValidacionSaldos
 }
 
 // Palabras clave para detectar gastos y comisiones del banco
