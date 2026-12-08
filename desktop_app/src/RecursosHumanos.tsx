@@ -352,18 +352,18 @@ function ContabilizadorNomina() {
             >
               <option value="pichincha" disabled style={{ background: '#1a1d2d' }}>Pichincha — plantilla pendiente</option>
               <option value="guayaquil" disabled style={{ background: '#1a1d2d' }}>Guayaquil — plantilla pendiente</option>
-              <option value="produbanco" style={{ background: '#1a1d2d' }}>Produbanco (Pagos Full TXT)</option>
+              <option value="produbanco" style={{ background: '#1a1d2d' }}>Produbanco (Pagos Full TXT · validar carga)</option>
             </select>
           </div>
           <div style={{ flexBasis: '100%', color: '#fbbf24', fontSize: 10, textAlign: 'right' }}>
-            Produbanco usa el formato Pagos Full verificado. Pichincha y Banco Guayaquil están bloqueados hasta integrar sus plantillas oficiales.
+            Estructura Produbanco Pagos Full basada en la guía pública; valida la carga en Banca Empresas antes de pagar y confirma los códigos bancarios vigentes con tu ejecutivo. Pichincha y Banco Guayaquil siguen bloqueados hasta integrar sus plantillas.
           </div>
 
           {/* Botón Descargar Cash Management */}
           <button
             onClick={handleDescargarCash}
             disabled={descargandoCash || !resumen || resumen.totalEmpleados === 0 || !/^\d{1,11}$/.test(cuentaDebitoEmpresa)}
-            title="Genera el TXT Pagos Full de Produbanco; revisa y valida la carga en Banca Empresas antes de aprobar los pagos."
+            title="Genera un TXT basado en la guía pública de Pagos Full. La aceptación del banco debe probarse antes de usarlo para pagos reales."
             style={{
               background: 'rgba(0,229,255,0.12)',
               border: '1px solid rgba(0,229,255,0.4)',
