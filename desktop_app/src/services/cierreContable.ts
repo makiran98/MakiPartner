@@ -5,6 +5,7 @@
  */
 import { db, type AsientoContableEntity } from '../db/database'
 import { asegurarPlanCuentas } from './planCuentasSeeder'
+import { validarAsientoContable } from './accountingValidation'
 
 export interface ResultadoCierre {
   ok: boolean
@@ -69,6 +70,32 @@ export async function ejecutarCierreContable(
     .where('empresaId').equals(eid)
     .toArray()
     .then(all => all.filter(a => a.fecha?.startsWith(prefijo)))
+
+  const referenciaCierre = `CIERRE-${periodo.replace(' ','-')}`;
+  const cierreExistente = asientosMes.find(
+    asiento => asiento.documentoRef === referenciaCierre && asiento.estado === 'asentado',
+  );
+  if (cierreExistente) {
+    return {
+      ok: false, periodo, asientosBorrador: 0, asientosAsentados: 0,
+      totalIngresos: 0, totalGastos: 0, totalCostos: 0, utilidadPerdida: 0,
+      asientoCierreId: cierreExistente.id,
+      advertencias: ['Ya existe un asiento de cierre asentado para este periodo.'],
+      mensaje: `El asiento de cierre ${referenciaCierre} ya existe. No se generó otro para evitar duplicarlo.`,
+    };
+  }
+
+  const asientosInvalidos = asientosMes.filter(
+    asiento => asiento.estado === 'asentado' && !validarAsientoContable(asiento).valido,
+  );
+  if (asientosInvalidos.length > 0) {
+    return {
+      ok: false, periodo, asientosBorrador: 0, asientosAsentados: asientosMes.filter(a => a.estado === 'asentado').length,
+      totalIngresos: 0, totalGastos: 0, totalCostos: 0, utilidadPerdida: 0,
+      advertencias: asientosInvalidos.slice(0, 10).flatMap(asiento => validarAsientoContable(asiento).errores.map(error => `${asiento.documentoRef || asiento.id}: ${error}`)),
+      mensaje: `No se puede cerrar ${periodo}: hay ${asientosInvalidos.length} asiento(s) asentado(s) con errores de partida doble. Corrígelos mediante asientos de ajuste antes del cierre.`,
+    };
+  }
 
   const borrador = asientosMes.filter(a => a.estado === 'borrador')
   const asentados = asientosMes.filter(a => a.estado === 'asentado')
@@ -174,13 +201,46 @@ export async function ejecutarCierreContable(
     empresaId: eid,
     fecha: fechaCierre,
     descripcion: `ASIENTO DE CIERRE CONTABLE - ${periodo.toUpperCase()}`,
-    documentoRef: `CIERRE-${periodo.replace(' ','-')}`,
+    documentoRef: referenciaCierre,
     lineas: lineasCierre,
     total: Math.max(totalDebeCierre, totalHaberCierre),
     estado: 'asentado',
   }
 
-  await db.asientosContables.put(asientoCierre)
+  const validacionCierre = validarAsientoContable(asientoCierre);
+  if (!validacionCierre.valido) {
+    const detalle = validacionCierre.errores.join(' ');
+    return {
+      ok: false,
+      periodo,
+      asientosBorrador: borrador.length,
+      asientosAsentados: asentados.length,
+      totalIngresos: Math.round(totalIngresos * 100) / 100,
+      totalGastos: Math.round(totalGastos * 100) / 100,
+      totalCostos: Math.round(totalCostos * 100) / 100,
+      utilidadPerdida,
+      advertencias: [...advertencias, detalle],
+      mensaje: `Cierre cancelado: el asiento de cierre no cuadra. ${detalle}`,
+    };
+  }
+
+  try {
+    await db.asientosContables.add(asientoCierre);
+  } catch (error: any) {
+    return {
+      ok: false,
+      periodo,
+      asientosBorrador: borrador.length,
+      asientosAsentados: asentados.length,
+      totalIngresos: Math.round(totalIngresos * 100) / 100,
+      totalGastos: Math.round(totalGastos * 100) / 100,
+      totalCostos: Math.round(totalCostos * 100) / 100,
+      utilidadPerdida,
+      advertencias: [...advertencias, error?.message || String(error)],
+      mensaje: 'No se pudo guardar el asiento de cierre. El periodo no fue marcado como cerrado.',
+    };
+  }
+
   marcarPeriodoCerrado(anio, mes)
 
   window.dispatchEvent(new CustomEvent('maki_db_reload', { detail: { source: 'cierre_contable' } }))
