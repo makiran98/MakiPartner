@@ -361,15 +361,20 @@ export default function ImportadorGeneral({ onResultado, configReglas=CONFIG_DEF
         }
 
         if (activeEmpresa?.id) {
-          const borradorCreado = await generarAsientoDesdeFacturaXML(
-            activeEmpresa.id.toString(),
-            activeEmpresa.ruc,
-            xmlData,
-          );
-          transaccion.estadoContable = borradorCreado ? 'borrador_creado' : 'pendiente_revision';
-          transaccion.observacionContable = borradorCreado
-            ? 'Borrador contable guardado. Requiere revisión y aprobación del contador; todavía no está asentado.'
-            : 'No se creó el borrador contable. Revisa el país/moneda, el plan de cuentas, el desglose de IVA, la referencia duplicada y los importes.';
+          try {
+            const borradorCreado = await generarAsientoDesdeFacturaXML(
+              activeEmpresa.id.toString(),
+              activeEmpresa.ruc,
+              xmlData,
+            );
+            transaccion.estadoContable = borradorCreado ? 'borrador_creado' : 'pendiente_revision';
+            transaccion.observacionContable = borradorCreado
+              ? 'Borrador contable guardado. Requiere revisión y aprobación del contador; todavía no está asentado.'
+              : 'No se creó el borrador contable. Revisa país/moneda, plan de cuentas, desglose de IVA, referencia duplicada e importes.';
+          } catch (error: any) {
+            transaccion.estadoContable = 'pendiente_revision';
+            transaccion.observacionContable = `El XML se leyó, pero el servicio contable no pudo crear un borrador: ${error?.message || String(error)}`;
+          }
         } else {
           transaccion.estadoContable = 'no_generado';
           transaccion.observacionContable = 'XML leído, pero no se creó asiento porque no hay una empresa activa seleccionada.';
@@ -381,6 +386,15 @@ export default function ImportadorGeneral({ onResultado, configReglas=CONFIG_DEF
       }
     }
     
+    setMapeo([
+      { campo: 'numero_doc', columnaOriginal: 'Documento', indice: 0 },
+      { campo: 'fecha', columnaOriginal: 'Fecha', indice: 1 },
+      { campo: 'proveedor_cliente', columnaOriginal: 'Emisor / Receptor', indice: 2 },
+      { campo: 'descripcion', columnaOriginal: 'Detalle', indice: 3 },
+      { campo: 'monto', columnaOriginal: 'Subtotal', indice: 4 },
+      { campo: 'iva', columnaOriginal: 'Impuestos', indice: 5 },
+    ]);
+
     const anomalias = detectarAnomalias(txs, tipoForzado||tipoArchivo, configReglas)
     const res: ResultadoImportacion = { 
       transacciones: txs, 
@@ -517,6 +531,14 @@ export default function ImportadorGeneral({ onResultado, configReglas=CONFIG_DEF
               </div>
             ))}
           </div>
+
+          {(resultado.transacciones.some(tx => tx.estadoContable)) && (
+            <div style={{ display:'flex', gap:12, flexWrap:'wrap', background:'rgba(26,29,45,0.65)', border:'1px solid rgba(255,255,255,0.06)', borderRadius:10, padding:12 }}>
+              <div style={{ color:'#86efac', fontSize:12, fontWeight:700 }}>Borradores creados: {resultado.transacciones.filter(tx => tx.estadoContable === 'borrador_creado').length}</div>
+              <div style={{ color:'#fbbf24', fontSize:12, fontWeight:700 }}>Requieren revisión: {resultado.transacciones.filter(tx => tx.estadoContable === 'pendiente_revision').length}</div>
+              <div style={{ color:'#9ca3af', fontSize:12, fontWeight:700 }}>Sin empresa activa: {resultado.transacciones.filter(tx => tx.estadoContable === 'no_generado').length}</div>
+            </div>
+          )}
 
           <div style={{ display:'flex', gap:8, flexWrap:'wrap' }}>
             <button onClick={()=>setFiltroTipo('todos')} style={{ padding:'5px 12px', borderRadius:20, border:`1px solid ${filtroTipo==='todos'?'rgba(0,170,255,0.5)':'rgba(255,255,255,0.08)'}`, background:filtroTipo==='todos'?'rgba(0,170,255,0.12)':'rgba(15,17,26,0.5)', color:filtroTipo==='todos'?'#00aaff':'#6b7280', fontSize:12, cursor:'pointer' }}>
