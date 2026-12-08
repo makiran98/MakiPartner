@@ -101,6 +101,81 @@ export function normalizarFechaConciliacion(valor: string | Date | number): stri
 
   return null;
 }
+export interface FiltroPeriodoConciliacion {
+  periodoDesde: string | null;
+  periodoHasta: string | null;
+  fechaMinimaPermitida: string | null;
+  fechaMaximaPermitida: string | null;
+  movimientosIncluidos: MovimientoConciliable[];
+  movimientosFueraDePeriodo: MovimientoConciliable[];
+}
+
+/**
+ * Filtra el libro mayor al período real del estado bancario, ampliado por la
+ * tolerancia de fechas usada por el motor. Los movimientos contables sin
+ * fecha interpretable se conservan para que el motor los marque por revisar,
+ * no se descartan silenciosamente.
+ */
+export function filtrarMovimientosAlPeriodoBancario(
+  movimientosBanco: MovimientoConciliable[],
+  movimientosContables: MovimientoConciliable[],
+  toleranciaDias = 3,
+): FiltroPeriodoConciliacion {
+  const ordDesdeBanco = movimientosBanco
+    .map(movimiento => normalizarFechaConciliacion(movimiento.fecha))
+    .filter((fecha): fecha is string => fecha !== null)
+    .map(fecha => {
+      const [anio, mes, dia] = fecha.split('-').map(Number);
+      return Math.floor(Date.UTC(anio, mes - 1, dia) / MS_POR_DIA);
+    });
+
+  if (ordDesdeBanco.length === 0) {
+    return {
+      periodoDesde: null,
+      periodoHasta: null,
+      fechaMinimaPermitida: null,
+      fechaMaximaPermitida: null,
+      movimientosIncluidos: [...movimientosContables],
+      movimientosFueraDePeriodo: [],
+    };
+  }
+
+  const desde = Math.min(...ordDesdeBanco);
+  const hasta = Math.max(...ordDesdeBanco);
+  const tolerancia = Number.isFinite(toleranciaDias)
+    ? Math.max(0, Math.floor(toleranciaDias))
+    : 3;
+  const minimo = desde - tolerancia;
+  const maximo = hasta + tolerancia;
+  const aIso = (ordinal: number) => new Date(ordinal * MS_POR_DIA).toISOString().slice(0, 10);
+
+  const movimientosIncluidos: MovimientoConciliable[] = [];
+  const movimientosFueraDePeriodo: MovimientoConciliable[] = [];
+
+  for (const movimiento of movimientosContables) {
+    const fecha = normalizarFechaConciliacion(movimiento.fecha);
+    if (!fecha) {
+      // Se mantiene en el motor para que quede explícitamente "por revisar".
+      movimientosIncluidos.push(movimiento);
+      continue;
+    }
+
+    const [anio, mes, dia] = fecha.split('-').map(Number);
+    const ordinal = Math.floor(Date.UTC(anio, mes - 1, dia) / MS_POR_DIA);
+    if (ordinal >= minimo && ordinal <= maximo) movimientosIncluidos.push(movimiento);
+    else movimientosFueraDePeriodo.push(movimiento);
+  }
+
+  return {
+    periodoDesde: aIso(desde),
+    periodoHasta: aIso(hasta),
+    fechaMinimaPermitida: aIso(minimo),
+    fechaMaximaPermitida: aIso(maximo),
+    movimientosIncluidos,
+    movimientosFueraDePeriodo,
+  };
+}
+
 
 /**
  * Interpreta importes latinos (1.250,50), anglosajones (1,250.50),
