@@ -19,6 +19,7 @@ const crypto = require('crypto')
 const https = require('https')
 const http = require('http')
 const { getConfig } = require('./database.cjs')
+const { validateExternalPin } = require('./p2pAuth.cjs')
 
 // ─── Constantes ──────────────────────────────────────────────────────────────
 const FILE_PORT = 7432         // Puerto del servidor de archivos seguro
@@ -527,15 +528,15 @@ function handleAuth(ws, msg, clientIP, authTimeout) {
     // ── Modo externo: validar por PIN ──
     // Si el Jefe tiene configurado un PIN en la BD, compararlo con el enviado
     const serverPin = getConfig('server_pin') || getConfig('host_pin')
-    if (serverPin && pin !== serverPin) {
+    const pinValidation = validateExternalPin(serverPin, pin)
+    if (!pinValidation.ok) {
       registerFailedAttempt(clientIP)
-      ws.send(JSON.stringify({ type: 'auth_failed', reason: 'PIN_INVALID' }))
-      ws.close(1008, 'PIN incorrecto')
-      console.warn(`[P2P Seguro] Autenticación fallida (PIN incorrecto) desde ${clientIP}`)
+      ws.send(JSON.stringify({ type: 'auth_failed', reason: pinValidation.reason }))
+      ws.close(1008, 'Autenticación PIN requerida')
+      console.warn(`[P2P Seguro] Autenticación externa rechazada (${pinValidation.reason}) desde ${clientIP}`)
       return
     }
-    // Si no hay PIN configurado en el servidor, aceptar (modo onboarding / sin PIN)
-    console.log(`[P2P Seguro] Acceso por PIN externo desde ${clientIP} — userId: ${userId}`)
+    console.log(`[P2P Seguro] Acceso por PIN externo validado desde ${clientIP} — userId: ${userId}`)
   } else {
     // ── Modo LAN: validar token de invitación ──
     if (!validateInviteToken(token)) {
