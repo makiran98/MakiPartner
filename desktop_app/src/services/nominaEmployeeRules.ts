@@ -2,7 +2,6 @@ export interface EmpleadoNominaBase {
   empresaId?: string
   estado?: string
   salario?: string
-  [key: string]: unknown
 }
 
 /** Convierte importes escritos en UI con símbolos o formatos locales a USD. */
