@@ -1,4 +1,8 @@
 export interface EmpleadoNominaBase {
+  id?: string | number
+  nombre: string
+  rol?: string
+  departamento?: string
   empresaId?: string
   estado?: string
   salario?: string
