@@ -6,6 +6,7 @@ on:
       - fix/fase1-conciliacion-bancaria
       - fix/fase1-motor-asientos-cuentas
     paths:
+      - "desktop_app/src/LibroMayor.tsx"
       - "desktop_app/src/services/balanceComprobacion.ts"
       - "desktop_app/src/services/balanceComprobacionEngine.ts"
       - "desktop_app/src/services/balanceComprobacionEngine.test.ts"
@@ -35,6 +36,7 @@ on:
     branches:
       - main
     paths:
+      - "desktop_app/src/LibroMayor.tsx"
       - "desktop_app/src/services/balanceComprobacion.ts"
       - "desktop_app/src/services/balanceComprobacionEngine.ts"
       - "desktop_app/src/services/balanceComprobacionEngine.test.ts"
