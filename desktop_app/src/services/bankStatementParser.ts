@@ -29,10 +29,16 @@ export interface ParseBankStatementResult {
 
 // Palabras clave para detectar gastos y comisiones del banco
 const PATRONES_GASTO_BANCARIO = [
-  'comision', 'comisión', 'cargo por', 'mantenimiento', 'costo por',
-  'tarifa', 'emision cheque', 'emisión chequera', 'retencion iva banco',
-  'retencion fuente banco', 'iva comision', 'servicios bancarios', 'spi recibido costo',
-  'costo servicio', 'banca web servicio', 'tasa administrativa'
+  'comision bancaria', 'comisiones bancarias',
+  'comision transferencia', 'comisiones transferencia', 'comision transf',
+  'comision servicio bancario', 'comision tarjeta',
+  'mantenimiento cuenta', 'mantenimiento de cuenta',
+  'mantenimiento cuenta corriente', 'costo servicio bancario',
+  'cargo por servicio bancario', 'cargo de servicio bancario',
+  'tarifa bancaria', 'emision chequera', 'emision de chequera',
+  'retencion iva banco', 'retencion fuente banco', 'iva comision banco',
+  'servicios bancarios', 'spi recibido costo', 'costo banca web',
+  'banca web servicio', 'tasa administrativa bancaria'
 ]
 
 /**
