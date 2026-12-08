@@ -228,6 +228,73 @@ export function convertirACentavos(valor: number | string): number | null {
   return negativoPorParentesis || negativoPorSigno ? -centavos : centavos;
 }
 
+export interface ValidacionGrupoConciliacion {
+  valido: boolean;
+  totalBancoCentavos: number;
+  totalContableCentavos: number;
+  mensaje: string;
+}
+
+/**
+ * Revalida una propuesta agrupada justo antes de que el contador la confirme.
+ * No modifica movimientos ni asientos; solo comprueba la estructura y el total.
+ */
+export function validarGrupoConciliacion(
+  tipo: 'uno_a_varios' | 'varios_a_uno',
+  bancos: MovimientoConciliable[],
+  contabilidades: MovimientoConciliable[],
+): ValidacionGrupoConciliacion {
+  const estructuraValida =
+    (tipo === 'uno_a_varios' && bancos.length === 1 && contabilidades.length > 1) ||
+    (tipo === 'varios_a_uno' && bancos.length > 1 && contabilidades.length === 1);
+
+  const totalBancoCentavos = bancos.reduce(
+    (total, movimiento) => total + (convertirACentavos(movimiento.monto) || 0),
+    0,
+  );
+  const totalContableCentavos = contabilidades.reduce(
+    (total, movimiento) => total + (convertirACentavos(movimiento.monto) || 0),
+    0,
+  );
+
+  if (!estructuraValida) {
+    return {
+      valido: false,
+      totalBancoCentavos,
+      totalContableCentavos,
+      mensaje: 'La estructura del grupo no corresponde al tipo de coincidencia.',
+    };
+  }
+
+  if (
+    bancos.some(movimiento => convertirACentavos(movimiento.monto) === null) ||
+    contabilidades.some(movimiento => convertirACentavos(movimiento.monto) === null)
+  ) {
+    return {
+      valido: false,
+      totalBancoCentavos,
+      totalContableCentavos,
+      mensaje: 'Una o más partidas tienen un importe inválido.',
+    };
+  }
+
+  if (totalBancoCentavos !== totalContableCentavos) {
+    return {
+      valido: false,
+      totalBancoCentavos,
+      totalContableCentavos,
+      mensaje: 'La suma en centavos del banco no coincide con la del libro mayor.',
+    };
+  }
+
+  return {
+    valido: true,
+    totalBancoCentavos,
+    totalContableCentavos,
+    mensaje: 'La estructura y la suma exacta del grupo son válidas.',
+  };
+}
+
 function normalizarTexto(valor?: string | null): string {
   return String(valor ?? '')
     .normalize('NFD')
