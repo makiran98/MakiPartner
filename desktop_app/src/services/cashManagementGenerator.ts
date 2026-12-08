@@ -17,14 +17,16 @@ export interface ItemPagoCash {
   identificacion: string
   tipoId: 'C' | 'R' | 'P' // Cédula, RUC, Pasaporte
   nombreBeneficiario: string
-  bancoDestinoCodigo: string // '10' Pichincha, '17' Guayaquil, '34' Produbanco, etc.
+  bancoDestinoCodigo: string // código de institución financiera del banco destino
   tipoCuenta: 'AHO' | 'CTE'
   numeroCuenta: string
   monto: number
   referencia: string
   email?: string
   telefono?: string
-}
+  direccion?: string
+  ciudad?: string
+
 
 /**
  * Normaliza nombres eliminando tildes y caracteres extraños que rechazan los bancos
@@ -44,8 +46,8 @@ function limpiarTextoBanco(str: string, maxLen = 40): string {
  */
 function inferirTipoId(doc: string): 'C' | 'R' | 'P' {
   const d = (doc || '').trim()
-  if (d.length === 13) return 'R'
-  if (d.length === 10) return 'C'
+  if (/^\\d{13}$/.test(d)) return 'R'
+  if (/^\\d{10}$/.test(d)) return 'C'
   return 'P'
 }
 
@@ -133,33 +135,84 @@ export function generarArchivoBancoGuayaquil(
 }
 
 /**
- * 3. PRODUBANCO / FORMATO SPI (Sistema de Pagos Interbancarios BCE)
+ * 3. PRODUBANCO — PAGOS FULL / CASH MANAGEMENT (archivo plano TXT).
+ * La guía oficial exige 20 campos separados por TABULADOR.
+ * Este archivo corresponde a pagos locales con crédito a cuenta (CTA), no
+ * a un mensaje SPI genérico del Banco Central.
  */
 export function generarArchivoProdubancoSPI(
   items: ItemPagoCash[],
   cuentaDebitoEmpresa: string
 ): string {
   validarDatosArchivo(items, cuentaDebitoEmpresa)
-  const lineas: string[] = []
-  // Cabecera CSV estándar
-  lineas.push('CUENTA_ORIGEN,TIPO_ID,IDENTIFICACION,NOMBRE_BENEFICIARIO,BANCO_DESTINO,TIPO_CUENTA,CUENTA_DESTINO,MONTO,CONCEPTO')
+  const cuentaEmpresa = (cuentaDebitoEmpresa || '').replace(/\\D/g, '')
+  if (!/^\\d{1,11}$/.test(cuentaEmpresa)) {
+    throw new Error('Produbanco requiere la cuenta de la empresa con máximo 11 dígitos.')
+  }
+  const cuentaEmpresaFormato = cuentaEmpresa.padStart(11, '0')
 
-  items.forEach(item => {
-    const fila = [
-      cuentaDebitoEmpresa,
-      item.tipoId,
-      item.identificacion,
-      `"${limpiarTextoBanco(item.nombreBeneficiario)}"`,
-      item.bancoDestinoCodigo || '34',
+  const lineas = items.map((item, indice) => {
+    if (indice + 1 > 9_999_999) {
+      throw new Error('La secuencia de pagos excede los 7 dígitos permitidos por Produbanco.')
+    }
+
+    const codigoBanco = (item.bancoDestinoCodigo || '').replace(/\\D/g, '').padStart(4, '0')
+    if (!/^\\d{4}$/.test(codigoBanco)) {
+      throw new Error(`Código de institución financiera inválido para ${item.nombreBeneficiario}.`)
+    }
+
+    const numeroCuentaRaw = (item.numeroCuenta || '').replace(/\\D/g, '')
+    const esProdubanco = codigoBanco === '0036'
+    if (esProdubanco && numeroCuentaRaw.length > 11) {
+      throw new Error(`La cuenta Produbanco de ${item.nombreBeneficiario} no puede superar 11 dígitos.`)
+    }
+    const numeroCuenta = esProdubanco ? numeroCuentaRaw.padStart(11, '0') : numeroCuentaRaw
+    const identificacion = (item.identificacion || '').trim().toUpperCase()
+    const nombre = limpiarTextoBanco(item.nombreBeneficiario, 40)
+    const direccion = limpiarTextoBanco(item.direccion || '', 40)
+    const ciudad = limpiarTextoBanco(item.ciudad || '', 20)
+    const telefono = (item.telefono || '').replace(/[^0-9+]/g, '').slice(0, 20)
+    const referencia = limpiarTextoBanco(item.referencia || '', 200)
+    const referenciaAdicional = item.email ? `|${item.email.trim()}` : ''
+
+    if (item.email && !/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(item.email.trim())) {
+      throw new Error(`Correo electrónico inválido para ${item.nombreBeneficiario}.`)
+    }
+
+    const valorCentavos = Math.round(item.monto * 100)
+    if (!Number.isSafeInteger(valorCentavos) || valorCentavos <= 0 || valorCentavos > 9_999_999_999_999) {
+      throw new Error(`El monto de ${item.nombreBeneficiario} supera el formato admitido por Produbanco.`)
+    }
+
+    // A-T: Código, Cuenta Empresa, Secuencia, Comprobante, Contrapartida,
+    // Moneda, Valor, Forma Pago, Banco, Tipo Cuenta, Cuenta destino,
+    // Tipo ID, ID, Beneficiario, Dirección, Ciudad, Teléfono, Localidad,
+    // Referencia y Referencia adicional.
+    return [
+      'PA',
+      cuentaEmpresaFormato,
+      String(indice + 1),
+      '',
+      numeroCuenta,
+      'USD',
+      String(valorCentavos).padStart(13, '0'),
+      'CTA',
+      codigoBanco,
       item.tipoCuenta,
-      item.numeroCuenta,
-      item.monto.toFixed(2),
-      `"${limpiarTextoBanco(item.referencia)}"`
-    ].join(',')
-    lineas.push(fila)
+      numeroCuenta,
+      item.tipoId,
+      identificacion,
+      nombre,
+      direccion,
+      ciudad,
+      telefono,
+      '',
+      referencia,
+      referenciaAdicional,
+    ].join('\\t')
   })
 
-  return lineas.join('\r\n')
+  return lineas.join('\\r\\n')
 }
 
 /**
@@ -210,6 +263,8 @@ export async function prepararItemsNominaParaBanco(
       referencia: `ROL ${String(mes).padStart(2, '0')}-${anio}`,
       email: empEnt.email,
       telefono: empEnt.telefono,
+      ciudad: empEnt.ciudad,
+      direccion: empEnt.direccion,
     })
   }
 
@@ -228,19 +283,25 @@ export async function prepararItemsNominaParaBanco(
  * Valida que no se creen archivos con cuentas o beneficiarios ficticios.
  */
 function validarDatosArchivo(items: ItemPagoCash[], cuentaDebitoEmpresa: string): void {
-  const cuentaOrigen = (cuentaDebitoEmpresa || '').replace(/\D/g, '')
-  if (!/^\d{6,20}$/.test(cuentaOrigen)) {
-    throw new Error('Ingresa el número real de la cuenta de débito de la empresa (6 a 20 dígitos).')
+  const cuentaOrigen = (cuentaDebitoEmpresa || '').replace(/\\D/g, '')
+  if (!/^\\d{1,20}$/.test(cuentaOrigen)) {
+    throw new Error('Ingresa el número real de la cuenta de débito de la empresa (máximo 20 dígitos).')
   }
   if (!items.length) throw new Error('No hay beneficiarios que exportar.')
+
   for (const item of items) {
-    if (!/^\d{10}$|^\d{13}$/.test((item.identificacion || '').replace(/\D/g, ''))) {
-      throw new Error(`Identificación inválida para ${item.nombreBeneficiario}.`)
+    const identificacion = (item.identificacion || '').trim().toUpperCase()
+    const identificacionValida =
+      (item.tipoId === 'C' && /^\\d{10}$/.test(identificacion)) ||
+      (item.tipoId === 'R' && /^\\d{13}$/.test(identificacion)) ||
+      (item.tipoId === 'P' && /^[A-Z0-9]{1,13}$/.test(identificacion))
+    if (!identificacionValida) {
+      throw new Error(`Identificación o tipo de documento inválido para ${item.nombreBeneficiario}.`)
     }
-    if (!/^\d{2,4}$/.test((item.bancoDestinoCodigo || '').replace(/\D/g, ''))) {
+    if (!/^\\d{2,4}$/.test((item.bancoDestinoCodigo || '').replace(/\\D/g, ''))) {
       throw new Error(`Código de banco inválido para ${item.nombreBeneficiario}.`)
     }
-    if (!/^\d{6,20}$/.test((item.numeroCuenta || '').replace(/\D/g, ''))) {
+    if (!/^\\d{1,30}$/.test((item.numeroCuenta || '').replace(/\\D/g, ''))) {
       throw new Error(`Número de cuenta inválido para ${item.nombreBeneficiario}.`)
     }
     if (item.tipoCuenta !== 'AHO' && item.tipoCuenta !== 'CTE') {
@@ -274,7 +335,7 @@ export function descargarArchivoCash(
     extension = 'txt'
   } else {
     contenido = generarArchivoProdubancoSPI(items, cuentaDebito)
-    extension = 'csv'
+    extension = 'txt'
   }
 
   const blob = new Blob([contenido], { type: 'text/plain;charset=utf-8' })
