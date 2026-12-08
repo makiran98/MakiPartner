@@ -209,10 +209,10 @@ export function generarArchivoProdubancoSPI(
       '',
       referencia,
       referenciaAdicional,
-    ].join('\\t')
+    ].join('\t')
   })
 
-  return lineas.join('\\r\\n')
+  return lineas.join('\r\n')
 }
 
 /**
