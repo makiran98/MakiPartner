@@ -38,6 +38,8 @@ let publicIP = null
 let inviteToken = null       // Token que el Jefe comparte con empleados
 let inviteExpires = null     // Timestamp de expiración del token
 let httpServer = null        // Servidor HTTP
+let activeHttpPort = null
+let activeP2PPort = null
 let httpToken = null         // Token efímero para descargas HTTP
 
 /** @type {Map<string, {ws, userId, userName, role, deviceId, sessionToken}>} */
@@ -347,32 +349,33 @@ async function startSecureServer(mainWindow) {
 
   // Helper para encontrar puerto libre intentando hasta 10 veces
   function tryListen(server, startPort, label) {
-    return new Promise((resolve) => {
+    return new Promise((resolve, reject) => {
       const attempt = (port) => {
-        server.once('error', (err) => {
-          if (err.code === 'EADDRINUSE') {
+        const onError = (err) => {
+          server.removeListener('listening', onListening)
+          if (err.code === 'EADDRINUSE' && port < startPort + 10) {
             console.warn(`[P2P Seguro] Puerto ${port} ocupado, intentando ${port + 1}...`)
             attempt(port + 1)
           } else {
             console.error(`[P2P Seguro] Error en ${label}:`, err.message)
-            resolve(port)
+            reject(err)
           }
-        })
-        server.once('listening', () => {
-          console.log(`[P2P Seguro] ${label} activo en puerto ${port}`)
-          resolve(port)
-        })
-        if (server.listen) {
-          server.listen(port)
-        } else {
-          resolve(port)
         }
+        const onListening = () => {
+          server.removeListener('error', onError)
+          const actual = server.address()?.port || port
+          console.log(`[P2P Seguro] ${label} activo en puerto ${actual}`)
+          resolve(actual)
+        }
+        server.once('error', onError)
+        server.once('listening', onListening)
+        server.listen(port, '0.0.0.0')
       }
       attempt(startPort)
     })
   }
 
-  await tryListen(httpServer, HTTP_FILE_PORT, 'Servidor HTTP de descargas')
+  activeHttpPort = await tryListen(httpServer, HTTP_FILE_PORT, 'Servidor HTTP de descargas')
 
   // 5. Iniciar servidor WebSocket con manejo de puerto
   await new Promise((resolve) => {
@@ -389,6 +392,7 @@ async function startSecureServer(mainWindow) {
       })
       server.once('listening', () => {
         wss = server
+        activeP2PPort = server.address()?.port || port
         const localIP = getLocalIP()
         console.log(`[P2P Seguro] ✅ Servidor WebSocket iniciado en puerto ${port}`)
         console.log(`[P2P Seguro] IP Local: ${localIP}`)
@@ -881,8 +885,8 @@ function getServerInfo() {
     running: wss !== null,
     localIP,
     publicIP: publicIP || null,
-    port: FILE_PORT,
-    httpPort: HTTP_FILE_PORT,
+    port: activeP2PPort || FILE_PORT,
+    httpPort: activeHttpPort || HTTP_FILE_PORT,
     httpToken: httpToken,
     upnpActive: upnpMapped,
     inviteToken: inviteToken || null,
@@ -948,6 +952,10 @@ function stopSecureServer() {
     clients.clear()
     wss.close()
     wss = null
+    activeP2PPort = null
+    if (httpServer) { try { httpServer.close() } catch {} httpServer = null }
+    activeHttpPort = null
+    httpToken = null
     inviteToken = null
     inviteExpires = null
     console.log('[P2P Seguro] Servidor detenido')
