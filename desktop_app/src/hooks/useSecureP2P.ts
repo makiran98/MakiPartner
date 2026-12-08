@@ -15,6 +15,7 @@ export interface P2PInfo {
   clientCount: number
   authorizedDevices: any[]
   pendingDevices: any[]
+  userPermissions: Record<string, any>
   onlineUsers: any[]
 }
 
@@ -112,6 +113,17 @@ export function useSecureP2P() {
     }
   }
 
+  const setPermissions = async (userId: string, permissions: Record<string, any>) => {
+    if (!p2pApi) return
+    try {
+      const ok = await p2pApi.setPermissions(userId, permissions)
+      if (!ok) throw new Error('No se pudieron guardar los permisos del usuario')
+      await fetchInfo()
+    } catch (err: any) {
+      setError(err.message)
+    }
+  }
+
   const rotateToken = async () => {
     if (!p2pApi) return
     try {
@@ -129,6 +141,7 @@ export function useSecureP2P() {
     stopServer,
     rotateToken,
     authorizeDevice,
+    setPermissions,
     fetchInfo,
     isAvailable: isElectron
   }
