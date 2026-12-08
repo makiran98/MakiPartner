@@ -64,7 +64,7 @@ interface BridgeContextType {
   codigoConectado: string | null
 
   // Para el Empleado: conectar al Jefe
-  connectToDespacho: (codigo: string, userName: string, pin: string) => Promise<boolean>
+  connectToDespacho: (codigo: string, userName: string) => Promise<boolean>
   disconnect: () => void
 
   // Para el Jefe: iniciar el servidor/puente (llamado automáticamente al login)
@@ -325,8 +325,7 @@ export function MakiBridgeProvider({ children }: { children: ReactNode }) {
   // ─── MODO EMPLEADO: conectar al despacho del Jefe ────────────────────────────
   const connectToDespacho = useCallback(async (
     codigo: string,
-    userName: string,
-    pin: string
+    userName: string
   ): Promise<boolean> => {
     if (!codigo || !userName) return false
 
@@ -352,9 +351,8 @@ export function MakiBridgeProvider({ children }: { children: ReactNode }) {
     }
     stopHeartbeat()
 
-    // Generar un clientId único por sesión para evitar conflicto de desconexión en el broker
-    const clientId = 'cli_' + Date.now() + '_' + Math.random().toString(16).slice(2, 6)
-    myClientIdRef.current = clientId
+    // Mantener la identidad estable del dispositivo aprobada por el administrador.
+    const clientId = myClientIdRef.current
 
     try {
       // Solo conexión directa a la computadora por LAN o WireGuard.
@@ -365,7 +363,7 @@ export function MakiBridgeProvider({ children }: { children: ReactNode }) {
         isConnectingRef.current = false
         return false
       }
-      const lanResult = await tryLanConnection(hostAddress, userName, clientId, currentUser?.id || userName, inviteToken)
+      const lanResult = await tryLanConnection(hostAddress, userName, clientId, String(currentUser?.id || userName), inviteToken)
       if (lanResult) {
         setIsConnected(true)
         setBridgeMode('lan')
