@@ -506,13 +506,14 @@ export default function ConciliacionBancaria() {
     }
   }
 
-  const asientoBancarioYaExiste = async (empresaId: string, fecha: string, referencia: string) => {
+  const asientoBancarioYaExiste = async (empresaId: string, fecha: string, referencia: string, monto: number) => {
     return db.asientosContables
       .where('empresaId')
       .equals(empresaId)
       .filter(asiento =>
         asiento.fecha === fecha &&
         asiento.documentoRef === referencia &&
+        Math.abs(Number(asiento.total || 0) - monto) < 0.005 &&
         String(asiento.descripcion || '').startsWith('AJUSTE BANCARIO:')
       )
       .first()
@@ -523,7 +524,7 @@ export default function ConciliacionBancaria() {
       if (!activeEmpresaId) throw new Error('Selecciona una empresa antes de contabilizar.')
       const empresaId = String(activeEmpresaId)
       const datos = await crearDatosAsientoBancario(item, empresaId)
-      const duplicado = await asientoBancarioYaExiste(empresaId, datos.fecha, datos.documentoRef)
+      const duplicado = await asientoBancarioYaExiste(empresaId, datos.fecha, datos.documentoRef, datos.total)
       if (duplicado) {
         alert('Este movimiento ya tiene un asiento bancario registrado. No se creó un duplicado.')
         return
