@@ -94,6 +94,20 @@ export interface AsientoContableEntity {
   estado: 'borrador' | 'asentado';
 }
 
+export interface CobroPagoDocumentoEntity {
+  id: string;
+  empresaId: string;
+  documentoRef: string;
+  tipoOperacion: 'compra' | 'venta';
+  terceroRuc: string;
+  fecha: string;
+  importeCentavos: number;
+  metodo: 'efectivo' | 'transferencia' | 'cheque' | 'tarjeta' | 'otro';
+  referencia: string;
+  idempotencyKey: string;
+  creadoEn: string;
+}
+
 export interface EmpleadoClienteEntity {
   id?: number;
   empresaId?: string; // empresa legal a la que pertenece el empleado; undefined = pendiente de asignación
@@ -193,7 +207,7 @@ export class MakiDatabase extends Dexie {
   vacacionesCliente!: Table<VacacionEntity, number>;
   referenciasCliente!: Table<ReferenciaEntity, number>;
   cuentasContables!: Table<CuentaContableEntity, string>;
-  asientosContables!: Table<AsientoContableEntity, string>;
+  asientosContables!: Table<AsientoContableEntity, string>;\n  cobrosPagos!: Table<CobroPagoDocumentoEntity, string>;
 
   constructor() {
     super('MakiPartnerDB');
@@ -296,7 +310,7 @@ export async function unlockDatabase(password: string) {
     vacacionesCliente: NON_INDEXED_FIELDS,
     referenciasCliente:NON_INDEXED_FIELDS,
     cuentasContables:  NON_INDEXED_FIELDS,
-    asientosContables: NON_INDEXED_FIELDS,
+    asientosContables: NON_INDEXED_FIELDS,\n    cobrosPagos: NON_INDEXED_FIELDS,
   }, async () => {});
 
   await db.open();
