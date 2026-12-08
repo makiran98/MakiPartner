@@ -8,6 +8,19 @@ function createInviteToken(prefix = 'MP') {
   return `${prefix}-${crypto.randomBytes(16).toString('hex').toUpperCase()}`;
 }
 
+function isPrivateNetworkAddress(address) {
+  if (typeof address !== 'string') return false;
+  let ip = address.trim().toLowerCase();
+  if (ip.startsWith('::ffff:')) ip = ip.slice(7);
+  const parts = ip.split('.').map(Number);
+  if (parts.length === 4 && parts.every(n => Number.isInteger(n) && n >= 0 && n <= 255)) {
+    const [a, b] = parts;
+    return a === 10 || a === 127 || (a === 192 && b === 168) ||
+      (a === 172 && b >= 16 && b <= 31) || (a === 169 && b === 254);
+  }
+  return ip === '::1' || ip.startsWith('fc') || ip.startsWith('fd') || ip.startsWith('fe80:');
+}
+
 function isValidDeviceIdentity(deviceId, userId, userName) {
   return typeof deviceId === 'string' && deviceId.length >= 8 && deviceId.length <= 128 &&
     typeof userId === 'string' && userId.trim().length > 0 && userId.length <= 128 &&
@@ -46,4 +59,4 @@ function isPathInside(basePath, targetPath, fsImpl = fs) {
   }
 }
 
-module.exports = { createInviteToken, isValidDeviceIdentity, isPathInside };
+module.exports = { createInviteToken, isPrivateNetworkAddress, isValidDeviceIdentity, isPathInside };
