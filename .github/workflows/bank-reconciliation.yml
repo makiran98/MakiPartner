@@ -6,6 +6,7 @@ on:
       - fix/fase1-conciliacion-bancaria
       - fix/fase1-motor-asientos-cuentas
     paths:
+      - "desktop_app/src/OCRFacturas.tsx"
       - "desktop_app/src/services/fiscalAuditorService.ts"
       - "desktop_app/src/services/fiscalAuditorEngine.ts"
       - "desktop_app/src/services/fiscalAuditorEngine.test.ts"
@@ -42,6 +43,7 @@ on:
     branches:
       - main
     paths:
+      - "desktop_app/src/OCRFacturas.tsx"
       - "desktop_app/src/services/fiscalAuditorService.ts"
       - "desktop_app/src/services/fiscalAuditorEngine.ts"
       - "desktop_app/src/services/fiscalAuditorEngine.test.ts"
