@@ -7,6 +7,7 @@ import { db, type AsientoContableEntity } from '../db/database'
 import { asegurarPlanCuentas } from './planCuentasSeeder'
 import type { ComprobanteFiscalData } from './xmlFiscalParser'
 import { construirLineasAsientoFactura } from './invoiceJournalBuilder'
+import { coincideComprobanteFiscal } from './invoiceDocumentIdentity'
 
 export interface GeneracionAsientoResultado {
   ok: boolean
@@ -124,7 +125,7 @@ export async function generarAsientoDesdeComprobante(
       const duplicado = await db.asientosContables
         .where('empresaId')
         .equals(eid)
-        .and(asiento => asiento.documentoRef === documentoRef)
+        .and(asiento => coincideComprobanteFiscal(asiento.documentoRef, numeroDocumento, rucTercero || ''))
         .first()
       if (duplicado) return false
       await db.asientosContables.add(nuevoAsiento)
