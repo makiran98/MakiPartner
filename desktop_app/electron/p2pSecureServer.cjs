@@ -1,14 +1,13 @@
 /**
- * MakiPartner — Servidor P2P Seguro con UPnP
+ * MakiPartner — Servidor P2P privado para LAN y WireGuard
  * 
  * Características:
- * - UPnP automático: negocia con el router para abrir una puerta pública
- * - Token de invitación: genera un código único que expira en 24h
+ * - Acceso limitado a redes privadas LAN/WireGuard
+ * - Invitaciones criptográficas temporales de un solo uso
  * - Lista blanca de dispositivos (Device Fingerprint)
  * - Permisos por empleado: qué carpetas puede ver/descargar/subir
  * - Cifrado de sesión: cada conexión usa un token de sesión único
  * - Protección anti-fuerza-bruta: bloquea IPs después de 5 intentos fallidos
- * - Detección automática de IP pública
  */
 
 const { WebSocketServer, WebSocket } = require('ws')
@@ -31,7 +30,6 @@ const BLOCK_DURATION_MS = 60 * 60 * 1000  // Bloqueo de 1 hora
 let wss = null
 let mainWindowRef = null
 let activeFolderPath = null
-let publicIP = null
 let inviteToken = null       // Token que el Jefe comparte con empleados
 let inviteExpires = null     // Timestamp de expiración del token
 let httpServer = null        // Servidor HTTP
@@ -197,7 +195,6 @@ async function startSecureServer(mainWindow) {
 
   // Invitación temporal. El acceso remoto se realizará por WireGuard, nunca por UPnP.
   generateInviteToken()
-  publicIP = null
 
   // 3. Generar token efímero HTTP
   httpToken = crypto.randomBytes(16).toString('hex')
@@ -800,7 +797,6 @@ function getServerInfo() {
   return {
     running: wss !== null,
     localIP,
-    publicIP: publicIP || null,
     port: activeP2PPort || FILE_PORT,
     httpPort: activeHttpPort || HTTP_FILE_PORT,
     httpToken: httpToken,
