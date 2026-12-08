@@ -1,0 +1,43 @@
+name: Desktop accounting validation
+
+on:
+  push:
+    branches:
+      - main
+      - "codex/**"
+    paths:
+      - "desktop_app/**"
+      - ".github/workflows/desktop-accounting-validation.yml"
+  pull_request:
+    paths:
+      - "desktop_app/**"
+      - ".github/workflows/desktop-accounting-validation.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  desktop-tests-and-build:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: desktop_app
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: desktop_app/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run unit tests
+        run: npm test
+
+      - name: Build Desktop application
+        run: npm run build
