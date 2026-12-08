@@ -1,4 +1,5 @@
 name: Accounting and bank reconciliation validation
+# Includes SRI document-type safeguards and their regression tests.
 
 on:
   push:
