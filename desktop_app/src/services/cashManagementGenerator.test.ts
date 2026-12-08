@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { generarArchivoBancoGuayaquil, generarArchivoBancoPichincha, generarArchivoProdubancoSPI, type ItemPagoCash } from './cashManagementGenerator'
+import { generarArchivoBancoGuayaquil, generarArchivoBancoPichincha, generarArchivoProdubancoPagosFull, type ItemPagoCash } from './cashManagementGenerator'
 
 const pagoBase: ItemPagoCash = {
   identificacion: '0912378320001',
@@ -16,9 +16,9 @@ const pagoBase: ItemPagoCash = {
   ciudad: 'Quito',
 }
 
-describe('generarArchivoProdubancoSPI / Pagos Full', () => {
+describe('generarArchivoProdubancoPagosFull', () => {
   it('genera TXT tabulado de 20 campos con cuenta empresa y beneficiario Produbanco', () => {
-    const file = generarArchivoProdubancoSPI([pagoBase], '13040143820')
+    const file = generarArchivoProdubancoPagosFull([pagoBase], '13040143820')
     const campos = file.split('\t')
 
     expect(file).not.toContain(',')
@@ -44,7 +44,7 @@ describe('generarArchivoProdubancoSPI / Pagos Full', () => {
   })
 
   it('completa con ceros solo la cuenta de Produbanco, no la cuenta de otra institución', () => {
-    const externo = generarArchivoProdubancoSPI([{
+    const externo = generarArchivoProdubancoPagosFull([{
       ...pagoBase,
       bancoDestinoCodigo: '17',
       numeroCuenta: '123456789',
@@ -60,7 +60,7 @@ describe('generarArchivoProdubancoSPI / Pagos Full', () => {
   })
 
   it('acepta pasaporte alfanumérico y preserva el tipo P', () => {
-    const campos = generarArchivoProdubancoSPI([{
+    const campos = generarArchivoProdubancoPagosFull([{
       ...pagoBase,
       tipoId: 'P',
       identificacion: 'PX39582',
@@ -71,26 +71,26 @@ describe('generarArchivoProdubancoSPI / Pagos Full', () => {
   })
 
   it('rechaza cuenta origen que excede los 11 dígitos del formato', () => {
-    expect(() => generarArchivoProdubancoSPI([pagoBase], '123456789012'))
+    expect(() => generarArchivoProdubancoPagosFull([pagoBase], '123456789012'))
       .toThrow(/máximo 11/i)
   })
 
   it('rechaza una cuenta Produbanco destino que excede 11 dígitos', () => {
-    expect(() => generarArchivoProdubancoSPI([{
+    expect(() => generarArchivoProdubancoPagosFull([{
       ...pagoBase,
       numeroCuenta: '123456789012',
     }], '13040143820')).toThrow(/no puede superar 11/i)
   })
 
   it('rechaza correos de notificación inválidos', () => {
-    expect(() => generarArchivoProdubancoSPI([{
+    expect(() => generarArchivoProdubancoPagosFull([{
       ...pagoBase,
       email: 'correo-invalido',
     }], '13040143820')).toThrow(/correo electrónico inválido/i)
   })
 
   it('rechaza montos fuera del formato numérico de 13 dígitos', () => {
-    expect(() => generarArchivoProdubancoSPI([{
+    expect(() => generarArchivoProdubancoPagosFull([{
       ...pagoBase,
       monto: 100000000000,
     }], '13040143820')).toThrow(/supera el formato/i)
