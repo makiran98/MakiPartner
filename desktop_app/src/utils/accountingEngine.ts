@@ -67,7 +67,7 @@ export function clasificarDireccionFactura(
   empresaRuc: string,
 ): DireccionFactura | null {
   const normalizarRuc = (valor: string | null | undefined) =>
-    String(valor || '').replace(/\\D/g, '');
+    String(valor || '').replace(/\D/g, '');
 
   const rucEmpresa = normalizarRuc(empresaRuc);
   const rucEmisor = normalizarRuc(factura.emisorRuc);
