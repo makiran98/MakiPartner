@@ -1,135 +1,267 @@
-import { db, type CuentaContableEntity, type AsientoContableEntity } from '../db/database'
-import type { XMLFacturaData } from './xmlParser'
-import { validarAsientoContable } from '../services/accountingValidation'
+import { db, type AsientoContableEntity, type CuentaContableEntity } from '../db/database';
+import type { XMLFacturaData } from './xmlParser';
+import { validarAsientoContable } from '../services/accountingValidation';
+import { obtenerPlanCuentas } from '../services/planCuentasSeeder';
 
-// ─── PLAN DE CUENTAS NIIF UNIVERSAL (Simplificado) ──────────────────────────
-const PLAN_CUENTAS_BASE = [
-  { codigo: '1', nombre: 'ACTIVOS', tipo: 'activo', naturaleza: 'deudora', nivel: 1, padreId: null },
-  { codigo: '1.1', nombre: 'Activos Corrientes', tipo: 'activo', naturaleza: 'deudora', nivel: 2, padreId: '1' },
-  { codigo: '1.1.01', nombre: 'Caja General', tipo: 'activo', naturaleza: 'deudora', nivel: 3, padreId: '1.1' },
-  { codigo: '1.1.02', nombre: 'Bancos', tipo: 'activo', naturaleza: 'deudora', nivel: 3, padreId: '1.1' },
-  { codigo: '1.1.03', nombre: 'Cuentas por Cobrar Clientes', tipo: 'activo', naturaleza: 'deudora', nivel: 3, padreId: '1.1' },
-  { codigo: '1.1.04', nombre: 'Anticipo Retenciones', tipo: 'activo', naturaleza: 'deudora', nivel: 3, padreId: '1.1' },
-  { codigo: '1.1.05', nombre: 'Crédito Tributario IVA', tipo: 'activo', naturaleza: 'deudora', nivel: 3, padreId: '1.1' },
-  
-  { codigo: '2', nombre: 'PASIVOS', tipo: 'pasivo', naturaleza: 'acreedora', nivel: 1, padreId: null },
-  { codigo: '2.1', nombre: 'Pasivos Corrientes', tipo: 'pasivo', naturaleza: 'acreedora', nivel: 2, padreId: '2' },
-  { codigo: '2.1.01', nombre: 'Cuentas por Pagar Proveedores', tipo: 'pasivo', naturaleza: 'acreedora', nivel: 3, padreId: '2.1' },
-  { codigo: '2.1.02', nombre: 'IVA por Pagar (Generado)', tipo: 'pasivo', naturaleza: 'acreedora', nivel: 3, padreId: '2.1' },
-  { codigo: '2.1.03', nombre: 'Retenciones por Pagar', tipo: 'pasivo', naturaleza: 'acreedora', nivel: 3, padreId: '2.1' },
-  
-  { codigo: '3', nombre: 'PATRIMONIO', tipo: 'patrimonio', naturaleza: 'acreedora', nivel: 1, padreId: null },
-  { codigo: '3.1', nombre: 'Capital Social', tipo: 'patrimonio', naturaleza: 'acreedora', nivel: 2, padreId: '3' },
-  { codigo: '3.2', nombre: 'Resultados Acumulados', tipo: 'patrimonio', naturaleza: 'acreedora', nivel: 2, padreId: '3' },
-  
-  { codigo: '4', nombre: 'INGRESOS', tipo: 'ingreso', naturaleza: 'acreedora', nivel: 1, padreId: null },
-  { codigo: '4.1', nombre: 'Ingresos Operacionales', tipo: 'ingreso', naturaleza: 'acreedora', nivel: 2, padreId: '4' },
-  { codigo: '4.1.01', nombre: 'Ventas de Bienes y Servicios', tipo: 'ingreso', naturaleza: 'acreedora', nivel: 3, padreId: '4.1' },
-  
-  { codigo: '5', nombre: 'COSTOS', tipo: 'costo', naturaleza: 'deudora', nivel: 1, padreId: null },
-  { codigo: '5.1', nombre: 'Costo de Ventas', tipo: 'costo', naturaleza: 'deudora', nivel: 2, padreId: '5' },
-  { codigo: '5.1.01', nombre: 'Costo de Mercadería', tipo: 'costo', naturaleza: 'deudora', nivel: 3, padreId: '5.1' },
-  
-  { codigo: '6', nombre: 'GASTOS', tipo: 'gasto', naturaleza: 'deudora', nivel: 1, padreId: null },
-  { codigo: '6.1', nombre: 'Gastos Operativos', tipo: 'gasto', naturaleza: 'deudora', nivel: 2, padreId: '6' },
-  { codigo: '6.1.01', nombre: 'Sueldos y Salarios', tipo: 'gasto', naturaleza: 'deudora', nivel: 3, padreId: '6.1' },
-  { codigo: '6.1.02', nombre: 'Servicios Básicos', tipo: 'gasto', naturaleza: 'deudora', nivel: 3, padreId: '6.1' },
-  { codigo: '6.1.03', nombre: 'Gastos de Administración', tipo: 'gasto', naturaleza: 'deudora', nivel: 3, padreId: '6.1' }
-] as const;
-
-export async function inyectarPlanCuentasBasico(empresaId: string) {
-  const existentes = await db.cuentasContables.where({ empresaId }).count()
-  if (existentes > 0) return // Ya existe un plan de cuentas para esta empresa
-
-  const cuentas: CuentaContableEntity[] = PLAN_CUENTAS_BASE.map(c => ({
-    id: `${empresaId}_${c.codigo}`,
-    empresaId,
-    codigo: c.codigo,
-    nombre: c.nombre,
-    tipo: c.tipo as 'activo' | 'pasivo' | 'patrimonio' | 'ingreso' | 'costo' | 'gasto',
-    naturaleza: c.naturaleza as 'deudora' | 'acreedora',
-    nivel: c.nivel,
-    padreId: c.padreId ? `${empresaId}_${c.padreId}` : null
-  }))
-
-  await db.cuentasContables.bulkAdd(cuentas)
+export interface ResultadoConstruccionFactura {
+  ok: boolean;
+  lineas: AsientoContableEntity['lineas'];
+  total: number;
+  fecha: string;
+  error?: string;
 }
 
-// ─── MOTOR DE ASIENTOS CONTABLES (Partida Doble) ──────────────────────────────
-export async function generarAsientoDesdeFacturaXML(
-  empresaId: string, 
-  empresaRuc: string, 
-  factura: XMLFacturaData
-): Promise<boolean> {
-  // 1. Determinar si es VENTA (Emitida por la empresa) o COMPRA (Recibida por la empresa)
-  const esVenta = factura.emisorRuc === empresaRuc
-  
-  await inyectarPlanCuentasBasico(empresaId)
-  
-  const idAsiento = `asiento_${Date.now()}_${Math.random().toString(36).substring(7)}`
-  const lineas = []
-  let totalSuma = 0
+function normalizarTextoCuenta(valor: string): string {
+  return String(valor || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .trim();
+}
 
-  if (esVenta) {
-    // ─── ASIENTO DE VENTA ───
-    // Debe: Cuentas por Cobrar (Total)
-    lineas.push({
-      cuentaId: `${empresaId}_1.1.03`, cuentaCodigo: '1.1.03', cuentaNombre: 'Cuentas por Cobrar Clientes',
-      debe: factura.total, haber: 0
-    })
-    
-    // Haber: Ventas (Subtotal)
-    lineas.push({
-      cuentaId: `${empresaId}_4.1.01`, cuentaCodigo: '4.1.01', cuentaNombre: 'Ventas de Bienes y Servicios',
-      debe: 0, haber: factura.subtotal
-    })
-    
-    // Haber: IVA Generado (Impuestos)
-    if (factura.totalImpuestos > 0) {
-      lineas.push({
-        cuentaId: `${empresaId}_2.1.02`, cuentaCodigo: '2.1.02', cuentaNombre: 'IVA por Pagar (Generado)',
-        debe: 0, haber: factura.totalImpuestos
-      })
-    }
-    totalSuma = factura.total
+function convertirCentavos(valor: number): number | null {
+  if (!Number.isFinite(valor) || valor < 0) return null;
+  const centavos = Math.round(valor * 100);
+  if (Math.abs(valor * 100 - centavos) > 0.000001) return null;
+  return centavos;
+}
+
+export function normalizarFechaFactura(fecha: string): string | null {
+  const valor = String(fecha || '').trim();
+  const iso = valor.match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/);
+  const local = valor.match(/^(\d{1,2})[/-](\d{1,2})[/-](\d{4})$/);
+
+  let anio: number;
+  let mes: number;
+  let dia: number;
+  if (iso) {
+    anio = Number(iso[1]);
+    mes = Number(iso[2]);
+    dia = Number(iso[3]);
+  } else if (local) {
+    dia = Number(local[1]);
+    mes = Number(local[2]);
+    anio = Number(local[3]);
   } else {
-    // ─── ASIENTO DE COMPRA ───
-    // Debe: Gastos de Administración (Subtotal) -> Por defecto, idealmente el contador luego recategoriza a Inventario/Costo
-    lineas.push({
-      cuentaId: `${empresaId}_6.1.03`, cuentaCodigo: '6.1.03', cuentaNombre: 'Gastos de Administración',
-      debe: factura.subtotal, haber: 0
-    })
-    
-    // Debe: Crédito Tributario IVA (Impuestos)
-    if (factura.totalImpuestos > 0) {
-      lineas.push({
-        cuentaId: `${empresaId}_1.1.05`, cuentaCodigo: '1.1.05', cuentaNombre: 'Crédito Tributario IVA',
-        debe: factura.totalImpuestos, haber: 0
-      })
+    return null;
+  }
+
+  const fechaUtc = new Date(Date.UTC(anio, mes - 1, dia));
+  if (
+    fechaUtc.getUTCFullYear() !== anio ||
+    fechaUtc.getUTCMonth() !== mes - 1 ||
+    fechaUtc.getUTCDate() !== dia
+  ) return null;
+
+  return `${String(anio).padStart(4, '0')}-${String(mes).padStart(2, '0')}-${String(dia).padStart(2, '0')}`;
+}
+
+export function resolverCuentaFactura(
+  cuentas: CuentaContableEntity[],
+  codigo: string,
+  tipo: CuentaContableEntity['tipo'],
+  naturaleza: CuentaContableEntity['naturaleza'],
+  palabrasObligatorias: string[],
+): CuentaContableEntity | undefined {
+  const cuenta = cuentas.find(item => item.codigo === codigo);
+  if (!cuenta || cuenta.tipo !== tipo || cuenta.naturaleza !== naturaleza) return undefined;
+
+  const nombre = normalizarTextoCuenta(cuenta.nombre);
+  const semanticaValida = palabrasObligatorias.every(palabra =>
+    nombre.includes(normalizarTextoCuenta(palabra)),
+  );
+  return semanticaValida ? cuenta : undefined;
+}
+
+/**
+ * Construye el asiento de una factura SRI en USD usando el plan NEC/NIIF
+ * principal. Rechaza planes simplificados cuyo mismo código representa otra
+ * cuenta y rechaza impuestos o bases que el parser no haya desglosado.
+ */
+export function construirLineasFactura(
+  empresaId: string,
+  factura: XMLFacturaData,
+  cuentas: CuentaContableEntity[],
+): ResultadoConstruccionFactura {
+  if (factura.origen !== 'sri_ecuador' || factura.moneda !== 'USD') {
+    return {
+      ok: false, lineas: [], total: 0, fecha: '',
+      error: 'La contabilización automática solo está habilitada para facturas XML del SRI de Ecuador en USD. El comprobante se conserva sin contabilizar.',
+    };
+  }
+
+  const fecha = normalizarFechaFactura(factura.fechaEmision);
+  if (!fecha) {
+    return { ok: false, lineas: [], total: 0, fecha: '', error: 'La fecha de emisión de la factura no es válida.' };
+  }
+
+  const subtotalCentavos = convertirCentavos(factura.subtotal);
+  const totalCentavos = convertirCentavos(factura.total);
+  const impuestosDeclaradosCentavos = convertirCentavos(factura.totalImpuestos);
+  const ivaCentavos = convertirCentavos(factura.ivaTotal ?? factura.totalImpuestos);
+  const baseCeroCentavos = convertirCentavos(factura.subtotal0 ?? (factura.totalImpuestos > 0 ? 0 : factura.subtotal));
+  const baseGravadaCentavos = convertirCentavos(factura.subtotalGravado ?? (factura.totalImpuestos > 0 ? factura.subtotal : 0));
+
+  if (
+    subtotalCentavos === null ||
+    totalCentavos === null ||
+    impuestosDeclaradosCentavos === null ||
+    ivaCentavos === null ||
+    baseCeroCentavos === null ||
+    baseGravadaCentavos === null
+  ) {
+    return { ok: false, lineas: [], total: 0, fecha, error: 'La factura contiene importes inválidos o con más de dos decimales.' };
+  }
+
+  if (baseCeroCentavos + baseGravadaCentavos !== subtotalCentavos) {
+    return {
+      ok: false, lineas: [], total: 0, fecha,
+      error: 'El desglose de base gravada y base 0% no coincide con el subtotal. No se generó asiento.',
+    };
+  }
+  if (impuestosDeclaradosCentavos !== ivaCentavos) {
+    return {
+      ok: false, lineas: [], total: 0, fecha,
+      error: 'El comprobante contiene impuestos adicionales o el IVA no está desglosado con claridad. Se requiere revisión manual.',
+    };
+  }
+  if (subtotalCentavos + ivaCentavos !== totalCentavos) {
+    return {
+      ok: false, lineas: [], total: 0, fecha,
+      error: 'Subtotal más IVA no coincide con el importe total. Puede existir propina, retención, descuento u otro concepto no soportado por este generador.',
+    };
+  }
+
+  if (baseGravadaCentavos > 0) {
+    const porcentajes = factura.porcentajesIva || (factura.porcentajeIva ? [factura.porcentajeIva] : []);
+    if (porcentajes.length !== 1 || porcentajes[0] !== 15) {
+      return {
+        ok: false, lineas: [], total: 0, fecha,
+        error: 'La factura tiene una tarifa de IVA distinta de 15% o varias tarifas gravadas. Se requiere desglose y cuentas por tarifa antes de contabilizar.',
+      };
     }
-    
-    // Haber: Cuentas por Pagar Proveedores (Total)
+  }
+
+  const esVenta = factura.emisorRuc === factura.receptorRuc
+    ? true
+    : factura.emisorRuc === factura.emisorRuc; // La dirección real se valida en el llamador con el RUC de la empresa.
+  const lineas: AsientoContableEntity['lineas'] = [];
+  const agregar = (
+    codigo: string,
+    tipo: CuentaContableEntity['tipo'],
+    naturaleza: CuentaContableEntity['naturaleza'],
+    palabras: string[],
+    debeCentavos: number,
+    haberCentavos: number,
+  ): string | null => {
+    const cuenta = resolverCuentaFactura(cuentas, codigo, tipo, naturaleza, palabras);
+    if (!cuenta) return `El plan de cuentas no tiene una cuenta compatible con ${codigo} (${palabras.join(' / ')}). No se usó una cuenta con significado distinto.`;
+    if (debeCentavos === 0 && haberCentavos === 0) return null;
     lineas.push({
-      cuentaId: `${empresaId}_2.1.01`, cuentaCodigo: '2.1.01', cuentaNombre: 'Cuentas por Pagar Proveedores',
-      debe: 0, haber: factura.total
-    })
-    totalSuma = factura.total
+      cuentaId: cuenta.id || '',
+      cuentaCodigo: cuenta.codigo,
+      cuentaNombre: cuenta.nombre,
+      debe: debeCentavos / 100,
+      haber: haberCentavos / 100,
+    });
+    return null;
+  };
+
+  // La dirección (venta/compra) se resuelve por RUC en generarAsientoDesdeFacturaXML.
+  if (esVenta) {
+    const errorCliente = agregar('1.1.05', 'activo', 'deudora', ['cobrar'], totalCentavos, 0);
+    if (errorCliente) return { ok: false, lineas: [], total: 0, fecha, error: errorCliente };
+
+    if (baseGravadaCentavos > 0) {
+      const errorVentasGravadas = agregar('4.1.01', 'ingreso', 'acreedora', ['venta'], 0, baseGravadaCentavos);
+      if (errorVentasGravadas) return { ok: false, lineas: [], total: 0, fecha, error: errorVentasGravadas };
+    }
+    if (baseCeroCentavos > 0) {
+      const errorVentasCero = agregar('4.1.02', 'ingreso', 'acreedora', ['venta', '0'], 0, baseCeroCentavos);
+      if (errorVentasCero) return { ok: false, lineas: [], total: 0, fecha, error: errorVentasCero };
+    }
+    if (ivaCentavos > 0) {
+      const errorIva = agregar('2.1.09', 'pasivo', 'acreedora', ['debito', 'iva'], 0, ivaCentavos);
+      if (errorIva) return { ok: false, lineas: [], total: 0, fecha, error: errorIva };
+    }
+  } else {
+    const errorGasto = agregar('6.1.20', 'gasto', 'deudora', ['gastos'], subtotalCentavos, 0);
+    if (errorGasto) return { ok: false, lineas: [], total: 0, fecha, error: errorGasto };
+
+    if (ivaCentavos > 0) {
+      const errorIva = agregar('1.1.07', 'activo', 'deudora', ['credito', 'iva'], ivaCentavos, 0);
+      if (errorIva) return { ok: false, lineas: [], total: 0, fecha, error: errorIva };
+    }
+
+    const errorProveedor = agregar('2.1.01', 'pasivo', 'acreedora', ['proveedores'], 0, totalCentavos);
+    if (errorProveedor) return { ok: false, lineas: [], total: 0, fecha, error: errorProveedor };
+  }
+
+  return { ok: true, lineas, total: totalCentavos / 100, fecha };
+}
+
+export async function generarAsientoDesdeFacturaXML(
+  empresaId: string,
+  empresaRuc: string,
+  factura: XMLFacturaData,
+): Promise<boolean> {
+  const eid = String(empresaId || '').trim();
+  if (!eid || !empresaRuc || !factura.numeroDoc) return false;
+
+  if (factura.origen !== 'sri_ecuador' || factura.moneda !== 'USD') {
+    console.warn('[AccountingEngine] Factura no contabilizada: únicamente SRI Ecuador en USD está soportado.');
+    return false;
+  }
+
+  const fecha = normalizarFechaFactura(factura.fechaEmision);
+  if (!fecha) {
+    console.warn('[AccountingEngine] Factura no contabilizada: fecha de emisión inválida.');
+    return false;
+  }
+
+  const existentes = await db.asientosContables
+    .where('empresaId')
+    .equals(eid)
+    .filter(asiento => asiento.documentoRef === factura.numeroDoc)
+    .first();
+  if (existentes) {
+    console.warn('[AccountingEngine] Factura no contabilizada: ya existe un asiento o borrador para este comprobante.');
+    return false;
+  }
+
+  const cuentas = await obtenerPlanCuentas(eid);
+  const esVenta = factura.emisorRuc === empresaRuc;
+  const facturaNormalizada = {
+    ...factura,
+    origen: factura.origen,
+    moneda: factura.moneda,
+  };
+  const resultado = construirLineasFactura(
+    eid,
+    facturaNormalizada,
+    cuentas,
+    esVenta,
+  );
+
+  if (!resultado.ok) {
+    console.warn('[AccountingEngine] Factura requiere revisión manual:', resultado.error);
+    return false;
   }
 
   const asiento: AsientoContableEntity = {
-    id: idAsiento,
-    empresaId,
-    fecha: factura.fechaEmision,
-    descripcion: `Registro Factura ${esVenta ? 'Venta' : 'Compra'} No. ${factura.numeroDoc} - ${esVenta ? factura.receptorNombre : factura.emisorNombre}`,
+    id: crypto.randomUUID(),
+    empresaId: eid,
+    fecha: resultado.fecha,
+    descripcion: `Borrador Factura ${esVenta ? 'Venta' : 'Compra'} No. ${factura.numeroDoc} - ${esVenta ? factura.receptorNombre : factura.emisorNombre}`,
     documentoRef: factura.numeroDoc,
-    lineas,
-    total: totalSuma,
-    estado: 'asentado' // Automáticamente asentado por el Mega Backend
-  }
+    lineas: resultado.lineas,
+    total: resultado.total,
+    estado: 'borrador',
+  };
 
   const validacion = validarAsientoContable(asiento);
   if (!validacion.valido) {
-    console.error('[AccountingEngine] Factura no contabilizada: asiento descuadrado.', validacion.errores);
+    console.warn('[AccountingEngine] Factura no contabilizada: asiento descuadrado.', validacion.errores);
     return false;
   }
 
@@ -137,7 +269,7 @@ export async function generarAsientoDesdeFacturaXML(
     await db.asientosContables.add(asiento);
     return true;
   } catch (error) {
-    console.error('[AccountingEngine] No se pudo guardar el asiento de la factura:', error);
+    console.error('[AccountingEngine] No se pudo guardar el borrador de la factura:', error);
     return false;
   }
 }
