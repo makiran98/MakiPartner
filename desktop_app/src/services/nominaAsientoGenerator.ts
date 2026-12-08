@@ -175,7 +175,7 @@ export async function generarAsientoContableNomina(
   empresaId: string | number,
   mes?: number,
   anio?: number,
-  autoAsentar = true
+  autoAsentar = false
 ): Promise<{ ok: boolean; asiento?: AsientoContableEntity; mensaje: string }> {
   const eid = String(empresaId || '').trim()
   if (!eid) return fallo('Empresa no especificada.')
