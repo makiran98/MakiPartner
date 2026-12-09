@@ -579,9 +579,9 @@ export default function ConciliacionBancaria() {
       await db.asientosContables.add(datos)
       setResultados(prev => prev.map(r => r.id === item.id ? {
         ...r,
-        estado: 'perfecto',
+        estado: 'parcial',
         comprobanteContable: datos.documentoRef,
-        detalles: 'Auto-contabilizado en Diario'
+        detalles: 'Asiento creado en Diario; pendiente de volver a ejecutar la conciliación para confirmar el cruce bancario.'
       } : r))
 
       window.dispatchEvent(new CustomEvent('maki_db_reload', { detail: { source: 'conciliacion_bancaria_item' } }))
@@ -635,11 +635,11 @@ export default function ConciliacionBancaria() {
         const yaExistia = !idsCreados.has(r.id)
         return {
           ...r,
-          estado: yaExistia ? 'parcial' : 'perfecto',
+          estado: 'parcial',
           comprobanteContable: referenciaContable,
           detalles: yaExistia
             ? 'El asiento automático ya existía con fecha, referencia e importe idénticos; no se duplicó.'
-            : 'Auto-contabilizado en Diario'
+             : 'Asiento creado en Diario; pendiente de volver a ejecutar la conciliación para confirmar el cruce bancario.'
         }
       }))
 
