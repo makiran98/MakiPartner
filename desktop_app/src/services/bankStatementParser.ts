@@ -404,12 +404,16 @@ export async function parsearEstadoCuentaBancario(
       const worksheet = workbook.Sheets[sheetName]
       if (!worksheet) continue
       const rows = xlsx.utils.sheet_to_json(worksheet, { header: 1, raw: true, defval: '', blankrows: true }) as any[][]
+      // SheetJS devuelve las filas relativas al inicio de !ref; si la hoja
+      // empieza, por ejemplo, en A5, el índice 0 corresponde a la fila física 5.
+      const rangoUsado = worksheet['!ref'] ? xlsx.utils.decode_range(worksheet['!ref']) : undefined
+      const primeraFilaFisica = rangoUsado?.s.r ?? 0
       if (rows.length > 0) {
         const inicio = rawRows.length
         fullTextHeader += ' ' + sheetName
         rawRows.push(...rows)
         rangosHojas.push({ nombre: sheetName, inicio, fin: rawRows.length })
-        rows.forEach((_, index) => origenesFilas.push({ hoja: sheetName, fila: index + 1 }))
+        rows.forEach((_, index) => origenesFilas.push({ hoja: sheetName, fila: primeraFilaFisica + index + 1 }))
       }
     }
   } else if (extension === 'xlsx') {
