@@ -39,7 +39,13 @@ export function conciliarMovimientos(
   const resultados: ResultadoConciliacion[] = []
   const indicesContablesConciliados = new Set<number>()
 
-  const normalizarReferencia = (valor: string) => String(valor || '').toUpperCase().trim()
+  const normalizarReferencia = (valor: string) => {
+    const referencia = String(valor || '').toUpperCase().trim()
+    // BCO-n y BCO-Pn-Fn son identificadores de fila creados por el parser,
+    // no comprobantes del banco ni referencias contables verificables.
+    if (/^BCO-(?:\d+|P\d+-F\d+)$/.test(referencia)) return ''
+    return referencia
+  }
   const referenciaIgual = (banco: MovimientoParaConciliar, libro: MovimientoParaConciliar) => {
     const refBanco = normalizarReferencia(banco.comprobante)
     const refLibro = normalizarReferencia(libro.comprobante)
