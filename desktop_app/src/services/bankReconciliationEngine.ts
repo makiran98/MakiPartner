@@ -42,6 +42,40 @@ export function conciliarMovimientos(
     const refLibro = normalizarReferencia(libro.comprobante)
     return Boolean(refBanco && refLibro && refBanco !== '---' && refLibro !== '---' && refBanco === refLibro)
   }
+  const MILISEGUNDOS_DIA = 86400000
+  const crearIndiceFecha = (movimientos: MovimientoParaConciliar[]) => {
+    const indice = new Map<number, number[]>()
+    movimientos.forEach((movimiento, posicion) => {
+      if (!Number.isFinite(movimiento.fechaTime) || !movimiento.fechaTime) return
+      const dia = Math.floor(movimiento.fechaTime / MILISEGUNDOS_DIA)
+      const posiciones = indice.get(dia) || []
+      posiciones.push(posicion)
+      indice.set(dia, posiciones)
+    })
+    return indice
+  }
+  const indicesEnVentana = (indice: Map<number, number[]>, fechaTime: number): number[] => {
+    if (!Number.isFinite(fechaTime) || !fechaTime) return []
+    const dia = Math.floor(fechaTime / MILISEGUNDOS_DIA)
+    const radio = Math.ceil(toleranciaDias)
+    const encontrados: number[] = []
+    for (let offset = -radio; offset <= radio; offset++) {
+      const posiciones = indice.get(dia + offset)
+      if (posiciones) encontrados.push(...posiciones)
+    }
+    return encontrados
+  }
+  const indiceFechaBanco = crearIndiceFecha(movimientosBanco)
+  const indiceFechaContable = crearIndiceFecha(movimientosContables)
+  const indiceReferenciaContable = new Map<string, number[]>()
+  movimientosContables.forEach((libro, indice) => {
+    const referencia = normalizarReferencia(libro.comprobante)
+    if (!referencia || referencia === '---') return
+    const posiciones = indiceReferenciaContable.get(referencia) || []
+    posiciones.push(indice)
+    indiceReferenciaContable.set(referencia, posiciones)
+  })
+
   const dentroDeTolerancia = (banco: MovimientoParaConciliar, libro: MovimientoParaConciliar) => {
     const diferenciaMonto = Math.abs(Number(libro.montoNum) - Number(banco.montoNum))
     const fechaBanco = Number(banco.fechaTime)
@@ -54,12 +88,12 @@ export function conciliarMovimientos(
 
   // Reservar primero las coincidencias inequívocas por referencia. Así una
   // fila previa sin referencia no consume el asiento exacto de otra operación.
-  const candidatosReferencia = movimientosBanco.map(banco =>
-    movimientosContables
-      .map((libro, indice) => ({ libro, indice }))
-      .filter(({ libro }) => referenciaIgual(banco, libro) && dentroDeTolerancia(banco, libro))
-      .map(({ indice }) => indice)
-  )
+  const candidatosReferencia = movimientosBanco.map(banco => {
+    const referencia = normalizarReferencia(banco.comprobante)
+    if (!referencia || referencia === '---') return []
+    return (indiceReferenciaContable.get(referencia) || [])
+      .filter(indice => dentroDeTolerancia(banco, movimientosContables[indice]))
+  })
   const bancosQueApuntanAlLibro = new Map<number, number[]>()
   candidatosReferencia.forEach((candidatos, indiceBanco) => {
     candidatos.forEach(indiceLibro => {
@@ -85,18 +119,17 @@ export function conciliarMovimientos(
     if (!Number.isSafeInteger(objetivoCentavos) || objetivoCentavos <= 0 || !signo) return { indices: null, ambiguo: false }
 
     // No tomar líneas que puedan ser una coincidencia individual de otro movimiento.
-    const candidatos = movimientosContables
-      .map((libro, indice) => ({ libro, indice }))
+    const candidatos = indicesEnVentana(indiceFechaContable, banco.fechaTime)
+      .map(indice => ({ libro: movimientosContables[indice], indice }))
       .filter(({ libro, indice }) => {
         if (indicesContablesConciliados.has(indice) || indicesContablesReservados.has(indice)) return false
         if (!Number.isFinite(libro.montoNum) || Math.sign(libro.montoNum) !== signo) return false
-        if (!Number.isFinite(libro.fechaTime) || !Number.isFinite(banco.fechaTime) ||
-            Math.abs(libro.fechaTime - banco.fechaTime) > toleranciaDias * 86400000) return false
+        if (!dentroDeTolerancia(banco, libro)) return false
         if (Math.round(Math.abs(libro.montoNum) * 100) >= objetivoCentavos + Math.round(toleranciaMonto * 100)) return false
 
-        return !movimientosBanco.some((otroBanco, otroIndice) =>
+        return !indicesEnVentana(indiceFechaBanco, libro.fechaTime).some(otroIndice =>
           otroIndice !== indiceBanco &&
-          dentroDeTolerancia(otroBanco, libro)
+          dentroDeTolerancia(movimientosBanco[otroIndice], libro)
         )
       })
       .sort((a, b) => Math.abs(b.libro.montoNum) - Math.abs(a.libro.montoNum))
@@ -138,18 +171,17 @@ export function conciliarMovimientos(
     if (!Number.isSafeInteger(objetivo) || objetivo <= 0 || !signo) return
     // Una coincidencia individual válida del extracto tiene prioridad: no
     // generar además un grupo de cuotas para el mismo asiento.
-    if (movimientosBanco.some(banco => dentroDeTolerancia(banco, libro))) return
+    if (indicesEnVentana(indiceFechaBanco, libro.fechaTime).some(indice => dentroDeTolerancia(movimientosBanco[indice], libro))) return
 
-    const candidatos = movimientosBanco
-      .map((banco, indice) => ({ banco, indice }))
+    const candidatos = indicesEnVentana(indiceFechaBanco, libro.fechaTime)
+      .map(indice => ({ banco: movimientosBanco[indice], indice }))
       .filter(({ banco }) => {
         if (!Number.isFinite(banco.montoNum) || Math.sign(banco.montoNum) !== signo) return false
-        if (!Number.isFinite(banco.fechaTime) || !Number.isFinite(libro.fechaTime) ||
-            Math.abs(banco.fechaTime - libro.fechaTime) > toleranciaDias * 86400000) return false
+        if (!dentroDeTolerancia(banco, libro)) return false
         if (Math.round(Math.abs(banco.montoNum) * 100) >= objetivo + toleranciaCentavosInversa) return false
         // No dividir un movimiento que ya tiene una coincidencia individual posible.
-        return !movimientosContables.some((otroLibro, otroIndice) =>
-          otroIndice !== indiceLibro && dentroDeTolerancia(banco, otroLibro)
+        return !indicesEnVentana(indiceFechaContable, banco.fechaTime).some(otroIndice =>
+          otroIndice !== indiceLibro && dentroDeTolerancia(banco, movimientosContables[otroIndice])
         )
       })
       .sort((a, b) => Math.abs(b.banco.montoNum) - Math.abs(a.banco.montoNum))
