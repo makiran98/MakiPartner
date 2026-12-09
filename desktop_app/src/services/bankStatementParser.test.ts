@@ -543,12 +543,13 @@ describe('filtrarMovimientosCuentaBancaria', () => {
     const result = filtrarMovimientosCuentaBancaria([
       { cuentaCodigo: '1.1.03', id: 'banco' },
       { cuentaCodigo: '1.1.03.01', id: 'subcuenta' },
+      { cuentaCodigo: '1.1.03 - Banco Pichincha', id: 'cuenta-con-descripcion' },
       { cuentaCodigo: '2.1.01', id: 'proveedor' },
       { cuentaCodigo: '1.1.02', id: 'clientes' },
       { cuentaCodigo: '', id: 'sin-codigo' }
     ])
 
-    expect(result.movimientos.map(item => item.id)).toEqual(['banco', 'subcuenta'])
+    expect(result.movimientos.map(item => item.id)).toEqual(['banco', 'subcuenta', 'cuenta-con-descripcion'])
     expect(result.excluidos).toBe(3)
     expect(result.sinCodigo).toBe(1)
   })
