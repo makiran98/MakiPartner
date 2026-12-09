@@ -101,6 +101,28 @@ describe('parsearEstadoCuentaBancario', () => {
     expect(result.movimientos.map(m => m.cuentaCodigo)).toEqual(['1.1.03', '2.1.01', '1.1.03.01'])
   })
 
+  it('conserva códigos de cuenta aunque cada hoja tenga columnas en distinto orden', async () => {
+    const workbook = new ExcelJS.Workbook()
+    workbook.addWorksheet('Enero').addRows([
+      ['Fecha', 'Código de cuenta', 'Referencia', 'Concepto', 'Debe', 'Haber'],
+      ['01/07/2026', '1.1.03', 'ENE-01', 'Depósito', 100, 0]
+    ])
+    workbook.addWorksheet('Febrero').addRows([
+      ['Haber', 'Concepto', 'Código de cuenta', 'Fecha', 'Referencia', 'Debe'],
+      [25, 'Pago', '1.1.03.02', '02/07/2026', 'FEB-01', 0]
+    ])
+    const buffer = await workbook.xlsx.writeBuffer()
+    const file = new File([buffer], 'mayor-multihoja-cuentas.xlsx', {
+      type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+    })
+
+    const result = await parsearEstadoCuentaBancario(file, 'libro')
+
+    expect(result.ok).toBe(true)
+    expect(result.movimientos.map(m => m.cuentaCodigo)).toEqual(['1.1.03', '1.1.03.02'])
+    expect(result.movimientos.map(m => m.monto)).toEqual([100, -25])
+  })
+
   it('normaliza Debe/Haber por hoja en un Libro Mayor XLSX con columnas reordenadas', async () => {
     const workbook = new ExcelJS.Workbook()
     const enero = workbook.addWorksheet('Enero')
