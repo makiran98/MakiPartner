@@ -19,6 +19,11 @@ interface ResumenLecturaArchivo {
   archivo: string
   banco: string
   totalMovimientos: number
+  filasLeidas?: number
+  filasProcesadas?: number
+  filasOmitidas?: number
+  filasPendientes?: number
+  filasAmbiguas?: number
   totalDebitos: number
   totalCreditos: number
   advertencias: string[]
@@ -228,6 +233,11 @@ export default function ConciliacionBancaria() {
               archivo: file.name,
               banco: resultadoLibro.banco,
               totalMovimientos: resultadoLibro.totalMovimientos,
+              filasLeidas: resultadoLibro.filasLeidas,
+              filasProcesadas: resultadoLibro.filasProcesadas,
+              filasOmitidas: resultadoLibro.filasOmitidas,
+              filasPendientes: resultadoLibro.filasPendientes,
+              filasAmbiguas: resultadoLibro.filasAmbiguas,
               totalDebitos: resultadoLibro.totalDebitos,
               totalCreditos: resultadoLibro.totalCreditos,
               advertencias: resultadoLibro.advertencias || [],
@@ -362,6 +372,11 @@ export default function ConciliacionBancaria() {
             archivo: file.name,
             banco: res.banco,
             totalMovimientos: res.totalMovimientos,
+            filasLeidas: res.filasLeidas,
+            filasProcesadas: res.filasProcesadas,
+            filasOmitidas: res.filasOmitidas,
+            filasPendientes: res.filasPendientes,
+            filasAmbiguas: res.filasAmbiguas,
             totalDebitos: res.totalDebitos,
             totalCreditos: res.totalCreditos,
             advertencias: res.advertencias || [],
@@ -884,7 +899,11 @@ export default function ConciliacionBancaria() {
                         <div style={{ color: '#64748b', fontSize: 10 }}>{item.banco}</div>
                         {item.advertencias.length > 0 && <div style={{ color: '#fbbf24', fontSize: 10 }}>{item.advertencias.join(' ')}</div>}
                       </div>
-                      <div><div style={{ color: '#64748b', fontSize: 9 }}>MOVIMIENTOS</div><div style={{ color: '#fff', fontSize: 14, fontWeight: 800 }}>{item.totalMovimientos}</div></div>
+                      <div>
+                        <div><div style={{ color: '#64748b', fontSize: 9 }}>MOVIMIENTOS EXTRAÍDOS</div><div style={{ color: '#fff', fontSize: 14, fontWeight: 800 }}>{item.totalMovimientos}</div></div>
+                        <div style={{ color: '#94a3b8', fontSize: 9, marginTop: 3 }}>Leídas: {item.filasLeidas ?? '—'} · Procesadas: {item.filasProcesadas ?? '—'}</div>
+                        <div style={{ color: (item.filasOmitidas || item.filasPendientes || item.filasAmbiguas) ? '#fbbf24' : '#64748b', fontSize: 9 }}>Omitidas: {item.filasOmitidas ?? '—'} · Pendientes: {item.filasPendientes ?? '—'} · Ambiguas: {item.filasAmbiguas ?? '—'}</div>
+                      </div>
                       <div><div style={{ color: '#64748b', fontSize: 9 }}>DÉBITOS</div><div style={{ color: '#fca5a5', fontSize: 12, fontWeight: 700 }}>{fmtMonto(-item.totalDebitos)}</div></div>
                       <div><div style={{ color: '#64748b', fontSize: 9 }}>CRÉDITOS</div><div style={{ color: '#86efac', fontSize: 12, fontWeight: 700 }}>{fmtMonto(item.totalCreditos)}</div></div>
                     </div>
