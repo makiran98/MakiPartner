@@ -204,4 +204,67 @@ describe('conciliarMovimientos', () => {
     expect(result.every(item => item.estado === 'no_registrado')).toBe(true)
   })
 
+  it('agrupa varios cobros bancarios para liquidar un único asiento contable', () => {
+    const banco = [
+      movimiento('2026-07-10', 120, 'ABONO-1', 'Primer abono'),
+      movimiento('2026-07-11', 180, 'ABONO-2', 'Segundo abono')
+    ]
+    const libro = [movimiento('2026-07-10', 300, 'FAC-300', 'Cobro total de factura')]
+
+    const result = conciliarMovimientos(banco, libro)
+
+    expect(result).toHaveLength(1)
+    expect(result[0].estado).toBe('parcial')
+    expect(result[0].comprobanteBanco).toBe('ABONO-1 + ABONO-2')
+    expect(result[0].comprobanteContable).toBe('FAC-300')
+    expect(result[0].monto).toBe(300)
+    expect(result[0].detalles).toContain('Pagos bancarios agrupados')
+  })
+
+  it('no agrupa pagos bancarios si existen varias combinaciones posibles', () => {
+    const banco = [
+      movimiento('2026-07-10', 100, 'AB-1', 'Abono A'),
+      movimiento('2026-07-10', 200, 'AB-2', 'Abono B'),
+      movimiento('2026-07-10', 120, 'AB-3', 'Abono C'),
+      movimiento('2026-07-10', 180, 'AB-4', 'Abono D')
+    ]
+    const libro = [movimiento('2026-07-10', 300, 'FAC-300', 'Cobro total')]
+
+    const result = conciliarMovimientos(banco, libro)
+
+    expect(result).toHaveLength(5)
+    expect(result.every(item => item.estado === 'no_registrado')).toBe(true)
+  })
+
+  it('no agrupa pagos bancarios con signos opuestos ni fuera de la tolerancia de fecha', () => {
+    const banco = [
+      movimiento('2026-07-10', 120, 'AB-1', 'Abono'),
+      movimiento('2026-07-15', 180, 'AB-2', 'Abono tardío')
+    ]
+    const libro = [movimiento('2026-07-10', 300, 'FAC-300', 'Cobro total')]
+
+    const result = conciliarMovimientos(banco, libro, { toleranciaDias: 3 })
+
+    expect(result).toHaveLength(3)
+    expect(result.every(item => item.estado === 'no_registrado')).toBe(true)
+  })
+
+  it('no reutiliza movimientos bancarios al agrupar pagos de distintos asientos', () => {
+    const banco = [
+      movimiento('2026-07-10', 100, 'AB-1', 'Abono compartido'),
+      movimiento('2026-07-10', 200, 'AB-2', 'Abono adicional'),
+      movimiento('2026-07-10', 300, 'AB-3', 'Abono adicional')
+    ]
+    const libro = [
+      movimiento('2026-07-10', 300, 'FAC-300', 'Factura A'),
+      movimiento('2026-07-10', 400, 'FAC-400', 'Factura B')
+    ]
+
+    const result = conciliarMovimientos(banco, libro)
+
+    expect(result).toHaveLength(5)
+    expect(result.every(item => item.estado === 'no_registrado')).toBe(true)
+  })
+
+
 })
