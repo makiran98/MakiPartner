@@ -652,6 +652,8 @@ export async function parsearEstadoCuentaBancario(
   for (let i = 1; i < saldosConsecutivos.length; i++) {
     const anterior = saldosConsecutivos[i - 1]
     const actual = saldosConsecutivos[i]
+    // No comparar a través de filas omitidas o saldos inválidos: no son adyacentes.
+    if (actual.fila !== anterior.fila + 1) continue
     const diferencia = Math.round((actual.saldo - anterior.saldo) * 100) / 100
     const errorOrdenAscendente = Math.abs(diferencia - actual.monto)
     const errorOrdenDescendente = Math.abs(-diferencia - anterior.monto)
