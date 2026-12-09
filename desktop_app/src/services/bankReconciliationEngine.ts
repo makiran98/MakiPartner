@@ -5,6 +5,7 @@ export interface MovimientoParaConciliar {
   desc: string
   comprobante: string
   esGastoBancario?: boolean
+  archivoOrigen?: string
 }
 
 export interface ResultadoConciliacion {
@@ -19,6 +20,8 @@ export interface ResultadoConciliacion {
   detalles: string
   esGastoBancario?: boolean
   comprobantesContables?: string[]
+  archivosBanco?: string[]
+  archivosContables?: string[]
 }
 
 export interface OpcionesConciliacion {
@@ -466,5 +469,43 @@ export function conciliarMovimientos(
     })
   })
 
-  return resultados
+  // Adjuntar trazabilidad de origen sin alterar la lógica ni el estado del match.
+  const origenesContablesPorReferencia = new Map<string, Set<string>>()
+  movimientosContables.forEach(movimiento => {
+    const referencia = String(movimiento.comprobante || '').trim()
+    if (!referencia || referencia === '---' || !movimiento.archivoOrigen) return
+    const origenes = origenesContablesPorReferencia.get(referencia) || new Set<string>()
+    origenes.add(movimiento.archivoOrigen)
+    origenesContablesPorReferencia.set(referencia, origenes)
+  })
+  return resultados.map(resultado => {
+    const indiceBanco = resultado.id.startsWith('B') ? Number(resultado.id.slice(1)) : -1
+    const indiceContable = resultado.id.startsWith('C') ? Number(resultado.id.slice(1)) : -1
+    const archivosBanco = indiceBanco >= 0 && movimientosBanco[indiceBanco]?.archivoOrigen
+      ? [movimientosBanco[indiceBanco].archivoOrigen as string]
+      : resultado.comprobanteBanco.split(' + ').flatMap(referencia => {
+          const encontrados = movimientosBanco.filter(m => m.comprobante === referencia && m.archivoOrigen)
+          return encontrados.map(m => m.archivoOrigen as string)
+        })
+    const referencias = resultado.comprobantesContables?.length
+      ? resultado.comprobantesContables
+      : indiceContable >= 0
+        ? [movimientosContables[indiceContable]?.comprobante || '']
+        : [resultado.comprobanteContable]
+    const archivosContables = [...new Set(referencias.flatMap(referencia =>
+      [...(origenesContablesPorReferencia.get(referencia) || [])]
+    ))]
+    const bancoUnico = [...new Set(archivosBanco)]
+    const contableUnico = [...new Set(archivosContables)]
+    const trazabilidad = [
+      bancoUnico.length ? 'Origen banco: ' + bancoUnico.join(', ') : '',
+      contableUnico.length ? 'Origen contable: ' + contableUnico.join(', ') : ''
+    ].filter(Boolean).join(' | ')
+    return {
+      ...resultado,
+      archivosBanco: bancoUnico,
+      archivosContables: contableUnico,
+      detalles: trazabilidad ? resultado.detalles + ' | ' + trazabilidad : resultado.detalles
+    }
+  })
 }
