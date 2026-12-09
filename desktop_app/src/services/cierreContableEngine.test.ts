@@ -69,4 +69,41 @@ describe('cierreContableEngine', () => {
     ])], cuentas)
     expect(result.ok).toBe(false)
   })
+  it('rechaza importes no finitos aunque el motor se invoque sin el servicio', () => {
+    const result = calcularLineasCierre([
+      asiento('importe-invalido', [
+        { cuentaId: 'e-4.1.01', cuentaCodigo: '4.1.01', cuentaNombre: 'Ventas', debe: 0, haber: Number.NaN },
+      ]),
+    ], cuentas)
+
+    expect(result.ok).toBe(false)
+    expect(result.error).toMatch(/importes inválidos/i)
+    expect(result.lineas).toHaveLength(0)
+  })
+
+  it('rechaza una línea con debe y haber simultáneos', () => {
+    const result = calcularLineasCierre([
+      asiento('doble-lado', [
+        { cuentaId: 'e-4.1.01', cuentaCodigo: '4.1.01', cuentaNombre: 'Ventas', debe: 10, haber: 10 },
+      ]),
+    ], cuentas)
+
+    expect(result.ok).toBe(false)
+    expect(result.error).toMatch(/importes inválidos/i)
+  })
+
+  it('rechaza cuentas de resultados cuya naturaleza no coincide con su código', () => {
+    const planIncorrecto = cuentas.map(cuenta =>
+      cuenta.codigo === '4.1.01' ? { ...cuenta, naturaleza: 'deudora' as const } : cuenta
+    )
+    const result = calcularLineasCierre([
+      asiento('cuenta-mal-configurada', [
+        { cuentaId: 'e-4.1.01', cuentaCodigo: '4.1.01', cuentaNombre: 'Ventas', debe: 0, haber: 100 },
+      ]),
+    ], planIncorrecto)
+
+    expect(result.ok).toBe(false)
+    expect(result.error).toMatch(/clasificación contable esperada/i)
+  })
+
 })
