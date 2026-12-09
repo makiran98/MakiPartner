@@ -34,6 +34,20 @@ describe('conciliarMovimientos', () => {
     expect(new Set(result.map(item => item.comprobanteBanco)).size).toBe(1200)
   })
 
+  it('usa la ventana de fechas para localizar coincidencias en un Libro Mayor de 10.000 líneas', () => {
+    const libro = Array.from({ length: 10000 }, (_, indice) =>
+      movimiento(new Date(Date.UTC(2020, 0, 1 + indice * 10)).toISOString().slice(0, 10), -1, 'AS-' + indice, 'Asiento ' + indice)
+    )
+    const fechaObjetivo = '2026-07-10'
+    libro.push(movimiento(fechaObjetivo, -125, 'AS-OBJETIVO', 'Asiento objetivo'))
+    const banco = [movimiento(fechaObjetivo, -125, 'BCO-OBJETIVO', 'Pago objetivo')]
+
+    const result = conciliarMovimientos(banco, libro)
+
+    expect(result[0].estado).toBe('parcial')
+    expect(result[0].comprobanteContable).toBe('AS-OBJETIVO')
+    expect(result).toHaveLength(10001)
+  })
   it('concilia el extracto y el Libro Mayor de demostración sin inventar registros', () => {
     const banco = [
       movimiento('2026-07-01', 1500, 'DEP-100', 'DEPOSITO EN EFECTIVO DEP-100'),
