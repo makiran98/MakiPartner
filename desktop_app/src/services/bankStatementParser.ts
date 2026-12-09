@@ -398,7 +398,7 @@ export async function parsearEstadoCuentaBancario(
     for (const sheetName of workbook.SheetNames) {
       const worksheet = workbook.Sheets[sheetName]
       if (!worksheet) continue
-      const rows = xlsx.utils.sheet_to_json(worksheet, { header: 1, raw: true, defval: '' }) as any[][]
+      const rows = xlsx.utils.sheet_to_json(worksheet, { header: 1, raw: true, defval: '', blankrows: true }) as any[][]
       if (rows.length > 0) {
         fullTextHeader += ' ' + sheetName
         rawRows.push(...rows)
@@ -418,15 +418,17 @@ export async function parsearEstadoCuentaBancario(
     // cuenta o tipo de operación. No limitar silenciosamente la importación a la primera.
     for (const worksheet of workbook.worksheets) {
       const filasHoja: any[][] = []
+      const numerosFilaHoja: number[] = []
       worksheet.eachRow({ includeEmpty: false }, (row) => {
         const values = (row.values as any[]) || []
         // values[0] suele ser undefined en ExcelJS (1-indexed)
         filasHoja.push(values.slice(1))
+        numerosFilaHoja.push(row.number)
       })
       if (filasHoja.length > 0) {
         fullTextHeader += ' ' + worksheet.name
         rawRows.push(...filasHoja)
-        filasHoja.forEach((_, index) => origenesFilas.push({ hoja: worksheet.name, fila: index + 1 }))
+        numerosFilaHoja.forEach(fila => origenesFilas.push({ hoja: worksheet.name, fila }))
       }
     }
   } else {
