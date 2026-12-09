@@ -111,5 +111,40 @@ export async function restoreDexieBackup(
     overwriteValues: true,
     clearTablesBeforeImport: true,
     noTransaction: false,
+    // Typeson puede rehidratar TypedArrays desde el Blob en un realm distinto
+    // (especialmente en pruebas IndexedDB/Node). dexie-encrypted usa TweetNaCl,
+    // que exige el Uint8Array nativo del realm actual para __encryptedData.
+    // Copiamos los bytes sin alterar el contenido cifrado antes de persistirlos.
+    transform: (_table, value, key) => {
+      if (
+        value &&
+        typeof value === 'object' &&
+        '__encryptedData' in value &&
+        value.__encryptedData !== undefined
+      ) {
+        const encrypted = value.__encryptedData
+        let normalized: Uint8Array
+        if (encrypted instanceof ArrayBuffer) {
+          normalized = new Uint8Array(encrypted)
+        } else if (ArrayBuffer.isView(encrypted)) {
+          normalized = new Uint8Array(
+            encrypted.buffer,
+            encrypted.byteOffset,
+            encrypted.byteLength
+          ).slice()
+        } else if (
+          encrypted &&
+          typeof encrypted === 'object' &&
+          Number.isSafeInteger(encrypted.length) &&
+          encrypted.length >= 0
+        ) {
+          normalized = Uint8Array.from(encrypted as ArrayLike<number>)
+        } else {
+          throw new Error('El respaldo Dexie contiene datos cifrados binarios inválidos')
+        }
+        return { value: { ...value, __encryptedData: normalized }, key }
+      }
+      return { value, key }
+    },
   })
 }
