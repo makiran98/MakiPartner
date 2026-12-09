@@ -420,7 +420,7 @@ export default function Configuracion({ onClose }: ConfiguracionProps) {
                             <Upload size={16} /> Restauración integral en desarrollo
                           </button>
                           <div style={{ color: '#4b5563', fontSize: 11, flex: 1, minWidth: 200 }}>
-                            Esta exportación es parcial y no debe usarse como respaldo integral ni como restauración de producción.
+                            El archivo incluye SQLite + Dexie cifrados; los adjuntos externos y la restauración segura siguen pendientes.
                           </div>
                         </div>
                       </div>
