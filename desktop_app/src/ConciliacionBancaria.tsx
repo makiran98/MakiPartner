@@ -36,6 +36,7 @@ interface MatchResult {
   detalles: string
   esGastoBancario?: boolean
   comprobantesContables?: string[]
+  revisadoManualmente?: boolean
 }
 
 const fmtMonto = (n: number) => `${n < 0 ? '-' : ''}$${Math.abs(n).toLocaleString('es-EC', { minimumFractionDigits: 2 })}`
@@ -163,7 +164,11 @@ export default function ConciliacionBancaria() {
   }
 
   const handleResolve = (id: string) => {
-    setResultados(prev => prev.map(r => r.id === id ? { ...r, estado: 'perfecto', detalles: c.resueltoManualmente } : r))
+    // La revisión humana no convierte una diferencia en coincidencia exacta.
+    // Conservamos el estado matemático y registramos la revisión por separado.
+    setResultados(prev => prev.map(r => r.id === id
+      ? { ...r, revisadoManualmente: true }
+      : r))
   }
 
   const handleDelete = (id: string) => {
@@ -920,6 +925,11 @@ export default function ConciliacionBancaria() {
                         <div style={{ display: 'inline-block', padding: '4px 8px', borderRadius: 6, background: `${color}15`, border: `1px solid ${color}30`, color, fontSize: 10, fontWeight: 700, marginBottom: 8 }}>
                           {row.detalles}
                         </div>
+                        {row.revisadoManualmente && (
+                          <div style={{ color: '#60a5fa', fontSize: 10, fontWeight: 700, marginBottom: 6 }}>
+                            REVISADO MANUALMENTE · El estado de conciliación no cambia
+                          </div>
+                        )}
                         {!isGreen && (
                           <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
                             {row.estado === 'no_registrado' && row.monto < 0 && row.esGastoBancario === true && (
@@ -943,7 +953,7 @@ export default function ConciliacionBancaria() {
                                 <Sparkles size={11} /> Auto-Contabilizar
                               </button>
                             )}
-                            <button onClick={() => handleResolve(row.id)} title="Marcar como resuelto" style={{ background: 'rgba(34,197,94,0.1)', color: '#22c55e', border: '1px solid rgba(34,197,94,0.3)', padding: '4px 8px', borderRadius: 6, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 4, fontSize: 10, fontWeight: 700 }}><Check size={12} /> {c.resolver}</button>
+                            <button onClick={() => handleResolve(row.id)} disabled={row.revisadoManualmente} title="Registrar revisión manual sin alterar el resultado automático" style={{ opacity: row.revisadoManualmente ? 0.55 : 1, background: 'rgba(34,197,94,0.1)', color: '#22c55e', border: '1px solid rgba(34,197,94,0.3)', padding: '4px 8px', borderRadius: 6, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 4, fontSize: 10, fontWeight: 700 }}><Check size={12} /> {row.revisadoManualmente ? 'Revisado' : 'Marcar revisado'}</button>
                             <button onClick={() => handleDelete(row.id)} title="Eliminar" style={{ background: 'rgba(255,0,60,0.1)', color: '#ff003c', border: '1px solid rgba(255,0,60,0.3)', padding: '4px 8px', borderRadius: 6, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 4, fontSize: 10, fontWeight: 700 }}><X size={12} /> {c.ignorar}</button>
                           </div>
                         )}
