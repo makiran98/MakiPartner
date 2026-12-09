@@ -7,7 +7,7 @@ import {
   LockIcon, EyeOff, FileText, Archive, MessageSquareWarning,
   Building2, Upload, CheckCircle2, Activity
 } from 'lucide-react'
-import { exportDB } from "dexie-export-import"
+import { exportDexieBackup } from './db/dexieBackup'
 import { useVirtualizer } from '@tanstack/react-virtual'
 import { db } from './db/database'
 import { useConfig } from './context/ConfigContext'
@@ -97,15 +97,25 @@ export default function Configuracion({ onClose }: ConfiguracionProps) {
 
   const handleCreateBackup = async () => {
     try {
-      const blob = await exportDB(db, { prettyJson: true });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = `makipartner_backup_${new Date().toISOString().split('T')[0]}.json`;
-      a.click();
+      const electron = (window as any).makiElectron;
+      if (!electron?.db?.createFullBackup) {
+        throw new Error('El respaldo integral está disponible en la aplicación de escritorio')
+      }
+
+      const sqlitePassword = window.prompt('Ingresa la contraseña actual de SQLite para verificar la copia')
+      if (sqlitePassword === null) return
+      const backupPassword = window.prompt('Crea una contraseña para cifrar el archivo integral (mínimo 12 caracteres)')
+      if (backupPassword === null) return
+
+      const dexieBytes = await exportDexieBackup(db)
+      const result = await electron.db.createFullBackup(dexieBytes, sqlitePassword, backupPassword)
+      if (result?.canceled) return
+      if (!result?.ok) throw new Error('No se pudo guardar el respaldo integral')
+
+      alert('Respaldo integral SQLite + Dexie guardado correctamente.')
     } catch (error) {
-      console.error("Error exporting DB", error);
-      alert("Error al crear backup.");
+      console.error('Error creando respaldo integral', error)
+      alert(error instanceof Error ? error.message : 'Error al crear el respaldo integral.')
     }
   }
 
