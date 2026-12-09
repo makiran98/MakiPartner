@@ -143,7 +143,7 @@ export function conciliarMovimientos(
           if (operaciones > maxOperaciones) return { indices: null, ambiguo: true }
           const nuevaSuma = suma + candidato.centavos
           if (nuevaSuma > limiteSuma) continue
-          const lista = nuevos.get(nuevaSuma) || estados.get(nuevaSuma) || []
+          const lista = nuevos.get(nuevaSuma) || []
           if (lista.length < 2) nuevos.set(nuevaSuma, [...lista, [...camino, candidato.indice]])
         }
       }
