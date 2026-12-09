@@ -267,7 +267,9 @@ export function conciliarMovimientos(
     if (reservado !== undefined) {
       mejoresIndices = [reservado]
     } else {
-      for (let indiceLibro = 0; indiceLibro < movimientosContables.length; indiceLibro++) {
+      // Consultar únicamente asientos dentro de la ventana temporal. El índice
+      // evita recorrer todo el Libro Mayor por cada movimiento bancario.
+      for (const indiceLibro of indicesEnVentana(indiceFechaContable, banco.fechaTime)) {
         if (indicesContablesConciliados.has(indiceLibro) || indicesContablesReservados.has(indiceLibro)) continue
 
         const libro = movimientosContables[indiceLibro]
