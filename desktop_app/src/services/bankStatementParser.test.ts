@@ -49,6 +49,38 @@ describe('parsearEstadoCuentaBancario', () => {
     expect(result.totalCreditos).toBe(4700)
   })
 
+  it('advierte saltos de saldo que no cuadran sin perder los movimientos', async () => {
+    const csv = [
+      'Fecha;Referencia;Descripción;Débito;Crédito;Saldo',
+      '01/07/2026;DEP-01;Depósito;0;100,00;100,00',
+      '02/07/2026;PAG-01;Pago proveedor;25,00;0;75,00',
+      '03/07/2026;PAG-02;Pago omitido en saldo;10,00;0;20,00',
+      '04/07/2026;DEP-02;Depósito;0;50,00;70,00'
+    ].join('\\n')
+    const file = new File([csv], 'saldos-inconsistentes.csv', { type: 'text/csv' })
+    const result = await parsearEstadoCuentaBancario(file)
+
+    expect(result.totalMovimientos).toBe(4)
+    expect(result.movimientos.map(item => item.monto)).toEqual([100, -25, -10, 50])
+    expect(result.advertencias.some(texto => texto.includes('Control de integridad'))).toBe(true)
+    expect(result.advertencias.some(texto => texto.includes('Filas 3-4'))).toBe(true)
+  })
+
+  it('procesa miles de líneas y verifica la continuidad de saldos sin omitir registros', async () => {
+    const filas = ['Fecha;Referencia;Descripción;Débito;Crédito;Saldo']
+    for (let i = 1; i <= 2500; i++) {
+      filas.push(`01/07/2026;TRF-${i};Movimiento ${i};0;1,00;${(1000 + i).toFixed(2).replace('.', ',')}`)
+    }
+    const file = new File([filas.join('\\n')], 'extracto-2500.csv', { type: 'text/csv' })
+    const result = await parsearEstadoCuentaBancario(file)
+
+    expect(result.totalMovimientos).toBe(2500)
+    expect(result.totalCreditos).toBe(2500)
+    expect(result.movimientos[0].referencia).toBe('TRF-1')
+    expect(result.movimientos[2499].referencia).toBe('TRF-2500')
+    expect(result.advertencias.some(texto => texto.includes('Control de integridad'))).toBe(false)
+  })
+
   it('no clasifica retenciones ni IVA de comisiones como gasto bancario automático', async () => {
     const csv = [
       'Fecha;Referencia;Descripción;Débito;Crédito;Saldo',
