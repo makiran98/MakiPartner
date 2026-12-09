@@ -105,6 +105,48 @@ describe('parsearEstadoCuentaBancario', () => {
     expect(result.totalDebitos).toBe(25.5)
   })
 
+  it('no compara saldos consecutivos entre hojas distintas', async () => {
+    const workbook = new ExcelJS.Workbook()
+    const enero = workbook.addWorksheet('Enero')
+    enero.addRows([
+      ['Fecha', 'Referencia', 'Descripción', 'Débito', 'Crédito', 'Saldo'],
+      ['01/07/2026', 'DEP-ENE', 'Depósito enero', 0, 100, 100]
+    ])
+    const febrero = workbook.addWorksheet('Febrero')
+    febrero.addRows([
+      ['Fecha', 'Referencia', 'Descripción', 'Débito', 'Crédito', 'Saldo'],
+      ['01/08/2026', 'DEP-FEB', 'Depósito febrero', 0, 50, 50]
+    ])
+
+    const buffer = await workbook.xlsx.writeBuffer()
+    const file = new File([buffer], 'saldos-por-hoja.xlsx', {
+      type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+    })
+    const result = await parsearEstadoCuentaBancario(file)
+
+    expect(result.totalMovimientos).toBe(2)
+    expect(result.advertencias.some(texto => texto.includes('Control de integridad'))).toBe(false)
+  })
+
+  it('usa el número físico de fila de Excel en las advertencias', async () => {
+    const workbook = new ExcelJS.Workbook()
+    const hoja = workbook.addWorksheet('Movimientos')
+    hoja.addRow(['Fecha', 'Referencia', 'Descripción', 'Débito', 'Crédito'])
+    hoja.getRow(2).values = []
+    hoja.addRow(['01/07/2026', 'BAD-01', 'Importe ilegible', 'NO-DISPONIBLE', 0])
+
+    const buffer = await workbook.xlsx.writeBuffer()
+    const file = new File([buffer], 'fila-fisica.xlsx', {
+      type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+    })
+    const result = await parsearEstadoCuentaBancario(file)
+
+    expect(result.totalMovimientos).toBe(0)
+    expect(result.advertencias).toContain(
+      'Fila 3: importe inválido en Débito/Crédito; se omitió para evitar alterar los totales.'
+    )
+  })
+
   it('detecta punto y coma aunque los importes tengan comas decimales y pocas columnas', async () => {
     const csv = [
       'Fecha;Descripción;Valor',
