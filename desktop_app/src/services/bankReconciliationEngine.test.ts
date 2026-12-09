@@ -90,7 +90,7 @@ describe('conciliarMovimientos', () => {
 
     expect(result).toHaveLength(5)
     expect(result[0].estado).toBe('no_registrado')
-    expect(result[0].detalles).not.toContain('Coincidencia agrupada única')
+    expect(result[0].detalles).toContain('Coincidencia agrupada ambigua')
     expect(result.slice(1).every(item => item.estado === 'no_registrado')).toBe(true)
   })
 
