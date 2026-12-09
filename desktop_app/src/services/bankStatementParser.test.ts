@@ -453,3 +453,21 @@ describe('detectarDuplicadosEntreArchivos', () => {
     expect(detectarDuplicadosEntreArchivos(movimientos, 'Banco')).toEqual([])
   })
 })
+
+
+describe('fechas no normalizadas', () => {
+  it('conserva el movimiento con fecha desconocida y advierte que no puede conciliarse automáticamente', async () => {
+    const csv = [
+      'Fecha;Referencia;Descripción;Débito;Crédito',
+      'fecha pendiente;REF-77;Pago con fecha por verificar;25,00;0',
+      '09/12/2026;REF-78;Pago con fecha válida;10,00;0'
+    ].join('\\n')
+    const file = new File([csv], 'fechas-no-normalizadas.csv', { type: 'text/csv' })
+    const result = await parsearEstadoCuentaBancario(file)
+
+    expect(result.totalMovimientos).toBe(2)
+    expect(result.filasConFechaNoNormalizada).toBe(1)
+    expect(result.movimientos[0].fecha).toBe('fecha pendiente')
+    expect(result.advertencias.some(texto => texto.includes('no se conciliará automáticamente'))).toBe(true)
+  })
+})
