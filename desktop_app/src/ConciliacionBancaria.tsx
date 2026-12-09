@@ -644,7 +644,7 @@ export default function ConciliacionBancaria() {
       rw.height = 20
     }
     mkRes('✓ VERIFICADOS (MATCH PERFECTO)', perfecto, 'Cruce exacto de monto y fecha entre banco y contabilidad', 'FF15803D', 'FF15803D')
-    mkRes('⚠ PARCIALES (TOLERANCIA ≤3 DÍAS)', parcial, 'Monto coincide pero con diferencia de fechas permitida', 'FFB45309', 'FFB45309')
+    mkRes('⚠ COINCIDENCIAS PARCIALES / AGRUPADAS', parcial, 'Importes y fechas compatibles; referencia o agrupación requiere revisión contable', 'FFB45309', 'FFB45309')
     mkRes('✗ FALTANTES / NO REGISTRADOS', faltante, 'Sólo aparecen en un lado — requieren revisión contable', 'FFB91C1C', 'FFB91C1C')
     mkRes('IGNORADOS (CONSERVADOS)', resultados.filter(r => r.ignorado).length, 'Excluidos del resumen, pero conservados en el detalle para auditoría', 'FF475569', 'FF475569')
 
