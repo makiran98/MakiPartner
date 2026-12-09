@@ -284,13 +284,13 @@ export default function Configuracion({ onClose }: ConfiguracionProps) {
                             <div style={{ color: '#fff', fontWeight: 600, fontSize: 13 }}>Respaldo cifrado SQLite + Dexie</div>
                             <div style={{ color: '#6b7280', fontSize: 11, marginTop: 4 }}>Genera un archivo cifrado con SQLite y Dexie. Los adjuntos externos y la restauración segura siguen pendientes.</div>
                           </div>
-                          <button onClick={handleCreateBackup} style={{ background: 'rgba(0,170,255,0.1)', border: '1px solid rgba(0,170,255,0.2)', color: '#00aaff', padding: '8px 16px', borderRadius: 8, fontWeight: 600, fontSize: 13, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 6 }}><Upload size={14} /> Exportar Dexie</button>
+                          <button onClick={handleCreateBackup} style={{ background: 'rgba(0,170,255,0.1)', border: '1px solid rgba(0,170,255,0.2)', color: '#00aaff', padding: '8px 16px', borderRadius: 8, fontWeight: 600, fontSize: 13, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 6 }}><Upload size={14} /> Crear respaldo integral</button>
                         </div>
                         <div style={{ height: 1, background: 'rgba(255,255,255,0.06)' }} />
                         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                           <div>
                             <div style={{ color: '#ffb454', fontWeight: 600, fontSize: 13 }}>Restauración integral temporalmente deshabilitada</div>
-                            <div style={{ color: '#6b7280', fontSize: 11, marginTop: 4 }}>El respaldo actual solo contiene Dexie. No restaura SQLite ni garantiza recuperación conjunta.</div>
+                            <div style={{ color: '#6b7280', fontSize: 11, marginTop: 4 }}>El archivo incluye SQLite + Dexie cifrados; no restaura ninguna base todavía ni garantiza recuperación conjunta.</div>
                           </div>
                           <button disabled title="Pendiente de restauración integral con validación y rollback" style={{ background: 'rgba(255,255,255,0.04)', border: '1px solid rgba(255,255,255,0.08)', color: '#6b7280', padding: '8px 16px', borderRadius: 8, fontWeight: 600, fontSize: 13, cursor: 'not-allowed', display: 'flex', alignItems: 'center', gap: 6 }}><Activity size={14} /> Restauración no disponible</button>
                         </div>
