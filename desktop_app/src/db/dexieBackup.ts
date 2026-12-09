@@ -1,5 +1,5 @@
 import type Dexie from 'dexie'
-import { exportDB, importInto, peakImportFile } from 'dexie-export-import'
+import { exportDB, peakImportFile } from 'dexie-export-import'
 
 export const DEXIE_BACKUP_FORMAT_VERSION = 1
 export const DEXIE_BACKUP_SCHEMA_VERSION = 11
@@ -102,38 +102,15 @@ export async function exportDexieBackup(database: Dexie): Promise<Uint8Array> {
  * tablas existentes y las repuebla; Dexie no debe cerrarse ni bloquearse durante
  * el proceso. El middleware de cifrado debe seguir aplicado con la clave válida.
  */
+/**
+ * La restauración se mantiene bloqueada hasta disponer de una importación
+ * transaccional que descifre el respaldo temporal y vuelva a cifrar los datos
+ * al escribirlos en la base activa. Importar el dump cifrado directamente
+ * mediante importInto atraviesa el middleware y puede cifrarlo por segunda vez.
+ */
 export async function restoreDexieBackup(
-  database: Dexie,
-  bytes: Uint8Array
+  _database: Dexie,
+  _bytes: Uint8Array
 ): Promise<void> {
-  assertOpenDatabase(database)
-  if (
-    !(bytes instanceof Uint8Array) ||
-    bytes.byteLength === 0 ||
-    bytes.byteLength > DEXIE_BACKUP_MAX_BYTES
-  ) {
-    throw new Error('El componente Dexie está vacío, no es binario o supera 512 MiB')
-  }
-
-  const blob = new Blob([bytes.slice().buffer], { type: 'application/octet-stream' })
-  const metadata = await peakImportFile(blob)
-  validateDexieBackupMetadata(metadata, database)
-
-  await importInto(database, blob, {
-    acceptMissingTables: false,
-    acceptVersionDiff: false,
-    acceptNameDiff: false,
-    acceptChangedPrimaryKey: false,
-    overwriteValues: true,
-    clearTablesBeforeImport: true,
-    noTransaction: false,
-    // Typeson puede rehidratar TypedArrays desde el Blob en un realm distinto
-    // (especialmente en pruebas IndexedDB/Node). dexie-encrypted usa TweetNaCl,
-    // que exige el Uint8Array nativo del realm actual para __encryptedData.
-    // Copiamos los bytes sin alterar el contenido cifrado antes de persistirlos.
-    transform: (_table, value, key) => ({
-      value: normalizeImportedBinaryValues(value),
-      key,
-    })
-  })
+  throw new Error('La restauración Dexie todavía no está habilitada; el respaldo se conserva sin modificar la base activa')
 }
