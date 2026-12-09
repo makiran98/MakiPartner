@@ -10,7 +10,7 @@ import { useFiles } from './context/FilesContext'
 import ExcelJS from 'exceljs'
 import { db } from './db/database'
 import { useEmpresas } from './context/EmpresasContext'
-import { parsearEstadoCuentaBancario } from './services/bankStatementParser'
+import { parsearEstadoCuentaBancario, detectarDuplicadosEntreArchivos } from './services/bankStatementParser'
 import { conciliarMovimientos } from './services/bankReconciliationEngine'
 
 // ─── Tipos y Datos ────────────────────────────────────────────────────────────
@@ -227,6 +227,7 @@ export default function ConciliacionBancaria() {
               continue
             }
             movimientosContablesArchivo.push(...resultadoLibro.movimientos.map(movimiento => ({
+              archivoOrigen: file.name,
               linea: movimiento.fecha + ' ' + movimiento.referencia + ' ' + movimiento.descripcion + ' ' + movimiento.monto,
               fechaRaw: movimiento.fecha,
               fechaTime: parseDateToTime(movimiento.fecha),
@@ -323,6 +324,7 @@ export default function ConciliacionBancaria() {
           }
           if (res.ok && res.movimientos.length > 0) {
             parsedBanco.push(...res.movimientos.map(movimiento => ({
+              archivoOrigen: file.name,
               linea: `${movimiento.fecha} ${movimiento.referencia} ${movimiento.descripcion} ${movimiento.monto}`,
               fechaRaw: movimiento.fecha,
               fechaTime: parseDateToTime(movimiento.fecha),
@@ -349,6 +351,8 @@ export default function ConciliacionBancaria() {
         }
       }
 
+      advertenciasLecturaBanco.push(...detectarDuplicadosEntreArchivos(parsedBanco, 'Estados de cuenta bancarios'))
+      advertenciasLecturaContable.push(...detectarDuplicadosEntreArchivos(movimientosContablesArchivo || [], 'Archivos del Libro Mayor'))
       setAdvertenciasLectura([...advertenciasLecturaBanco, ...advertenciasLecturaContable])
       setResumenLecturaArchivos(resumenLecturaNuevos)
 
