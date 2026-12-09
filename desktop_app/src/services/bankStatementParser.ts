@@ -10,6 +10,7 @@ export interface MovimientoBancarioParsed {
   id: string
   fecha: string
   referencia: string
+  cuentaCodigo?: string
   descripcion: string
   monto: number // Positivo = Abono/Depósito, Negativo = Débito/Egreso
   saldo?: number
@@ -558,11 +559,17 @@ export async function parsearEstadoCuentaBancario(
       if (cell.includes('credito') || cell.includes('abono') || cell.includes('ingreso') || cell.includes('deposito')) return 'credito'
       if (cell === 'monto' || cell === 'valor' || cell === 'importe' || cell === 'amount') return 'monto'
       if (cell.includes('saldo') || cell.includes('balance')) return 'saldo'
+      if (
+        cell === 'cuenta' || cell === 'cuenta codigo' || cell === 'codigo cuenta' ||
+        cell === 'codigo de cuenta' || cell === 'cod cuenta' || cell === 'cod. cuenta' ||
+        cell === 'cuenta contable' || cell === 'codigo contable' || cell === 'account code' ||
+        cell === 'account' || cell === 'codcuenta'
+      ) return 'cuentaCodigo'
       if (cell === 'tipo' || cell.includes('tipo movimiento') || cell.includes('naturaleza') || cell === 'operacion') return 'tipo'
       return ''
     }
-    const columnasCanonicas = ['Fecha', 'Referencia', 'Descripción', 'Débito', 'Crédito', 'Monto', 'Saldo', 'Tipo']
-    const categoriasCanonicas = ['fecha', 'referencia', 'descripcion', 'debito', 'credito', 'monto', 'saldo', 'tipo']
+    const columnasCanonicas = ['Fecha', 'Referencia', 'Código cuenta', 'Descripción', 'Débito', 'Crédito', 'Monto', 'Saldo', 'Tipo']
+    const categoriasCanonicas = ['fecha', 'referencia', 'cuentaCodigo', 'descripcion', 'debito', 'credito', 'monto', 'saldo', 'tipo']
     const filasNormalizadas: any[][] = []
     const origenesNormalizados: Array<{ hoja?: string; fila: number }> = []
     const hojasSinCabecera: string[] = []
@@ -642,6 +649,7 @@ export async function parsearEstadoCuentaBancario(
   let colMonto = -1
   let colSaldo = -1
   let colTipo = -1
+  let colCuentaCodigo = -1
   let colDebeMayor = -1
   let colHaberMayor = -1
 
@@ -675,6 +683,12 @@ export async function parsearEstadoCuentaBancario(
       if (colTipo === -1 && (cell === 'tipo' || cell.includes('tipo movimiento') || cell.includes('naturaleza') || cell === 'operacion' || cell === 'operación')) {
         colTipo = c
       }
+      if (colCuentaCodigo === -1 && (
+        cell === 'cuenta' || cell === 'cuenta codigo' || cell === 'codigo cuenta' ||
+        cell === 'codigo de cuenta' || cell === 'cod cuenta' || cell === 'cod. cuenta' ||
+        cell === 'cuenta contable' || cell === 'codigo contable' || cell === 'account code' ||
+        cell === 'account' || cell === 'codcuenta'
+      )) colCuentaCodigo = c
     }
 
     if (colFecha !== -1 && (colDesc !== -1 || colMonto !== -1 || colDebito !== -1 || colCredito !== -1 || colDebeMayor !== -1 || colHaberMayor !== -1)) {
@@ -860,6 +874,9 @@ export async function parsearEstadoCuentaBancario(
       id: `mov-${r}-${Date.now()}`,
       fecha,
       referencia,
+      ...(colCuentaCodigo !== -1 && row[colCuentaCodigo] !== undefined && String(row[colCuentaCodigo]).trim()
+        ? { cuentaCodigo: String(row[colCuentaCodigo]).trim() }
+        : {}),
       descripcion,
       monto,
       saldo,
