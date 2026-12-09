@@ -5,7 +5,8 @@ import {
   parsearEstadoCuentaBancario,
   parsearItemsPDF,
   detectarDuplicadosEntreArchivos,
-  filtrarMovimientosCuentaBancaria
+  filtrarMovimientosCuentaBancaria,
+  evaluarCuentaContableUnica
 } from './bankStatementParser'
 
 const pdfItem = (str: string, x: number, y: number, width: number) => ({
@@ -858,4 +859,28 @@ describe('fechas no normalizadas', () => {
     expect(result.movimientos[0].fecha).toBe('fecha pendiente')
     expect(result.advertencias.some(texto => texto.includes('no se conciliará automáticamente'))).toBe(true)
   })
+
+  it('permite una sola subcuenta bancaria y bloquea lotes con varias', () => {
+    const unaCuenta = evaluarCuentaContableUnica([
+      { cuentaCodigo: '1.1.03.01' },
+      { cuentaCodigo: '1.1.03.01' },
+      { cuentaCodigo: '' }
+    ])
+    expect(unaCuenta).toEqual({ esUnica: true, cuentas: ['1.1.03.01'] })
+
+    const variasCuentas = evaluarCuentaContableUnica([
+      { cuentaCodigo: '1.1.03.01' },
+      { cuentaCodigo: '1.1.03.02' }
+    ])
+    expect(variasCuentas.esUnica).toBe(false)
+    expect(variasCuentas.cuentas).toEqual(['1.1.03.01', '1.1.03.02'])
+  })
+
+  it('no inventa una cuenta cuando los movimientos no traen código contable', () => {
+    expect(evaluarCuentaContableUnica([
+      { cuentaCodigo: '' },
+      {}
+    ])).toEqual({ esUnica: true, cuentas: [] })
+  })
+
 })
