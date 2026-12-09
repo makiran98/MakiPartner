@@ -334,7 +334,7 @@ export default function ConciliacionBancaria() {
           }
           if (res.ok && res.movimientos.length > 0) {
             parsedBanco.push(...res.movimientos.map(movimiento => ({
-              archivoOrigen: file.name,
+              archivoOrigen: `${file.name} (#${fileIndex + 1})`,
               linea: `${movimiento.fecha} ${movimiento.referencia} ${movimiento.descripcion} ${movimiento.monto}`,
               fechaRaw: movimiento.fecha,
               fechaTime: parseDateToTime(movimiento.fecha),
