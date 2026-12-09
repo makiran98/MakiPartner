@@ -15,6 +15,22 @@ type DexieBackupMetadata = {
   }
 }
 
+function normalizeImportedBinaryValues(value: unknown): unknown {
+  if (value instanceof ArrayBuffer) return new Uint8Array(value)
+  if (ArrayBuffer.isView(value)) {
+    return new Uint8Array(value.buffer, value.byteOffset, value.byteLength).slice()
+  }
+  if (Array.isArray(value)) return value.map(normalizeImportedBinaryValues)
+  if (!value || typeof value !== 'object') return value
+
+  const prototype = Object.getPrototypeOf(value)
+  if (prototype !== Object.prototype && prototype !== null) return value
+
+  return Object.fromEntries(
+    Object.entries(value).map(([key, nested]) => [key, normalizeImportedBinaryValues(nested)])
+  )
+}
+
 function assertOpenDatabase(database: Dexie): void {
   if (!database.isOpen()) {
     throw new Error('La base Dexie debe estar desbloqueada y abierta para respaldar o restaurar')
@@ -115,36 +131,9 @@ export async function restoreDexieBackup(
     // (especialmente en pruebas IndexedDB/Node). dexie-encrypted usa TweetNaCl,
     // que exige el Uint8Array nativo del realm actual para __encryptedData.
     // Copiamos los bytes sin alterar el contenido cifrado antes de persistirlos.
-    transform: (_table, value, key) => {
-      if (
-        value &&
-        typeof value === 'object' &&
-        '__encryptedData' in value &&
-        value.__encryptedData !== undefined
-      ) {
-        const encrypted = value.__encryptedData
-        let normalized: Uint8Array
-        if (encrypted instanceof ArrayBuffer) {
-          normalized = new Uint8Array(encrypted)
-        } else if (ArrayBuffer.isView(encrypted)) {
-          normalized = new Uint8Array(
-            encrypted.buffer,
-            encrypted.byteOffset,
-            encrypted.byteLength
-          ).slice()
-        } else if (
-          encrypted &&
-          typeof encrypted === 'object' &&
-          Number.isSafeInteger(encrypted.length) &&
-          encrypted.length >= 0
-        ) {
-          normalized = Uint8Array.from(encrypted as ArrayLike<number>)
-        } else {
-          throw new Error('El respaldo Dexie contiene datos cifrados binarios inválidos')
-        }
-        return { value: { ...value, __encryptedData: normalized }, key }
-      }
-      return { value, key }
-    },
+    transform: (_table, value, key) => ({
+      value: normalizeImportedBinaryValues(value),
+      key,
+    })
   })
 }
