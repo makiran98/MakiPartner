@@ -5,6 +5,7 @@ export interface MovimientoParaConciliar {
   desc: string
   comprobante: string
   esGastoBancario?: boolean
+  archivoOrigen?: string
 }
 
 export interface ResultadoConciliacion {
@@ -19,6 +20,8 @@ export interface ResultadoConciliacion {
   detalles: string
   esGastoBancario?: boolean
   comprobantesContables?: string[]
+  archivosBanco?: string[]
+  archivosContables?: string[]
 }
 
 export interface OpcionesConciliacion {
@@ -42,6 +45,46 @@ export function conciliarMovimientos(
     const refLibro = normalizarReferencia(libro.comprobante)
     return Boolean(refBanco && refLibro && refBanco !== '---' && refLibro !== '---' && refBanco === refLibro)
   }
+  const MILISEGUNDOS_DIA = 86400000
+  const crearIndiceFecha = (movimientos: MovimientoParaConciliar[]) => {
+    const indice = new Map<number, number[]>()
+    movimientos.forEach((movimiento, posicion) => {
+      if (!Number.isFinite(movimiento.fechaTime) || !movimiento.fechaTime) return
+      const dia = Math.floor(movimiento.fechaTime / MILISEGUNDOS_DIA)
+      const posiciones = indice.get(dia) || []
+      posiciones.push(posicion)
+      indice.set(dia, posiciones)
+    })
+    return indice
+  }
+  const indicesEnVentana = (indice: Map<number, number[]>, fechaTime: number): number[] => {
+    if (!Number.isFinite(fechaTime) || !fechaTime) return []
+    const dia = Math.floor(fechaTime / MILISEGUNDOS_DIA)
+    const radio = Math.ceil(toleranciaDias)
+    const encontrados: number[] = []
+    for (let offset = -radio; offset <= radio; offset++) {
+      const posiciones = indice.get(dia + offset)
+      if (posiciones) encontrados.push(...posiciones)
+    }
+    return encontrados
+  }
+  const indiceFechaBanco = crearIndiceFecha(movimientosBanco)
+  const indiceFechaContable = crearIndiceFecha(movimientosContables)
+  const indiceReferenciaContable = new Map<string, number[]>()
+  movimientosContables.forEach((libro, indice) => {
+    const referencia = normalizarReferencia(libro.comprobante)
+    if (!referencia || referencia === '---') return
+    const posiciones = indiceReferenciaContable.get(referencia) || []
+    posiciones.push(indice)
+    indiceReferenciaContable.set(referencia, posiciones)
+  })
+
+  const fechaDentroDeTolerancia = (banco: MovimientoParaConciliar, libro: MovimientoParaConciliar) => {
+    const fechaBanco = Number(banco.fechaTime)
+    const fechaLibro = Number(libro.fechaTime)
+    return Number.isFinite(fechaBanco) && Number.isFinite(fechaLibro) && Boolean(fechaBanco) && Boolean(fechaLibro) &&
+      Math.abs(fechaLibro - fechaBanco) <= toleranciaDias * MILISEGUNDOS_DIA
+  }
   const dentroDeTolerancia = (banco: MovimientoParaConciliar, libro: MovimientoParaConciliar) => {
     const diferenciaMonto = Math.abs(Number(libro.montoNum) - Number(banco.montoNum))
     const fechaBanco = Number(banco.fechaTime)
@@ -54,12 +97,12 @@ export function conciliarMovimientos(
 
   // Reservar primero las coincidencias inequívocas por referencia. Así una
   // fila previa sin referencia no consume el asiento exacto de otra operación.
-  const candidatosReferencia = movimientosBanco.map(banco =>
-    movimientosContables
-      .map((libro, indice) => ({ libro, indice }))
-      .filter(({ libro }) => referenciaIgual(banco, libro) && dentroDeTolerancia(banco, libro))
-      .map(({ indice }) => indice)
-  )
+  const candidatosReferencia = movimientosBanco.map(banco => {
+    const referencia = normalizarReferencia(banco.comprobante)
+    if (!referencia || referencia === '---') return []
+    return (indiceReferenciaContable.get(referencia) || [])
+      .filter(indice => dentroDeTolerancia(banco, movimientosContables[indice]))
+  })
   const bancosQueApuntanAlLibro = new Map<number, number[]>()
   candidatosReferencia.forEach((candidatos, indiceBanco) => {
     candidatos.forEach(indiceLibro => {
@@ -79,54 +122,151 @@ export function conciliarMovimientos(
     indicesContablesReservados.add(indiceLibro)
   })
 
+  // Búsqueda de subconjuntos acotada por suma y presupuesto. A diferencia
+  // del DFS anterior, admite más de 14 candidatos sin explorar 2^N caminos.
+  // Si se agota el presupuesto, nunca declara una coincidencia única.
+  const buscarCombinacionUnica = (
+    candidatos: { indice: number; centavos: number }[],
+    objetivo: number,
+    tolerancia: number
+  ): { indices: number[] | null; ambiguo: boolean } => {
+    if (candidatos.length < 2) return { indices: null, ambiguo: false }
+    const limiteSuma = objetivo + tolerancia
+    const maxEstados = 20000
+    const maxOperaciones = 300000
+    let operaciones = 0
+    let estados = new Map<number, number[][]>([[0, [[]]]])
+
+    for (const candidato of candidatos) {
+      if (!Number.isSafeInteger(candidato.centavos) || candidato.centavos <= 0 || candidato.centavos >= limiteSuma) continue
+      const nuevos = new Map<number, number[][]>()
+      for (const [suma, caminos] of estados) {
+        for (const camino of caminos) {
+          operaciones++
+          if (operaciones > maxOperaciones) return { indices: null, ambiguo: true }
+          const nuevaSuma = suma + candidato.centavos
+          if (nuevaSuma > limiteSuma) continue
+          const lista = nuevos.get(nuevaSuma) || []
+          if (lista.length < 2) nuevos.set(nuevaSuma, [...lista, [...camino, candidato.indice]])
+        }
+      }
+      for (const [suma, caminos] of nuevos) {
+        const existentes = estados.get(suma) || []
+        estados.set(suma, [...existentes, ...caminos].slice(0, 2))
+      }
+      if (estados.size > maxEstados) return { indices: null, ambiguo: true }
+    }
+
+    const soluciones: number[][] = []
+    for (const [suma, caminos] of estados) {
+      if (caminos[0]?.length >= 2 && Math.abs(suma - objetivo) <= tolerancia) {
+        soluciones.push(...caminos.slice(0, 2 - soluciones.length))
+        if (soluciones.length > 1) return { indices: null, ambiguo: true }
+      }
+    }
+    return { indices: soluciones.length === 1 ? soluciones[0] : null, ambiguo: false }
+  }
+
   const buscarGrupoUnico = (banco: MovimientoParaConciliar, indiceBanco: number): { indices: number[] | null; ambiguo: boolean } => {
     const objetivoCentavos = Math.round(Math.abs(banco.montoNum) * 100)
     const signo = Math.sign(banco.montoNum)
     if (!Number.isSafeInteger(objetivoCentavos) || objetivoCentavos <= 0 || !signo) return { indices: null, ambiguo: false }
 
-    // No tomar líneas que puedan ser una coincidencia individual de otro movimiento.
-    const candidatos = movimientosContables
-      .map((libro, indice) => ({ libro, indice }))
+    const candidatos = indicesEnVentana(indiceFechaContable, banco.fechaTime)
+      .map(indice => ({ libro: movimientosContables[indice], indice }))
       .filter(({ libro, indice }) => {
         if (indicesContablesConciliados.has(indice) || indicesContablesReservados.has(indice)) return false
         if (!Number.isFinite(libro.montoNum) || Math.sign(libro.montoNum) !== signo) return false
-        if (!Number.isFinite(libro.fechaTime) || !Number.isFinite(banco.fechaTime) ||
-            Math.abs(libro.fechaTime - banco.fechaTime) > toleranciaDias * 86400000) return false
+        if (!fechaDentroDeTolerancia(banco, libro)) return false
         if (Math.round(Math.abs(libro.montoNum) * 100) >= objetivoCentavos + Math.round(toleranciaMonto * 100)) return false
-
-        return !movimientosBanco.some((otroBanco, otroIndice) =>
-          otroIndice !== indiceBanco &&
-          dentroDeTolerancia(otroBanco, libro)
+        return !indicesEnVentana(indiceFechaBanco, libro.fechaTime).some(otroIndice =>
+          otroIndice !== indiceBanco && dentroDeTolerancia(movimientosBanco[otroIndice], libro)
         )
       })
-      .sort((a, b) => Math.abs(b.libro.montoNum) - Math.abs(a.libro.montoNum))
-
-    // Límite deliberado: evitar explosión combinatoria en libros extensos.
-    if (candidatos.length < 2 || candidatos.length > 14) return { indices: null, ambiguo: false }
-
-    const soluciones: number[][] = []
-    const toleranciaCentavos = Math.round(toleranciaMonto * 100)
-    const buscar = (inicio: number, suma: number, indices: number[]) => {
-      if (soluciones.length > 1) return
-      if (indices.length >= 2 && Math.abs(suma - objetivoCentavos) <= toleranciaCentavos) {
-        soluciones.push([...indices])
-        return
-      }
-      if (suma >= objetivoCentavos + toleranciaCentavos) return
-      for (let i = inicio; i < candidatos.length; i++) {
-        const centavos = Math.round(Math.abs(candidatos[i].libro.montoNum) * 100)
-        if (suma + centavos > objetivoCentavos + toleranciaCentavos) continue
-        indices.push(candidatos[i].indice)
-        buscar(i + 1, suma + centavos, indices)
-        indices.pop()
-        if (soluciones.length > 1) return
-      }
-    }
-    buscar(0, 0, [])
-    return { indices: soluciones.length === 1 ? soluciones[0] : null, ambiguo: soluciones.length > 1 }
+      .map(({ libro, indice }) => ({ indice, centavos: Math.round(Math.abs(libro.montoNum) * 100) }))
+    return buscarCombinacionUnica(candidatos, objetivoCentavos, Math.round(toleranciaMonto * 100))
   }
 
+  // Detectar pagos en cuotas: varias líneas bancarias que liquidan un único
+  // movimiento contable. Solo se reserva una combinación única y no ambigua.
+  const gruposBancoPorLibro = new Map<number, number[]>()
+  const bancosEnGrupoInverso = new Map<number, number>()
+  const toleranciaCentavosInversa = Math.round(toleranciaMonto * 100)
+
+  movimientosContables.forEach((libro, indiceLibro) => {
+    const objetivo = Math.round(Math.abs(libro.montoNum) * 100)
+    const signo = Math.sign(libro.montoNum)
+    if (!Number.isSafeInteger(objetivo) || objetivo <= 0 || !signo) return
+    // Una coincidencia individual válida del extracto tiene prioridad: no
+    // generar además un grupo de cuotas para el mismo asiento.
+    if (indicesEnVentana(indiceFechaBanco, libro.fechaTime).some(indice => dentroDeTolerancia(movimientosBanco[indice], libro))) return
+
+    const candidatos = indicesEnVentana(indiceFechaBanco, libro.fechaTime)
+      .map(indice => ({ banco: movimientosBanco[indice], indice }))
+      .filter(({ banco }) => {
+        if (!Number.isFinite(banco.montoNum) || Math.sign(banco.montoNum) !== signo) return false
+        if (!fechaDentroDeTolerancia(banco, libro)) return false
+        if (Math.round(Math.abs(banco.montoNum) * 100) >= objetivo + toleranciaCentavosInversa) return false
+        // No dividir un movimiento que ya tiene una coincidencia individual posible.
+        return !indicesEnVentana(indiceFechaContable, banco.fechaTime).some(otroIndice =>
+          otroIndice !== indiceLibro && dentroDeTolerancia(banco, movimientosContables[otroIndice])
+        )
+      })
+      .sort((a, b) => Math.abs(b.banco.montoNum) - Math.abs(a.banco.montoNum))
+
+    const combinacion = buscarCombinacionUnica(
+      candidatos.map(({ banco, indice }) => ({ indice, centavos: Math.round(Math.abs(banco.montoNum) * 100) })),
+      objetivo,
+      toleranciaCentavosInversa
+    )
+    if (combinacion.indices) gruposBancoPorLibro.set(indiceLibro, combinacion.indices)
+  })
+
+  // Si dos grupos candidatos comparten un movimiento bancario, ninguno se
+  // aplica automáticamente: se conserva para revisión manual.
+  const usosPorBanco = new Map<number, number>()
+  gruposBancoPorLibro.forEach(indices => indices.forEach(indice => {
+    usosPorBanco.set(indice, (usosPorBanco.get(indice) || 0) + 1)
+  }))
+  gruposBancoPorLibro.forEach((indices, indiceLibro) => {
+    if (indices.some(indice => usosPorBanco.get(indice) !== 1)) {
+      gruposBancoPorLibro.delete(indiceLibro)
+      return
+    }
+    indices.forEach(indice => bancosEnGrupoInverso.set(indice, indiceLibro))
+  })
+
+  const bancosProcesadosEnGrupoInverso = new Set<number>()
+
   movimientosBanco.forEach((banco, indiceBanco) => {
+    const indiceLibroAgrupado = bancosEnGrupoInverso.get(indiceBanco)
+    if (indiceLibroAgrupado !== undefined) {
+      if (bancosProcesadosEnGrupoInverso.has(indiceBanco)) return
+      const indicesGrupo = gruposBancoPorLibro.get(indiceLibroAgrupado) || []
+      indicesGrupo.forEach(indice => bancosProcesadosEnGrupoInverso.add(indice))
+      indicesContablesConciliados.add(indiceLibroAgrupado)
+      const lineasBanco = [...indicesGrupo].sort((a, b) => a - b).map(indice => movimientosBanco[indice])
+      const referenciasBanco = lineasBanco.map((linea, posicion) =>
+        linea.comprobante && linea.comprobante !== '---' ? linea.comprobante : 'L' + (indicesGrupo[posicion] + 1)
+      )
+      const libro = movimientosContables[indiceLibroAgrupado]
+      const sumaBanco = lineasBanco.reduce((suma, linea) => suma + Math.round(linea.montoNum * 100), 0) / 100
+      resultados.push({
+        id: 'B' + indiceBanco,
+        comprobanteBanco: referenciasBanco.join(' + '),
+        comprobanteContable: libro.comprobante || 'ASIENTO',
+        comprobantesContables: [libro.comprobante || 'ASIENTO'],
+        fechaBanco: lineasBanco.map(linea => linea.fechaRaw).join(', '),
+        fechaContable: libro.fechaRaw,
+        descripcion: lineasBanco.map(linea => linea.desc).filter(Boolean).join(' / '),
+        monto: sumaBanco,
+        estado: 'parcial',
+        detalles: 'Pagos bancarios agrupados: ' + lineasBanco.length +
+          ' movimientos suman ' + Math.abs(sumaBanco).toFixed(2) +
+          '. Requiere confirmación contable antes de cerrar.'
+      })
+      return
+    }
     let mejorPuntuacion = Infinity
     let mejoresIndices: number[] = []
     const referenciaBanco = normalizarReferencia(banco.comprobante)
@@ -135,7 +275,9 @@ export function conciliarMovimientos(
     if (reservado !== undefined) {
       mejoresIndices = [reservado]
     } else {
-      for (let indiceLibro = 0; indiceLibro < movimientosContables.length; indiceLibro++) {
+      // Consultar únicamente asientos dentro de la ventana temporal. El índice
+      // evita recorrer todo el Libro Mayor por cada movimiento bancario.
+      for (const indiceLibro of indicesEnVentana(indiceFechaContable, banco.fechaTime)) {
         if (indicesContablesConciliados.has(indiceLibro) || indicesContablesReservados.has(indiceLibro)) continue
 
         const libro = movimientosContables[indiceLibro]
@@ -191,7 +333,7 @@ export function conciliarMovimientos(
           descripcion: banco.desc,
           monto: banco.montoNum,
           estado: 'no_registrado',
-          detalles: 'Coincidencia agrupada ambigua: existen varias combinaciones de asientos con suma y fechas compatibles. Requiere revisión manual.'
+          detalles: 'Coincidencia agrupada ambigua o no verificable: puede haber varias combinaciones o haberse alcanzado el límite seguro de búsqueda. Requiere revisión manual.'
         })
         return
       }
@@ -327,5 +469,49 @@ export function conciliarMovimientos(
     })
   })
 
-  return resultados
+  // Adjuntar trazabilidad de origen sin alterar la lógica ni el estado del match.
+  const origenesContablesPorReferencia = new Map<string, Set<string>>()
+  movimientosContables.forEach(movimiento => {
+    const referencia = String(movimiento.comprobante || '').trim()
+    if (!referencia || referencia === '---' || !movimiento.archivoOrigen) return
+    const origenes = origenesContablesPorReferencia.get(referencia) || new Set<string>()
+    origenes.add(movimiento.archivoOrigen)
+    origenesContablesPorReferencia.set(referencia, origenes)
+  })
+  return resultados.map(resultado => {
+    const indiceBanco = resultado.id.startsWith('B') ? Number(resultado.id.slice(1)) : -1
+    const indiceContable = resultado.id.startsWith('C') ? Number(resultado.id.slice(1)) : -1
+    const referenciasBanco = resultado.comprobanteBanco.split(' + ')
+    const archivosBanco = referenciasBanco.length > 1
+      ? referenciasBanco.flatMap(referencia => {
+          const numeroLinea = /^L(\\d+)$/.exec(referencia)
+          const encontrados = numeroLinea
+            ? [movimientosBanco[Number(numeroLinea[1]) - 1]].filter(Boolean)
+            : movimientosBanco.filter(m => m.comprobante === referencia)
+          return encontrados.map(m => m.archivoOrigen).filter((origen): origen is string => Boolean(origen))
+        })
+      : indiceBanco >= 0 && movimientosBanco[indiceBanco]?.archivoOrigen
+        ? [movimientosBanco[indiceBanco].archivoOrigen as string]
+        : []
+    const referencias = resultado.comprobantesContables?.length
+      ? resultado.comprobantesContables
+      : indiceContable >= 0
+        ? [movimientosContables[indiceContable]?.comprobante || '']
+        : [resultado.comprobanteContable]
+    const archivosContables = [...new Set(referencias.flatMap(referencia =>
+      [...(origenesContablesPorReferencia.get(referencia) || [])]
+    ))]
+    const bancoUnico = [...new Set(archivosBanco)]
+    const contableUnico = [...new Set(archivosContables)]
+    const trazabilidad = [
+      bancoUnico.length ? 'Origen banco: ' + bancoUnico.join(', ') : '',
+      contableUnico.length ? 'Origen contable: ' + contableUnico.join(', ') : ''
+    ].filter(Boolean).join(' | ')
+    return {
+      ...resultado,
+      archivosBanco: bancoUnico,
+      archivosContables: contableUnico,
+      detalles: trazabilidad ? resultado.detalles + ' | ' + trazabilidad : resultado.detalles
+    }
+  })
 }

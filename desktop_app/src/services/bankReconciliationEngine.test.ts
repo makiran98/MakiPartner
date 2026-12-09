@@ -19,6 +19,35 @@ const movimiento = (
 })
 
 describe('conciliarMovimientos', () => {
+  it('cruza 1.200 comprobantes bancarios y contables por referencia sin perder registros', () => {
+    const banco = Array.from({ length: 1200 }, (_, indice) =>
+      movimiento('2026-07-01', -(indice + 1), `CHQ-${indice + 1}`, `Pago ${indice + 1}`)
+    )
+    const libro = Array.from({ length: 1200 }, (_, indice) =>
+      movimiento('2026-07-01', -(indice + 1), `CHQ-${indice + 1}`, `Asiento ${indice + 1}`)
+    )
+
+    const result = conciliarMovimientos(banco, libro)
+
+    expect(result).toHaveLength(1200)
+    expect(result.every(item => item.estado === 'perfecto')).toBe(true)
+    expect(new Set(result.map(item => item.comprobanteBanco)).size).toBe(1200)
+  })
+
+  it('usa la ventana de fechas para localizar coincidencias en un Libro Mayor de 10.000 líneas', () => {
+    const libro = Array.from({ length: 10000 }, (_, indice) =>
+      movimiento(new Date(Date.UTC(2020, 0, 1 + indice * 10)).toISOString().slice(0, 10), -1, 'AS-' + indice, 'Asiento ' + indice)
+    )
+    const fechaObjetivo = '2026-07-10'
+    libro.push(movimiento(fechaObjetivo, -125, 'AS-OBJETIVO', 'Asiento objetivo'))
+    const banco = [movimiento(fechaObjetivo, -125, 'BCO-OBJETIVO', 'Pago objetivo')]
+
+    const result = conciliarMovimientos(banco, libro)
+
+    expect(result[0].estado).toBe('parcial')
+    expect(result[0].comprobanteContable).toBe('AS-OBJETIVO')
+    expect(result).toHaveLength(10001)
+  })
   it('concilia el extracto y el Libro Mayor de demostración sin inventar registros', () => {
     const banco = [
       movimiento('2026-07-01', 1500, 'DEP-100', 'DEPOSITO EN EFECTIVO DEP-100'),
@@ -75,6 +104,23 @@ describe('conciliarMovimientos', () => {
     expect(result[0].comprobantesContables).toEqual(['FAC-101', 'FAC-102'])
     expect(result[0].comprobanteContable).toBe('FAC-101 + FAC-102')
     expect(result[0].detalles).toContain('Coincidencia agrupada única')
+  })
+
+  it('encuentra una agrupación única con más de 14 candidatos', () => {
+    const banco = [movimiento('2026-07-10', -100, 'PAGO-LOTE-15', 'Pago con muchos candidatos')]
+    const libro = [
+      movimiento('2026-07-10', -60, 'FAC-060', 'Factura 60'),
+      movimiento('2026-07-10', -40, 'FAC-040', 'Factura 40'),
+      ...Array.from({ length: 13 }, (_, indice) =>
+        movimiento('2026-07-10', -((indice % 3) + 1), 'FAC-PEQ-' + indice, 'Factura pequeña')
+      )
+    ]
+
+    const result = conciliarMovimientos(banco, libro)
+
+    expect(result[0].estado).toBe('parcial')
+    expect(result[0].comprobantesContables).toEqual(['FAC-060', 'FAC-040'])
+    expect(result).toHaveLength(14)
   })
 
   it('no elige una combinación agrupada cuando existen dos sumas posibles', () => {
@@ -203,5 +249,147 @@ describe('conciliarMovimientos', () => {
     expect(result).toHaveLength(2)
     expect(result.every(item => item.estado === 'no_registrado')).toBe(true)
   })
+
+  it('agrupa varios cobros bancarios para liquidar un único asiento contable', () => {
+    const banco = [
+      movimiento('2026-07-10', 120, 'ABONO-1', 'Primer abono'),
+      movimiento('2026-07-11', 180, 'ABONO-2', 'Segundo abono')
+    ]
+    const libro = [movimiento('2026-07-10', 300, 'FAC-300', 'Cobro total de factura')]
+
+    const result = conciliarMovimientos(banco, libro)
+
+    expect(result).toHaveLength(1)
+    expect(result[0].estado).toBe('parcial')
+    expect(result[0].comprobanteBanco).toBe('ABONO-1 + ABONO-2')
+    expect(result[0].comprobanteContable).toBe('FAC-300')
+    expect(result[0].monto).toBe(300)
+    expect(result[0].detalles).toContain('Pagos bancarios agrupados')
+  })
+
+  it('no agrupa pagos bancarios si existen varias combinaciones posibles', () => {
+    const banco = [
+      movimiento('2026-07-10', 100, 'AB-1', 'Abono A'),
+      movimiento('2026-07-10', 200, 'AB-2', 'Abono B'),
+      movimiento('2026-07-10', 120, 'AB-3', 'Abono C'),
+      movimiento('2026-07-10', 180, 'AB-4', 'Abono D')
+    ]
+    const libro = [movimiento('2026-07-10', 300, 'FAC-300', 'Cobro total')]
+
+    const result = conciliarMovimientos(banco, libro)
+
+    expect(result).toHaveLength(5)
+    expect(result.every(item => item.estado === 'no_registrado')).toBe(true)
+  })
+
+  it('no agrupa pagos bancarios con signos opuestos ni fuera de la tolerancia de fecha', () => {
+    const banco = [
+      movimiento('2026-07-10', 120, 'AB-1', 'Abono'),
+      movimiento('2026-07-15', 180, 'AB-2', 'Abono tardío')
+    ]
+    const libro = [movimiento('2026-07-10', 300, 'FAC-300', 'Cobro total')]
+
+    const result = conciliarMovimientos(banco, libro, { toleranciaDias: 3 })
+
+    expect(result).toHaveLength(3)
+    expect(result.every(item => item.estado === 'no_registrado')).toBe(true)
+  })
+
+  it('no reutiliza movimientos bancarios al agrupar pagos de distintos asientos', () => {
+    const banco = [
+      movimiento('2026-07-10', 100, 'AB-1', 'Abono compartido'),
+      movimiento('2026-07-10', 150, 'AB-2', 'Abono adicional'),
+      movimiento('2026-07-10', 200, 'AB-3', 'Abono adicional')
+    ]
+    const libro = [
+      movimiento('2026-07-10', 250, 'FAC-250', 'Factura A'),
+      movimiento('2026-07-10', 300, 'FAC-300', 'Factura B')
+    ]
+
+    const result = conciliarMovimientos(banco, libro)
+
+    expect(result).toHaveLength(5)
+    expect(result.every(item => item.estado === 'no_registrado')).toBe(true)
+  })
+
+
+  it('agrupa cuotas de egresos bancarios con signo negativo', () => {
+    const banco = [
+      movimiento('2026-07-10', -125.25, 'PAGO-1', 'Primer débito'),
+      movimiento('2026-07-12', -74.75, 'PAGO-2', 'Segundo débito')
+    ]
+    const libro = [movimiento('2026-07-10', -200, 'PROV-200', 'Pago total proveedor')]
+
+    const result = conciliarMovimientos(banco, libro)
+
+    expect(result).toHaveLength(1)
+    expect(result[0].estado).toBe('parcial')
+    expect(result[0].monto).toBe(-200)
+    expect(result[0].comprobanteBanco).toBe('PAGO-1 + PAGO-2')
+  })
+
+  it('prioriza una coincidencia individual y no la duplica como pago en cuotas', () => {
+    const banco = [
+      movimiento('2026-07-10', 300, 'ABONO-COMPLETO', 'Abono total'),
+      movimiento('2026-07-10', 120, 'ABONO-1', 'Abono parcial'),
+      movimiento('2026-07-11', 180, 'ABONO-2', 'Abono parcial')
+    ]
+    const libro = [movimiento('2026-07-10', 300, 'FAC-300', 'Factura')]
+
+    const result = conciliarMovimientos(banco, libro)
+
+    expect(result).toHaveLength(3)
+    expect(result[0].comprobanteBanco).toBe('ABONO-COMPLETO')
+    // La coincidencia individual evita el falso agrupamiento, pero sin
+    // referencia contable coincidente debe seguir requiriendo revisión.
+    expect(result[0].estado).toBe('parcial')
+    expect(result[0].detalles).toContain('referencia distinta')
+    expect(result.filter(item => item.estado === 'parcial')).toHaveLength(1)
+    expect(result.filter(item => item.estado === 'no_registrado')).toHaveLength(2)
+  })
+
+  it('no reutiliza la misma cuota en dos grupos contables posibles', () => {
+    const banco = [
+      movimiento('2026-07-10', 100, 'AB-1', 'Cuota compartida'),
+      movimiento('2026-07-10', 150, 'AB-2', 'Cuota A'),
+      movimiento('2026-07-10', 200, 'AB-3', 'Cuota B')
+    ]
+    const libro = [
+      movimiento('2026-07-10', 250, 'FAC-250', 'Factura A'),
+      movimiento('2026-07-10', 300, 'FAC-300', 'Factura B')
+    ]
+
+    const result = conciliarMovimientos(banco, libro)
+    const grupos = result.filter(item => item.detalles.includes('Pagos bancarios agrupados'))
+
+    expect(grupos).toHaveLength(0)
+    expect(result).toHaveLength(5)
+    expect(result.every(item => item.estado === 'no_registrado')).toBe(true)
+  })
+
+
+  it('conserva el origen de varios archivos en coincidencias agrupadas y pendientes', () => {
+    const banco = [
+      { ...movimiento('2026-07-10', -120, 'PAGO-1', 'Cuota 1'), archivoOrigen: 'extracto-julio.csv (#1)' },
+      { ...movimiento('2026-07-11', -180, 'PAGO-2', 'Cuota 2'), archivoOrigen: 'extracto-agosto.xlsx (#2)' },
+      { ...movimiento('2026-07-20', -77, 'PEND-77', 'Pendiente'), archivoOrigen: 'extracto-septiembre.csv (#3)' }
+    ]
+    const libro = [
+      { ...movimiento('2026-07-10', -300, 'FAC-300', 'Factura total'), archivoOrigen: 'mayor-enero.xlsx (#1)' }
+    ]
+
+    const result = conciliarMovimientos(banco, libro)
+    const grupo = result.find(item => item.comprobanteBanco.includes('PAGO-1') && item.comprobanteBanco.includes('PAGO-2'))
+
+    expect(grupo?.archivosBanco).toEqual(['extracto-julio.csv (#1)', 'extracto-agosto.xlsx (#2)'])
+    expect(grupo?.archivosContables).toEqual(['mayor-enero.xlsx (#1)'])
+    expect(grupo?.detalles).toContain('Origen banco:')
+    expect(grupo?.detalles).toContain('Origen contable:')
+
+    const pendiente = result.find(item => item.comprobanteBanco === 'PEND-77')
+    expect(pendiente?.archivosBanco).toEqual(['extracto-septiembre.csv (#3)'])
+    expect(pendiente?.detalles).toContain('Origen banco:')
+  })
+
 
 })

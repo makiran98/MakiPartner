@@ -21,6 +21,10 @@ export interface ParseBankStatementResult {
   ok: boolean
   banco: string
   totalMovimientos: number
+  filasConFechaInvalida?: number
+  filasConFechaNoNormalizada?: number
+  filasConImporteInvalido?: number
+  filasAmbiguas?: number
   totalDebitos: number
   totalCreditos: number
   movimientos: MovimientoBancarioParsed[]
@@ -529,9 +533,15 @@ export async function parsearEstadoCuentaBancario(
   }
 
   const movimientos: MovimientoBancarioParsed[] = []
+  const clavesMovimiento = new Set<string>()
+  let duplicadosDetectados = 0
   let totalDebitos = 0
   let totalCreditos = 0
   let filasConFechaInvalida = 0
+  let filasConFechaNoNormalizada = 0
+  let filasConImporteInvalido = 0
+  let filasAmbiguas = 0
+  const saldosConsecutivos: Array<{ fila: number; saldo: number; monto: number }> = []
 
   for (let r = headerIndex + 1; r < rawRows.length; r++) {
     const row = rawRows[r]
@@ -544,6 +554,12 @@ export async function parsearEstadoCuentaBancario(
       filasConFechaInvalida++
       continue
     }
+    // Fechas de texto desconocidas se conservan para auditoría, pero no son
+    // aptas para cruces automáticos hasta que el usuario las corrija.
+    if (!/^\d{2}\/\d{2}\/\d{4}$/.test(fecha)) {
+      filasConFechaNoNormalizada++
+      advertencias.push(`Fila ${r + 1}: fecha no reconocida ("${String(rawFecha)}"); el movimiento se conserva, pero no se conciliará automáticamente.`)
+    }
 
     const referencia = colRef !== -1 && row[colRef] ? String(row[colRef]).trim() : `BCO-${r}`
     const descripcion = colDesc !== -1 && row[colDesc] ? String(row[colDesc]).trim() : 'Movimiento Bancario'
@@ -554,7 +570,13 @@ export async function parsearEstadoCuentaBancario(
       const debe = colDebeMayor !== -1 ? parseMonto(row[colDebeMayor]) : 0
       const haber = colHaberMayor !== -1 ? parseMonto(row[colHaberMayor]) : 0
       if (!Number.isFinite(debe) || !Number.isFinite(haber)) {
+        filasConImporteInvalido++
         advertencias.push(`Fila ${r + 1}: importe inválido en Debe/Haber; se omitió para evitar alterar los totales.`)
+        continue
+      }
+      if (debe !== 0 && haber !== 0) {
+        filasAmbiguas++
+        advertencias.push(`Fila ${r + 1}: contiene valores simultáneos en Debe y Haber; se omitió por ambigüedad.`)
         continue
       }
       if (debe !== 0) {
@@ -568,7 +590,13 @@ export async function parsearEstadoCuentaBancario(
       const d = colDebito !== -1 ? parseMonto(row[colDebito]) : 0
       const c = colCredito !== -1 ? parseMonto(row[colCredito]) : 0
       if (!Number.isFinite(d) || !Number.isFinite(c)) {
+        filasConImporteInvalido++
         advertencias.push(`Fila ${r + 1}: importe inválido en Débito/Crédito; se omitió para evitar alterar los totales.`)
+        continue
+      }
+      if (d !== 0 && c !== 0) {
+        filasAmbiguas++
+        advertencias.push(`Fila ${r + 1}: contiene valores simultáneos en Débito y Crédito; se omitió por ambigüedad.`)
         continue
       }
       if (d !== 0) {
@@ -581,6 +609,7 @@ export async function parsearEstadoCuentaBancario(
     } else if (colMonto !== -1) {
       monto = parseMonto(row[colMonto])
       if (!Number.isFinite(monto)) {
+        filasConImporteInvalido++
         advertencias.push(`Fila ${r + 1}: importe inválido en la columna Monto/Valor; se omitió para evitar alterar los totales.`)
         continue
       }
@@ -598,10 +627,21 @@ export async function parsearEstadoCuentaBancario(
       continue
     }
 
-    const saldoParseado = colSaldo !== -1 ? parseMonto(row[colSaldo]) : undefined
+    const valorSaldo = colSaldo !== -1 ? row[colSaldo] : undefined
+    const saldoParseado = valorSaldo === undefined || String(valorSaldo).trim() === '' ? undefined : parseMonto(valorSaldo)
     const saldo = saldoParseado === undefined || Number.isFinite(saldoParseado) ? saldoParseado : undefined
     if (saldoParseado !== undefined && !Number.isFinite(saldoParseado)) {
       advertencias.push(`Fila ${r + 1}: saldo inválido; el movimiento se conserva, pero no se usará ese saldo.`)
+    } else if (saldo !== undefined) {
+      saldosConsecutivos.push({ fila: r + 1, saldo, monto })
+    }
+
+    // Avisar sobre referencias repetidas con misma fecha e importe, sin borrar
+    // automáticamente: pueden existir operaciones legítimas iguales en un extracto.
+    if (referencia && !/^BCO-\d+$/.test(referencia)) {
+      const clave = `${fecha}| ${normalizar(referencia)}| ${monto.toFixed(2)}`
+      if (clavesMovimiento.has(clave)) duplicadosDetectados++
+      else clavesMovimiento.add(clave)
     }
 
     if (monto < 0) totalDebitos += Math.abs(monto)
@@ -623,17 +663,88 @@ export async function parsearEstadoCuentaBancario(
     })
   }
 
+  // Comprobar continuidad de saldos sin asumir si el extracto está ordenado
+  // ascendente o descendente. Se acepta que el saldo corresponda a la fila
+  // anterior o a la actual; nunca se eliminan movimientos por esta validación.
+  let inconsistenciasSaldo = 0
+  for (let i = 1; i < saldosConsecutivos.length; i++) {
+    const anterior = saldosConsecutivos[i - 1]
+    const actual = saldosConsecutivos[i]
+    // No comparar a través de filas omitidas o saldos inválidos: no son adyacentes.
+    if (actual.fila !== anterior.fila + 1) continue
+    const diferencia = Math.round((actual.saldo - anterior.saldo) * 100) / 100
+    const errorOrdenAscendente = Math.abs(diferencia - actual.monto)
+    const errorOrdenDescendente = Math.abs(-diferencia - anterior.monto)
+    if (Math.min(errorOrdenAscendente, errorOrdenDescendente) > 0.02) {
+      inconsistenciasSaldo++
+      advertencias.push(`Filas ${anterior.fila}-${actual.fila}: los saldos consecutivos varían ${diferencia.toFixed(2)}, pero los movimientos asociados son ${anterior.monto.toFixed(2)} y ${actual.monto.toFixed(2)}. Verifica filas omitidas, saldo inicial/final o columnas; ambos movimientos se conservaron.`)
+    }
+  }
+  if (inconsistenciasSaldo > 0) {
+    advertencias.push(`Control de integridad: ${inconsistenciasSaldo} salto(s) de saldo no cuadran con los movimientos contiguos. El archivo requiere revisión antes de considerar completa la importación.`)
+  }
+
   if (filasConFechaInvalida > 0) {
-    advertencias.push(`Se omitieron ${filasConFechaInvalida} fila(s) con fechas imposibles o inválidas.`)
+    advertencias.push(`Se omitieron ${filasConFechaInvalida} fila(s) con fechas imposibles o vacías.`)
+  }
+  if (filasConFechaNoNormalizada > 0) {
+    advertencias.push(`${filasConFechaNoNormalizada} movimiento(s) se conservaron con fecha no normalizada; requieren corrección manual y no participan en coincidencias automáticas.`)
+  }
+  if (duplicadosDetectados > 0) {
+    advertencias.push(`Se detectaron ${duplicadosDetectados} posible(s) duplicado(s) por referencia, fecha e importe. Se conservaron para revisión; no se eliminaron automáticamente.`)
   }
 
   return {
     ok: movimientos.length > 0,
     banco: bancoDetectado,
     totalMovimientos: movimientos.length,
+    filasConFechaInvalida,
+    filasConFechaNoNormalizada,
+    filasConImporteInvalido,
+    filasAmbiguas,
     totalDebitos: Math.round(totalDebitos * 100) / 100,
     totalCreditos: Math.round(totalCreditos * 100) / 100,
     movimientos,
     advertencias
   }
+}
+
+
+/**
+ * Detecta movimientos posiblemente repetidos entre archivos del mismo origen.
+ * No elimina filas: dos pagos legítimos pueden coincidir en fecha, referencia e importe.
+ */
+export function detectarDuplicadosEntreArchivos(
+  movimientos: Array<{
+    fechaRaw?: string
+    comprobante?: string
+    montoNum?: number
+    archivoOrigen?: string
+  }>,
+  etiqueta: string
+): string[] {
+  const archivosPorClave = new Map<string, Set<string>>()
+
+  for (const movimiento of movimientos) {
+    const referencia = normalizar(String(movimiento.comprobante || ''))
+    const fecha = String(movimiento.fechaRaw || '').trim()
+    const monto = Number(movimiento.montoNum)
+    const archivo = String(movimiento.archivoOrigen || '').trim()
+    if (!archivo || !fecha || !referencia || !Number.isFinite(monto)) continue
+    // Referencias generadas por el parser no identifican una operación real.
+    if (/^bco-(?:\d+|p\d+-f\d+)$/.test(referencia)) continue
+
+    const clave = `${fecha}|${referencia}|${Math.round(monto * 100)}`
+    const archivos = archivosPorClave.get(clave) || new Set<string>()
+    archivos.add(archivo)
+    archivosPorClave.set(clave, archivos)
+  }
+
+  let duplicados = 0
+  for (const archivos of archivosPorClave.values()) {
+    if (archivos.size > 1) duplicados += archivos.size - 1
+  }
+  return duplicados > 0
+    ? [`${etiqueta}: se detectaron ${duplicados} posible(s) movimiento(s) repetido(s) entre archivos por fecha, referencia e importe. Se conservaron todos; verifica si son extractos solapados.`]
+    : []
 }

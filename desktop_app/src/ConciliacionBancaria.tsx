@@ -10,7 +10,7 @@ import { useFiles } from './context/FilesContext'
 import ExcelJS from 'exceljs'
 import { db } from './db/database'
 import { useEmpresas } from './context/EmpresasContext'
-import { parsearEstadoCuentaBancario } from './services/bankStatementParser'
+import { parsearEstadoCuentaBancario, detectarDuplicadosEntreArchivos } from './services/bankStatementParser'
 import { conciliarMovimientos } from './services/bankReconciliationEngine'
 
 // ─── Tipos y Datos ────────────────────────────────────────────────────────────
@@ -36,6 +36,12 @@ interface MatchResult {
   detalles: string
   esGastoBancario?: boolean
   comprobantesContables?: string[]
+  /** Archivos de extracto que aportan los movimientos de esta coincidencia. */
+  archivosBanco?: string[]
+  /** Archivos de Libro Mayor que aportan los asientos de esta coincidencia. */
+  archivosContables?: string[]
+  revisadoManualmente?: boolean
+  ignorado?: boolean
 }
 
 const fmtMonto = (n: number) => `${n < 0 ? '-' : ''}$${Math.abs(n).toLocaleString('es-EC', { minimumFractionDigits: 2 })}`
@@ -163,11 +169,16 @@ export default function ConciliacionBancaria() {
   }
 
   const handleResolve = (id: string) => {
-    setResultados(prev => prev.map(r => r.id === id ? { ...r, estado: 'perfecto', detalles: c.resueltoManualmente } : r))
+    // La revisión humana no convierte una diferencia en coincidencia exacta.
+    // Conservamos el estado matemático y registramos la revisión por separado.
+    setResultados(prev => prev.map(r => r.id === id
+      ? { ...r, revisadoManualmente: true }
+      : r))
   }
 
   const handleDelete = (id: string) => {
-    setResultados(prev => prev.filter(r => r.id !== id))
+    // Ignorar no elimina el movimiento: se conserva para auditoría y puede restaurarse.
+    setResultados(prev => prev.map(r => r.id === id ? { ...r, ignorado: !r.ignorado } : r))
   }
 
   // ─── Funciones de Normalización Matemática ───
@@ -209,7 +220,7 @@ export default function ConciliacionBancaria() {
 
       if (filesContable.length > 0) {
         movimientosContablesArchivo = []
-        for (const file of filesContable) {
+        for (const [fileIndex, file] of filesContable.entries()) {
           try {
             const resultadoLibro = await parsearEstadoCuentaBancario(file, 'libro')
             resumenLecturaNuevos.push({
@@ -227,6 +238,7 @@ export default function ConciliacionBancaria() {
               continue
             }
             movimientosContablesArchivo.push(...resultadoLibro.movimientos.map(movimiento => ({
+              archivoOrigen: `${file.name} (#${fileIndex + 1})`,
               linea: movimiento.fecha + ' ' + movimiento.referencia + ' ' + movimiento.descripcion + ' ' + movimiento.monto,
               fechaRaw: movimiento.fecha,
               fechaTime: parseDateToTime(movimiento.fecha),
@@ -266,7 +278,10 @@ export default function ConciliacionBancaria() {
         movimientosContablesBD = asientosEmpresa
           .filter(a => a.estado === 'asentado')
           .flatMap(a => (a.lineas || [])
-            .filter(linea => String(linea.cuentaCodigo || '') === '1.1.03')
+            .filter(linea => {
+              const codigoCuenta = String(linea.cuentaCodigo || '').trim()
+              return codigoCuenta === '1.1.03' || codigoCuenta.startsWith('1.1.03.')
+            })
             .map((linea, index) => {
               const debe = Number(linea.debe) || 0
               const haber = Number(linea.haber) || 0
@@ -286,7 +301,7 @@ export default function ConciliacionBancaria() {
         const movimientosLibroLocal = movimientosContablesBD
         resumenLecturaNuevos.push({
           origen: 'Libro Diario local',
-          archivo: 'Base de datos · cuenta 1.1.03',
+          archivo: 'Base de datos · cuenta 1.1.03 y subcuentas',
           banco: 'Plan contable de la empresa',
           totalMovimientos: movimientosLibroLocal.length,
           totalDebitos: Math.round(movimientosLibroLocal.filter(item => item.montoNum < 0).reduce((suma, item) => suma + Math.abs(item.montoNum), 0) * 100) / 100,
@@ -296,7 +311,7 @@ export default function ConciliacionBancaria() {
             : [],
         })
         if (movimientosLibroLocal.length === 0) {
-          advertenciasLecturaContable.push('La base local no contiene movimientos asentados en la cuenta Bancos 1.1.03.')
+          advertenciasLecturaContable.push('La base local no contiene movimientos asentados en la cuenta Bancos 1.1.03 o sus subcuentas.')
         }
       }
 
@@ -306,7 +321,7 @@ export default function ConciliacionBancaria() {
       const parsedBanco: any[] = []
       const advertenciasLecturaBanco: string[] = []
 
-      for (const file of filesBanco) {
+      for (const [fileIndex, file] of filesBanco.entries()) {
         try {
           const res = await parsearEstadoCuentaBancario(file, 'banco')
           resumenLecturaNuevos.push({
@@ -323,6 +338,7 @@ export default function ConciliacionBancaria() {
           }
           if (res.ok && res.movimientos.length > 0) {
             parsedBanco.push(...res.movimientos.map(movimiento => ({
+              archivoOrigen: `${file.name} (#${fileIndex + 1})`,
               linea: `${movimiento.fecha} ${movimiento.referencia} ${movimiento.descripcion} ${movimiento.monto}`,
               fechaRaw: movimiento.fecha,
               fechaTime: parseDateToTime(movimiento.fecha),
@@ -349,6 +365,8 @@ export default function ConciliacionBancaria() {
         }
       }
 
+      advertenciasLecturaBanco.push(...detectarDuplicadosEntreArchivos(parsedBanco, 'Estados de cuenta bancarios'))
+      advertenciasLecturaContable.push(...detectarDuplicadosEntreArchivos(movimientosContablesArchivo || [], 'Archivos del Libro Mayor'))
       setAdvertenciasLectura([...advertenciasLecturaBanco, ...advertenciasLecturaContable])
       setResumenLecturaArchivos(resumenLecturaNuevos)
 
@@ -508,7 +526,7 @@ export default function ConciliacionBancaria() {
 
   const handleAutoAsentarGastosBancarios = async () => {
     const gastosFaltantes = resultados.filter(r =>
-      r.estado === 'no_registrado' && r.monto < 0 && r.esGastoBancario === true
+      !r.ignorado && r.estado === 'no_registrado' && r.monto < 0 && r.esGastoBancario === true
     )
     if (gastosFaltantes.length === 0) {
       alert('No hay comisiones o cargos bancarios identificados pendientes de contabilizar.')
@@ -614,11 +632,12 @@ export default function ConciliacionBancaria() {
     resHdr.alignment = { horizontal: 'center', vertical: 'middle' }
     sheet.getRow(5).height = 20
 
-    const perfecto = resultados.filter(r => r.estado === 'perfecto').length
-    const parcial = resultados.filter(r => r.estado === 'parcial').length
-    const faltante = resultados.filter(r => r.estado === 'no_registrado').length
-    const totalIng = resultados.filter(r => r.monto > 0).reduce((s, r) => s + r.monto, 0)
-    const totalEg = resultados.filter(r => r.monto < 0).reduce((s, r) => s + Math.abs(r.monto), 0)
+    const activos = resultados.filter(r => !r.ignorado)
+    const perfecto = activos.filter(r => r.estado === 'perfecto').length
+    const parcial = activos.filter(r => r.estado === 'parcial').length
+    const faltante = activos.filter(r => r.estado === 'no_registrado').length
+    const totalIng = activos.filter(r => r.monto > 0).reduce((s, r) => s + r.monto, 0)
+    const totalEg = activos.filter(r => r.monto < 0).reduce((s, r) => s + Math.abs(r.monto), 0)
 
     const mkRes = (label: string, qty: number, note: string, bg: string, fg: string) => {
       const rw = sheet.addRow([label, qty, note, '', '', '', '', '', ''])
@@ -629,8 +648,9 @@ export default function ConciliacionBancaria() {
       rw.height = 20
     }
     mkRes('✓ VERIFICADOS (MATCH PERFECTO)', perfecto, 'Cruce exacto de monto y fecha entre banco y contabilidad', 'FF15803D', 'FF15803D')
-    mkRes('⚠ PARCIALES (TOLERANCIA ≤3 DÍAS)', parcial, 'Monto coincide pero con diferencia de fechas permitida', 'FFB45309', 'FFB45309')
+    mkRes('⚠ COINCIDENCIAS PARCIALES / AGRUPADAS', parcial, 'Importes y fechas compatibles; referencia o agrupación requiere revisión contable', 'FFB45309', 'FFB45309')
     mkRes('✗ FALTANTES / NO REGISTRADOS', faltante, 'Sólo aparecen en un lado — requieren revisión contable', 'FFB91C1C', 'FFB91C1C')
+    mkRes('IGNORADOS (CONSERVADOS)', resultados.filter(r => r.ignorado).length, 'Excluidos del resumen, pero conservados en el detalle para auditoría', 'FF475569', 'FF475569')
 
     const totRow = sheet.addRow(['', '', '', '', '', `INGRESOS: $${totalIng.toLocaleString('es-EC',{minimumFractionDigits:2})}`, `EGRESOS: $${totalEg.toLocaleString('es-EC',{minimumFractionDigits:2})}`, `DIFERENCIA: $${(totalIng-totalEg).toLocaleString('es-EC',{minimumFractionDigits:2})}`, ''])
     totRow.font = { bold: true, size: 11 }
@@ -654,15 +674,15 @@ export default function ConciliacionBancaria() {
     const ordenados = [...resultados].sort((a, b) => orden[a.estado] - orden[b.estado])
 
     ordenados.forEach(r => {
-      const label = r.estado === 'perfecto' ? '✓ VERIFICADO' : r.estado === 'parcial' ? '⚠ PARCIAL' : '✗ FALTANTE'
+      const label = r.ignorado ? 'IGNORADO (CONSERVADO)' : r.estado === 'perfecto' ? '✓ VERIFICADO' : r.estado === 'parcial' ? '⚠ PARCIAL' : '✗ FALTANTE'
       const dataRow = sheet.addRow([
         label, r.comprobanteBanco || '-', r.comprobanteContable || '-',
         r.fechaBanco || '-', r.fechaContable || '-', r.descripcion || '-',
         r.monto > 0 ? r.monto : '', r.monto < 0 ? Math.abs(r.monto) : '', r.detalles || '-'
       ])
       dataRow.height = 20
-      const bgArgb = r.estado === 'perfecto' ? 'FFF0FDF4' : r.estado === 'parcial' ? 'FFFEFCE8' : 'FFFEF2F2'
-      const fgArgb = r.estado === 'perfecto' ? 'FF15803D' : r.estado === 'parcial' ? 'FFB45309' : 'FFB91C1C'
+      const bgArgb = r.ignorado ? 'FFF1F5F9' : r.estado === 'perfecto' ? 'FFF0FDF4' : r.estado === 'parcial' ? 'FFFEFCE8' : 'FFFEF2F2'
+      const fgArgb = r.ignorado ? 'FF475569' : r.estado === 'perfecto' ? 'FF15803D' : r.estado === 'parcial' ? 'FFB45309' : 'FFB91C1C'
       dataRow.eachCell(cell => {
         cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: bgArgb } }
         cell.border = { bottom: { style: 'thin', color: { argb: 'FFE5E7EB' } } }
@@ -817,14 +837,15 @@ export default function ConciliacionBancaria() {
             {/* Header Resultados */}
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', background: 'rgba(26,29,45,0.8)', padding: '16px 24px', borderRadius: 12, border: '1px solid rgba(0,170,255,0.15)' }}>
               <div style={{ display: 'flex', gap: 24 }}>
-                <div><div style={{ fontSize: 10, color: '#9ca3af', textTransform: 'uppercase', letterSpacing: '0.1em' }}>{c.analizados}</div><div style={{ fontSize: 20, color: '#fff', fontWeight: 800 }}>{resultados.length}</div></div>
-                <div><div style={{ fontSize: 10, color: '#9ca3af', textTransform: 'uppercase', letterSpacing: '0.1em' }}>{c.perfectos}</div><div style={{ fontSize: 20, color: '#22c55e', fontWeight: 800 }}>{resultados.filter(r=>r.estado==='perfecto').length}</div></div>
-                <div><div style={{ fontSize: 10, color: '#9ca3af', textTransform: 'uppercase', letterSpacing: '0.1em' }}>{c.observaciones}</div><div style={{ fontSize: 20, color: '#f59e0b', fontWeight: 800 }}>{resultados.filter(r=>r.estado==='parcial').length}</div></div>
-                <div><div style={{ fontSize: 10, color: '#9ca3af', textTransform: 'uppercase', letterSpacing: '0.1em' }}>{c.faltantes}</div><div style={{ fontSize: 20, color: '#ff003c', fontWeight: 800 }}>{resultados.filter(r=>r.estado==='no_registrado').length}</div></div>
+                <div><div style={{ fontSize: 10, color: '#9ca3af', textTransform: 'uppercase', letterSpacing: '0.1em' }}>{c.analizados}</div><div style={{ fontSize: 20, color: '#fff', fontWeight: 800 }}>{resultados.filter(r=>!r.ignorado).length}</div></div>
+                <div><div style={{ fontSize: 10, color: '#9ca3af', textTransform: 'uppercase', letterSpacing: '0.1em' }}>{c.perfectos}</div><div style={{ fontSize: 20, color: '#22c55e', fontWeight: 800 }}>{resultados.filter(r=>!r.ignorado && r.estado==='perfecto').length}</div></div>
+                <div><div style={{ fontSize: 10, color: '#9ca3af', textTransform: 'uppercase', letterSpacing: '0.1em' }}>{c.observaciones}</div><div style={{ fontSize: 20, color: '#f59e0b', fontWeight: 800 }}>{resultados.filter(r=>!r.ignorado && r.estado==='parcial').length}</div></div>
+                <div><div style={{ fontSize: 10, color: '#9ca3af', textTransform: 'uppercase', letterSpacing: '0.1em' }}>{c.faltantes}</div><div style={{ fontSize: 20, color: '#ff003c', fontWeight: 800 }}>{resultados.filter(r=>!r.ignorado && r.estado==='no_registrado').length}</div></div>
+                <div><div style={{ fontSize: 10, color: '#9ca3af', textTransform: 'uppercase', letterSpacing: '0.1em' }}>Ignorados</div><div style={{ fontSize: 20, color: '#94a3b8', fontWeight: 800 }}>{resultados.filter(r=>r.ignorado).length}</div></div>
               </div>
               
               <div style={{ display: 'flex', gap: 12, alignItems: 'center' }}>
-                {resultados.some(r => r.estado === 'no_registrado' && r.monto < 0 && r.esGastoBancario === true) && (
+                {resultados.some(r => !r.ignorado && r.estado === 'no_registrado' && r.monto < 0 && r.esGastoBancario === true) && (
                   <button
                     onClick={handleAutoAsentarGastosBancarios}
                     disabled={isAsentando}
@@ -886,7 +907,7 @@ export default function ConciliacionBancaria() {
                 ) : resultados.map((row, idx) => {
                   const isGreen = row.estado === 'perfecto'
                   const isOrange = row.estado === 'parcial'
-                  const color = isGreen ? '#22c55e' : isOrange ? '#f59e0b' : '#ff003c'
+                  const color = row.ignorado ? '#64748b' : isGreen ? '#22c55e' : isOrange ? '#f59e0b' : '#ff003c'
                   const icon = isGreen ? <CheckCircle2 size={16} /> : isOrange ? <AlertTriangle size={16} /> : <AlertCircle size={16} />
                   
                   return (
@@ -910,10 +931,16 @@ export default function ConciliacionBancaria() {
                       </div>
 
                       <div>
+                        {row.ignorado && <div style={{ color: '#94a3b8', fontSize: 10, fontWeight: 800, marginBottom: 6 }}>IGNORADO · CONSERVADO PARA AUDITORÍA</div>}
                         <div style={{ display: 'inline-block', padding: '4px 8px', borderRadius: 6, background: `${color}15`, border: `1px solid ${color}30`, color, fontSize: 10, fontWeight: 700, marginBottom: 8 }}>
                           {row.detalles}
                         </div>
-                        {!isGreen && (
+                        {row.revisadoManualmente && (
+                          <div style={{ color: '#60a5fa', fontSize: 10, fontWeight: 700, marginBottom: 6 }}>
+                            REVISADO MANUALMENTE · El estado de conciliación no cambia
+                          </div>
+                        )}
+                        {!row.ignorado && !isGreen && (
                           <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
                             {row.estado === 'no_registrado' && row.monto < 0 && row.esGastoBancario === true && (
                               <button
@@ -936,10 +963,11 @@ export default function ConciliacionBancaria() {
                                 <Sparkles size={11} /> Auto-Contabilizar
                               </button>
                             )}
-                            <button onClick={() => handleResolve(row.id)} title="Marcar como resuelto" style={{ background: 'rgba(34,197,94,0.1)', color: '#22c55e', border: '1px solid rgba(34,197,94,0.3)', padding: '4px 8px', borderRadius: 6, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 4, fontSize: 10, fontWeight: 700 }}><Check size={12} /> {c.resolver}</button>
-                            <button onClick={() => handleDelete(row.id)} title="Eliminar" style={{ background: 'rgba(255,0,60,0.1)', color: '#ff003c', border: '1px solid rgba(255,0,60,0.3)', padding: '4px 8px', borderRadius: 6, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 4, fontSize: 10, fontWeight: 700 }}><X size={12} /> {c.ignorar}</button>
+                            <button onClick={() => handleResolve(row.id)} disabled={row.revisadoManualmente} title="Registrar revisión manual sin alterar el resultado automático" style={{ opacity: row.revisadoManualmente ? 0.55 : 1, background: 'rgba(34,197,94,0.1)', color: '#22c55e', border: '1px solid rgba(34,197,94,0.3)', padding: '4px 8px', borderRadius: 6, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 4, fontSize: 10, fontWeight: 700 }}><Check size={12} /> {row.revisadoManualmente ? 'Revisado' : 'Marcar revisado'}</button>
+                            <button onClick={() => handleDelete(row.id)} title="Ignorar conservando el registro" style={{ background: 'rgba(100,116,139,0.1)', color: '#94a3b8', border: '1px solid rgba(100,116,139,0.3)', padding: '4px 8px', borderRadius: 6, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 4, fontSize: 10, fontWeight: 700 }}><X size={12} /> Ignorar</button>
                           </div>
                         )}
+                        {row.ignorado && <button onClick={() => handleDelete(row.id)} title="Restaurar movimiento" style={{ background: 'rgba(34,197,94,0.1)', color: '#22c55e', border: '1px solid rgba(34,197,94,0.3)', padding: '4px 8px', borderRadius: 6, cursor: 'pointer', fontSize: 10, fontWeight: 700 }}>Restaurar</button>}
                       </div>
                     </div>
                   )
@@ -1004,16 +1032,17 @@ export default function ConciliacionBancaria() {
 
         {/* RESUMEN EJECUTIVO */}
         <div className="summary-box" style={{ display: 'flex', gap: 24, marginBottom: 20, flexWrap: 'wrap' }}>
-          <div style={{ fontSize: 13 }}><strong>Total Analizados:</strong> {resultados.length} registros</div>
-          <div className="text-green" style={{ fontSize: 13 }}><strong>✓ Verificados:</strong> {resultados.filter(r=>r.estado==='perfecto').length}</div>
-          <div className="text-orange" style={{ fontSize: 13 }}><strong>⚠ Parciales:</strong> {resultados.filter(r=>r.estado==='parcial').length}</div>
-          <div className="text-red" style={{ fontSize: 13 }}><strong>✗ Faltantes:</strong> {resultados.filter(r=>r.estado==='no_registrado').length}</div>
+          <div style={{ fontSize: 13 }}><strong>Total Analizados:</strong> {resultados.filter(r=>!r.ignorado).length} registros</div>
+          <div className="text-green" style={{ fontSize: 13 }}><strong>✓ Verificados:</strong> {resultados.filter(r=>!r.ignorado && r.estado==='perfecto').length}</div>
+          <div className="text-orange" style={{ fontSize: 13 }}><strong>⚠ Parciales:</strong> {resultados.filter(r=>!r.ignorado && r.estado==='parcial').length}</div>
+          <div className="text-red" style={{ fontSize: 13 }}><strong>✗ Faltantes:</strong> {resultados.filter(r=>!r.ignorado && r.estado==='no_registrado').length}</div>
+          <div style={{ fontSize: 13 }}><strong>Ignorados (conservados):</strong> {resultados.filter(r=>r.ignorado).length}</div>
           <div style={{ marginLeft: 'auto', textAlign: 'right' }}>
             <span className="text-green" style={{ fontSize: 13, marginRight: 16 }}>
-              <strong>Ingresos: </strong>${resultados.filter(r=>r.monto>0).reduce((s,r)=>s+r.monto,0).toLocaleString('es-EC',{minimumFractionDigits:2})}
+              <strong>Ingresos: </strong>${resultados.filter(r=>!r.ignorado && r.monto>0).reduce((s,r)=>s+r.monto,0).toLocaleString('es-EC',{minimumFractionDigits:2})}
             </span>
             <span className="text-red" style={{ fontSize: 13 }}>
-              <strong>Egresos: </strong>${resultados.filter(r=>r.monto<0).reduce((s,r)=>s+Math.abs(r.monto),0).toLocaleString('es-EC',{minimumFractionDigits:2})}
+              <strong>Egresos: </strong>${resultados.filter(r=>!r.ignorado && r.monto<0).reduce((s,r)=>s+Math.abs(r.monto),0).toLocaleString('es-EC',{minimumFractionDigits:2})}
             </span>
           </div>
         </div>
@@ -1039,8 +1068,8 @@ export default function ConciliacionBancaria() {
               return o[a.estado] - o[b.estado]
             }).map((r, i) => (
               <tr key={i} className={r.estado === 'perfecto' ? 'row-green' : r.estado === 'parcial' ? 'row-orange' : 'row-red'}>
-                <td className={r.estado === 'perfecto' ? 'text-green' : r.estado === 'parcial' ? 'text-orange' : 'text-red'}>
-                  {r.estado === 'perfecto' ? '✓ VERIFICADO' : r.estado === 'parcial' ? '⚠ PARCIAL' : '✗ FALTANTE'}
+                <td className={r.ignorado ? '' : r.estado === 'perfecto' ? 'text-green' : r.estado === 'parcial' ? 'text-orange' : 'text-red'}>
+                  {r.ignorado ? 'IGNORADO (CONSERVADO)' : r.estado === 'perfecto' ? '✓ VERIFICADO' : r.estado === 'parcial' ? '⚠ PARCIAL' : '✗ FALTANTE'}
                 </td>
                 <td>{r.comprobanteBanco}</td>
                 <td>{r.comprobanteContable}</td>
@@ -1049,7 +1078,7 @@ export default function ConciliacionBancaria() {
                 <td>{r.descripcion}</td>
                 <td className="text-right text-green">{r.monto > 0 ? `$${r.monto.toFixed(2)}` : ''}</td>
                 <td className="text-right text-red">{r.monto < 0 ? `$${Math.abs(r.monto).toFixed(2)}` : ''}</td>
-                <td>{r.detalles}</td>
+                <td>{r.ignorado ? 'Excluido del resumen por decisión del usuario; registro conservado.' : r.detalles}</td>
               </tr>
             ))}
           </tbody>

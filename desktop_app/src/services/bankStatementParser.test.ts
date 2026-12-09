@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import {
   parsearEstadoCuentaBancario,
-  parsearItemsPDF
+  parsearItemsPDF,
+  detectarDuplicadosEntreArchivos
 } from './bankStatementParser'
 
 const pdfItem = (str: string, x: number, y: number, width: number) => ({
@@ -46,6 +47,38 @@ describe('parsearEstadoCuentaBancario', () => {
     expect(result.movimientos[3].esGastoBancario).toBe(true)
     expect(result.totalDebitos).toBe(505.5)
     expect(result.totalCreditos).toBe(4700)
+  })
+
+  it('advierte saltos de saldo que no cuadran sin perder los movimientos', async () => {
+    const csv = [
+      'Fecha;Referencia;Descripción;Débito;Crédito;Saldo',
+      '01/07/2026;DEP-01;Depósito;0;100,00;100,00',
+      '02/07/2026;PAG-01;Pago proveedor;25,00;0;75,00',
+      '03/07/2026;PAG-02;Pago omitido en saldo;10,00;0;20,00',
+      '04/07/2026;DEP-02;Depósito;0;50,00;70,00'
+    ].join('\n')
+    const file = new File([csv], 'saldos-inconsistentes.csv', { type: 'text/csv' })
+    const result = await parsearEstadoCuentaBancario(file)
+
+    expect(result.totalMovimientos).toBe(4)
+    expect(result.movimientos.map(item => item.monto)).toEqual([100, -25, -10, 50])
+    expect(result.advertencias.some(texto => texto.includes('Control de integridad'))).toBe(true)
+    expect(result.advertencias.some(texto => texto.includes('Filas 3-4'))).toBe(true)
+  })
+
+  it('procesa miles de líneas y verifica la continuidad de saldos sin omitir registros', async () => {
+    const filas = ['Fecha;Referencia;Descripción;Débito;Crédito;Saldo']
+    for (let i = 1; i <= 2500; i++) {
+      filas.push(`01/07/2026;TRF-${i};Movimiento ${i};0;1,00;${(1000 + i).toFixed(2).replace('.', ',')}`)
+    }
+    const file = new File([filas.join('\n')], 'extracto-2500.csv', { type: 'text/csv' })
+    const result = await parsearEstadoCuentaBancario(file)
+
+    expect(result.totalMovimientos).toBe(2500)
+    expect(result.totalCreditos).toBe(2500)
+    expect(result.movimientos[0].referencia).toBe('TRF-1')
+    expect(result.movimientos[2499].referencia).toBe('TRF-2500')
+    expect(result.advertencias.some(texto => texto.includes('Control de integridad'))).toBe(false)
   })
 
   it('no clasifica retenciones ni IVA de comisiones como gasto bancario automático', async () => {
@@ -114,6 +147,22 @@ describe('parsearEstadoCuentaBancario', () => {
     expect(result.advertencias.some(texto => texto.includes('1 fila(s)'))).toBe(true)
   })
 
+  it('expone conteos de filas omitidas por fecha, importe y ambigüedad', async () => {
+    const csv = [
+      'Fecha;Referencia;Descripción;Débito;Crédito',
+      '31/02/2026;BAD-FECHA;Fecha inválida;10,00;0',
+      '01/03/2026;BAD-IMPORTE;Importe inválido;NO-DISPONIBLE;0',
+      '02/03/2026;AMB-01;Débito y crédito;10,00;10,00',
+      '03/03/2026;OK-01;Movimiento válido;5,00;0'
+    ].join('\n')
+    const file = new File([csv], 'conteo-filas.csv', { type: 'text/csv' })
+    const result = await parsearEstadoCuentaBancario(file)
+
+    expect(result.totalMovimientos).toBe(1)
+    expect(result.filasConFechaInvalida).toBe(1)
+    expect(result.filasConImporteInvalido).toBe(1)
+    expect(result.filasAmbiguas).toBe(1)
+  })
   it('valida las fechas ISO y DD/MM/AAAA sin aceptar días fuera del mes', async () => {
     const csv = [
       'Fecha;Referencia;Descripción;Débito;Crédito',
@@ -322,4 +371,103 @@ describe('parsearItemsPDF', () => {
     expect(result[0].esGastoBancario).toBe(true)
   })
 
+})
+
+describe('controles de ambigüedad y duplicados del parser', () => {
+  it('omite filas con débito y crédito simultáneos y deja una advertencia explícita', async () => {
+    const csv = [
+      'Fecha;Referencia;Descripción;Débito;Crédito',
+      '08/12/2026;AMB-01;Fila ambigua;100,00;100,00',
+      '08/12/2026;OK-01;Pago válido;25,00;'
+    ].join('\n')
+    const file = new File([csv], 'ambiguedad.csv', { type: 'text/csv' })
+    const result = await parsearEstadoCuentaBancario(file, 'banco')
+
+    expect(result.totalMovimientos).toBe(1)
+    expect(result.movimientos[0].referencia).toBe('OK-01')
+    expect(result.movimientos[0].monto).toBe(-25)
+    expect(result.advertencias.some(texto => texto.includes('simultáneos en Débito y Crédito'))).toBe(true)
+  })
+
+  it('detecta posibles duplicados por fecha, referencia e importe sin borrar filas', async () => {
+    const csv = [
+      'Fecha;Referencia;Descripción;Débito;Crédito',
+      '08/12/2026;DUP-01;Pago servicio;10,00;',
+      '08/12/2026;DUP-01;Pago servicio;10,00;'
+    ].join('\n')
+    const file = new File([csv], 'duplicados.csv', { type: 'text/csv' })
+    const result = await parsearEstadoCuentaBancario(file, 'banco')
+
+    expect(result.totalMovimientos).toBe(2)
+    expect(result.totalDebitos).toBe(20)
+    expect(result.advertencias.some(texto => texto.includes('posible(s) duplicado(s)'))).toBe(true)
+  })
+
+  it('omite asientos con Debe y Haber simultáneos en modo libro', async () => {
+    const csv = [
+      'Fecha;Referencia;Descripción;Debe;Haber',
+      '08/12/2026;AMB-02;Asiento ambiguo;50,00;50,00',
+      '08/12/2026;OK-02;Débito de banco;75,00;'
+    ].join('\n')
+    const file = new File([csv], 'libro-ambiguo.csv', { type: 'text/csv' })
+    const result = await parsearEstadoCuentaBancario(file, 'libro')
+
+    expect(result.totalMovimientos).toBe(1)
+    expect(result.movimientos[0].referencia).toBe('OK-02')
+    expect(result.movimientos[0].monto).toBe(75)
+    expect(result.advertencias.some(texto => texto.includes('simultáneos en Debe y Haber'))).toBe(true)
+  })
+})
+
+
+describe('detectarDuplicadosEntreArchivos', () => {
+  it('advierte referencias iguales entre archivos y conserva la decisión al usuario', () => {
+    const movimientos = [
+      { fechaRaw: '08/12/2026', comprobante: 'TRF-100', montoNum: -25, archivoOrigen: 'banco-a.csv' },
+      { fechaRaw: '08/12/2026', comprobante: ' trf-100 ', montoNum: -25, archivoOrigen: 'banco-b.csv' }
+    ]
+    const advertencias = detectarDuplicadosEntreArchivos(movimientos, 'Estados de cuenta bancarios')
+
+    expect(advertencias).toHaveLength(1)
+    expect(advertencias[0]).toContain('1 posible(s) movimiento(s) repetido(s)')
+    expect(movimientos).toHaveLength(2)
+  })
+
+  it('no advierte operaciones iguales repetidas dentro del mismo archivo', () => {
+    const movimientos = [
+      { fechaRaw: '08/12/2026', comprobante: 'TRF-100', montoNum: -25, archivoOrigen: 'banco.csv' },
+      { fechaRaw: '08/12/2026', comprobante: 'TRF-100', montoNum: -25, archivoOrigen: 'banco.csv' }
+    ]
+
+    expect(detectarDuplicadosEntreArchivos(movimientos, 'Banco')).toEqual([])
+  })
+
+  it('ignora referencias sintéticas y movimientos con fecha o importe distinto', () => {
+    const movimientos = [
+      { fechaRaw: '08/12/2026', comprobante: 'BCO-12', montoNum: -25, archivoOrigen: 'a.csv' },
+      { fechaRaw: '08/12/2026', comprobante: 'BCO-12', montoNum: -25, archivoOrigen: 'b.csv' },
+      { fechaRaw: '08/12/2026', comprobante: 'TRF-100', montoNum: -25, archivoOrigen: 'a.csv' },
+      { fechaRaw: '09/12/2026', comprobante: 'TRF-100', montoNum: -25, archivoOrigen: 'b.csv' }
+    ]
+
+    expect(detectarDuplicadosEntreArchivos(movimientos, 'Banco')).toEqual([])
+  })
+})
+
+
+describe('fechas no normalizadas', () => {
+  it('conserva el movimiento con fecha desconocida y advierte que no puede conciliarse automáticamente', async () => {
+    const csv = [
+      'Fecha;Referencia;Descripción;Débito;Crédito',
+      'fecha pendiente;REF-77;Pago con fecha por verificar;25,00;0',
+      '09/12/2026;REF-78;Pago con fecha válida;10,00;0'
+    ].join('\n')
+    const file = new File([csv], 'fechas-no-normalizadas.csv', { type: 'text/csv' })
+    const result = await parsearEstadoCuentaBancario(file)
+
+    expect(result.totalMovimientos).toBe(2)
+    expect(result.filasConFechaNoNormalizada).toBe(1)
+    expect(result.movimientos[0].fecha).toBe('fecha pendiente')
+    expect(result.advertencias.some(texto => texto.includes('no se conciliará automáticamente'))).toBe(true)
+  })
 })
