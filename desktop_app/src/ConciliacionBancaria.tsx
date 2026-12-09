@@ -397,6 +397,25 @@ export default function ConciliacionBancaria() {
         }
       }
 
+      // No mezclar extractos de bancos distintos en una sola conciliación:
+      // el Libro Mayor solo identifica cuentas contables, no permite inferir
+      // de forma segura qué banco corresponde a cada subcuenta.
+      const bancosIdentificados = [...new Set(
+        resumenLecturaNuevos
+          .filter(item => item.origen === 'Banco')
+          .map(item => String(item.banco || '').trim())
+          .filter(banco => banco && banco !== 'Extracto Bancario General' && banco !== 'No detectado')
+      )]
+      if (bancosIdentificados.length > 1) {
+        const advertencia = 'Se detectaron varios bancos (' + bancosIdentificados.join(', ') + '). La conciliación conjunta se detuvo para evitar cruzar movimientos de bancos distintos. Procesa cada banco por separado hasta asociar explícitamente cada cuenta bancaria con su subcuenta del Libro Mayor.'
+        setAdvertenciasLectura([...advertenciasLecturaBanco, ...advertenciasLecturaContable, advertencia])
+        setResumenLecturaArchivos(resumenLecturaNuevos)
+        setResultados([])
+        alert(advertencia)
+        setStep(1)
+        return
+      }
+
       advertenciasLecturaBanco.push(...detectarDuplicadosEntreArchivos(parsedBanco, 'Estados de cuenta bancarios'))
       advertenciasLecturaContable.push(...detectarDuplicadosEntreArchivos(movimientosContablesArchivo || [], 'Archivos del Libro Mayor'))
       setAdvertenciasLectura([...advertenciasLecturaBanco, ...advertenciasLecturaContable])
