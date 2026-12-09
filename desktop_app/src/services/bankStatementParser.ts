@@ -341,7 +341,7 @@ export function parsearItemsPDF(
 
     const sinFecha = textoFila.replace(matchFecha[0], ' ')
     const partesDescripcion = row.items
-      .filter(item => !esImportePDF(item) && !(modo === 'libro' && esCodigoCuentaPDF(item)) && !/^[\s$€£]+$/.test(item.str) && !item.str.includes(matchFecha[0]))
+      .filter(item => (!esImportePDF(item) || (modo === 'banco' && esCodigoCuentaPDF(item))) && !(modo === 'libro' && esCodigoCuentaPDF(item)) && !/^[\s$€£]+$/.test(item.str) && !item.str.includes(matchFecha[0]))
       .map(item => item.str)
     const descripcion = partesDescripcion.join(' ').replace(/\s+/g, ' ').trim() || sinFecha.trim() || 'Movimiento bancario'
     const referenciaMatch = descripcion.match(/\b[A-Z]{2,8}[-/][A-Z0-9][A-Z0-9-]*\b/i)
