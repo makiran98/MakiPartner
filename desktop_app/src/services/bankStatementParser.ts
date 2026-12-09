@@ -658,3 +658,44 @@ export async function parsearEstadoCuentaBancario(
     advertencias
   }
 }
+
+
+/**
+ * Detecta movimientos posiblemente repetidos entre archivos del mismo origen.
+ * No elimina filas: dos pagos legítimos pueden coincidir en fecha, referencia e importe.
+ */
+export function detectarDuplicadosEntreArchivos(
+  movimientos: Array<{
+    fechaRaw?: string
+    comprobante?: string
+    montoNum?: number
+    archivoOrigen?: string
+  }>,
+  etiqueta: string
+): string[] {
+  const archivosPorClave = new Map<string, Set<string>>()
+  const archivosPorNombre = new Map<string, Set<string>>()
+
+  for (const movimiento of movimientos) {
+    const referencia = normalizar(String(movimiento.comprobante || ''))
+    const fecha = String(movimiento.fechaRaw || '').trim()
+    const monto = Number(movimiento.montoNum)
+    const archivo = String(movimiento.archivoOrigen || '').trim()
+    if (!archivo || !fecha || !referencia || !Number.isFinite(monto)) continue
+    // Referencias generadas por el parser no identifican una operación real.
+    if (/^bco-(?:\\d+|p\\d+-f\\d+)$/.test(referencia)) continue
+
+    const clave = `${fecha}|${referencia}|${Math.round(monto * 100)}`
+    const archivos = archivosPorClave.get(clave) || new Set<string>()
+    archivos.add(archivo)
+    archivosPorClave.set(clave, archivos)
+  }
+
+  let duplicados = 0
+  for (const archivos of archivosPorClave.values()) {
+    if (archivos.size > 1) duplicados += archivos.size - 1
+  }
+  return duplicados > 0
+    ? [`${etiqueta}: se detectaron ${duplicados} posible(s) movimiento(s) repetido(s) entre archivos por fecha, referencia e importe. Se conservaron todos; verifica si son extractos solapados.`]
+    : []
+}
