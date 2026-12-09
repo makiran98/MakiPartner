@@ -410,24 +410,11 @@ export default function Configuracion({ onClose }: ConfiguracionProps) {
                       <div>
                         <h3 style={{ color: '#fff', fontSize: 16, fontWeight: 700, marginBottom: 12, display: 'flex', alignItems: 'center', gap: 8 }}><HardDrive size={18} style={{ color: '#00aaff' }} /> {(i.general as any).respaldoDatos || "Respaldo de Datos"}</h3>
                         <div style={{ background: 'rgba(255,255,255,0.02)', padding: 24, borderRadius: 16, border: '1px solid rgba(255,255,255,0.05)', display: 'flex', alignItems: 'center', gap: 16, flexWrap: 'wrap' }}>
-                          <button 
-                            onClick={async () => {
-                              try {
-                                const blob = await exportDB(db);
-                                const url = URL.createObjectURL(blob);
-                                const a = document.createElement('a');
-                                a.href = url;
-                                a.download = `makipartner_backup_${new Date().toISOString().split('T')[0]}.json`;
-                                a.click();
-                                URL.revokeObjectURL(url);
-                                alert('✅ Respaldo de datos exportado correctamente.');
-                              } catch (e: any) {
-                                alert('❌ Error al exportar: ' + e.message)
-                              }
-                            }}
+                          <button
+                            onClick={handleCreateBackup}
                             style={{ display: 'flex', alignItems: 'center', gap: 8, background: 'linear-gradient(90deg, rgba(34,197,94,0.15), rgba(34,197,94,0.08))', border: '1px solid rgba(34,197,94,0.3)', color: '#22c55e', padding: '12px 24px', borderRadius: 10, fontSize: 13, fontWeight: 700, cursor: 'pointer' }}
                           >
-                            <HardDrive size={16} /> Exportar Dexie (parcial)
+                            <HardDrive size={16} /> Crear respaldo cifrado SQLite + Dexie
                           </button>
                           <button disabled title="La restauración se reactivará cuando incluya SQLite + Dexie y rollback" style={{ display: 'flex', alignItems: 'center', gap: 8, background: 'rgba(255,255,255,0.02)', border: '1px solid rgba(255,255,255,0.06)', color: '#6b7280', padding: '12px 24px', borderRadius: 10, fontSize: 13, fontWeight: 700, cursor: 'not-allowed' }}>
                             <Upload size={16} /> Restauración integral en desarrollo
