@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import ExcelJS from 'exceljs'
+import * as XLSX from 'xlsx'
 import {
   parsearEstadoCuentaBancario,
   parsearItemsPDF,
@@ -145,6 +146,64 @@ describe('parsearEstadoCuentaBancario', () => {
     expect(result.advertencias).toContain(
       'Fila 3: importe inválido en Débito/Crédito; se omitió para evitar alterar los totales.'
     )
+  })
+
+  it('importa todas las hojas de un XLS binario con encabezados independientes', async () => {
+    const workbook = XLSX.utils.book_new()
+    XLSX.utils.book_append_sheet(workbook, XLSX.utils.aoa_to_sheet([
+      ['Fecha', 'Referencia', 'Descripción', 'Débito', 'Crédito'],
+      ['01/07/2026', 'XLS-ENE', 'Depósito', 0, 80]
+    ]), 'Enero')
+    XLSX.utils.book_append_sheet(workbook, XLSX.utils.aoa_to_sheet([
+      ['Referencia', 'Fecha', 'Concepto', 'Crédito', 'Débito'],
+      ['XLS-FEB', '02/08/2026', 'Pago', 0, 20]
+    ]), 'Febrero')
+    const buffer = XLSX.write(workbook, { type: 'array', bookType: 'xls' })
+    const file = new File([buffer], 'extractos-mensuales.xls', { type: 'application/vnd.ms-excel' })
+    const result = await parsearEstadoCuentaBancario(file)
+
+    expect(result.totalMovimientos).toBe(2)
+    expect(result.movimientos.map(item => item.monto)).toEqual([80, -20])
+    expect(result.movimientos.map(item => item.hojaOrigen)).toEqual(['Enero', 'Febrero'])
+    expect(result.movimientos.map(item => item.filaOrigen)).toEqual([2, 2])
+  })
+
+  it('encuentra encabezados desplazados por títulos y conserva la fila física XLSX', async () => {
+    const workbook = new ExcelJS.Workbook()
+    const hoja = workbook.addWorksheet('Estado')
+    hoja.addRows([
+      ['Estado de cuenta - julio'],
+      ['Cuenta corriente'],
+      [],
+      ['Fecha', 'Referencia', 'Detalle', 'Débito', 'Crédito'],
+      ['01/07/2026', 'HDR-01', 'Depósito', 0, 45]
+    ])
+    const buffer = await workbook.xlsx.writeBuffer()
+    const file = new File([buffer], 'encabezado-desplazado.xlsx', { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' })
+    const result = await parsearEstadoCuentaBancario(file)
+
+    expect(result.totalMovimientos).toBe(1)
+    expect(result.movimientos[0].hojaOrigen).toBe('Estado')
+    expect(result.movimientos[0].filaOrigen).toBe(5)
+  })
+
+  it('detiene de forma segura la importación si una hoja no tiene encabezados reconocibles', async () => {
+    const workbook = new ExcelJS.Workbook()
+    workbook.addWorksheet('Valida').addRows([
+      ['Fecha', 'Referencia', 'Descripción', 'Débito', 'Crédito'],
+      ['01/07/2026', 'OK-01', 'Depósito', 0, 45]
+    ])
+    workbook.addWorksheet('Sin formato').addRows([
+      ['Reporte auxiliar'],
+      ['Totales del mes', 100]
+    ])
+    const buffer = await workbook.xlsx.writeBuffer()
+    const file = new File([buffer], 'hoja-no-reconocida.xlsx', { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' })
+    const result = await parsearEstadoCuentaBancario(file)
+
+    expect(result.ok).toBe(false)
+    expect(result.totalMovimientos).toBe(0)
+    expect(result.advertencias.some(texto => texto.includes('Sin formato'))).toBe(true)
   })
 
   it('detecta punto y coma aunque los importes tengan comas decimales y pocas columnas', async () => {
