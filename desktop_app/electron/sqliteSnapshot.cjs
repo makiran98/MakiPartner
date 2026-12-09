@@ -5,8 +5,8 @@ const os = require('node:os')
 const path = require('node:path')
 
 function createSqliteSnapshot(database, DatabaseCtor, configureVerifier) {
-  if (!database || database.open !== true || typeof database.serialize !== 'function') {
-    throw new Error('La conexión SQLite no está abierta o no permite serialización')
+  if (!database || database.open !== true || typeof database.pragma !== 'function') {
+    throw new Error('La conexión SQLite no está abierta o no permite snapshot')
   }
   if (typeof DatabaseCtor !== 'function') {
     throw new TypeError('Se requiere el constructor SQLite para verificar el snapshot')
@@ -15,24 +15,39 @@ function createSqliteSnapshot(database, DatabaseCtor, configureVerifier) {
     throw new TypeError('Se requiere configurar el cifrado del verificador SQLite')
   }
 
+  const sourcePath = database.name
+  if (typeof sourcePath !== 'string' || !sourcePath || sourcePath === ':memory:') {
+    throw new Error('El snapshot cifrado requiere una base SQLite respaldada por archivo')
+  }
+  if (database.inTransaction) {
+    throw new Error('No se puede crear el snapshot dentro de una transacción activa')
+  }
+
   const sourceIntegrity = database.pragma('integrity_check', { simple: true })
   if (sourceIntegrity !== 'ok') {
     throw new Error('La base SQLite de origen no supera integrity_check')
   }
 
-  // Serializar una base en WAL sin consolidar el WAL puede omitir cambios recientes.
+  // Consolidar WAL antes de leer el archivo principal cifrado.
   const checkpoint = database.pragma('wal_checkpoint(TRUNCATE)')[0]
   if (checkpoint && checkpoint.busy !== 0) {
     throw new Error('No se pudo completar el checkpoint WAL antes del snapshot')
   }
 
-  const snapshot = database.serialize()
+  // Reservar escritura impide que otra conexión modifique la base durante la copia.
+  database.exec('BEGIN IMMEDIATE')
+  let snapshot
+  try {
+    snapshot = fs.readFileSync(sourcePath)
+  } finally {
+    database.exec('ROLLBACK')
+  }
+
   if (!Buffer.isBuffer(snapshot) || snapshot.length === 0) {
     throw new Error('SQLite no produjo un snapshot binario válido')
   }
 
-  // SQLite3 Multiple Ciphers no cifra bases :memory:. Se verifica en un archivo
-  // temporal protegido, conservando los bytes cifrados del archivo original.
+  // Verificar los bytes originales cifrados en un archivo temporal protegido.
   const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'makipartner-sqlite-'))
   const snapshotPath = path.join(tempDir, 'snapshot.db')
   let verifier
@@ -48,8 +63,11 @@ function createSqliteSnapshot(database, DatabaseCtor, configureVerifier) {
     }
     verifier.prepare('SELECT count(*) AS count FROM sqlite_master').get()
   } finally {
-    if (verifier && verifier.open) verifier.close()
-    fs.rmSync(tempDir, { recursive: true, force: true })
+    try {
+      if (verifier && verifier.open) verifier.close()
+    } finally {
+      fs.rmSync(tempDir, { recursive: true, force: true })
+    }
   }
 
   return Buffer.from(snapshot)
