@@ -216,6 +216,31 @@ export function conciliarMovimientos(
         })
         return
       }
+      // Si no existe combinación agrupada, conservar el movimiento como pendiente;
+      // nunca continuar con un índice contable inexistente.
+      if (!grupo) {
+        const descripcionNormalizada = String(banco.desc || '')
+          .normalize('NFD')
+          .replace(/[\\u0300-\\u036f]/g, '')
+          .toLowerCase()
+        let observacion = 'Movimiento presente solo en el banco'
+        if (banco.esGastoBancario) observacion = 'Cargo / Comisión Bancaria detectada automáticamente'
+        else if (descripcionNormalizada.includes('comision')) observacion = 'Comisión bancaria pendiente de registrar'
+        else if (descripcionNormalizada.includes('mantenimiento') || descripcionNormalizada.includes('debito')) observacion = 'Cargo bancario pendiente de registrar'
+        resultados.push({
+          id: 'B' + indiceBanco,
+          comprobanteBanco,
+          comprobanteContable: '---',
+          fechaBanco: banco.fechaRaw,
+          fechaContable: '---',
+          descripcion: banco.desc,
+          monto: banco.montoNum,
+          estado: 'no_registrado',
+          detalles: observacion,
+          esGastoBancario: banco.esGastoBancario === true
+        })
+        return
+      }
     }
 
     const mejorIndice = mejoresIndices[0]
