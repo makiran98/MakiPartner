@@ -36,6 +36,10 @@ interface MatchResult {
   detalles: string
   esGastoBancario?: boolean
   comprobantesContables?: string[]
+  /** Archivos de extracto que aportan los movimientos de esta coincidencia. */
+  archivosBanco?: string[]
+  /** Archivos de Libro Mayor que aportan los asientos de esta coincidencia. */
+  archivosContables?: string[]
   revisadoManualmente?: boolean
   ignorado?: boolean
 }
