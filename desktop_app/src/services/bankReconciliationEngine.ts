@@ -126,7 +126,100 @@ export function conciliarMovimientos(
     return { indices: soluciones.length === 1 ? soluciones[0] : null, ambiguo: soluciones.length > 1 }
   }
 
+  // Detectar pagos en cuotas: varias líneas bancarias que liquidan un único
+  // movimiento contable. Solo se reserva una combinación única y no ambigua.
+  const gruposBancoPorLibro = new Map<number, number[]>()
+  const bancosEnGrupoInverso = new Map<number, number>()
+  const librosReservadosPorGrupoInverso = new Set<number>()
+  const toleranciaCentavosInversa = Math.round(toleranciaMonto * 100)
+
+  movimientosContables.forEach((libro, indiceLibro) => {
+    const objetivo = Math.round(Math.abs(libro.montoNum) * 100)
+    const signo = Math.sign(libro.montoNum)
+    if (!Number.isSafeInteger(objetivo) || objetivo <= 0 || !signo) return
+
+    const candidatos = movimientosBanco
+      .map((banco, indice) => ({ banco, indice }))
+      .filter(({ banco }) => {
+        if (!Number.isFinite(banco.montoNum) || Math.sign(banco.montoNum) !== signo) return false
+        if (!Number.isFinite(banco.fechaTime) || !Number.isFinite(libro.fechaTime) ||
+            Math.abs(banco.fechaTime - libro.fechaTime) > toleranciaDias * 86400000) return false
+        if (Math.round(Math.abs(banco.montoNum) * 100) >= objetivo + toleranciaCentavosInversa) return false
+        // No dividir un movimiento que ya tiene una coincidencia individual posible.
+        return !movimientosContables.some((otroLibro, otroIndice) =>
+          otroIndice !== indiceLibro && dentroDeTolerancia(banco, otroLibro)
+        )
+      })
+      .sort((a, b) => Math.abs(b.banco.montoNum) - Math.abs(a.banco.montoNum))
+
+    if (candidatos.length < 2 || candidatos.length > 14) return
+    const soluciones: number[][] = []
+    const buscar = (inicio: number, suma: number, indices: number[]) => {
+      if (soluciones.length > 1) return
+      if (indices.length >= 2 && Math.abs(suma - objetivo) <= toleranciaCentavosInversa) {
+        soluciones.push([...indices])
+        return
+      }
+      if (suma >= objetivo + toleranciaCentavosInversa) return
+      for (let i = inicio; i < candidatos.length; i++) {
+        const centavos = Math.round(Math.abs(candidatos[i].banco.montoNum) * 100)
+        if (suma + centavos > objetivo + toleranciaCentavosInversa) continue
+        indices.push(candidatos[i].indice)
+        buscar(i + 1, suma + centavos, indices)
+        indices.pop()
+        if (soluciones.length > 1) return
+      }
+    }
+    buscar(0, 0, [])
+    if (soluciones.length === 1) gruposBancoPorLibro.set(indiceLibro, soluciones[0])
+  })
+
+  // Si dos grupos candidatos comparten un movimiento bancario, ninguno se
+  // aplica automáticamente: se conserva para revisión manual.
+  const usosPorBanco = new Map<number, number>()
+  gruposBancoPorLibro.forEach(indices => indices.forEach(indice => {
+    usosPorBanco.set(indice, (usosPorBanco.get(indice) || 0) + 1)
+  }))
+  gruposBancoPorLibro.forEach((indices, indiceLibro) => {
+    if (indices.some(indice => usosPorBanco.get(indice) !== 1)) {
+      gruposBancoPorLibro.delete(indiceLibro)
+      return
+    }
+    indices.forEach(indice => bancosEnGrupoInverso.set(indice, indiceLibro))
+    librosReservadosPorGrupoInverso.add(indiceLibro)
+  })
+
+  const bancosProcesadosEnGrupoInverso = new Set<number>()
+
   movimientosBanco.forEach((banco, indiceBanco) => {
+    const indiceLibroAgrupado = bancosEnGrupoInverso.get(indiceBanco)
+    if (indiceLibroAgrupado !== undefined) {
+      if (bancosProcesadosEnGrupoInverso.has(indiceBanco)) return
+      const indicesGrupo = gruposBancoPorLibro.get(indiceLibroAgrupado) || []
+      indicesGrupo.forEach(indice => bancosProcesadosEnGrupoInverso.add(indice))
+      indicesContablesConciliados.add(indiceLibroAgrupado)
+      const lineasBanco = [...indicesGrupo].sort((a, b) => a - b).map(indice => movimientosBanco[indice])
+      const referenciasBanco = lineasBanco.map((linea, posicion) =>
+        linea.comprobante && linea.comprobante !== '---' ? linea.comprobante : 'L' + (indicesGrupo[posicion] + 1)
+      )
+      const libro = movimientosContables[indiceLibroAgrupado]
+      const sumaBanco = lineasBanco.reduce((suma, linea) => suma + linea.montoNum, 0)
+      resultados.push({
+        id: 'B' + indiceBanco,
+        comprobanteBanco: referenciasBanco.join(' + '),
+        comprobanteContable: libro.comprobante || 'ASIENTO',
+        comprobantesContables: [libro.comprobante || 'ASIENTO'],
+        fechaBanco: lineasBanco.map(linea => linea.fechaRaw).join(', '),
+        fechaContable: libro.fechaRaw,
+        descripcion: lineasBanco.map(linea => linea.desc).filter(Boolean).join(' / '),
+        monto: sumaBanco,
+        estado: 'parcial',
+        detalles: 'Pagos bancarios agrupados: ' + lineasBanco.length +
+          ' movimientos suman ' + Math.abs(sumaBanco).toFixed(2) +
+          '. Requiere confirmación contable antes de cerrar.'
+      })
+      return
+    }
     let mejorPuntuacion = Infinity
     let mejoresIndices: number[] = []
     const referenciaBanco = normalizarReferencia(banco.comprobante)
