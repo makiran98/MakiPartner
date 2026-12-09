@@ -79,10 +79,10 @@ export function conciliarMovimientos(
     indicesContablesReservados.add(indiceLibro)
   })
 
-  const buscarGrupoUnico = (banco: MovimientoParaConciliar, indiceBanco: number): number[] | null => {
+  const buscarGrupoUnico = (banco: MovimientoParaConciliar, indiceBanco: number): { indices: number[] | null; ambiguo: boolean } => {
     const objetivoCentavos = Math.round(Math.abs(banco.montoNum) * 100)
     const signo = Math.sign(banco.montoNum)
-    if (!Number.isSafeInteger(objetivoCentavos) || objetivoCentavos <= 0 || !signo) return null
+    if (!Number.isSafeInteger(objetivoCentavos) || objetivoCentavos <= 0 || !signo) return { indices: null, ambiguo: false }
 
     // No tomar líneas que puedan ser una coincidencia individual de otro movimiento.
     const candidatos = movimientosContables
@@ -102,7 +102,7 @@ export function conciliarMovimientos(
       .sort((a, b) => Math.abs(b.libro.montoNum) - Math.abs(a.libro.montoNum))
 
     // Límite deliberado: evitar explosión combinatoria en libros extensos.
-    if (candidatos.length < 2 || candidatos.length > 14) return null
+    if (candidatos.length < 2 || candidatos.length > 14) return { indices: null, ambiguo: false }
 
     const soluciones: number[][] = []
     const toleranciaCentavos = Math.round(toleranciaMonto * 100)
@@ -123,7 +123,7 @@ export function conciliarMovimientos(
       }
     }
     buscar(0, 0, [])
-    return soluciones.length === 1 ? soluciones[0] : null
+    return { indices: soluciones.length === 1 ? soluciones[0] : null, ambiguo: soluciones.length > 1 }
   }
 
   movimientosBanco.forEach((banco, indiceBanco) => {
@@ -179,7 +179,22 @@ export function conciliarMovimientos(
     }
 
     if (mejoresIndices.length === 0) {
-      const grupo = buscarGrupoUnico(banco, indiceBanco)
+      const busquedaGrupo = buscarGrupoUnico(banco, indiceBanco)
+      const grupo = busquedaGrupo.indices
+      if (busquedaGrupo.ambiguo) {
+        resultados.push({
+          id: 'B' + indiceBanco,
+          comprobanteBanco,
+          comprobanteContable: '---',
+          fechaBanco: banco.fechaRaw,
+          fechaContable: '---',
+          descripcion: banco.desc,
+          monto: banco.montoNum,
+          estado: 'no_registrado',
+          detalles: 'Coincidencia agrupada ambigua: existen varias combinaciones de asientos con suma y fechas compatibles. Requiere revisión manual.'
+        })
+        return
+      }
       if (grupo) {
         grupo.forEach(indice => indicesContablesConciliados.add(indice))
         const lineas = grupo.map(indice => movimientosContables[indice])
