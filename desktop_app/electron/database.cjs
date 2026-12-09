@@ -6,6 +6,7 @@
 const path = require('path')
 const fs = require('fs')
 const crypto = require('crypto')
+const { loadEncryptedSqliteDriver } = require('./sqliteDriver.cjs')
 
 const MAKI_PUBLIC_KEY = `-----BEGIN PUBLIC KEY-----
 MIICIjANBgkqhkiG9w0BAQEFAAOCAg8AMIICCgKCAgEAxgH7pY+tUVNzwHkt3uhV
@@ -88,13 +89,8 @@ function getDbPath(app) {
 
 function initDatabase(app, password) {
   try {
-    // Usar better-sqlite3-multiple-ciphers si está disponible, si no, fallback a better-sqlite3
-    let Database
-    try {
-      Database = require('better-sqlite3-multiple-ciphers')
-    } catch {
-      Database = require('better-sqlite3')
-    }
+    // Nunca degradar silenciosamente a SQLite sin cifrado.
+    const Database = loadEncryptedSqliteDriver()
 
     const dbPath = getDbPath(app)
     console.log('[DB] Iniciando base de datos en:', dbPath)
