@@ -82,11 +82,6 @@ export async function exportDexieBackup(database: Dexie): Promise<Uint8Array> {
 }
 
 /**
- * Importa dentro de una única transacción IndexedDB. La importación limpia las
- * tablas existentes y las repuebla; Dexie no debe cerrarse ni bloquearse durante
- * el proceso. El middleware de cifrado debe seguir aplicado con la clave válida.
- */
-/**
  * La restauración se mantiene bloqueada hasta disponer de una importación
  * transaccional que descifre el respaldo temporal y vuelva a cifrar los datos
  * al escribirlos en la base activa. Importar el dump cifrado directamente
