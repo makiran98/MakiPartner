@@ -122,6 +122,36 @@ export function conciliarMovimientos(
     indicesContablesReservados.add(indiceLibro)
   })
 
+  // Reservar también los asientos que son la única posibilidad individual
+  // de un movimiento bancario. Esto evita que una fila flexible, procesada antes,
+  // consuma el único asiento que puede explicar otra fila.
+  const candidatosIndividualesUnicos = new Map<number, number>()
+  const bancosUnicosPorLibro = new Map<number, number[]>()
+  movimientosBanco.forEach((banco, indiceBanco) => {
+    if (reservasPorBanco.has(indiceBanco)) return
+    const candidatos = indicesEnVentana(indiceFechaContable, banco.fechaTime)
+      .filter(indiceLibro =>
+        !indicesContablesReservados.has(indiceLibro) &&
+        dentroDeTolerancia(banco, movimientosContables[indiceLibro])
+      )
+    if (candidatos.length !== 1) return
+    candidatosIndividualesUnicos.set(indiceBanco, candidatos[0])
+    const bancos = bancosUnicosPorLibro.get(candidatos[0]) || []
+    bancos.push(indiceBanco)
+    bancosUnicosPorLibro.set(candidatos[0], bancos)
+  })
+
+  const bancosConCandidatosEnConflicto = new Set<number>()
+  candidatosIndividualesUnicos.forEach((indiceLibro, indiceBanco) => {
+    const bancos = bancosUnicosPorLibro.get(indiceLibro) || []
+    if (bancos.length > 1) {
+      bancos.forEach(indice => bancosConCandidatosEnConflicto.add(indice))
+      return
+    }
+    reservasPorBanco.set(indiceBanco, indiceLibro)
+    indicesContablesReservados.add(indiceLibro)
+  })
+
   // Búsqueda de subconjuntos acotada por suma y presupuesto. A diferencia
   // del DFS anterior, admite más de 14 candidatos sin explorar 2^N caminos.
   // Si se agota el presupuesto, nunca declara una coincidencia única.
@@ -239,6 +269,23 @@ export function conciliarMovimientos(
   const bancosProcesadosEnGrupoInverso = new Set<number>()
 
   movimientosBanco.forEach((banco, indiceBanco) => {
+    if (bancosConCandidatosEnConflicto.has(indiceBanco)) {
+      const comprobanteBanco = banco.comprobante && banco.comprobante !== '---'
+        ? banco.comprobante
+        : 'L' + (indiceBanco + 1)
+      resultados.push({
+        id: 'B' + indiceBanco,
+        comprobanteBanco,
+        comprobanteContable: '---',
+        fechaBanco: banco.fechaRaw,
+        fechaContable: '---',
+        descripcion: banco.desc,
+        monto: banco.montoNum,
+        estado: 'no_registrado',
+        detalles: 'Coincidencia ambigua: varios movimientos bancarios tienen como única opción el mismo asiento contable. Requiere revisión manual.'
+      })
+      return
+    }
     const indiceLibroAgrupado = bancosEnGrupoInverso.get(indiceBanco)
     if (indiceLibroAgrupado !== undefined) {
       if (bancosProcesadosEnGrupoInverso.has(indiceBanco)) return
