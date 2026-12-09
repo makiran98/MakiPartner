@@ -107,3 +107,17 @@ Límites actuales:
 - La restauración está deshabilitada intencionalmente: importar el dump crudo a una Dexie con middleware activo puede cifrarlo dos veces. Se requiere una ruta temporal de descifrado y re-cifrado antes de habilitarla.
 - La exportación requiere una base SQLite abierta con ChaCha20 y la contraseña actual para verificar la copia. Las bases sin contraseña no se aceptan para este flujo.
 - No se ha probado con los datos reales de un despacho ni con archivos reales del contador.
+
+
+## Diagnóstico corregido de Dexie (2026-12-09)
+
+La revisión del lockfile y del código fuente upstream de `dexie-encrypted` confirma dos incompatibilidades de integración que deben resolverse antes de considerar validado el respaldo:
+
+1. La aplicación instala `dexie@4.4.4`, pero el lockfile resuelve `dexie-encrypted@2.0.0`, cuyo `peerDependencies` declara exclusivamente `dexie: ^3.0.0`.
+2. `MakiDatabase` declara sus versiones 5 a 11 en el constructor. Después, `unlockDatabase()` llama a `applyEncryptionMiddleware()`. El contrato documentado por el mantenedor requiere aplicar el middleware a una instancia a la que todavía no se le haya llamado `.version()`.
+
+La versión upstream `4.2.0-beta.2` declara compatibilidad con Dexie `>=3 <5`, pero es una versión beta. No se actualiza la dependencia ni se cambia el ciclo de vida de la base hasta verificar una migración segura que preserve las bases existentes y los datos cifrados.
+
+Se cambió la exportación para usar una conexión Dexie paralela sin middleware, leyendo los registros almacenados en IndexedDB y preservando `__encryptedData` como bytes cifrados. Esto evita que el exportador invoque el hook de descifrado. El cambio todavía requiere CI aprobada; no demuestra por sí solo que el desbloqueo productivo funcione con la combinación actual de dependencias.
+
+**Estado:** exportación raw cifrada en validación; restauración bloqueada; compatibilidad y orden de inicialización pendientes. No modificar automáticamente ni borrar bases de usuarios para resolver el error.
