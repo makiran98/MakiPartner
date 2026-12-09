@@ -270,6 +270,20 @@ describe('parsearEstadoCuentaBancario', () => {
     expect(result.totalCreditos).toBe(4700)
   })
 
+  it('conserva el número físico de fila CSV cuando existen líneas vacías', async () => {
+    const csv = [
+      'Fecha;Referencia;Descripción;Débito;Crédito',
+      '',
+      '01/07/2026;DEP-01;Depósito;0;100,00'
+    ].join('\n')
+    const file = new File([csv], 'extracto-con-linea-vacia.csv', { type: 'text/csv' })
+
+    const result = await parsearEstadoCuentaBancario(file)
+
+    expect(result.totalMovimientos).toBe(1)
+    expect(result.movimientos[0].filaOrigen).toBe(3)
+  })
+
   it('advierte saltos de saldo que no cuadran sin perder los movimientos', async () => {
     const csv = [
       'Fecha;Referencia;Descripción;Débito;Crédito;Saldo',
