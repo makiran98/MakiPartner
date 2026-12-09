@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import {
   parsearEstadoCuentaBancario,
-  parsearItemsPDF
+  parsearItemsPDF,
+  detectarDuplicadosEntreArchivos
 } from './bankStatementParser'
 
 const pdfItem = (str: string, x: number, y: number, width: number) => ({
@@ -367,5 +368,40 @@ describe('controles de ambigüedad y duplicados del parser', () => {
     expect(result.movimientos[0].referencia).toBe('OK-02')
     expect(result.movimientos[0].monto).toBe(75)
     expect(result.advertencias.some(texto => texto.includes('simultáneos en Debe y Haber'))).toBe(true)
+  })
+})
+
+
+describe('detectarDuplicadosEntreArchivos', () => {
+  it('advierte referencias iguales entre archivos y conserva la decisión al usuario', () => {
+    const movimientos = [
+      { fechaRaw: '08/12/2026', comprobante: 'TRF-100', montoNum: -25, archivoOrigen: 'banco-a.csv' },
+      { fechaRaw: '08/12/2026', comprobante: ' trf-100 ', montoNum: -25, archivoOrigen: 'banco-b.csv' }
+    ]
+    const advertencias = detectarDuplicadosEntreArchivos(movimientos, 'Estados de cuenta bancarios')
+
+    expect(advertencias).toHaveLength(1)
+    expect(advertencias[0]).toContain('1 posible(s) movimiento(s) repetido(s)')
+    expect(movimientos).toHaveLength(2)
+  })
+
+  it('no advierte operaciones iguales repetidas dentro del mismo archivo', () => {
+    const movimientos = [
+      { fechaRaw: '08/12/2026', comprobante: 'TRF-100', montoNum: -25, archivoOrigen: 'banco.csv' },
+      { fechaRaw: '08/12/2026', comprobante: 'TRF-100', montoNum: -25, archivoOrigen: 'banco.csv' }
+    ]
+
+    expect(detectarDuplicadosEntreArchivos(movimientos, 'Banco')).toEqual([])
+  })
+
+  it('ignora referencias sintéticas y movimientos con fecha o importe distinto', () => {
+    const movimientos = [
+      { fechaRaw: '08/12/2026', comprobante: 'BCO-12', montoNum: -25, archivoOrigen: 'a.csv' },
+      { fechaRaw: '08/12/2026', comprobante: 'BCO-12', montoNum: -25, archivoOrigen: 'b.csv' },
+      { fechaRaw: '08/12/2026', comprobante: 'TRF-100', montoNum: -25, archivoOrigen: 'a.csv' },
+      { fechaRaw: '09/12/2026', comprobante: 'TRF-100', montoNum: -25, archivoOrigen: 'b.csv' }
+    ]
+
+    expect(detectarDuplicadosEntreArchivos(movimientos, 'Banco')).toEqual([])
   })
 })
