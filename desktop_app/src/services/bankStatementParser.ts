@@ -484,7 +484,10 @@ export async function parsearEstadoCuentaBancario(
     fullTextHeader += ' ' + text.substring(0, 1000)
 
     // Detectar delimitador (, ; \t |)
-    const lineas = text.split(/\r?\n/).filter(l => l.trim().length > 0)
+    const lineasConNumero = text.split(/\r?\n/)
+      .map((linea, indice) => ({ linea, numero: indice + 1 }))
+      .filter(item => item.linea.trim().length > 0)
+    const lineas = lineasConNumero.map(item => item.linea)
     if (lineas.length === 0) {
       return { ok: false, banco: 'Desconocido', totalMovimientos: 0, totalDebitos: 0, totalCreditos: 0, movimientos: [], advertencias: ['El archivo de texto está vacío.'] }
     }
@@ -536,7 +539,7 @@ export async function parsearEstadoCuentaBancario(
       cols.push(cur.trim())
       return cols
     })
-    rawRows.forEach((_, index) => origenesFilas.push({ fila: index + 1 }))
+    lineasConNumero.forEach(item => origenesFilas.push({ fila: item.numero }))
   }
 
   // Normalizar cada hoja Excel de forma independiente antes de unirlas.
