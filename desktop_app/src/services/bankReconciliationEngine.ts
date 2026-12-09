@@ -76,6 +76,12 @@ export function conciliarMovimientos(
     indiceReferenciaContable.set(referencia, posiciones)
   })
 
+  const fechaDentroDeTolerancia = (banco: MovimientoParaConciliar, libro: MovimientoParaConciliar) => {
+    const fechaBanco = Number(banco.fechaTime)
+    const fechaLibro = Number(libro.fechaTime)
+    return Number.isFinite(fechaBanco) && Number.isFinite(fechaLibro) && Boolean(fechaBanco) && Boolean(fechaLibro) &&
+      Math.abs(fechaLibro - fechaBanco) <= toleranciaDias * MILISEGUNDOS_DIA
+  }
   const dentroDeTolerancia = (banco: MovimientoParaConciliar, libro: MovimientoParaConciliar) => {
     const diferenciaMonto = Math.abs(Number(libro.montoNum) - Number(banco.montoNum))
     const fechaBanco = Number(banco.fechaTime)
@@ -124,7 +130,7 @@ export function conciliarMovimientos(
       .filter(({ libro, indice }) => {
         if (indicesContablesConciliados.has(indice) || indicesContablesReservados.has(indice)) return false
         if (!Number.isFinite(libro.montoNum) || Math.sign(libro.montoNum) !== signo) return false
-        if (!dentroDeTolerancia(banco, libro)) return false
+        if (!fechaDentroDeTolerancia(banco, libro)) return false
         if (Math.round(Math.abs(libro.montoNum) * 100) >= objetivoCentavos + Math.round(toleranciaMonto * 100)) return false
 
         return !indicesEnVentana(indiceFechaBanco, libro.fechaTime).some(otroIndice =>
@@ -177,7 +183,7 @@ export function conciliarMovimientos(
       .map(indice => ({ banco: movimientosBanco[indice], indice }))
       .filter(({ banco }) => {
         if (!Number.isFinite(banco.montoNum) || Math.sign(banco.montoNum) !== signo) return false
-        if (!dentroDeTolerancia(banco, libro)) return false
+        if (!fechaDentroDeTolerancia(banco, libro)) return false
         if (Math.round(Math.abs(banco.montoNum) * 100) >= objetivo + toleranciaCentavosInversa) return false
         // No dividir un movimiento que ya tiene una coincidencia individual posible.
         return !indicesEnVentana(indiceFechaContable, banco.fechaTime).some(otroIndice =>
