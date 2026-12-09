@@ -39,6 +39,12 @@ describe('parsearEstadoCuentaBancario', () => {
     expect(result.totalCreditos).toBe(125.5)
     expect(result.totalDebitos).toBe(25.5)
     expect(result.filasConFechaInvalida).toBe(0)
+    expect(result.movimientos.map(item => item.archivoOrigen)).toEqual([
+      'extractos-mensuales.xlsx',
+      'extractos-mensuales.xlsx'
+    ])
+    expect(result.movimientos.map(item => item.hojaOrigen)).toEqual(['Enero', 'Febrero'])
+    expect(result.movimientos.map(item => item.filaOrigen)).toEqual([2, 2])
   })
 
   it('detecta punto y coma aunque los importes tengan comas decimales y pocas columnas', async () => {
