@@ -194,6 +194,37 @@ describe('respaldo Dexie con IndexedDB y dexie-encrypted', () => {
     expect(await source.empresas.count()).toBe(1)
   })
 
+  it('reabre una base ya cifrada y descifra sus registros con la misma clave', async () => {
+    const original = await openEncryptedDatabase()
+    await original.empresas.add({
+      id: 202,
+      nombre: 'Empresa persistida',
+      ruc: '1790098765001',
+      tipo: 'sociedad',
+      sector: 'servicios',
+      categoriaNegocio: 'general',
+      responsable: 'Responsable de prueba',
+      email: 'persistencia@example.invalid',
+      telefono: '000000000',
+      ciudad: 'Quito',
+      fechaInicio: '2026-01-01',
+      estado: 'activa',
+      salud: 100,
+      pendientes: 0,
+      completados: 0,
+      ultimaActividad: '2026-12-08',
+      regimen: 'general',
+      obligadoContabilidad: true,
+    })
+
+    original.close()
+    const reopened = await openEncryptedDatabase()
+    const persisted = await reopened.empresas.get(202)
+    expect(persisted?.nombre).toBe('Empresa persistida')
+    expect(persisted?.ruc).toBe('1790098765001')
+    expect(await reopened.empresas.count()).toBe(1)
+  })
+
   it('mantiene bloqueada la restauración hasta validar el ciclo de descifrado y recifrado', async () => {
     const database = await openEncryptedDatabase()
     await expect(restoreDexieBackup(database, new Uint8Array([1, 2, 3])))
