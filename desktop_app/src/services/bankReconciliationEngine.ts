@@ -18,6 +18,7 @@ export interface ResultadoConciliacion {
   estado: 'perfecto' | 'parcial' | 'no_registrado'
   detalles: string
   esGastoBancario?: boolean
+  comprobantesContables?: string[]
 }
 
 export interface OpcionesConciliacion {
@@ -78,6 +79,53 @@ export function conciliarMovimientos(
     indicesContablesReservados.add(indiceLibro)
   })
 
+  const buscarGrupoUnico = (banco: MovimientoParaConciliar, indiceBanco: number): number[] | null => {
+    const objetivoCentavos = Math.round(Math.abs(banco.montoNum) * 100)
+    const signo = Math.sign(banco.montoNum)
+    if (!Number.isSafeInteger(objetivoCentavos) || objetivoCentavos <= 0 || !signo) return null
+
+    // No tomar líneas que puedan ser una coincidencia individual de otro movimiento.
+    const candidatos = movimientosContables
+      .map((libro, indice) => ({ libro, indice }))
+      .filter(({ libro, indice }) => {
+        if (indicesContablesConciliados.has(indice) || indicesContablesReservados.has(indice)) return false
+        if (!Number.isFinite(libro.montoNum) || Math.sign(libro.montoNum) !== signo) return false
+        if (!Number.isFinite(libro.fechaTime) || !Number.isFinite(banco.fechaTime) ||
+            Math.abs(libro.fechaTime - banco.fechaTime) > toleranciaDias * 86400000) return false
+        if (Math.round(Math.abs(libro.montoNum) * 100) >= objetivoCentavos + Math.round(toleranciaMonto * 100)) return false
+
+        return !movimientosBanco.some((otroBanco, otroIndice) =>
+          otroIndice !== indiceBanco &&
+          dentroDeTolerancia(otroBanco, libro)
+        )
+      })
+      .sort((a, b) => Math.abs(b.libro.montoNum) - Math.abs(a.libro.montoNum))
+
+    // Límite deliberado: evitar explosión combinatoria en libros extensos.
+    if (candidatos.length < 2 || candidatos.length > 14) return null
+
+    const soluciones: number[][] = []
+    const toleranciaCentavos = Math.round(toleranciaMonto * 100)
+    const buscar = (inicio: number, suma: number, indices: number[]) => {
+      if (soluciones.length > 1) return
+      if (indices.length >= 2 && Math.abs(suma - objetivoCentavos) <= toleranciaCentavos) {
+        soluciones.push([...indices])
+        return
+      }
+      if (suma >= objetivoCentavos + toleranciaCentavos) return
+      for (let i = inicio; i < candidatos.length; i++) {
+        const centavos = Math.round(Math.abs(candidatos[i].libro.montoNum) * 100)
+        if (suma + centavos > objetivoCentavos + toleranciaCentavos) continue
+        indices.push(candidatos[i].indice)
+        buscar(i + 1, suma + centavos, indices)
+        indices.pop()
+        if (soluciones.length > 1) return
+      }
+    }
+    buscar(0, 0, [])
+    return soluciones.length === 1 ? soluciones[0] : null
+  }
+
   movimientosBanco.forEach((banco, indiceBanco) => {
     let mejorPuntuacion = Infinity
     let mejoresIndices: number[] = []
@@ -128,6 +176,116 @@ export function conciliarMovimientos(
           ' movimientos contables tienen la misma fecha, importe y prioridad. Requiere revisión manual.'
       })
       return
+    }
+
+    if (mejoresIndices.length === 0) {
+      const grupo = buscarGrupoUnico(banco, indiceBanco)
+      if (grupo) {
+        grupo.forEach(indice => indicesContablesConciliados.add(indice))
+        const lineas = grupo.map(indice => movimientosContables[indice])
+        const referencias = lineas.map(linea => linea.comprobante || 'ASIENTO')
+        const montoGrupo = lineas.reduce((suma, linea) => suma + linea.montoNum, 0)
+        resultados.push({
+          id: 'B' + indiceBanco,
+          comprobanteBanco,
+          comprobanteContable: referencias.join(' + '),
+          comprobantesContables: referencias,
+          fechaBanco: banco.fechaRaw,
+          fechaContable: lineas.map(linea => linea.fechaRaw).join(', '),
+          descripcion: banco.desc,
+          monto: banco.montoNum,
+          estado: 'parcial',
+          detalles: 'Coincidencia agrupada única: ' + referencias.length +
+            ' asientos suman 
+      const libro = movimientosContables[mejorIndice]
+      const diferenciaMonto = Math.abs(Number(libro.montoNum) - Number(banco.montoNum))
+      const diferenciaDias = Math.round(
+        Math.abs(Number(libro.fechaTime) - Number(banco.fechaTime)) / 86400000
+      )
+      const referenciaLibro = String(libro.comprobante || '').toUpperCase().trim()
+      const referenciaCoincide = Boolean(
+        referenciaBanco &&
+        referenciaLibro &&
+        referenciaBanco !== '---' &&
+        referenciaLibro !== '---' &&
+        referenciaBanco === referenciaLibro
+      )
+      const coincidenciaExacta =
+        diferenciaDias === 0 &&
+        diferenciaMonto < 0.005 &&
+        referenciaCoincide
+
+      indicesContablesConciliados.add(mejorIndice)
+      resultados.push({
+        id: 'B' + indiceBanco,
+        comprobanteBanco,
+        comprobanteContable: libro.comprobante || 'ASIENTO',
+        fechaBanco: banco.fechaRaw,
+        fechaContable: libro.fechaRaw,
+        descripcion: banco.desc,
+        monto: banco.montoNum,
+        estado: coincidenciaExacta ? 'perfecto' : 'parcial',
+        detalles: coincidenciaExacta
+          ? 'Coincidencia exacta de fecha, importe y referencia'
+          : 'Coincidencia parcial: diferencia de ' + diferenciaDias +
+            ' día(s) y $' + diferenciaMonto.toFixed(2) +
+            (referenciaCoincide ? '; referencia coincidente' : '; referencia distinta o no disponible')
+      })
+      return
+    }
+
+    const descripcionNormalizada = String(banco.desc || '')
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .toLowerCase()
+    let observacion = 'Movimiento presente solo en el banco'
+    if (banco.esGastoBancario) {
+      observacion = 'Cargo / Comisión Bancaria detectada automáticamente'
+    } else if (descripcionNormalizada.includes('comision')) {
+      observacion = 'Comisión bancaria pendiente de registrar'
+    } else if (
+      descripcionNormalizada.includes('mantenimiento') ||
+      descripcionNormalizada.includes('debito')
+    ) {
+      observacion = 'Cargo bancario pendiente de registrar'
+    }
+
+    resultados.push({
+      id: 'B' + indiceBanco,
+      comprobanteBanco,
+      comprobanteContable: '---',
+      fechaBanco: banco.fechaRaw,
+      fechaContable: '---',
+      descripcion: banco.desc,
+      monto: banco.montoNum,
+      estado: 'no_registrado',
+      detalles: observacion,
+      esGastoBancario: banco.esGastoBancario === true
+    })
+  })
+
+  movimientosContables.forEach((libro, indiceLibro) => {
+    if (indicesContablesConciliados.has(indiceLibro)) return
+    resultados.push({
+      id: 'C' + indiceLibro,
+      comprobanteBanco: '---',
+      comprobanteContable: libro.comprobante || 'ASIENTO',
+      fechaBanco: '---',
+      fechaContable: libro.fechaRaw,
+      descripcion: libro.desc,
+      monto: libro.montoNum,
+      estado: 'no_registrado',
+      detalles: 'Solo en contabilidad (Tránsito/Cheque no cobrado)'
+    })
+  })
+
+  return resultados
+}
+ + Math.abs(montoGrupo).toFixed(2) +
+            '. Requiere confirmación contable antes de cerrar la conciliación.'
+        })
+        return
+      }
     }
 
     if (mejoresIndices.length === 1) {
