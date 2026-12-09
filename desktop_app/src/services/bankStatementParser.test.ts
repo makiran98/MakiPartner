@@ -173,7 +173,7 @@ describe('parsearEstadoCuentaBancario', () => {
     const hoja = XLSX.utils.aoa_to_sheet([
       ['Fecha', 'Referencia', 'Descripción', 'Débito', 'Crédito'],
       ['01/07/2026', 'XLS-OFFSET', 'Importe ilegible', 'NO-DISPONIBLE', 0]
-    ], { origin: 'A5' })
+    ], { origin: 'A5' } as any)
     XLSX.utils.book_append_sheet(workbook, hoja, 'Movimientos')
     const buffer = XLSX.write(workbook, { type: 'array', bookType: 'xls' })
     const file = new File([buffer], 'rango-desplazado.xls', { type: 'application/vnd.ms-excel' })
