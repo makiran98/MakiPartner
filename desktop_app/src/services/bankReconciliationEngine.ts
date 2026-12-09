@@ -211,8 +211,15 @@ export function conciliarMovimientos(
           monto: banco.montoNum,
           estado: 'parcial',
           detalles: 'Coincidencia agrupada única: ' + referencias.length +
-            ' asientos suman 
-      const libro = movimientosContables[mejorIndice]
+            ' asientos suman ' + Math.abs(montoGrupo).toFixed(2) +
+            '. Requiere confirmación contable antes de cerrar.'
+        })
+        return
+      }
+    }
+
+    const mejorIndice = mejoresIndices[0]
+    const libro = movimientosContables[mejorIndice]
       const diferenciaMonto = Math.abs(Number(libro.montoNum) - Number(banco.montoNum))
       const diferenciaDias = Math.round(
         Math.abs(Number(libro.fechaTime) - Number(banco.fechaTime)) / 86400000
