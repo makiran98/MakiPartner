@@ -480,6 +480,12 @@ export default function ConciliacionBancaria() {
       const datos = await crearDatosAsientoBancario(item, empresaId)
       const duplicado = await asientoBancarioYaExiste(empresaId, datos.fecha, datos.documentoRef, datos.total)
       if (duplicado) {
+        setResultados(prev => prev.map(r => r.id === item.id ? {
+          ...r,
+          estado: 'parcial',
+          comprobanteContable: duplicado.documentoRef || item.comprobanteBanco,
+          detalles: 'Ya existe un asiento bancario automático con fecha, referencia e importe idénticos; no se duplicó.'
+        } : r))
         alert('Este movimiento ya tiene un asiento bancario registrado. No se creó un duplicado.')
         return
       }
@@ -519,6 +525,7 @@ export default function ConciliacionBancaria() {
       let creados = 0
       let duplicados = 0
       const idsCreados: string[] = []
+      const idsDuplicados: string[] = []
 
       await db.transaction('rw', db.asientosContables, db.cuentasContables, async () => {
         for (const item of gastosFaltantes) {
@@ -526,6 +533,7 @@ export default function ConciliacionBancaria() {
           const duplicado = await asientoBancarioYaExiste(empresaId, datos.fecha, datos.documentoRef, datos.total)
           if (duplicado) {
             duplicados++
+            idsDuplicados.push(item.id)
             continue
           }
           await db.asientosContables.add(datos)
@@ -534,12 +542,21 @@ export default function ConciliacionBancaria() {
         }
       })
 
-      setResultados(prev => prev.map(r => idsCreados.includes(r.id) ? {
-        ...r,
-        estado: 'perfecto',
-        comprobanteContable: r.comprobanteBanco,
-        detalles: 'Auto-contabilizado en Diario'
-      } : r))
+      setResultados(prev => prev.map(r => {
+        if (idsCreados.includes(r.id)) return {
+          ...r,
+          estado: 'perfecto',
+          comprobanteContable: r.comprobanteBanco,
+          detalles: 'Auto-contabilizado en Diario'
+        }
+        if (idsDuplicados.includes(r.id)) return {
+          ...r,
+          estado: 'parcial',
+          comprobanteContable: r.comprobanteBanco,
+          detalles: 'El asiento automático ya existía con fecha, referencia e importe idénticos; no se duplicó.'
+        }
+        return r
+      }))
 
       window.dispatchEvent(new CustomEvent('maki_db_reload', { detail: { source: 'conciliacion_bancaria' } }))
       setGastosAsentadosNotif(
