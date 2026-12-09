@@ -15,6 +15,9 @@ export interface MovimientoBancarioParsed {
   saldo?: number
   esGastoBancario: boolean
   bancoDetectado: string
+  archivoOrigen?: string
+  hojaOrigen?: string
+  filaOrigen?: number
 }
 
 export interface ParseBankStatementResult {
@@ -352,6 +355,7 @@ export async function parsearEstadoCuentaBancario(
   const advertencias: string[] = []
 
   let rawRows: any[][] = []
+  const origenesFilas: Array<{ hoja?: string; fila: number }> = []
   let fullTextHeader = file.name
 
   if (extension === 'pdf') {
@@ -398,6 +402,7 @@ export async function parsearEstadoCuentaBancario(
       if (rows.length > 0) {
         fullTextHeader += ' ' + sheetName
         rawRows.push(...rows)
+        rows.forEach((_, index) => origenesFilas.push({ hoja: sheetName, fila: index + 1 }))
       }
     }
   } else if (extension === 'xlsx') {
@@ -421,6 +426,7 @@ export async function parsearEstadoCuentaBancario(
       if (filasHoja.length > 0) {
         fullTextHeader += ' ' + worksheet.name
         rawRows.push(...filasHoja)
+        filasHoja.forEach((_, index) => origenesFilas.push({ hoja: worksheet.name, fila: index + 1 }))
       }
     }
   } else {
@@ -481,6 +487,7 @@ export async function parsearEstadoCuentaBancario(
       cols.push(cur.trim())
       return cols
     })
+    rawRows.forEach((_, index) => origenesFilas.push({ fila: index + 1 }))
   }
 
   const bancoDetectado = detectarBanco(fullTextHeader)
@@ -674,6 +681,7 @@ export async function parsearEstadoCuentaBancario(
     const descNorm = normalizar(descripcion)
     const esGastoBancario = monto < 0 && PATRONES_GASTO_BANCARIO.some(p => descNorm.includes(p))
 
+    const origenFila = origenesFilas[r]
     movimientos.push({
       id: `mov-${r}-${Date.now()}`,
       fecha,
@@ -682,7 +690,10 @@ export async function parsearEstadoCuentaBancario(
       monto,
       saldo,
       esGastoBancario,
-      bancoDetectado
+      bancoDetectado,
+      archivoOrigen: file.name,
+      ...(origenFila?.hoja ? { hojaOrigen: origenFila.hoja } : {}),
+      ...(origenFila ? { filaOrigen: origenFila.fila } : {})
     })
   }
 
