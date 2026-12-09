@@ -1,0 +1,46 @@
+name: SQLite encrypted-driver guard
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "desktop_app/electron/database.cjs"
+      - "desktop_app/electron/sqliteDriver.cjs"
+      - "desktop_app/electron/sqliteDriver.test.ts"
+      - "desktop_app/package.json"
+      - "desktop_app/package-lock.json"
+      - ".github/workflows/sqlite-driver.yml"
+  push:
+    branches: [fix/sqlite-no-plaintext-fallback]
+    paths:
+      - "desktop_app/electron/database.cjs"
+      - "desktop_app/electron/sqliteDriver.cjs"
+      - "desktop_app/electron/sqliteDriver.test.ts"
+      - "desktop_app/package.json"
+      - "desktop_app/package-lock.json"
+      - ".github/workflows/sqlite-driver.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  encrypted-driver:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: desktop_app
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: desktop_app/package-lock.json
+      - name: Install dependencies
+        run: npm ci
+      - name: Check SQLite module syntax
+        run: node --check electron/database.cjs && node --check electron/sqliteDriver.cjs
+      - name: Test encrypted SQLite driver guard
+        run: npx vitest run electron/sqliteDriver.test.ts
