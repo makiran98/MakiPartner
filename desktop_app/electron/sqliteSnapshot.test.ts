@@ -29,8 +29,7 @@ describe('createSqliteSnapshot', () => {
       expect(Buffer.isBuffer(snapshot)).toBe(true)
       expect(snapshot.length).toBeGreaterThan(0)
 
-      const restoredInMemory = new Database(':memory:')
-      restoredInMemory.deserialize(snapshot)
+      const restoredInMemory = new Database(snapshot)
       try {
         expect(restoredInMemory.pragma('integrity_check', { simple: true })).toBe('ok')
         expect(restoredInMemory.prepare('SELECT amount FROM ledger WHERE id = 1').get())
