@@ -57,11 +57,10 @@ async function openEncryptedDatabase(): Promise<MakiDatabase> {
 }
 
 afterEach(async () => {
-  for (const database of openedDatabases) {
-    database.close()
-    await database.delete()
-  }
-  openedDatabases = []
+  const databases = openedDatabases.splice(0)
+  // Close every connection before deleting the shared IndexedDB database.
+  for (const database of databases) database.close()
+  for (const database of databases) await database.delete()
 })
 
 describe('validateDexieBackupMetadata', () => {
