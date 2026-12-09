@@ -10,7 +10,7 @@ import { useFiles } from './context/FilesContext'
 import ExcelJS from 'exceljs'
 import { db } from './db/database'
 import { useEmpresas } from './context/EmpresasContext'
-import { parsearEstadoCuentaBancario, detectarDuplicadosEntreArchivos, filtrarMovimientosCuentaBancaria } from './services/bankStatementParser'
+import { parsearEstadoCuentaBancario, detectarDuplicadosEntreArchivos, filtrarMovimientosCuentaBancaria, evaluarCuentaContableUnica } from './services/bankStatementParser'
 import { conciliarMovimientos } from './services/bankReconciliationEngine'
 
 // ─── Tipos y Datos ────────────────────────────────────────────────────────────
@@ -429,14 +429,10 @@ export default function ConciliacionBancaria() {
       // Una sola conciliación solo puede usar una cuenta bancaria contable.
       // Si el Libro Mayor trae varias subcuentas 1.1.03, no hay asociación
       // fiable con cada extracto: detenerse evita cruces entre cuentas.
-      const cuentasBancariasContables = [...new Set(
-        parsedContable
-          .map(item => String(item.cuentaCodigo || '').trim())
-          .filter(Boolean)
-      )]
-      if (cuentasBancariasContables.length > 1) {
+      const validacionCuentaContable = evaluarCuentaContableUnica(parsedContable)
+      if (!validacionCuentaContable.esUnica) {
         const advertencia = 'Se detectaron varias cuentas bancarias contables (' +
-          cuentasBancariasContables.join(', ') +
+          validacionCuentaContable.cuentas.join(', ') +
           '). No se ejecutó la conciliación conjunta porque todavía no existe una asociación explícita entre cada extracto y su subcuenta del Libro Mayor. Selecciona un Libro Mayor filtrado a una sola cuenta bancaria.'
         setAdvertenciasLectura([...advertenciasLecturaBanco, ...advertenciasLecturaContable, advertencia])
         setResumenLecturaArchivos(resumenLecturaNuevos)
