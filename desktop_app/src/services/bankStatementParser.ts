@@ -168,6 +168,14 @@ interface PdfTextRow {
   items: PdfTextItem[]
 }
 
+interface PdfParseDiagnostics {
+  filasLeidas: number
+  filasProcesadas: number
+  filasOmitidas: number
+  filasConFechaInvalida: number
+  filasConImporteInvalido: number
+}
+
 interface PdfColumnAnchors {
   debitX?: number
   creditX?: number
@@ -219,7 +227,8 @@ export function parsearItemsPDF(
   items: any[],
   pageNo = 1,
   sharedAnchors: PdfColumnAnchors = {},
-  modo: 'banco' | 'libro' = 'banco'
+  modo: 'banco' | 'libro' = 'banco',
+  diagnostics?: PdfParseDiagnostics
 ): MovimientoBancarioParsed[] {
   const filas = agruparFilasPDF(items)
   const movimientos: MovimientoBancarioParsed[] = []
@@ -249,12 +258,23 @@ export function parsearItemsPDF(
     const row = filas[rowIndex]
     const textoFila = row.items.map(item => item.str).join(' ').replace(/\s+/g, ' ').trim()
     const matchFecha = textoFila.match(/\b(?:\d{1,2}[/-]\d{1,2}[/-]\d{2,4}|\d{4}[/-]\d{1,2}[/-]\d{1,2})\b/)
-    if (!matchFecha) continue
-    const fechaMovimiento = parseFecha(matchFecha[0])
-    if (!fechaMovimiento) continue
-
     const candidatos = row.items.filter(esImportePDF)
-    if (candidatos.length === 0) continue
+    // Solo contar filas que parecen movimientos: tienen una fecha o un importe.
+    if (!matchFecha && candidatos.length === 0) continue
+    if (diagnostics) diagnostics.filasLeidas++
+    if (!matchFecha) {
+      if (diagnostics) { diagnostics.filasOmitidas++; diagnostics.filasConFechaInvalida++ }
+      continue
+    }
+    const fechaMovimiento = parseFecha(matchFecha[0])
+    if (!fechaMovimiento) {
+      if (diagnostics) { diagnostics.filasOmitidas++; diagnostics.filasConFechaInvalida++ }
+      continue
+    }
+    if (candidatos.length === 0) {
+      if (diagnostics) { diagnostics.filasOmitidas++; diagnostics.filasConImporteInvalido++ }
+      continue
+    }
 
     const anclasMovimiento = [debitX, creditX, amountX].filter((x): x is number => x !== undefined)
     let elegido: PdfTextItem
@@ -273,7 +293,10 @@ export function parsearItemsPDF(
     }
 
     let monto = parseMonto(elegido.str)
-    if (!Number.isFinite(monto) || monto === 0) continue
+    if (!Number.isFinite(monto) || monto === 0) {
+      if (diagnostics) { diagnostics.filasOmitidas++; diagnostics.filasConImporteInvalido++ }
+      continue
+    }
 
     const columnasDetectadas = debitX !== undefined || creditX !== undefined
     if (columnasDetectadas) {
@@ -315,11 +338,12 @@ export function parsearItemsPDF(
       esGastoBancario,
       bancoDetectado: 'Extracto Bancario General'
     })
+    if (diagnostics) diagnostics.filasProcesadas++
   }
   return movimientos
 }
 
-async function parsearMovimientosPDF(file: File, advertencias: string[], modo: 'banco' | 'libro'): Promise<MovimientoBancarioParsed[]> {
+async function parsearMovimientosPDF(file: File, advertencias: string[], modo: 'banco' | 'libro', diagnostics: PdfParseDiagnostics): Promise<MovimientoBancarioParsed[]> {
   const pdfjs = await import('pdfjs-dist')
   pdfjs.GlobalWorkerOptions.workerSrc = new URL(
     'pdfjs-dist/build/pdf.worker.min.mjs',
@@ -336,7 +360,7 @@ async function parsearMovimientosPDF(file: File, advertencias: string[], modo: '
     const textContent = await page.getTextContent()
     const filas = agruparFilasPDF(textContent.items as any[])
     bancoTexto += ' ' + filas.map(row => row.items.map(item => item.str).join(' ')).join(' ')
-    movimientos.push(...parsearItemsPDF(textContent.items as any[], pageNo, anclasColumnas, modo))
+    movimientos.push(...parsearItemsPDF(textContent.items as any[], pageNo, anclasColumnas, modo, diagnostics))
   }
 
   if (movimientos.length === 0) {
@@ -365,7 +389,11 @@ export async function parsearEstadoCuentaBancario(
 
   if (extension === 'pdf') {
     try {
-      const movimientos = await parsearMovimientosPDF(file, advertencias, modo)
+      const pdfDiagnostics: PdfParseDiagnostics = { filasLeidas: 0, filasProcesadas: 0, filasOmitidas: 0, filasConFechaInvalida: 0, filasConImporteInvalido: 0 }
+      const movimientos = await parsearMovimientosPDF(file, advertencias, modo, pdfDiagnostics)
+      if (pdfDiagnostics.filasOmitidas > 0) {
+        advertencias.push(`Auditoría PDF: ${pdfDiagnostics.filasOmitidas} fila(s) de movimiento omitida(s): ${pdfDiagnostics.filasConFechaInvalida} por fecha ausente/imposible y ${pdfDiagnostics.filasConImporteInvalido} por importe ausente/ilegible.`)
+      }
       const banco = movimientos[0]?.bancoDetectado || detectarBanco(file.name)
       const totalDebitos = movimientos.filter(m => m.monto < 0).reduce((sum, m) => sum + Math.abs(m.monto), 0)
       const totalCreditos = movimientos.filter(m => m.monto > 0).reduce((sum, m) => sum + m.monto, 0)
@@ -373,6 +401,11 @@ export async function parsearEstadoCuentaBancario(
         ok: movimientos.length > 0,
         banco,
         totalMovimientos: movimientos.length,
+        filasLeidas: pdfDiagnostics.filasLeidas,
+        filasProcesadas: pdfDiagnostics.filasProcesadas,
+        filasOmitidas: pdfDiagnostics.filasOmitidas,
+        filasConFechaInvalida: pdfDiagnostics.filasConFechaInvalida,
+        filasConImporteInvalido: pdfDiagnostics.filasConImporteInvalido,
         totalDebitos: Math.round(totalDebitos * 100) / 100,
         totalCreditos: Math.round(totalCreditos * 100) / 100,
         movimientos,
