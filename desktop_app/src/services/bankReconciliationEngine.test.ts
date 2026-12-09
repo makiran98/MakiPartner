@@ -222,6 +222,42 @@ describe('conciliarMovimientos', () => {
     expect(result.filter(item => item.comprobanteBanco === '---')).toHaveLength(2)
   })
 
+  it('reserva primero el asiento único de una fila aunque otra fila tenga más candidatos y aparezca antes', () => {
+    const banco = [
+      movimiento('2026-07-10', -100, 'BCO-FLEXIBLE', 'Pago con dos opciones'),
+      movimiento('2026-07-07', -100, 'BCO-UNICO', 'Pago con una sola opción')
+    ]
+    const libro = [
+      movimiento('2026-07-10', -100, 'AS-1', 'Asiento cercano'),
+      movimiento('2026-07-12', -100, 'AS-2', 'Asiento alternativo')
+    ]
+
+    const result = conciliarMovimientos(banco, libro, { toleranciaDias: 3 })
+
+    expect(result).toHaveLength(2)
+    expect(result[0].comprobanteContable).toBe('AS-2')
+    expect(result[0].estado).toBe('parcial')
+    expect(result[1].comprobanteContable).toBe('AS-1')
+    expect(result[1].estado).toBe('parcial')
+  })
+
+  it('no asigna por orden cuando dos movimientos solo pueden usar el mismo asiento', () => {
+    const banco = [
+      movimiento('2026-07-10', -100, 'BCO-1', 'Pago A'),
+      movimiento('2026-07-11', -100, 'BCO-2', 'Pago B')
+    ]
+    const libro = [
+      movimiento('2026-07-10', -100, 'AS-UNICO', 'Asiento único')
+    ]
+
+    const result = conciliarMovimientos(banco, libro, { toleranciaDias: 3 })
+
+    expect(result).toHaveLength(3)
+    expect(result.slice(0, 2).every(item => item.estado === 'no_registrado')).toBe(true)
+    expect(result.slice(0, 2).every(item => item.detalles.includes('Coincidencia ambigua'))).toBe(true)
+    expect(result[2].comprobanteContable).toBe('AS-UNICO')
+  })
+
   it('usa la referencia coincidente para resolver dos movimientos del mismo importe', () => {
     const banco = [movimiento('2026-07-01', -100, 'CHQ-102', 'Pago en lote')]
     const libro = [
