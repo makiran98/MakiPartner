@@ -294,8 +294,11 @@ describe('conciliarMovimientos', () => {
 
     expect(result).toHaveLength(3)
     expect(result[0].comprobanteBanco).toBe('ABONO-COMPLETO')
-    expect(result[0].estado).toBe('perfecto')
-    expect(result.filter(item => item.estado === 'parcial')).toHaveLength(0)
+    // La coincidencia individual evita el falso agrupamiento, pero sin
+    // referencia contable coincidente debe seguir requiriendo revisión.
+    expect(result[0].estado).toBe('parcial')
+    expect(result[0].detalles).toContain('referencia distinta')
+    expect(result.filter(item => item.estado === 'parcial')).toHaveLength(1)
     expect(result.filter(item => item.estado === 'no_registrado')).toHaveLength(2)
   })
 
