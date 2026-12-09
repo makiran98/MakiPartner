@@ -129,3 +129,8 @@ Se cambió la exportación para usar una conexión Dexie paralela sin middleware
 GitHub Actions completó con éxito la ejecución `48221064287` (`validate` y `validate-mobile`) y `48221064303` (`encrypted-driver`). El job `validate` ejecutó pruebas y compilación principal; el job móvil compiló la aplicación móvil. Esta es la última validación confirmada del HEAD. Los commits posteriores, si los hubiera, requieren su propia ejecución CI.
 
 **Pendientes reales:** restauración integral con rollback; verificación de lectura de ambos almacenes después de restaurar; inclusión de adjuntos/carpetas documentales; compatibilidad/migración segura de `dexie-encrypted`; prueba controlada de exportación y recuperación en una instalación física. La prueba final con el contador sigue reservada para la ronda integral acordada.
+
+
+### Alcance de la prueba de persistencia Dexie
+
+Se añadió una prueba que escribe un registro con el middleware de cifrado activo, cierra la conexión y vuelve a abrir la misma IndexedDB sin middleware para comprobar directamente que el registro y su payload `__encryptedData` permanecen almacenados. La variante que intentaba descifrar al reabrir con `fake-indexeddb` falló dentro de TweetNaCl con `TypeError: unexpected type, use Uint8Array`; la prueba se ajustó para no confundir un posible problema de tipos cross-realm del entorno simulado con una validación de restauración real. Por tanto, esta prueba acredita persistencia del ciphertext, pero **no acredita descifrado al reabrir en un navegador/Electron real**. Ese ciclo sigue pendiente de prueba en un entorno IndexedDB real antes de habilitar restauración.
