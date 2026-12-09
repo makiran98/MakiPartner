@@ -181,6 +181,7 @@ interface PdfParseDiagnostics {
 }
 
 interface PdfColumnAnchors {
+  accountCodeX?: number
   debitX?: number
   creditX?: number
   amountX?: number
@@ -222,6 +223,10 @@ function esImportePDF(item: PdfTextItem): boolean {
   return /^(?:[$€£])?(?:\([-+]?(?:[$€£])?\d[\d.,]*\)|[-+]?\d[\d.,]*-?)$/.test(token)
 }
 
+function esCodigoCuentaPDF(item: PdfTextItem): boolean {
+  return /^\d{1,2}(?:\.\d{1,3}){2,5}$/.test(item.str.replace(/\s+/g, ''))
+}
+
 function posicionColumnaPDF(row: PdfTextRow, pattern: RegExp): number | undefined {
   const item = row.items.find(part => pattern.test(normalizar(part.str)))
   return item ? item.x + item.width : undefined
@@ -245,6 +250,9 @@ export function parsearItemsPDF(
   if (headerIndex >= 0) {
     const header = filas[headerIndex]
     const headerText = normalizar(header.items.map(item => item.str).join(' '))
+    sharedAnchors.accountCodeX = modo === 'libro'
+      ? posicionColumnaPDF(header, /(codigo\s+de\s+cuenta|codigo\s+cuenta|cuenta\s+contable|cuenta|account\s+code|account)/)
+      : undefined
     sharedAnchors.libroDebeHaber = modo === 'libro' && /\bdebe\b/.test(headerText) && /\bhaber\b/.test(headerText)
     sharedAnchors.debitX = posicionColumnaPDF(header, modo === 'libro' && sharedAnchors.libroDebeHaber
       ? /^debe\b/
@@ -255,14 +263,14 @@ export function parsearItemsPDF(
     sharedAnchors.amountX = posicionColumnaPDF(header, /^(monto|importe|valor|amount)$/)
     sharedAnchors.balanceX = posicionColumnaPDF(header, /(saldo|balance)/)
   }
-  const { debitX, creditX, amountX, balanceX } = sharedAnchors
+  const { accountCodeX, debitX, creditX, amountX, balanceX } = sharedAnchors
 
   const firstDataRow = headerIndex >= 0 ? headerIndex + 1 : 0
   for (let rowIndex = firstDataRow; rowIndex < filas.length; rowIndex++) {
     const row = filas[rowIndex]
     const textoFila = row.items.map(item => item.str).join(' ').replace(/\s+/g, ' ').trim()
     const matchFecha = textoFila.match(/\b(?:\d{1,2}[/-]\d{1,2}[/-]\d{2,4}|\d{4}[/-]\d{1,2}[/-]\d{1,2})\b/)
-    const candidatos = row.items.filter(esImportePDF)
+    const candidatos = row.items.filter(item => esImportePDF(item) && !esCodigoCuentaPDF(item))
     // Solo contar filas que parecen movimientos: tienen una fecha o un importe.
     if (!matchFecha && candidatos.length === 0) continue
     if (diagnostics) diagnostics.filasLeidas++
@@ -323,9 +331,17 @@ export function parsearItemsPDF(
       else if (esCredito) monto = Math.abs(monto)
     }
 
+    const codigoCuentaCandidatos = row.items.filter(esCodigoCuentaPDF)
+    const codigoCuentaItem = accountCodeX !== undefined
+      ? [...codigoCuentaCandidatos].sort((a, b) => Math.abs((a.x + a.width) - accountCodeX) - Math.abs((b.x + b.width) - accountCodeX))[0]
+      : (codigoCuentaCandidatos.length === 1 ? codigoCuentaCandidatos[0] : undefined)
+    const cuentaCodigo = codigoCuentaItem && (accountCodeX === undefined || Math.abs((codigoCuentaItem.x + codigoCuentaItem.width) - accountCodeX) <= 100)
+      ? codigoCuentaItem.str.trim()
+      : undefined
+
     const sinFecha = textoFila.replace(matchFecha[0], ' ')
     const partesDescripcion = row.items
-      .filter(item => !esImportePDF(item) && !/^[\s$€£]+$/.test(item.str) && !item.str.includes(matchFecha[0]))
+      .filter(item => !esImportePDF(item) && !esCodigoCuentaPDF(item) && !/^[\s$€£]+$/.test(item.str) && !item.str.includes(matchFecha[0]))
       .map(item => item.str)
     const descripcion = partesDescripcion.join(' ').replace(/\s+/g, ' ').trim() || sinFecha.trim() || 'Movimiento bancario'
     const referenciaMatch = descripcion.match(/\b[A-Z]{2,8}[-/][A-Z0-9][A-Z0-9-]*\b/i)
@@ -337,6 +353,7 @@ export function parsearItemsPDF(
       id: 'pdf-p' + pageNo + '-r' + rowIndex,
       fecha: fechaMovimiento,
       referencia,
+      ...(modo === 'libro' && cuentaCodigo ? { cuentaCodigo } : {}),
       descripcion,
       monto: Math.round(monto * 100) / 100,
       esGastoBancario,
