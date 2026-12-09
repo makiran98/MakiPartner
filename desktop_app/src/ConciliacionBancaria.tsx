@@ -267,7 +267,10 @@ export default function ConciliacionBancaria() {
         movimientosContablesBD = asientosEmpresa
           .filter(a => a.estado === 'asentado')
           .flatMap(a => (a.lineas || [])
-            .filter(linea => String(linea.cuentaCodigo || '') === '1.1.03')
+            .filter(linea => {
+              const codigoCuenta = String(linea.cuentaCodigo || '').trim()
+              return codigoCuenta === '1.1.03' || codigoCuenta.startsWith('1.1.03.')
+            })
             .map((linea, index) => {
               const debe = Number(linea.debe) || 0
               const haber = Number(linea.haber) || 0
@@ -287,7 +290,7 @@ export default function ConciliacionBancaria() {
         const movimientosLibroLocal = movimientosContablesBD
         resumenLecturaNuevos.push({
           origen: 'Libro Diario local',
-          archivo: 'Base de datos · cuenta 1.1.03',
+          archivo: 'Base de datos · cuenta 1.1.03 y subcuentas',
           banco: 'Plan contable de la empresa',
           totalMovimientos: movimientosLibroLocal.length,
           totalDebitos: Math.round(movimientosLibroLocal.filter(item => item.montoNum < 0).reduce((suma, item) => suma + Math.abs(item.montoNum), 0) * 100) / 100,
@@ -297,7 +300,7 @@ export default function ConciliacionBancaria() {
             : [],
         })
         if (movimientosLibroLocal.length === 0) {
-          advertenciasLecturaContable.push('La base local no contiene movimientos asentados en la cuenta Bancos 1.1.03.')
+          advertenciasLecturaContable.push('La base local no contiene movimientos asentados en la cuenta Bancos 1.1.03 o sus subcuentas.')
         }
       }
 
