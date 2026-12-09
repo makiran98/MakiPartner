@@ -106,6 +106,23 @@ describe('conciliarMovimientos', () => {
     expect(result[0].detalles).toContain('Coincidencia agrupada única')
   })
 
+  it('encuentra una agrupación única con más de 14 candidatos', () => {
+    const banco = [movimiento('2026-07-10', -100, 'PAGO-LOTE-15', 'Pago con muchos candidatos')]
+    const libro = [
+      movimiento('2026-07-10', -60, 'FAC-060', 'Factura 60'),
+      movimiento('2026-07-10', -40, 'FAC-040', 'Factura 40'),
+      ...Array.from({ length: 13 }, (_, indice) =>
+        movimiento('2026-07-10', -(indice + 1), 'FAC-PEQ-' + indice, 'Factura pequeña')
+      )
+    ]
+
+    const result = conciliarMovimientos(banco, libro)
+
+    expect(result[0].estado).toBe('parcial')
+    expect(result[0].comprobantesContables).toEqual(['FAC-060', 'FAC-040'])
+    expect(result).toHaveLength(14)
+  })
+
   it('no elige una combinación agrupada cuando existen dos sumas posibles', () => {
     const banco = [movimiento('2026-07-10', -300, 'PAGO-LOTE-02', 'Pago agrupado ambiguo')]
     const libro = [
