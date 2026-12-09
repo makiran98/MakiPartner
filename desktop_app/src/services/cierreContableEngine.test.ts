@@ -92,6 +92,26 @@ describe('cierreContableEngine', () => {
     expect(result.error).toMatch(/importes inválidos/i)
   })
 
+  it('acepta devoluciones y descuentos en ventas como contra-ingreso de naturaleza deudora', () => {
+    const plan = [
+      ...cuentas,
+      { id: 'e-4.1.05', empresaId: 'e', codigo: '4.1.05', nombre: 'Devoluciones y Descuentos en Ventas', tipo: 'ingreso', naturaleza: 'deudora', nivel: 3 },
+    ] as CuentaContableEntity[]
+    const result = calcularLineasCierre([
+      asiento('venta-y-devolucion', [
+        { cuentaId: 'e-4.1.01', cuentaCodigo: '4.1.01', cuentaNombre: 'Ventas', debe: 0, haber: 100 },
+        { cuentaId: 'e-4.1.05', cuentaCodigo: '4.1.05', cuentaNombre: 'Devoluciones y Descuentos en Ventas', debe: 10, haber: 0 },
+        { cuentaId: 'e-6.1.01', cuentaCodigo: '6.1.01', cuentaNombre: 'Gastos', debe: 20, haber: 0 },
+      ]),
+    ], plan)
+
+    expect(result.ok).toBe(true)
+    expect(result.totalIngresos).toBe(90)
+    expect(result.utilidadPerdida).toBe(70)
+    expect(result.lineas.find(linea => linea.cuentaCodigo === '4.1.05')).toMatchObject({ debe: 0, haber: 10 })
+    expect(result.totalDebe).toBe(result.totalHaber)
+  })
+
   it('rechaza cuentas de resultados cuya naturaleza no coincide con su código', () => {
     const planIncorrecto = cuentas.map(cuenta =>
       cuenta.codigo === '4.1.01' ? { ...cuenta, naturaleza: 'deudora' as const } : cuenta
