@@ -119,12 +119,56 @@ export function conciliarMovimientos(
     indicesContablesReservados.add(indiceLibro)
   })
 
+  // Búsqueda de subconjuntos acotada por suma y presupuesto. A diferencia
+  // del DFS anterior, admite más de 14 candidatos sin explorar 2^N caminos.
+  // Si se agota el presupuesto, nunca declara una coincidencia única.
+  const buscarCombinacionUnica = (
+    candidatos: { indice: number; centavos: number }[],
+    objetivo: number,
+    tolerancia: number
+  ): { indices: number[] | null; ambiguo: boolean } => {
+    if (candidatos.length < 2) return { indices: null, ambiguo: false }
+    const limiteSuma = objetivo + tolerancia
+    const maxEstados = 20000
+    const maxOperaciones = 300000
+    let operaciones = 0
+    let estados = new Map<number, number[][]>([[0, [[]]]])
+
+    for (const candidato of candidatos) {
+      if (!Number.isSafeInteger(candidato.centavos) || candidato.centavos <= 0 || candidato.centavos >= limiteSuma) continue
+      const nuevos = new Map<number, number[][]>()
+      for (const [suma, caminos] of estados) {
+        for (const camino of caminos) {
+          operaciones++
+          if (operaciones > maxOperaciones) return { indices: null, ambiguo: true }
+          const nuevaSuma = suma + candidato.centavos
+          if (nuevaSuma > limiteSuma) continue
+          const lista = nuevos.get(nuevaSuma) || estados.get(nuevaSuma) || []
+          if (lista.length < 2) nuevos.set(nuevaSuma, [...lista, [...camino, candidato.indice]])
+        }
+      }
+      for (const [suma, caminos] of nuevos) {
+        const existentes = estados.get(suma) || []
+        estados.set(suma, [...existentes, ...caminos].slice(0, 2))
+      }
+      if (estados.size > maxEstados) return { indices: null, ambiguo: true }
+    }
+
+    const soluciones: number[][] = []
+    for (const [suma, caminos] of estados) {
+      if (caminos[0]?.length >= 2 && Math.abs(suma - objetivo) <= tolerancia) {
+        soluciones.push(...caminos.slice(0, 2 - soluciones.length))
+        if (soluciones.length > 1) return { indices: null, ambiguo: true }
+      }
+    }
+    return { indices: soluciones.length === 1 ? soluciones[0] : null, ambiguo: false }
+  }
+
   const buscarGrupoUnico = (banco: MovimientoParaConciliar, indiceBanco: number): { indices: number[] | null; ambiguo: boolean } => {
     const objetivoCentavos = Math.round(Math.abs(banco.montoNum) * 100)
     const signo = Math.sign(banco.montoNum)
     if (!Number.isSafeInteger(objetivoCentavos) || objetivoCentavos <= 0 || !signo) return { indices: null, ambiguo: false }
 
-    // No tomar líneas que puedan ser una coincidencia individual de otro movimiento.
     const candidatos = indicesEnVentana(indiceFechaContable, banco.fechaTime)
       .map(indice => ({ libro: movimientosContables[indice], indice }))
       .filter(({ libro, indice }) => {
@@ -132,37 +176,12 @@ export function conciliarMovimientos(
         if (!Number.isFinite(libro.montoNum) || Math.sign(libro.montoNum) !== signo) return false
         if (!fechaDentroDeTolerancia(banco, libro)) return false
         if (Math.round(Math.abs(libro.montoNum) * 100) >= objetivoCentavos + Math.round(toleranciaMonto * 100)) return false
-
         return !indicesEnVentana(indiceFechaBanco, libro.fechaTime).some(otroIndice =>
-          otroIndice !== indiceBanco &&
-          dentroDeTolerancia(movimientosBanco[otroIndice], libro)
+          otroIndice !== indiceBanco && dentroDeTolerancia(movimientosBanco[otroIndice], libro)
         )
       })
-      .sort((a, b) => Math.abs(b.libro.montoNum) - Math.abs(a.libro.montoNum))
-
-    // Límite deliberado: evitar explosión combinatoria en libros extensos.
-    if (candidatos.length < 2 || candidatos.length > 14) return { indices: null, ambiguo: false }
-
-    const soluciones: number[][] = []
-    const toleranciaCentavos = Math.round(toleranciaMonto * 100)
-    const buscar = (inicio: number, suma: number, indices: number[]) => {
-      if (soluciones.length > 1) return
-      if (indices.length >= 2 && Math.abs(suma - objetivoCentavos) <= toleranciaCentavos) {
-        soluciones.push([...indices])
-        return
-      }
-      if (suma >= objetivoCentavos + toleranciaCentavos) return
-      for (let i = inicio; i < candidatos.length; i++) {
-        const centavos = Math.round(Math.abs(candidatos[i].libro.montoNum) * 100)
-        if (suma + centavos > objetivoCentavos + toleranciaCentavos) continue
-        indices.push(candidatos[i].indice)
-        buscar(i + 1, suma + centavos, indices)
-        indices.pop()
-        if (soluciones.length > 1) return
-      }
-    }
-    buscar(0, 0, [])
-    return { indices: soluciones.length === 1 ? soluciones[0] : null, ambiguo: soluciones.length > 1 }
+      .map(({ libro, indice }) => ({ indice, centavos: Math.round(Math.abs(libro.montoNum) * 100) }))
+    return buscarCombinacionUnica(candidatos, objetivoCentavos, Math.round(toleranciaMonto * 100))
   }
 
   // Detectar pagos en cuotas: varias líneas bancarias que liquidan un único
@@ -192,26 +211,12 @@ export function conciliarMovimientos(
       })
       .sort((a, b) => Math.abs(b.banco.montoNum) - Math.abs(a.banco.montoNum))
 
-    if (candidatos.length < 2 || candidatos.length > 14) return
-    const soluciones: number[][] = []
-    const buscar = (inicio: number, suma: number, indices: number[]) => {
-      if (soluciones.length > 1) return
-      if (indices.length >= 2 && Math.abs(suma - objetivo) <= toleranciaCentavosInversa) {
-        soluciones.push([...indices])
-        return
-      }
-      if (suma >= objetivo + toleranciaCentavosInversa) return
-      for (let i = inicio; i < candidatos.length; i++) {
-        const centavos = Math.round(Math.abs(candidatos[i].banco.montoNum) * 100)
-        if (suma + centavos > objetivo + toleranciaCentavosInversa) continue
-        indices.push(candidatos[i].indice)
-        buscar(i + 1, suma + centavos, indices)
-        indices.pop()
-        if (soluciones.length > 1) return
-      }
-    }
-    buscar(0, 0, [])
-    if (soluciones.length === 1) gruposBancoPorLibro.set(indiceLibro, soluciones[0])
+    const combinacion = buscarCombinacionUnica(
+      candidatos.map(({ banco, indice }) => ({ indice, centavos: Math.round(Math.abs(banco.montoNum) * 100) })),
+      objetivo,
+      toleranciaCentavosInversa
+    )
+    if (combinacion.indices) gruposBancoPorLibro.set(indiceLibro, combinacion.indices)
   })
 
   // Si dos grupos candidatos comparten un movimiento bancario, ninguno se
