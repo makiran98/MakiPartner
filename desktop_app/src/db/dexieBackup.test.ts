@@ -1,7 +1,6 @@
 import "fake-indexeddb/auto"
 import { afterEach, describe, expect, it } from 'vitest'
 import { applyEncryptionMiddleware, NON_INDEXED_FIELDS } from 'dexie-encrypted'
-import nacl from 'tweetnacl'
 import { peakImportFile } from 'dexie-export-import'
 import { MakiDatabase } from './database'
 import { exportDexieBackup, restoreDexieBackup, validateDexieBackupMetadata } from './dexieBackup'
