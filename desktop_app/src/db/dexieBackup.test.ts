@@ -1,6 +1,7 @@
 import "fake-indexeddb/auto"
 import { afterEach, describe, expect, it } from 'vitest'
 import { applyEncryptionMiddleware, NON_INDEXED_FIELDS } from 'dexie-encrypted'
+import nacl from 'tweetnacl'
 import { MakiDatabase } from './database'
 import { exportDexieBackup, restoreDexieBackup, validateDexieBackupMetadata } from './dexieBackup'
 
@@ -227,6 +228,18 @@ describe('respaldo Dexie con IndexedDB y dexie-encrypted', () => {
       rawEncryptedRows.every((row) => (row as { __encryptedData?: unknown }).__encryptedData instanceof Uint8Array),
       `IndexedDB raw encrypted payload shape: ${JSON.stringify(rawShape)}`
     ).toBe(true)
+
+    // Verify the persisted payload independently from Dexie's middleware.
+    // TweetNaCl requires nonce, ciphertext and key to be native Uint8Arrays;
+    // this distinguishes malformed imported bytes from middleware lifecycle/key issues.
+    const encryptedPayload = (rawEncryptedRows[0] as { __encryptedData: Uint8Array }).__encryptedData
+    const nonce = encryptedPayload.slice(0, nacl.secretbox.nonceLength)
+    const ciphertext = encryptedPayload.slice(nacl.secretbox.nonceLength)
+    expect(nonce).toBeInstanceOf(Uint8Array)
+    expect(ciphertext).toBeInstanceOf(Uint8Array)
+    expect(encryptionKey).toBeInstanceOf(Uint8Array)
+    expect(nonce.byteLength).toBe(nacl.secretbox.nonceLength)
+    expect(nacl.secretbox.open(ciphertext, nonce, encryptionKey)).not.toBeNull()
 
     console.info('[dexie-backup-diagnostic] native encrypted payload validated')
     const empresas = await restored.empresas.toArray()
