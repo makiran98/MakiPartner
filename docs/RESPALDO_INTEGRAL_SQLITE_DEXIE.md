@@ -40,6 +40,14 @@ Dexie aplica dexie-encrypted después de unlockDatabase(password). La exportaci�
 - Reunir los componentes en un contenedor temporal, calcular hashes y verificarlo antes de guardarlo.
 
 
+
+### Snapshot SQLite en memoria y carga del controlador
+
+- Se añadió un adaptador de snapshot que usa `Database#serialize()`, valida el origen y abre el resultado en memoria para ejecutar `PRAGMA integrity_check`. La prueba de integración usa una base temporal cifrada con ChaCha20 y comprueba lectura de los datos serializados. Esta prueba debe pasar en CI antes de conectar el flujo a la interfaz.
+- El snapshot serializado se mantiene en memoria; no se escribe una copia SQLite en claro en disco durante la exportación.
+- Se eliminó el fallback silencioso a `better-sqlite3` sin cifrado. Si no está disponible `better-sqlite3-multiple-ciphers`, el inicio de la base debe fallar cerrado.
+- Aún falta integrar el snapshot con Dexie, el contenedor AES-GCM, el diálogo de guardado y el proceso de restauración reversible.
+
 ### Verificación del mecanismo de backup SQLite
 
 La documentación de `better-sqlite3-multiple-ciphers` indica que `.backup(destination)` crea un archivo SQLite regular. La discusión del mantenedor sobre bases cifradas advierte que el destino no queda cifrado automáticamente; la copia debe cifrarse antes de persistirla o exponerse. No se debe dejar una copia temporal en disco sin cifrar como solución intermedia.
