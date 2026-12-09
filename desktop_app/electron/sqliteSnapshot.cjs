@@ -19,7 +19,8 @@ function createSqliteSnapshot(database, DatabaseCtor) {
   }
 
   // Verifica el snapshot en memoria. Nunca se escribe un SQLite temporal en claro al disco.
-  const verifier = new DatabaseCtor(snapshot)
+  const verifier = new DatabaseCtor(':memory:')
+  verifier.deserialize(snapshot)
   try {
     const integrity = verifier.pragma('integrity_check', { simple: true })
     if (integrity !== 'ok') {
