@@ -527,6 +527,14 @@ export function conciliarMovimientos(
   })
 
   // Adjuntar trazabilidad de origen sin alterar la lógica ni el estado del match.
+  const origenesBancoPorReferencia = new Map<string, Set<string>>()
+  movimientosBanco.forEach(movimiento => {
+    const referencia = String(movimiento.comprobante || '').trim()
+    if (!referencia || referencia === '---' || !movimiento.archivoOrigen) return
+    const origenes = origenesBancoPorReferencia.get(referencia) || new Set<string>()
+    origenes.add(movimiento.archivoOrigen)
+    origenesBancoPorReferencia.set(referencia, origenes)
+  })
   const origenesContablesPorReferencia = new Map<string, Set<string>>()
   movimientosContables.forEach(movimiento => {
     const referencia = String(movimiento.comprobante || '').trim()
@@ -541,11 +549,12 @@ export function conciliarMovimientos(
     const referenciasBanco = resultado.comprobanteBanco.split(' + ')
     const archivosBanco = referenciasBanco.length > 1
       ? referenciasBanco.flatMap(referencia => {
-          const numeroLinea = /^L(\\d+)$/.exec(referencia)
-          const encontrados = numeroLinea
-            ? [movimientosBanco[Number(numeroLinea[1]) - 1]].filter(Boolean)
-            : movimientosBanco.filter(m => m.comprobante === referencia)
-          return encontrados.map(m => m.archivoOrigen).filter((origen): origen is string => Boolean(origen))
+          const numeroLinea = /^L(\d+)$/.exec(referencia)
+          if (numeroLinea) {
+            const movimiento = movimientosBanco[Number(numeroLinea[1]) - 1]
+            return movimiento?.archivoOrigen ? [movimiento.archivoOrigen] : []
+          }
+          return [...(origenesBancoPorReferencia.get(referencia) || [])]
         })
       : indiceBanco >= 0 && movimientosBanco[indiceBanco]?.archivoOrigen
         ? [movimientosBanco[indiceBanco].archivoOrigen as string]
