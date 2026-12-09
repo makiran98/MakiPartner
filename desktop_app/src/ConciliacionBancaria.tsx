@@ -542,8 +542,7 @@ export default function ConciliacionBancaria() {
       const empresaId = String(activeEmpresaId)
       let creados = 0
       let duplicados = 0
-      const idsCreados: string[] = []
-      const idsDuplicados: string[] = []
+      const referenciasContables = new Map<string, string>()
 
       await db.transaction('rw', db.asientosContables, db.cuentasContables, async () => {
         for (const item of gastosFaltantes) {
@@ -551,29 +550,27 @@ export default function ConciliacionBancaria() {
           const duplicado = await asientoBancarioYaExiste(empresaId, datos.fecha, datos.documentoRef, datos.total)
           if (duplicado) {
             duplicados++
-            idsDuplicados.push(item.id)
+            referenciasContables.set(item.id, duplicado.documentoRef || datos.documentoRef)
             continue
           }
           await db.asientosContables.add(datos)
           creados++
-          idsCreados.push(item.id)
+          referenciasContables.set(item.id, datos.documentoRef)
         }
       })
 
       setResultados(prev => prev.map(r => {
-        if (idsCreados.includes(r.id)) return {
+        const referenciaContable = referenciasContables.get(r.id)
+        if (!referenciaContable) return r
+        const yaExistia = !idsCreados.includes(r.id)
+        return {
           ...r,
-          estado: 'perfecto',
-          comprobanteContable: r.comprobanteBanco,
-          detalles: 'Auto-contabilizado en Diario'
+          estado: yaExistia ? 'parcial' : 'perfecto',
+          comprobanteContable: referenciaContable,
+          detalles: yaExistia
+            ? 'El asiento automático ya existía con fecha, referencia e importe idénticos; no se duplicó.'
+            : 'Auto-contabilizado en Diario'
         }
-        if (idsDuplicados.includes(r.id)) return {
-          ...r,
-          estado: 'parcial',
-          comprobanteContable: r.comprobanteBanco,
-          detalles: 'El asiento automático ya existía con fecha, referencia e importe idénticos; no se duplicó.'
-        }
-        return r
       }))
 
       window.dispatchEvent(new CustomEvent('maki_db_reload', { detail: { source: 'conciliacion_bancaria' } }))
