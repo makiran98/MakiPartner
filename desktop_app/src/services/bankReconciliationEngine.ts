@@ -243,8 +243,9 @@ export function conciliarMovimientos(
       }
     }
 
-    const mejorIndice = mejoresIndices[0]
-    const libro = movimientosContables[mejorIndice]
+    if (mejoresIndices.length > 0) {
+      const mejorIndice = mejoresIndices[0]
+      const libro = movimientosContables[mejorIndice]
       const diferenciaMonto = Math.abs(Number(libro.montoNum) - Number(banco.montoNum))
       const diferenciaDias = Math.round(
         Math.abs(Number(libro.fechaTime) - Number(banco.fechaTime)) / 86400000
