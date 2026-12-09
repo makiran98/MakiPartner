@@ -444,6 +444,23 @@ describe('conciliarMovimientos', () => {
   })
 
 
+  it('conserva el archivo de una cuota sin referencia dentro de un pago agrupado', () => {
+    const banco = [
+      { ...movimiento('2026-07-10', -120, '', 'Cuota sin comprobante'), archivoOrigen: 'extracto-julio.csv (#1)' },
+      { ...movimiento('2026-07-11', -180, 'PAGO-2', 'Cuota con comprobante'), archivoOrigen: 'extracto-agosto.xlsx (#2)' }
+    ]
+    const libro = [
+      { ...movimiento('2026-07-10', -300, 'FAC-300', 'Factura total'), archivoOrigen: 'mayor.xlsx (#1)' }
+    ]
+
+    const result = conciliarMovimientos(banco, libro)
+    const grupo = result[0]
+
+    expect(grupo.estado).toBe('parcial')
+    expect(grupo.archivosBanco).toEqual(['extracto-julio.csv (#1)', 'extracto-agosto.xlsx (#2)'])
+    expect(grupo.archivosContables).toEqual(['mayor.xlsx (#1)'])
+  })
+
   it('conserva el origen de varios archivos en coincidencias agrupadas y pendientes', () => {
     const banco = [
       { ...movimiento('2026-07-10', -120, 'PAGO-1', 'Cuota 1'), archivoOrigen: 'extracto-julio.csv (#1)' },
