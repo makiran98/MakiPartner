@@ -330,7 +330,7 @@ export function conciliarMovimientos(
           descripcion: banco.desc,
           monto: banco.montoNum,
           estado: 'no_registrado',
-          detalles: 'No se pudo confirmar una combinación agrupada única: puede haber varias combinaciones o haberse alcanzado el límite seguro de búsqueda. Requiere revisión manual.'
+          detalles: 'Coincidencia agrupada ambigua o no verificable: puede haber varias combinaciones o haberse alcanzado el límite seguro de búsqueda. Requiere revisión manual.'
         })
         return
       }
