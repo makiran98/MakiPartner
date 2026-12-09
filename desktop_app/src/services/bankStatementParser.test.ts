@@ -70,7 +70,7 @@ describe('parsearEstadoCuentaBancario', () => {
       'Fecha;Descripción;Valor',
       '01/07/2026;Depósito válido;100,00',
       '02/07/2026;Pago con importe ilegible;NO-DISPONIBLE'
-    ].join('\\n')
+    ].join('\n')
 
     const file = new File([csv], 'importe-ilegible.csv', { type: 'text/csv' })
     const result = await parsearEstadoCuentaBancario(file)
@@ -87,7 +87,7 @@ describe('parsearEstadoCuentaBancario', () => {
       'Fecha;Descripción;Débito;Crédito',
       '01/07/2026;Pago proveedor;NO-DISPONIBLE;0',
       '02/07/2026;Depósito válido;0;50,00'
-    ].join('\\n')
+    ].join('\n')
 
     const file = new File([csv], 'debito-ilegible.csv', { type: 'text/csv' })
     const result = await parsearEstadoCuentaBancario(file)
