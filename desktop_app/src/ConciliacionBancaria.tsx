@@ -310,7 +310,7 @@ export default function ConciliacionBancaria() {
           .flatMap(a => (a.lineas || [])
             .filter(linea => {
               const codigoCuenta = String(linea.cuentaCodigo || '').trim()
-              return codigoCuenta === '1.1.03' || codigoCuenta.startsWith('1.1.03.')
+              return /^1\.1\.03(?:\.|$|\s|[-–])/.test(codigoCuenta)
             })
             .map((linea, index) => {
               const debe = Number(linea.debe) || 0
