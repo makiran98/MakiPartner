@@ -388,27 +388,41 @@ export async function parsearEstadoCuentaBancario(
     const xlsx = await import('xlsx')
     const buffer = await file.arrayBuffer()
     const workbook = xlsx.read(buffer, { type: 'array', cellDates: true })
-    const sheetName = workbook.SheetNames[0]
-    const worksheet = sheetName ? workbook.Sheets[sheetName] : undefined
-    if (!worksheet) {
+    if (workbook.SheetNames.length === 0) {
       return { ok: false, banco: 'Desconocido', totalMovimientos: 0, totalDebitos: 0, totalCreditos: 0, movimientos: [], advertencias: ['El archivo XLS está vacío.'] }
     }
-    rawRows = xlsx.utils.sheet_to_json(worksheet, { header: 1, raw: true, defval: '' }) as any[][]
+    for (const sheetName of workbook.SheetNames) {
+      const worksheet = workbook.Sheets[sheetName]
+      if (!worksheet) continue
+      const rows = xlsx.utils.sheet_to_json(worksheet, { header: 1, raw: true, defval: '' }) as any[][]
+      if (rows.length > 0) {
+        fullTextHeader += ' ' + sheetName
+        rawRows.push(...rows)
+      }
+    }
   } else if (extension === 'xlsx') {
     // Parser XLSX con ExcelJS
     const buffer = await file.arrayBuffer()
     const workbook = new ExcelJS.Workbook()
     await workbook.xlsx.load(buffer)
-    const worksheet = workbook.worksheets[0]
-    if (!worksheet) {
+    if (workbook.worksheets.length === 0) {
       return { ok: false, banco: 'Desconocido', totalMovimientos: 0, totalDebitos: 0, totalCreditos: 0, movimientos: [], advertencias: ['El archivo Excel está vacío.'] }
     }
 
-    worksheet.eachRow({ includeEmpty: false }, (row) => {
-      const values = (row.values as any[]) || []
-      // values[0] suele ser undefined en ExcelJS (1-indexed)
-      rawRows.push(values.slice(1))
-    })
+    // Consolidar todas las hojas: algunos bancos separan movimientos por mes,
+    // cuenta o tipo de operación. No limitar silenciosamente la importación a la primera.
+    for (const worksheet of workbook.worksheets) {
+      const filasHoja: any[][] = []
+      worksheet.eachRow({ includeEmpty: false }, (row) => {
+        const values = (row.values as any[]) || []
+        // values[0] suele ser undefined en ExcelJS (1-indexed)
+        filasHoja.push(values.slice(1))
+      })
+      if (filasHoja.length > 0) {
+        fullTextHeader += ' ' + worksheet.name
+        rawRows.push(...filasHoja)
+      }
+    }
   } else {
     // Parser CSV / TXT
     const text = (await file.text()).replace(/^\uFEFF/, '')
@@ -546,6 +560,15 @@ export async function parsearEstadoCuentaBancario(
   for (let r = headerIndex + 1; r < rawRows.length; r++) {
     const row = rawRows[r]
     if (!row || row.length === 0) continue
+
+    // Omitir encabezados repetidos de hojas posteriores sin contarlos como
+    // movimientos con fecha/importe inválidos.
+    const celdasNormalizadas = row.map(value => normalizar(String(value ?? '')))
+    const tieneFechaEnEncabezado = celdasNormalizadas.some(value => /^(fecha|date|fec)$/.test(value))
+    const tieneColumnaImporteEnEncabezado = celdasNormalizadas.some(value =>
+      /^(debito|credito|debe|haber|monto|valor|importe|amount|retiro|deposito|abono|cargo)$/.test(value)
+    )
+    if (tieneFechaEnEncabezado && tieneColumnaImporteEnEncabezado) continue
 
     const rawFecha = row[colFecha]
     if (!rawFecha) continue
