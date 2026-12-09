@@ -224,6 +224,17 @@ describe('conciliarMovimientos', () => {
     expect(result.slice(0, 2).every(item => item.detalles.includes('ambigua'))).toBe(true)
   })
 
+  it('no considera perfecta una coincidencia basada en referencias sintéticas del parser', () => {
+    const banco = [movimiento('2026-07-01', -100, 'BCO-42', 'Pago sin comprobante real')]
+    const libro = [movimiento('2026-07-01', -100, 'BCO-42', 'Asiento sin comprobante real')]
+
+    const result = conciliarMovimientos(banco, libro)
+
+    expect(result).toHaveLength(1)
+    expect(result[0].estado).toBe('parcial')
+    expect(result[0].detalles).toContain('referencia distinta o no disponible')
+  })
+
   it('no marca como perfecta una coincidencia de fecha e importe sin la misma referencia', () => {
     const banco = [movimiento('2026-07-01', -100, 'BCO-1', 'Pago proveedor')]
     const libro = [movimiento('2026-07-01', -100, 'CHQ-100', 'Pago proveedor')]
