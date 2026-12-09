@@ -76,11 +76,13 @@ export function calcularLineasCierre(
         }
       }
       const tipoEsperado = codigo.startsWith('4.') ? 'ingreso' : codigo.startsWith('5.') ? 'costo' : 'gasto'
-      const naturalezaEsperada = codigo.startsWith('4.') ? 'acreedora' : 'deudora'
-      if (cuenta.tipo !== tipoEsperado || cuenta.naturaleza !== naturalezaEsperada) {
+      // La naturaleza no puede fijarse solo por prefijo: el plan incluye
+      // cuentas correctoras de ingresos (p. ej. devoluciones/descuentos 4.1.05)
+      // con naturaleza deudora. El saldo se calcula por debe/haber netos.
+      if (cuenta.tipo !== tipoEsperado) {
         return {
           ok: false,
-          error: `La cuenta ${codigo} no coincide con su clasificación contable esperada (${tipoEsperado}, naturaleza ${naturalezaEsperada}). No se generó el cierre.`,
+          error: `La cuenta ${codigo} no coincide con el tipo contable esperado (${tipoEsperado}). No se generó el cierre.`,
           lineas: [],
           totalIngresos: 0, totalGastos: 0, totalCostos: 0,
           utilidadPerdida: 0, totalDebe: 0, totalHaber: 0, diferencia: 0,
