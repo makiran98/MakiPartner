@@ -93,3 +93,17 @@ La ejecución de Pull Request `48213190514` se completó con fallo: `validate-mo
 La revisión del código de la rama también confirma que la prueba construye `new MakiDatabase()` (que declara versiones 5 a 11 en su constructor) y solo después llama a `applyEncryptionMiddleware()`. La aplicación productiva sigue el mismo orden mediante el singleton `db` y `unlockDatabase()`. La documentación oficial define que el middleware recibe una base a la que todavía no se le ha llamado `.version()`, y permite que la clave sea una `Promise<Uint8Array>`. Esto apunta a dos tareas separadas: usar una versión de `dexie-encrypted` compatible con Dexie 4 y rediseñar el ciclo de vida del singleton para instalar el middleware antes del esquema. No se hizo ese cambio todavía: antes hay que rastrear todos los puntos que abren, cierran o importan `db`, para evitar dejar promesas de desbloqueo pendientes, romper el cambio de sesión o invalidar bases existentes.
 
 **Estado de aceptación:** Dexie cifrado + exportación/restauración sigue bloqueado; el respaldo integral no está listo ni conectado a la interfaz. No se han modificado datos de usuarios ni se ha probado con la base real del despacho.
+
+## Estado de integración en la aplicación
+
+La exportación de SQLite + Dexie ya está conectada al flujo de Configuración de escritorio:
+- Dexie se exporta con `dexie-export-import` después de desbloquear su middleware.
+- SQLite se copia conservando sus bytes cifrados, después de validar integridad y checkpoint WAL completo.
+- Ambos componentes se empaquetan en un contenedor AES-256-GCM con contraseña propia y se guardan en un único archivo `.makibak`.
+- El archivo temporal de SQLite contiene únicamente bytes de la base cifrada; el contenedor final se escribe de forma temporal y luego se renombra.
+
+Límites actuales:
+- No se incluyen todavía adjuntos externos ni carpetas de documentos.
+- La restauración está deshabilitada intencionalmente: importar el dump crudo a una Dexie con middleware activo puede cifrarlo dos veces. Se requiere una ruta temporal de descifrado y re-cifrado antes de habilitarla.
+- La exportación requiere una base SQLite abierta con ChaCha20 y la contraseña actual para verificar la copia. Las bases sin contraseña no se aceptan para este flujo.
+- No se ha probado con los datos reales de un despacho ni con archivos reales del contador.
