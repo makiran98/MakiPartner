@@ -18,7 +18,7 @@ afterEach(() => {
 })
 
 describe('createSqliteSnapshot', () => {
-  it('serializa una SQLite cifrada y verifica la copia en memoria sin crear archivos claros', () => {
+  it('serializa una SQLite cifrada y verifica la copia cifrada en archivo temporal', () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'maki-sqlite-snapshot-'))
     tempDirs.push(dir)
     const dbPath = path.join(dir, 'source.db')
@@ -33,15 +33,18 @@ describe('createSqliteSnapshot', () => {
       const snapshot = createSqliteSnapshot(db, Database, configureEncryptedDatabase)
       expect(Buffer.isBuffer(snapshot)).toBe(true)
       expect(snapshot.length).toBeGreaterThan(0)
+      expect(snapshot.subarray(0, 16).toString('utf8')).not.toBe('SQLite format 3')
 
-      const restoredInMemory = new Database(snapshot)
+      const restoredPath = path.join(dir, 'restored.db')
+      fs.writeFileSync(restoredPath, snapshot, { mode: 0o600, flag: 'wx' })
+      const restored = new Database(restoredPath)
       try {
-        configureEncryptedDatabase(restoredInMemory)
-        expect(restoredInMemory.pragma('integrity_check', { simple: true })).toBe('ok')
-        expect(restoredInMemory.prepare('SELECT amount FROM ledger WHERE id = 1').get())
+        configureEncryptedDatabase(restored)
+        expect(restored.pragma('integrity_check', { simple: true })).toBe('ok')
+        expect(restored.prepare('SELECT amount FROM ledger WHERE id = 1').get())
           .toEqual({ amount: 1250 })
       } finally {
-        restoredInMemory.close()
+        restored.close()
       }
     } finally {
       db.close()
