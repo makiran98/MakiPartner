@@ -522,7 +522,7 @@ export default function ConciliacionBancaria() {
 
   const handleAutoAsentarGastosBancarios = async () => {
     const gastosFaltantes = resultados.filter(r =>
-      r.estado === 'no_registrado' && r.monto < 0 && r.esGastoBancario === true
+      !r.ignorado && r.estado === 'no_registrado' && r.monto < 0 && r.esGastoBancario === true
     )
     if (gastosFaltantes.length === 0) {
       alert('No hay comisiones o cargos bancarios identificados pendientes de contabilizar.')
@@ -841,7 +841,7 @@ export default function ConciliacionBancaria() {
               </div>
               
               <div style={{ display: 'flex', gap: 12, alignItems: 'center' }}>
-                {resultados.some(r => r.estado === 'no_registrado' && r.monto < 0 && r.esGastoBancario === true) && (
+                {resultados.some(r => !r.ignorado && r.estado === 'no_registrado' && r.monto < 0 && r.esGastoBancario === true) && (
                   <button
                     onClick={handleAutoAsentarGastosBancarios}
                     disabled={isAsentando}
@@ -1035,10 +1035,10 @@ export default function ConciliacionBancaria() {
           <div style={{ fontSize: 13 }}><strong>Ignorados (conservados):</strong> {resultados.filter(r=>r.ignorado).length}</div>
           <div style={{ marginLeft: 'auto', textAlign: 'right' }}>
             <span className="text-green" style={{ fontSize: 13, marginRight: 16 }}>
-              <strong>Ingresos: </strong>${resultados.filter(r=>r.monto>0).reduce((s,r)=>s+r.monto,0).toLocaleString('es-EC',{minimumFractionDigits:2})}
+              <strong>Ingresos: </strong>${resultados.filter(r=>!r.ignorado && r.monto>0).reduce((s,r)=>s+r.monto,0).toLocaleString('es-EC',{minimumFractionDigits:2})}
             </span>
             <span className="text-red" style={{ fontSize: 13 }}>
-              <strong>Egresos: </strong>${resultados.filter(r=>r.monto<0).reduce((s,r)=>s+Math.abs(r.monto),0).toLocaleString('es-EC',{minimumFractionDigits:2})}
+              <strong>Egresos: </strong>${resultados.filter(r=>!r.ignorado && r.monto<0).reduce((s,r)=>s+Math.abs(r.monto),0).toLocaleString('es-EC',{minimumFractionDigits:2})}
             </span>
           </div>
         </div>
