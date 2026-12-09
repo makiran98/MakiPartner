@@ -543,6 +543,7 @@ export default function ConciliacionBancaria() {
       let creados = 0
       let duplicados = 0
       const referenciasContables = new Map<string, string>()
+      const idsCreados = new Set<string>()
 
       await db.transaction('rw', db.asientosContables, db.cuentasContables, async () => {
         for (const item of gastosFaltantes) {
@@ -555,6 +556,7 @@ export default function ConciliacionBancaria() {
           }
           await db.asientosContables.add(datos)
           creados++
+          idsCreados.add(item.id)
           referenciasContables.set(item.id, datos.documentoRef)
         }
       })
@@ -562,7 +564,7 @@ export default function ConciliacionBancaria() {
       setResultados(prev => prev.map(r => {
         const referenciaContable = referenciasContables.get(r.id)
         if (!referenciaContable) return r
-        const yaExistia = !idsCreados.includes(r.id)
+        const yaExistia = !idsCreados.has(r.id)
         return {
           ...r,
           estado: yaExistia ? 'parcial' : 'perfecto',
