@@ -173,7 +173,15 @@ describe('parsearEstadoCuentaBancario', () => {
     const hoja = XLSX.utils.aoa_to_sheet([
       ['Fecha', 'Referencia', 'Descripción', 'Débito', 'Crédito'],
       ['01/07/2026', 'XLS-OFFSET', 'Importe ilegible', 'NO-DISPONIBLE', 0]
-    ], { origin: 'A5' } as any)
+    ])
+    // SheetJS no aplica origin en aoa_to_sheet; desplaza explícitamente las celdas a las filas 5 y 6.
+    for (const address of Object.keys(hoja).filter(key => !key.startsWith('!'))) {
+      const cell = XLSX.utils.decode_cell(address)
+      cell.r += 4
+      hoja[XLSX.utils.encode_cell(cell)] = hoja[address]
+      delete hoja[address]
+    }
+    hoja['!ref'] = 'A5:E6'
     // Asegura que el fixture realmente empieza en la fila física 5; evita una prueba falsa positiva.
     expect(XLSX.utils.decode_range(hoja['!ref']).s.r).toBe(4)
     XLSX.utils.book_append_sheet(workbook, hoja, 'Movimientos')
