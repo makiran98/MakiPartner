@@ -47,7 +47,7 @@ describe('parsearEstadoCuentaBancario', () => {
     expect(result.movimientos.map(item => item.filaOrigen)).toEqual([2, 2])
   })
 
-  it('detiene la importación si las hojas XLSX tienen columnas en distinto orden', async () => {
+  it('procesa hojas XLSX con columnas reordenadas usando el mapa independiente de cada hoja', async () => {
     const workbook = new ExcelJS.Workbook()
     const enero = workbook.addWorksheet('Enero')
     enero.addRows([
@@ -66,11 +66,13 @@ describe('parsearEstadoCuentaBancario', () => {
     })
     const result = await parsearEstadoCuentaBancario(file)
 
-    expect(result.ok).toBe(false)
-    expect(result.totalMovimientos).toBe(0)
-    expect(result.movimientos).toHaveLength(0)
-    expect(result.advertencias.some(texto => texto.includes('Importación detenida por seguridad'))).toBe(true)
-    expect(result.advertencias.some(texto => texto.includes('Febrero'))).toBe(true)
+    expect(result.ok).toBe(true)
+    expect(result.totalMovimientos).toBe(2)
+    expect(result.movimientos.map(item => item.monto)).toEqual([125.5, -25.5])
+    expect(result.totalCreditos).toBe(125.5)
+    expect(result.totalDebitos).toBe(25.5)
+    expect(result.movimientos.map(item => item.hojaOrigen)).toEqual(['Enero', 'Febrero'])
+    expect(result.movimientos.map(item => item.filaOrigen)).toEqual([2, 2])
   })
 
   it('detecta punto y coma aunque los importes tengan comas decimales y pocas columnas', async () => {
