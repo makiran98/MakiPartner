@@ -187,8 +187,10 @@ describe('respaldo Dexie con IndexedDB y dexie-encrypted', () => {
       request.onerror = () => reject(request.error)
     })
     expect(encryptedRows).toHaveLength(1)
-    expect((encryptedRows[0] as { __encryptedData?: unknown }).__encryptedData)
-      .toBeInstanceOf(Uint8Array)
+    const encryptedPayload = (encryptedRows[0] as { __encryptedData?: unknown }).__encryptedData
+    // IndexedDB/fake-indexeddb may return a Uint8Array from another JS realm.
+    expect(Object.prototype.toString.call(encryptedPayload)).toBe('[object Uint8Array]')
+    expect((encryptedPayload as Uint8Array).byteLength).toBeGreaterThan(24)
     expect(await source.empresas.count()).toBe(1)
   })
 
