@@ -147,6 +147,22 @@ describe('parsearEstadoCuentaBancario', () => {
     expect(result.advertencias.some(texto => texto.includes('1 fila(s)'))).toBe(true)
   })
 
+  it('expone conteos de filas omitidas por fecha, importe y ambigüedad', async () => {
+    const csv = [
+      'Fecha;Referencia;Descripción;Débito;Crédito',
+      '31/02/2026;BAD-FECHA;Fecha inválida;10,00;0',
+      '01/03/2026;BAD-IMPORTE;Importe inválido;NO-DISPONIBLE;0',
+      '02/03/2026;AMB-01;Débito y crédito;10,00;10,00',
+      '03/03/2026;OK-01;Movimiento válido;5,00;0'
+    ].join('\\n')
+    const file = new File([csv], 'conteo-filas.csv', { type: 'text/csv' })
+    const result = await parsearEstadoCuentaBancario(file)
+
+    expect(result.totalMovimientos).toBe(1)
+    expect(result.filasConFechaInvalida).toBe(1)
+    expect(result.filasConImporteInvalido).toBe(1)
+    expect(result.filasAmbiguas).toBe(1)
+  })
   it('valida las fechas ISO y DD/MM/AAAA sin aceptar días fuera del mes', async () => {
     const csv = [
       'Fecha;Referencia;Descripción;Débito;Crédito',
