@@ -56,7 +56,7 @@ describe('parsearEstadoCuentaBancario', () => {
       '02/07/2026;PAG-01;Pago proveedor;25,00;0;75,00',
       '03/07/2026;PAG-02;Pago omitido en saldo;10,00;0;20,00',
       '04/07/2026;DEP-02;Depósito;0;50,00;70,00'
-    ].join('\\n')
+    ].join('\n')
     const file = new File([csv], 'saldos-inconsistentes.csv', { type: 'text/csv' })
     const result = await parsearEstadoCuentaBancario(file)
 
@@ -71,7 +71,7 @@ describe('parsearEstadoCuentaBancario', () => {
     for (let i = 1; i <= 2500; i++) {
       filas.push(`01/07/2026;TRF-${i};Movimiento ${i};0;1,00;${(1000 + i).toFixed(2).replace('.', ',')}`)
     }
-    const file = new File([filas.join('\\n')], 'extracto-2500.csv', { type: 'text/csv' })
+    const file = new File([filas.join('\n')], 'extracto-2500.csv', { type: 'text/csv' })
     const result = await parsearEstadoCuentaBancario(file)
 
     expect(result.totalMovimientos).toBe(2500)
