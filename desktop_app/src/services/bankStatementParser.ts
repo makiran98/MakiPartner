@@ -24,6 +24,10 @@ export interface ParseBankStatementResult {
   ok: boolean
   banco: string
   totalMovimientos: number
+  filasLeidas?: number
+  filasProcesadas?: number
+  filasOmitidas?: number
+  filasPendientes?: number
   filasConFechaInvalida?: number
   filasConFechaNoNormalizada?: number
   filasConImporteInvalido?: number
@@ -652,6 +656,10 @@ export async function parsearEstadoCuentaBancario(
   let duplicadosDetectados = 0
   let totalDebitos = 0
   let totalCreditos = 0
+  let filasLeidas = 0
+  let filasProcesadas = 0
+  let filasOmitidas = 0
+  let filasPendientes = 0
   let filasConFechaInvalida = 0
   let filasConFechaNoNormalizada = 0
   let filasConImporteInvalido = 0
@@ -660,7 +668,7 @@ export async function parsearEstadoCuentaBancario(
 
   for (let r = headerIndex + 1; r < rawRows.length; r++) {
     const row = rawRows[r]
-    if (!row || row.length === 0) continue
+    if (!row || row.length === 0 || row.every(value => String(value ?? '').trim() === '')) continue
 
     // Omitir encabezados repetidos de hojas posteriores sin contarlos como
     // movimientos con fecha/importe inválidos.
@@ -670,11 +678,13 @@ export async function parsearEstadoCuentaBancario(
       /^(debito|credito|debe|haber|monto|valor|importe|amount|retiro|deposito|abono|cargo)$/.test(value)
     )
     if (tieneFechaEnEncabezado && tieneColumnaImporteEnEncabezado) continue
+    filasLeidas++
 
     const rawFecha = row[colFecha]
-    if (!rawFecha) continue
+    if (!rawFecha) { filasOmitidas++; continue }
     const fecha = parseFecha(rawFecha)
     if (!fecha || fecha.length < 5) {
+      filasOmitidas++
       filasConFechaInvalida++
       continue
     }
@@ -694,11 +704,13 @@ export async function parsearEstadoCuentaBancario(
       const debe = colDebeMayor !== -1 ? parseMonto(row[colDebeMayor]) : 0
       const haber = colHaberMayor !== -1 ? parseMonto(row[colHaberMayor]) : 0
       if (!Number.isFinite(debe) || !Number.isFinite(haber)) {
+        filasOmitidas++
         filasConImporteInvalido++
         advertencias.push(`Fila ${r + 1}: importe inválido en Debe/Haber; se omitió para evitar alterar los totales.`)
         continue
       }
       if (debe !== 0 && haber !== 0) {
+        filasOmitidas++
         filasAmbiguas++
         advertencias.push(`Fila ${r + 1}: contiene valores simultáneos en Debe y Haber; se omitió por ambigüedad.`)
         continue
@@ -714,11 +726,13 @@ export async function parsearEstadoCuentaBancario(
       const d = colDebito !== -1 ? parseMonto(row[colDebito]) : 0
       const c = colCredito !== -1 ? parseMonto(row[colCredito]) : 0
       if (!Number.isFinite(d) || !Number.isFinite(c)) {
+        filasOmitidas++
         filasConImporteInvalido++
         advertencias.push(`Fila ${r + 1}: importe inválido en Débito/Crédito; se omitió para evitar alterar los totales.`)
         continue
       }
       if (d !== 0 && c !== 0) {
+        filasOmitidas++
         filasAmbiguas++
         advertencias.push(`Fila ${r + 1}: contiene valores simultáneos en Débito y Crédito; se omitió por ambigüedad.`)
         continue
@@ -733,11 +747,12 @@ export async function parsearEstadoCuentaBancario(
     } else if (colMonto !== -1) {
       monto = parseMonto(row[colMonto])
       if (!Number.isFinite(monto)) {
+        filasOmitidas++
         filasConImporteInvalido++
         advertencias.push(`Fila ${r + 1}: importe inválido en la columna Monto/Valor; se omitió para evitar alterar los totales.`)
         continue
       }
-      if (monto === 0) continue
+      if (monto === 0) { filasOmitidas++; continue }
 
       const textoOperacion = normalizar([
         colTipo !== -1 ? String(row[colTipo] || '') : '',
@@ -748,6 +763,7 @@ export async function parsearEstadoCuentaBancario(
       if (monto > 0 && esDebito && !esCredito) monto = -Math.abs(monto)
       else if (esCredito) monto = Math.abs(monto)
     } else {
+      filasOmitidas++
       continue
     }
 
@@ -776,6 +792,7 @@ export async function parsearEstadoCuentaBancario(
     const esGastoBancario = monto < 0 && PATRONES_GASTO_BANCARIO.some(p => descNorm.includes(p))
 
     const origenFila = origenesFilas[r]
+    filasProcesadas++
     movimientos.push({
       id: `mov-${r}-${Date.now()}`,
       fecha,
@@ -826,6 +843,10 @@ export async function parsearEstadoCuentaBancario(
     ok: movimientos.length > 0,
     banco: bancoDetectado,
     totalMovimientos: movimientos.length,
+    filasLeidas,
+    filasProcesadas,
+    filasOmitidas,
+    filasPendientes,
     filasConFechaInvalida,
     filasConFechaNoNormalizada,
     filasConImporteInvalido,
