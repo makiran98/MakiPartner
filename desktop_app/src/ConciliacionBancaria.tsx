@@ -323,7 +323,9 @@ export default function ConciliacionBancaria() {
                 fechaTime: parseDateToTime(String(a.fecha || '')),
                 montoNum,
                 desc: String(a.descripcion || 'Movimiento contable').slice(0, 100),
-                comprobante: String(a.documentoRef || a.id || 'ASIENTO') + (index ? '-' + index : ''),
+                // Mantener la referencia real del comprobante. No añadir sufijos
+                // por posición: eso impide cruzarla con la referencia del banco.
+                comprobante: String(a.documentoRef || a.id || 'ASIENTO'),
                 cuentaCodigo: String(linea.cuentaCodigo || '').trim()
               }
             })
