@@ -47,6 +47,32 @@ describe('parsearEstadoCuentaBancario', () => {
     expect(result.movimientos.map(item => item.filaOrigen)).toEqual([2, 2])
   })
 
+  it('detiene la importación si las hojas XLSX tienen columnas en distinto orden', async () => {
+    const workbook = new ExcelJS.Workbook()
+    const enero = workbook.addWorksheet('Enero')
+    enero.addRows([
+      ['Fecha', 'Referencia', 'Descripción', 'Débito', 'Crédito'],
+      ['01/07/2026', 'DEP-ENE-01', 'Depósito enero', 0, 125.5]
+    ])
+    const febrero = workbook.addWorksheet('Febrero')
+    febrero.addRows([
+      ['Referencia', 'Fecha', 'Descripción', 'Crédito', 'Débito'],
+      ['PAG-FEB-01', '02/08/2026', 'Pago febrero', 0, 25.5]
+    ])
+
+    const buffer = await workbook.xlsx.writeBuffer()
+    const file = new File([buffer], 'columnas-incompatibles.xlsx', {
+      type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+    })
+    const result = await parsearEstadoCuentaBancario(file)
+
+    expect(result.ok).toBe(false)
+    expect(result.totalMovimientos).toBe(0)
+    expect(result.movimientos).toHaveLength(0)
+    expect(result.advertencias.some(texto => texto.includes('Importación detenida por seguridad'))).toBe(true)
+    expect(result.advertencias.some(texto => texto.includes('Febrero'))).toBe(true)
+  })
+
   it('detecta punto y coma aunque los importes tengan comas decimales y pocas columnas', async () => {
     const csv = [
       'Fecha;Descripción;Valor',
