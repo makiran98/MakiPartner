@@ -956,7 +956,7 @@ export function filtrarMovimientosCuentaBancaria<T extends { cuentaCodigo?: stri
       excluidos++
       continue
     }
-    if (codigo === '1.1.03' || codigo.startsWith('1.1.03.')) {
+    if (/^1\.1\.03(?:\.|$|\s|[-–])/.test(codigo)) {
       seleccionados.push(movimiento)
     } else {
       excluidos++
