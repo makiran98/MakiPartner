@@ -3,6 +3,7 @@ import { exportDB, importInto, peakImportFile } from 'dexie-export-import'
 
 export const DEXIE_BACKUP_FORMAT_VERSION = 1
 export const DEXIE_BACKUP_SCHEMA_VERSION = 11
+export const DEXIE_BACKUP_MAX_BYTES = 512 * 1024 * 1024
 
 type DexieBackupMetadata = {
   formatName?: string
@@ -43,8 +44,19 @@ export function validateDexieBackupMetadata(
   }
 
   const expected = database.tables.map(table => table.name).sort()
-  const actual = metadata.data.tables.map(table => table.name).sort()
+  const actualEntries = metadata.data.tables
+  if (actualEntries.some(table =>
+    !table ||
+    typeof table.name !== 'string' ||
+    !Number.isSafeInteger(table.rowCount) ||
+    table.rowCount < 0
+  )) {
+    throw new Error('El manifiesto Dexie contiene nombres o cantidades de filas inválidos')
+  }
+
+  const actual = actualEntries.map(table => table.name).sort()
   if (
+    new Set(actual).size !== actual.length ||
     actual.length !== expected.length ||
     actual.some((name, index) => name !== expected[index])
   ) {
@@ -61,6 +73,9 @@ export function validateDexieBackupMetadata(
 export async function exportDexieBackup(database: Dexie): Promise<Uint8Array> {
   assertOpenDatabase(database)
   const blob = await exportDB(database, { prettyJson: false })
+  if (blob.size === 0 || blob.size > DEXIE_BACKUP_MAX_BYTES) {
+    throw new Error('El respaldo Dexie está vacío o supera el límite de 512 MiB')
+  }
   const metadata = await peakImportFile(blob)
   validateDexieBackupMetadata(metadata, database)
   return new Uint8Array(await blob.arrayBuffer())
@@ -76,8 +91,12 @@ export async function restoreDexieBackup(
   bytes: Uint8Array
 ): Promise<void> {
   assertOpenDatabase(database)
-  if (!(bytes instanceof Uint8Array) || bytes.byteLength === 0) {
-    throw new Error('El componente Dexie del respaldo está vacío o no es binario')
+  if (
+    !(bytes instanceof Uint8Array) ||
+    bytes.byteLength === 0 ||
+    bytes.byteLength > DEXIE_BACKUP_MAX_BYTES
+  ) {
+    throw new Error('El componente Dexie está vacío, no es binario o supera 512 MiB')
   }
 
   const blob = new Blob([bytes.slice().buffer], { type: 'application/octet-stream' })
