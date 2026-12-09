@@ -946,9 +946,16 @@ export async function parsearEstadoCuentaBancario(
  * Limita un Libro Mayor general a la cuenta de Bancos y sus subcuentas.
  * Las filas sin código no se asumen bancarias: se excluyen y se contabilizan.
  */
-export function filtrarMovimientosCuentaBancaria<T extends { cuentaCodigo?: string }>(
+export function filtrarMovimientosCuentaBancaria<T extends { cuentaCodigo?: string; monto?: number }>(
   movimientos: T[]
-): { movimientos: T[]; excluidos: number; sinCodigo: number } {
+): {
+  movimientos: T[]
+  excluidos: number
+  sinCodigo: number
+  cuentas: string[]
+  totalDebitos: number
+  totalCreditos: number
+} {
   const seleccionados: T[] = []
   let sinCodigo = 0
   let excluidos = 0
@@ -959,13 +966,29 @@ export function filtrarMovimientosCuentaBancaria<T extends { cuentaCodigo?: stri
       excluidos++
       continue
     }
-    if (/^1\.1\.03(?:\.|$|\s|[-–])/.test(codigo)) {
+    if (/^1\\.1\\.03(?:\\.|$|\\s|[-–])/.test(codigo)) {
       seleccionados.push(movimiento)
     } else {
       excluidos++
     }
   }
-  return { movimientos: seleccionados, excluidos, sinCodigo }
+  const totalDebitos = seleccionados.reduce((suma, item) => {
+    const monto = Number(item.monto)
+    return suma + (Number.isFinite(monto) && monto < 0 ? Math.abs(monto) : 0)
+  }, 0)
+  const totalCreditos = seleccionados.reduce((suma, item) => {
+    const monto = Number(item.monto)
+    return suma + (Number.isFinite(monto) && monto > 0 ? monto : 0)
+  }, 0)
+  const cuentas = [...new Set(seleccionados.map(item => String(item.cuentaCodigo || '').trim()).filter(Boolean))]
+  return {
+    movimientos: seleccionados,
+    excluidos,
+    sinCodigo,
+    cuentas,
+    totalDebitos: Math.round(totalDebitos * 100) / 100,
+    totalCreditos: Math.round(totalCreditos * 100) / 100
+  }
 }
 
 /**
