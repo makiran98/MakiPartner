@@ -735,6 +735,31 @@ describe('parsearItemsPDF', () => {
     expect(result.map(item => item.monto)).toEqual([1500, -500])
   })
 
+  it('extrae el código de cuenta del Libro Mayor PDF y no lo confunde con un importe', () => {
+    const items = [
+      pdfItem('FECHA', 10, 700, 40),
+      pdfItem('CÓDIGO DE CUENTA', 90, 700, 115),
+      pdfItem('CONCEPTO', 230, 700, 80),
+      pdfItem('DEBE', 390, 700, 40),
+      pdfItem('HABER', 490, 700, 45),
+      pdfItem('01/07/2026', 10, 675, 55),
+      pdfItem('1.1.03.01', 90, 675, 65),
+      pdfItem('DEPÓSITO CLIENTE DEP-100', 230, 675, 145),
+      pdfItem('1.500,00', 390, 675, 55),
+      pdfItem('02/07/2026', 10, 655, 55),
+      pdfItem('2.1.01', 90, 655, 45),
+      pdfItem('PAGO PROVEEDOR PROV-01', 230, 655, 145),
+      pdfItem('500,00', 490, 655, 55)
+    ]
+
+    const result = parsearItemsPDF(items, 1, {}, 'libro')
+
+    expect(result).toHaveLength(2)
+    expect(result.map(item => item.cuentaCodigo)).toEqual(['1.1.03.01', '2.1.01'])
+    expect(result.map(item => item.monto)).toEqual([1500, -500])
+    expect(result.map(item => item.descripcion)).toEqual(['DEPÓSITO CLIENTE DEP-100', 'PAGO PROVEEDOR PROV-01'])
+  })
+
   it('reconoce un débito PDF con importe encerrado entre paréntesis', () => {
     const items = [
       pdfItem('FECHA', 10, 700, 40),
