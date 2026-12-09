@@ -9,6 +9,7 @@ import { useT } from './context/i18nContext'
 import { useEmpresas } from './context/EmpresasContext'
 import { calcularBalanceComprobacion } from './services/balanceComprobacion'
 import { asegurarPlanCuentas } from './services/planCuentasSeeder'
+import { mapearLineaEstadoFinanciero } from './services/estadoFinancieroMapper'
 
 // ─── Tipos ────────────────────────────────────────────────────────────────────
 type CategoriaEF =
@@ -155,34 +156,10 @@ export default function EstadosFinancieros() {
       const res = await calcularBalanceComprobacion(activeEmpresaId, hoy.getFullYear(), hoy.getMonth() + 1)
       
       const mapeadas: CuentaMapeo[] = res.lineas
-        .filter(l => l.movimientoDebe > 0 || l.movimientoHaber > 0 || l.saldoDeudorFinal > 0 || l.saldoAcreedor2 > 0)
-        .map(l => {
-          let cat: CategoriaEF = 'sin_mapear'
-          const cod = l.codigo || ''
-          if (cod.startsWith('1.1')) cat = 'activo_corriente'
-          else if (cod.startsWith('1.2') || cod.startsWith('1')) cat = 'activo_no_corriente'
-          else if (cod.startsWith('2.1')) cat = 'pasivo_corriente'
-          else if (cod.startsWith('2.2') || cod.startsWith('2')) cat = 'pasivo_no_corriente'
-          else if (cod.startsWith('3')) cat = 'patrimonio'
-          else if (cod.startsWith('4')) cat = 'ingresos'
-          else if (cod.startsWith('5.1') || l.tipo === 'costo') cat = 'costos'
-          else if (cod.startsWith('5.2') || cod.startsWith('5') || l.tipo === 'gasto') cat = 'gastos'
-
-          let saldo = 0
-          if (['activo_corriente', 'activo_no_corriente', 'costos', 'gastos'].includes(cat)) {
-            saldo = l.saldoDeudorFinal || (l.movimientoDebe - l.movimientoHaber)
-          } else {
-            saldo = l.saldoAcreedor2 || (l.movimientoHaber - l.movimientoDebe)
-          }
-
-          return {
-            id: l.codigo,
-            nombre: l.nombre,
-            saldoActual: Math.abs(saldo),
-            saldoAnterior: 0,
-            categoria: cat
-          }
-        })
+        .filter(l => l.movimientoDebe !== 0 || l.movimientoHaber !== 0 ||
+          l.saldoDeudorInicial !== 0 || l.saldoAcreedor !== 0 ||
+          l.saldoDeudorFinal !== 0 || l.saldoAcreedor2 !== 0)
+        .map(l => mapearLineaEstadoFinanciero(l))
 
       // Nunca conservar ni mostrar datos de demostración como saldos reales.
       setCuentas(mapeadas)
