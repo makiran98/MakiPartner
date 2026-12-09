@@ -34,8 +34,8 @@ Dexie aplica dexie-encrypted después de unlockDatabase(password). La exportaci�
 
 ### Etapa B — Exportación
 
-**Estado actual:** el formato binario cifrado está implementado y tiene pruebas unitarias con datos sintéticos. Todavía no está conectado a SQLite ni a Dexie reales. No genera aún un archivo integral desde la interfaz.
-- Exportar Dexie desde el renderer con `dexie-export-import`, que conserva tipos estructurados como Date, Blob y ArrayBuffer. El adaptador `src/db/dexieBackup.ts` exige que MakiPartnerDB esté abierta/desbloqueada, que el esquema sea versión 11 y que el archivo contenga exactamente las tablas de la instalación (incluida la tabla interna `_encryptionSettings`). La restauración valida metadatos antes de importar y solicita una importación transaccional que limpia y repuebla las tablas. Las pruebas cubren validación de metadatos, tablas duplicadas/faltantes, conteos inválidos y base cerrada. La prueba de integración con IndexedDB + `dexie-encrypted` existe, pero falla en CI al intentar descifrar con TweetNaCl; por tanto, todavía no demuestra que el middleware preserve el cifrado al exportar/importar. No conectar todavía el botón de restauración ni considerarlo completo.
+**Estado actual:** el formato binario AES-256-GCM está implementado; el snapshot SQLite cifrado y la exportación Dexie están conectados al flujo de Configuración de escritorio, que genera un único archivo `.makibak`. CI aprobó pruebas, compilación principal, compilación móvil y guard del driver en el HEAD `3ac5699129b05e0e745d378d2e53640b1ecb2d02`. Esta aprobación automatizada no equivale a una restauración integral ni a una prueba con datos reales.
+- Exportar Dexie desde el renderer con `dexie-export-import`. El adaptador `src/db/dexieBackup.ts` exige que MakiPartnerDB esté abierta/desbloqueada y que el esquema sea versión 11. La exportación crea una conexión paralela sin middleware de descifrado y conserva los bytes cifrados almacenados, incluida la tabla interna `_encryptionSettings`. Las pruebas automatizadas validan metadatos, esquema, conteos y contenido cifrado en IndexedDB. La restauración no está habilitada: su importación debe diseñarse para evitar doble cifrado y pérdida de datos.
 - Capturar SQLite desde su archivo cifrado: consolidar primero el WAL, bloquear escrituras concurrentes durante la lectura y copiar los bytes del archivo principal. No usar `Database#serialize()` para conservar cifrado de archivo: la serialización puede producir una imagen lógica que no es un archivo cifrado reabrible.
 - Verificar el snapshot en un archivo temporal con permisos restrictivos, usando el mismo cipher y clave. El temporal debe eliminarse incluso si falla la apertura o la verificación.
 - Reunir los componentes en un contenedor temporal, calcular hashes y verificarlo antes de guardarlo.
@@ -92,15 +92,16 @@ La ejecución de Pull Request `48213190514` se completó con fallo: `validate-mo
 
 La revisión del código de la rama también confirma que la prueba construye `new MakiDatabase()` (que declara versiones 5 a 11 en su constructor) y solo después llama a `applyEncryptionMiddleware()`. La aplicación productiva sigue el mismo orden mediante el singleton `db` y `unlockDatabase()`. La documentación oficial define que el middleware recibe una base a la que todavía no se le ha llamado `.version()`, y permite que la clave sea una `Promise<Uint8Array>`. Esto apunta a dos tareas separadas: usar una versión de `dexie-encrypted` compatible con Dexie 4 y rediseñar el ciclo de vida del singleton para instalar el middleware antes del esquema. No se hizo ese cambio todavía: antes hay que rastrear todos los puntos que abren, cierran o importan `db`, para evitar dejar promesas de desbloqueo pendientes, romper el cambio de sesión o invalidar bases existentes.
 
-**Estado de aceptación:** Dexie cifrado + exportación/restauración sigue bloqueado; el respaldo integral no está listo ni conectado a la interfaz. No se han modificado datos de usuarios ni se ha probado con la base real del despacho.
+**Estado de aceptación:** el flujo de exportación SQLite + Dexie está integrado y su CI está aprobada en el HEAD indicado abajo. La aceptación integral sigue pendiente porque no existe restauración conjunta ni cobertura de adjuntos, y falta una prueba de recuperación controlada. No se han modificado datos reales de usuarios.
 
 ## Estado de integración en la aplicación
 
-La exportación de SQLite + Dexie ya está conectada al flujo de Configuración de escritorio:
-- Dexie se exporta con `dexie-export-import` después de desbloquear su middleware.
+La exportación de SQLite + Dexie está conectada al flujo de Configuración de escritorio:
+- Dexie se exporta desde una conexión paralela sin middleware para preservar los bytes cifrados de IndexedDB.
 - SQLite se copia conservando sus bytes cifrados, después de validar integridad y checkpoint WAL completo.
 - Ambos componentes se empaquetan en un contenedor AES-256-GCM con contraseña propia y se guardan en un único archivo `.makibak`.
 - El archivo temporal de SQLite contiene únicamente bytes de la base cifrada; el contenedor final se escribe de forma temporal y luego se renombra.
+- En CI del HEAD `3ac5699129b05e0e745d378d2e53640b1ecb2d02` pasaron `validate` (incluidas pruebas y build), `validate-mobile` y `encrypted-driver`.
 
 Límites actuales:
 - No se incluyen todavía adjuntos externos ni carpetas de documentos.
@@ -116,8 +117,15 @@ La revisión del lockfile y del código fuente upstream de `dexie-encrypted` con
 1. La aplicación instala `dexie@4.4.4`, pero el lockfile resuelve `dexie-encrypted@2.0.0`, cuyo `peerDependencies` declara exclusivamente `dexie: ^3.0.0`.
 2. `MakiDatabase` declara sus versiones 5 a 11 en el constructor. Después, `unlockDatabase()` llama a `applyEncryptionMiddleware()`. El contrato documentado por el mantenedor requiere aplicar el middleware a una instancia a la que todavía no se le haya llamado `.version()`.
 
-La versión upstream `4.2.0-beta.2` declara compatibilidad con Dexie `>=3 <5`, pero es una versión beta. No se actualiza la dependencia ni se cambia el ciclo de vida de la base hasta verificar una migración segura que preserve las bases existentes y los datos cifrados.
+La versión upstream `4.2.0-beta.2` declara compatibilidad con Dexie `>=3 <5`, pero es una versión beta. No se actualiza la dependencia ni se cambia el ciclo de vida de la base hasta verificar una migración segura que preserve las bases existentes y los datos cifrados. La combinación actual sí supera la prueba automatizada de desbloqueo/exportación del HEAD `3ac56991`; el desajuste del peer dependency y el orden documentado siguen siendo deuda de compatibilidad que debe resolverse con una prueba de migración, no con un cambio ciego.
 
-Se cambió la exportación para usar una conexión Dexie paralela sin middleware, leyendo los registros almacenados en IndexedDB y preservando `__encryptedData` como bytes cifrados. Esto evita que el exportador invoque el hook de descifrado. El cambio todavía requiere CI aprobada; no demuestra por sí solo que el desbloqueo productivo funcione con la combinación actual de dependencias.
+Se cambió la exportación para usar una conexión Dexie paralela sin middleware, leyendo los registros almacenados en IndexedDB y preservando `__encryptedData` como bytes cifrados. Esto evita que el exportador invoque el hook de descifrado. La prueba automatizada y el build del HEAD `3ac56991` pasaron en GitHub Actions. Esto no sustituye una restauración de extremo a extremo ni una prueba con una base preexistente del despacho.
 
 **Estado:** exportación raw cifrada en validación; restauración bloqueada; compatibilidad y orden de inicialización pendientes. No modificar automáticamente ni borrar bases de usuarios para resolver el error.
+
+
+## Registro de validación del HEAD 3ac5699129b05e0e745d378d2e53640b1ecb2d02
+
+GitHub Actions completó con éxito la ejecución `48221064287` (`validate` y `validate-mobile`) y `48221064303` (`encrypted-driver`). El job `validate` ejecutó pruebas y compilación principal; el job móvil compiló la aplicación móvil. Esta es la última validación confirmada del HEAD. Los commits posteriores, si los hubiera, requieren su propia ejecución CI.
+
+**Pendientes reales:** restauración integral con rollback; verificación de lectura de ambos almacenes después de restaurar; inclusión de adjuntos/carpetas documentales; compatibilidad/migración segura de `dexie-encrypted`; prueba controlada de exportación y recuperación en una instalación física. La prueba final con el contador sigue reservada para la ronda integral acordada.
