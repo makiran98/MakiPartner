@@ -75,6 +75,32 @@ describe('parsearEstadoCuentaBancario', () => {
     expect(result.movimientos.map(item => item.filaOrigen)).toEqual([2, 2])
   })
 
+  it('normaliza Debe/Haber por hoja en un Libro Mayor XLSX con columnas reordenadas', async () => {
+    const workbook = new ExcelJS.Workbook()
+    const enero = workbook.addWorksheet('Enero')
+    enero.addRows([
+      ['Fecha', 'Referencia', 'Concepto', 'Debe', 'Haber'],
+      ['01/07/2026', 'DEP-ENE-01', 'Cobro enero', 125.5, 0]
+    ])
+    const febrero = workbook.addWorksheet('Febrero')
+    febrero.addRows([
+      ['Referencia', 'Haber', 'Concepto', 'Fecha', 'Debe'],
+      ['PAG-FEB-01', 25.5, 'Pago febrero', '02/08/2026', 0]
+    ])
+
+    const buffer = await workbook.xlsx.writeBuffer()
+    const file = new File([buffer], 'libro-mayor-multisheet.xlsx', {
+      type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+    })
+    const result = await parsearEstadoCuentaBancario(file, 'libro')
+
+    expect(result.totalMovimientos).toBe(2)
+    expect(result.movimientos.map(item => item.monto)).toEqual([125.5, -25.5])
+    expect(result.movimientos.map(item => item.hojaOrigen)).toEqual(['Enero', 'Febrero'])
+    expect(result.totalCreditos).toBe(125.5)
+    expect(result.totalDebitos).toBe(25.5)
+  })
+
   it('detecta punto y coma aunque los importes tengan comas decimales y pocas columnas', async () => {
     const csv = [
       'Fecha;Descripción;Valor',
@@ -222,6 +248,10 @@ describe('parsearEstadoCuentaBancario', () => {
     const result = await parsearEstadoCuentaBancario(file)
 
     expect(result.totalMovimientos).toBe(1)
+    expect(result.filasLeidas).toBe(4)
+    expect(result.filasProcesadas).toBe(1)
+    expect(result.filasOmitidas).toBe(3)
+    expect(result.filasPendientes).toBe(0)
     expect(result.filasConFechaInvalida).toBe(1)
     expect(result.filasConImporteInvalido).toBe(1)
     expect(result.filasAmbiguas).toBe(1)
