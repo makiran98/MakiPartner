@@ -137,7 +137,7 @@ describe('parsearEstadoCuentaBancario', () => {
       'Fecha;Referencia;Descripción;Débito;Crédito',
       ';SIN-FECHA;Pago sin fecha;25,00;0',
       '01/03/2026;OK-01;Movimiento válido;0;50,00'
-    ].join('\\n')
+    ].join('\n')
     const file = new File([csv], 'movimiento-sin-fecha.csv', { type: 'text/csv' })
     const result = await parsearEstadoCuentaBancario(file)
 
