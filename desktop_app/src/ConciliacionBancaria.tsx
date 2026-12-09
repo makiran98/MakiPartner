@@ -312,7 +312,7 @@ export default function ConciliacionBancaria() {
               const codigoCuenta = String(linea.cuentaCodigo || '').trim()
               return /^1\.1\.03(?:\.|$|\s|[-–])/.test(codigoCuenta)
             })
-            .map((linea, index) => {
+            .map(linea => {
               const debe = Number(linea.debe) || 0
               const haber = Number(linea.haber) || 0
               const montoNum = Math.round((debe - haber) * 100) / 100
