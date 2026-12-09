@@ -19,4 +19,8 @@ describe('loadEncryptedSqliteDriver', () => {
     expect(loader).toHaveBeenCalledWith('better-sqlite3-multiple-ciphers')
     expect(loader).not.toHaveBeenCalledWith('better-sqlite3')
   })
+
+  it('rechaza módulos que no exportan un constructor', () => {
+    expect(() => loadEncryptedSqliteDriver(() => ({}))).toThrow(/interfaz válida/)
+  })
 })
