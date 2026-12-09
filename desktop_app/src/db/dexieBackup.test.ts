@@ -195,6 +195,33 @@ describe('respaldo Dexie con IndexedDB y dexie-encrypted', () => {
 
     await restoreDexieBackup(restored, backup)
 
+    // Inspecciona IndexedDB nativo sin pasar por el middleware de descifrado.
+    // Esto permite distinguir si el importador persiste mal __encryptedData
+    // o si el problema está en la clave/descifrado del middleware.
+    const nativeDb = restored.backendDB()
+    if (!nativeDb) throw new Error('No se pudo abrir el backend IndexedDB nativo')
+    const rawEncryptedRows = await new Promise<unknown[]>((resolve, reject) => {
+      const request = nativeDb.transaction('empresas', 'readonly')
+        .objectStore('empresas').getAll()
+      request.onsuccess = () => resolve(request.result)
+      request.onerror = () => reject(request.error)
+    })
+    const rawShape = rawEncryptedRows.map((row) => {
+      const encrypted = (row as { __encryptedData?: unknown }).__encryptedData
+      return {
+        rowType: Object.prototype.toString.call(row),
+        encryptedType: Object.prototype.toString.call(encrypted),
+        encryptedConstructor: (encrypted as { constructor?: { name?: string } } | undefined)?.constructor?.name,
+        encryptedLength: (encrypted as { length?: number; byteLength?: number } | undefined)?.byteLength ??
+          (encrypted as { length?: number } | undefined)?.length,
+      }
+    })
+    expect(rawEncryptedRows).toHaveLength(1)
+    expect(
+      rawEncryptedRows.every((row) => (row as { __encryptedData?: unknown }).__encryptedData instanceof Uint8Array),
+      `IndexedDB raw encrypted payload shape: ${JSON.stringify(rawShape)}`
+    ).toBe(true)
+
     const empresas = await restored.empresas.toArray()
     const cuentas = await restored.cuentasContables.toArray()
     const asientos = await restored.asientosContables.toArray()
