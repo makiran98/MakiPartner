@@ -516,8 +516,8 @@ export async function parsearEstadoCuentaBancario(
       if (cell === 'tipo' || cell.includes('tipo movimiento') || cell.includes('naturaleza') || cell === 'operacion') return 'tipo'
       return ''
     }
-    const columnasCanonicas = ['Fecha', 'Referencia', 'Descripción', 'Débito', 'Crédito', 'Monto', 'Saldo', 'Tipo', 'Debe', 'Haber']
-    const categoriasCanonicas = ['fecha', 'referencia', 'descripcion', 'debito', 'credito', 'monto', 'saldo', 'tipo', 'debe', 'haber']
+    const columnasCanonicas = ['Fecha', 'Referencia', 'Descripción', 'Débito', 'Crédito', 'Monto', 'Saldo', 'Tipo']
+    const categoriasCanonicas = ['fecha', 'referencia', 'descripcion', 'debito', 'credito', 'monto', 'saldo', 'tipo']
     const filasNormalizadas: any[][] = []
     const origenesNormalizados: Array<{ hoja?: string; fila: number }> = []
     const hojasSinCabecera: string[] = []
@@ -550,8 +550,15 @@ export async function parsearEstadoCuentaBancario(
       origenesNormalizados.push(origenesFilas[indiceCabecera] || { hoja: rango.nombre, fila: indiceCabecera - rango.inicio + 1 })
       for (let i = indiceCabecera + 1; i < rango.fin; i++) {
         const fila = rawRows[i] || []
+        // En modo Libro Mayor, Debe aumenta la cuenta bancaria y Haber la reduce.
+        // El parser común espera Crédito (+) y Débito (-), respectivamente.
+        const mapaEfectivo = { ...mapa }
+        if (modo === 'libro' && (mapa.debe !== undefined || mapa.haber !== undefined)) {
+          if (mapa.haber !== undefined) mapaEfectivo.debito = mapa.haber
+          if (mapa.debe !== undefined) mapaEfectivo.credito = mapa.debe
+        }
         const normalizada = categoriasCanonicas.map(categoria =>
-          mapa[categoria] === undefined ? '' : (fila[mapa[categoria]] ?? '')
+          mapaEfectivo[categoria] === undefined ? '' : (fila[mapaEfectivo[categoria]] ?? '')
         )
         filasNormalizadas.push(normalizada)
         origenesNormalizados.push(origenesFilas[i] || { hoja: rango.nombre, fila: i - rango.inicio + 1 })
