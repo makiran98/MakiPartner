@@ -1,3 +1,4 @@
+import "fake-indexeddb/auto"
 import { afterEach, describe, expect, it } from 'vitest'
 import { applyEncryptionMiddleware, NON_INDEXED_FIELDS } from 'dexie-encrypted'
 import { MakiDatabase } from './database'
