@@ -330,7 +330,7 @@ export function conciliarMovimientos(
           descripcion: banco.desc,
           monto: banco.montoNum,
           estado: 'no_registrado',
-          detalles: 'Coincidencia agrupada ambigua: existen varias combinaciones de asientos con suma y fechas compatibles. Requiere revisión manual.'
+          detalles: 'No se pudo confirmar una combinación agrupada única: puede haber varias combinaciones o haberse alcanzado el límite seguro de búsqueda. Requiere revisión manual.'
         })
         return
       }
