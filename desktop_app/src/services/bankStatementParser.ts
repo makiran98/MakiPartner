@@ -940,6 +940,32 @@ export async function parsearEstadoCuentaBancario(
 
 
 /**
+ * Limita un Libro Mayor general a la cuenta de Bancos y sus subcuentas.
+ * Las filas sin código no se asumen bancarias: se excluyen y se contabilizan.
+ */
+export function filtrarMovimientosCuentaBancaria<T extends { cuentaCodigo?: string }>(
+  movimientos: T[]
+): { movimientos: T[]; excluidos: number; sinCodigo: number } {
+  const seleccionados: T[] = []
+  let sinCodigo = 0
+  let excluidos = 0
+  for (const movimiento of movimientos) {
+    const codigo = String(movimiento.cuentaCodigo || '').trim()
+    if (!codigo) {
+      sinCodigo++
+      excluidos++
+      continue
+    }
+    if (codigo === '1.1.03' || codigo.startsWith('1.1.03.')) {
+      seleccionados.push(movimiento)
+    } else {
+      excluidos++
+    }
+  }
+  return { movimientos: seleccionados, excluidos, sinCodigo }
+}
+
+/**
  * Detecta movimientos posiblemente repetidos entre archivos del mismo origen.
  * No elimina filas: dos pagos legítimos pueden coincidir en fecha, referencia e importe.
  */
