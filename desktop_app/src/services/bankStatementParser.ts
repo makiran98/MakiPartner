@@ -22,6 +22,7 @@ export interface ParseBankStatementResult {
   banco: string
   totalMovimientos: number
   filasConFechaInvalida?: number
+  filasConFechaNoNormalizada?: number
   filasConImporteInvalido?: number
   filasAmbiguas?: number
   totalDebitos: number
@@ -537,6 +538,7 @@ export async function parsearEstadoCuentaBancario(
   let totalDebitos = 0
   let totalCreditos = 0
   let filasConFechaInvalida = 0
+  let filasConFechaNoNormalizada = 0
   let filasConImporteInvalido = 0
   let filasAmbiguas = 0
   const saldosConsecutivos: Array<{ fila: number; saldo: number; monto: number }> = []
@@ -551,6 +553,12 @@ export async function parsearEstadoCuentaBancario(
     if (!fecha || fecha.length < 5) {
       filasConFechaInvalida++
       continue
+    }
+    // Fechas de texto desconocidas se conservan para auditoría, pero no son
+    // aptas para cruces automáticos hasta que el usuario las corrija.
+    if (!/^\\d{2}\\/\\d{2}\\/\\d{4}$/.test(fecha)) {
+      filasConFechaNoNormalizada++
+      advertencias.push(`Fila ${r + 1}: fecha no reconocida ("${String(rawFecha)}"); el movimiento se conserva, pero no se conciliará automáticamente.`)
     }
 
     const referencia = colRef !== -1 && row[colRef] ? String(row[colRef]).trim() : `BCO-${r}`
@@ -677,7 +685,10 @@ export async function parsearEstadoCuentaBancario(
   }
 
   if (filasConFechaInvalida > 0) {
-    advertencias.push(`Se omitieron ${filasConFechaInvalida} fila(s) con fechas imposibles o inválidas.`)
+    advertencias.push(`Se omitieron ${filasConFechaInvalida} fila(s) con fechas imposibles o vacías.`)
+  }
+  if (filasConFechaNoNormalizada > 0) {
+    advertencias.push(`${filasConFechaNoNormalizada} movimiento(s) se conservaron con fecha no normalizada; requieren corrección manual y no participan en coincidencias automáticas.`)
   }
   if (duplicadosDetectados > 0) {
     advertencias.push(`Se detectaron ${duplicadosDetectados} posible(s) duplicado(s) por referencia, fecha e importe. Se conservaron para revisión; no se eliminaron automáticamente.`)
@@ -688,6 +699,7 @@ export async function parsearEstadoCuentaBancario(
     banco: bancoDetectado,
     totalMovimientos: movimientos.length,
     filasConFechaInvalida,
+    filasConFechaNoNormalizada,
     filasConImporteInvalido,
     filasAmbiguas,
     totalDebitos: Math.round(totalDebitos * 100) / 100,
