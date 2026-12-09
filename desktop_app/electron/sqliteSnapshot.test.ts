@@ -18,7 +18,7 @@ afterEach(() => {
 })
 
 describe('createSqliteSnapshot', () => {
-  it('serializa una SQLite cifrada y verifica la copia cifrada en archivo temporal', () => {
+  it('copia los bytes cifrados de SQLite y verifica la copia cifrada en archivo temporal', () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'maki-sqlite-snapshot-'))
     tempDirs.push(dir)
     const dbPath = path.join(dir, 'source.db')
@@ -34,6 +34,7 @@ describe('createSqliteSnapshot', () => {
       expect(Buffer.isBuffer(snapshot)).toBe(true)
       expect(snapshot.length).toBeGreaterThan(0)
       expect(snapshot.subarray(0, 16).toString('utf8')).not.toBe('SQLite format 3')
+      expect(snapshot.equals(fs.readFileSync(dbPath))).toBe(true)
 
       const restoredPath = path.join(dir, 'restored.db')
       fs.writeFileSync(restoredPath, snapshot, { mode: 0o600, flag: 'wx' })
@@ -57,8 +58,19 @@ describe('createSqliteSnapshot', () => {
     expect(() => createSqliteSnapshot(db, Database, configureEncryptedDatabase)).toThrow(/no está abierta/)
   })
 
-  it('rechaza un constructor de verificación ausente', () => {
+  it('rechaza bases en memoria porque no tienen un archivo cifrado que copiar', () => {
     const db = new Database(':memory:')
+    try {
+      expect(() => createSqliteSnapshot(db, Database, configureEncryptedDatabase)).toThrow(/requiere una base SQLite respaldada por archivo/)
+    } finally {
+      db.close()
+    }
+  })
+
+  it('rechaza un constructor de verificación ausente', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'maki-sqlite-snapshot-'))
+    tempDirs.push(dir)
+    const db = new Database(path.join(dir, 'source.db'))
     try {
       expect(() => createSqliteSnapshot(db, null as never, configureEncryptedDatabase)).toThrow(/constructor SQLite/)
     } finally {
@@ -67,7 +79,9 @@ describe('createSqliteSnapshot', () => {
   })
 
   it('exige configurar el cifrado antes de verificar el snapshot', () => {
-    const db = new Database(':memory:')
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'maki-sqlite-snapshot-'))
+    tempDirs.push(dir)
+    const db = new Database(path.join(dir, 'source.db'))
     try {
       expect(() => createSqliteSnapshot(db, Database, null as never)).toThrow(/configurar el cifrado/)
     } finally {
