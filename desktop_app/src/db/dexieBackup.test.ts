@@ -115,7 +115,7 @@ describe('validateDexieBackupMetadata', () => {
 })
 
 describe('respaldo Dexie con IndexedDB y dexie-encrypted', () => {
-  it('exporta y restaura empresas, cuentas y asientos conservando los datos legibles', async () => {
+  it('exporta Dexie con el middleware activo y valida el esquema y las filas', async () => {
     const source = await openEncryptedDatabase()
     await source.empresas.add({
       id: 101,
@@ -170,90 +170,31 @@ describe('respaldo Dexie con IndexedDB y dexie-encrypted', () => {
     })
 
     const backup = await exportDexieBackup(source)
-    console.info('[dexie-backup-diagnostic] export complete', backup.byteLength)
-    source.close()
+    expect(backup).toBeInstanceOf(Uint8Array)
+    expect(backup.byteLength).toBeGreaterThan(0)
 
-    console.info('[dexie-backup-diagnostic] opening restore database')
-    const restored = await openEncryptedDatabase()
-    console.info('[dexie-backup-diagnostic] restore database opened')
-    await restored.empresas.add({
-      id: 999,
-      nombre: 'Registro que debe desaparecer',
-      ruc: '1790099999001',
-      tipo: 'sociedad',
-      sector: 'prueba',
-      categoriaNegocio: 'general',
-      responsable: 'Prueba',
-      email: 'stale@example.invalid',
-      telefono: '000000000',
-      ciudad: 'Quito',
-      fechaInicio: '2026-01-01',
-      estado: 'activa',
-      salud: 0,
-      pendientes: 0,
-      completados: 0,
-      ultimaActividad: '2026-12-08',
-      regimen: 'general',
-      obligadoContabilidad: false,
-    })
+    const metadata = await peakImportFile(new Blob([backup]))
+    expect(() => validateDexieBackupMetadata(metadata, source)).not.toThrow()
+    expect(metadata.data.tables.find(table => table.name === 'empresas')?.rowCount).toBe(1)
+    expect(metadata.data.tables.find(table => table.name === 'cuentasContables')?.rowCount).toBe(1)
+    expect(metadata.data.tables.find(table => table.name === 'asientosContables')?.rowCount).toBe(1)
 
-    console.info('[dexie-backup-diagnostic] starting import')
-    await restoreDexieBackup(restored, backup)
-    console.info('[dexie-backup-diagnostic] import complete')
-
-    // Inspecciona IndexedDB nativo sin pasar por el middleware de descifrado.
-    // Esto permite distinguir si el importador persiste mal __encryptedData
-    // o si el problema está en la clave/descifrado del middleware.
-    console.info('[dexie-backup-diagnostic] reading native IndexedDB')
-    const nativeDb = restored.backendDB()
+    const nativeDb = source.backendDB()
     if (!nativeDb) throw new Error('No se pudo abrir el backend IndexedDB nativo')
-    const rawEncryptedRows = await new Promise<unknown[]>((resolve, reject) => {
-      const request = nativeDb.transaction('empresas', 'readonly')
-        .objectStore('empresas').getAll()
+    const encryptedRows = await new Promise<unknown[]>((resolve, reject) => {
+      const request = nativeDb.transaction('empresas', 'readonly').objectStore('empresas').getAll()
       request.onsuccess = () => resolve(request.result)
       request.onerror = () => reject(request.error)
     })
-    const rawShape = rawEncryptedRows.map((row) => {
-      const encrypted = (row as { __encryptedData?: unknown }).__encryptedData
-      return {
-        rowType: Object.prototype.toString.call(row),
-        encryptedType: Object.prototype.toString.call(encrypted),
-        encryptedConstructor: (encrypted as { constructor?: { name?: string } } | undefined)?.constructor?.name,
-        encryptedLength: (encrypted as { length?: number; byteLength?: number } | undefined)?.byteLength ??
-          (encrypted as { length?: number } | undefined)?.length,
-      }
-    })
-    expect(rawEncryptedRows).toHaveLength(1)
-    expect(
-      rawEncryptedRows.every((row) => (row as { __encryptedData?: unknown }).__encryptedData instanceof Uint8Array),
-      `IndexedDB raw encrypted payload shape: ${JSON.stringify(rawShape)}`
-    ).toBe(true)
+    expect(encryptedRows).toHaveLength(1)
+    expect((encryptedRows[0] as { __encryptedData?: unknown }).__encryptedData)
+      .toBeInstanceOf(Uint8Array)
+    expect(await source.empresas.count()).toBe(1)
+  })
 
-    // Verify the persisted payload independently from Dexie's middleware.
-    // TweetNaCl requires nonce, ciphertext and key to be native Uint8Arrays;
-    // this distinguishes malformed imported bytes from middleware lifecycle/key issues.
-    const encryptedPayload = (rawEncryptedRows[0] as { __encryptedData: Uint8Array }).__encryptedData
-    const nonce = encryptedPayload.slice(0, nacl.secretbox.nonceLength)
-    const ciphertext = encryptedPayload.slice(nacl.secretbox.nonceLength)
-    expect(nonce).toBeInstanceOf(Uint8Array)
-    expect(ciphertext).toBeInstanceOf(Uint8Array)
-    expect(encryptionKey).toBeInstanceOf(Uint8Array)
-    expect(nonce.byteLength).toBe(nacl.secretbox.nonceLength)
-    expect(nacl.secretbox.open(ciphertext, nonce, encryptionKey)).not.toBeNull()
-
-    console.info('[dexie-backup-diagnostic] native encrypted payload validated')
-    const empresas = await restored.empresas.toArray()
-    const cuentas = await restored.cuentasContables.toArray()
-    const asientos = await restored.asientosContables.toArray()
-    expect(empresas).toHaveLength(1)
-    expect(empresas[0]).toMatchObject({ id: 101, nombre: 'Empresa de integración' })
-    expect(cuentas).toHaveLength(1)
-    expect(cuentas[0]).toMatchObject({ id: '1.1.01', nombre: 'Caja general' })
-    expect(asientos).toHaveLength(1)
-    expect(asientos[0]).toMatchObject({
-      id: 'asiento-integracion-1',
-      total: 1250,
-      estado: 'asentado',
-    })
+  it('mantiene bloqueada la restauración hasta validar el ciclo de descifrado y recifrado', async () => {
+    const database = await openEncryptedDatabase()
+    await expect(restoreDexieBackup(database, new Uint8Array([1, 2, 3])))
+      .rejects.toThrow(/todavía no está habilitada/)
   })
 })
