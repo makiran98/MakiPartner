@@ -3,11 +3,19 @@ import { createRequire } from 'node:module';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 
 const require = createRequire(import.meta.url);
 const { SYNCABLE_TABLES, createInviteToken, isValidSyncMutation, isPrivateNetworkAddress, isValidDeviceIdentity, isFolderAllowed, isFolderAccessible, isFolderVisible, isSafeFileName, isPathInside } = require('./p2pPolicy.cjs');
 
 describe('políticas P2P', () => {
+  it('mantiene el servidor P2P sintácticamente válido para que Electron pueda cargarlo', () => {
+    const serverPath = path.join(path.dirname(fileURLToPath(import.meta.url)), 'p2pSecureServer.cjs');
+    const result = spawnSync(process.execPath, ['--check', serverPath], { encoding: 'utf8' });
+    expect(result.status, result.stderr || result.stdout).toBe(0);
+  });
+
   it('genera invitaciones criptográficamente aleatorias y con formato inequívoco', () => {
     const first = createInviteToken();
     const second = createInviteToken();
