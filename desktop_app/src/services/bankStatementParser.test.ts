@@ -168,6 +168,23 @@ describe('parsearEstadoCuentaBancario', () => {
     expect(result.movimientos.map(item => item.filaOrigen)).toEqual([2, 2])
   })
 
+  it('conserva la fila física cuando el rango usado de una hoja XLS empieza después de A1', async () => {
+    const workbook = XLSX.utils.book_new()
+    const hoja = XLSX.utils.aoa_to_sheet([
+      ['Fecha', 'Referencia', 'Descripción', 'Débito', 'Crédito'],
+      ['01/07/2026', 'XLS-OFFSET', 'Importe ilegible', 'NO-DISPONIBLE', 0]
+    ], { origin: 'A5' })
+    XLSX.utils.book_append_sheet(workbook, hoja, 'Movimientos')
+    const buffer = XLSX.write(workbook, { type: 'array', bookType: 'xls' })
+    const file = new File([buffer], 'rango-desplazado.xls', { type: 'application/vnd.ms-excel' })
+    const result = await parsearEstadoCuentaBancario(file)
+
+    expect(result.totalMovimientos).toBe(0)
+    expect(result.advertencias).toContain(
+      'Fila 6: importe inválido en Débito/Crédito; se omitió para evitar alterar los totales.'
+    )
+  })
+
   it('encuentra encabezados desplazados por títulos y conserva la fila física XLSX', async () => {
     const workbook = new ExcelJS.Workbook()
     const hoja = workbook.addWorksheet('Estado')
