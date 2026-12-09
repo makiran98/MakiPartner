@@ -264,16 +264,18 @@ export default function ConciliacionBancaria() {
               )
               continue
             }
-            movimientosContablesArchivo.push(...movimientosBancoLibro.map(movimiento => ({
-              archivoOrigen: `${file.name} (#${fileIndex + 1})`,
-              linea: movimiento.fecha + ' ' + movimiento.referencia + ' ' + movimiento.descripcion + ' ' + movimiento.monto,
-              fechaRaw: movimiento.fecha,
-              fechaTime: parseDateToTime(movimiento.fecha),
-              montoNum: movimiento.monto,
-              desc: movimiento.descripcion,
-              comprobante: movimiento.referencia,
-              cuentaCodigo: movimiento.cuentaCodigo
-            })))
+            movimientosBancoLibro.forEach(movimiento => {
+              movimientosContablesArchivo!.push({
+                archivoOrigen: `${file.name} (#${fileIndex + 1})`,
+                linea: movimiento.fecha + ' ' + movimiento.referencia + ' ' + movimiento.descripcion + ' ' + movimiento.monto,
+                fechaRaw: movimiento.fecha,
+                fechaTime: parseDateToTime(movimiento.fecha),
+                montoNum: movimiento.monto,
+                desc: movimiento.descripcion,
+                comprobante: movimiento.referencia,
+                cuentaCodigo: movimiento.cuentaCodigo
+              })
+            })
           } catch (error: any) {
             const mensaje = error?.message || 'No se pudo leer el archivo.'
             advertenciasLecturaContable.push(file.name + ': ' + mensaje)
@@ -365,16 +367,18 @@ export default function ConciliacionBancaria() {
             advertenciasLecturaBanco.push(file.name + ': ' + res.advertencias.join(' '))
           }
           if (res.ok && res.movimientos.length > 0) {
-            parsedBanco.push(...res.movimientos.map(movimiento => ({
-              archivoOrigen: `${file.name} (#${fileIndex + 1})`,
-              linea: `${movimiento.fecha} ${movimiento.referencia} ${movimiento.descripcion} ${movimiento.monto}`,
-              fechaRaw: movimiento.fecha,
-              fechaTime: parseDateToTime(movimiento.fecha),
-              montoNum: movimiento.monto,
-              desc: movimiento.descripcion,
-              comprobante: movimiento.referencia,
-              esGastoBancario: movimiento.esGastoBancario
-            })))
+            res.movimientos.forEach(movimiento => {
+              parsedBanco.push({
+                archivoOrigen: `${file.name} (#${fileIndex + 1})`,
+                linea: `${movimiento.fecha} ${movimiento.referencia} ${movimiento.descripcion} ${movimiento.monto}`,
+                fechaRaw: movimiento.fecha,
+                fechaTime: parseDateToTime(movimiento.fecha),
+                montoNum: movimiento.monto,
+                desc: movimiento.descripcion,
+                comprobante: movimiento.referencia,
+                esGastoBancario: movimiento.esGastoBancario
+              })
+            })
           } else if (!res.advertencias?.length) {
             advertenciasLecturaBanco.push(file.name + ': no se detectaron movimientos legibles.')
           }
