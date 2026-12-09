@@ -133,6 +133,7 @@ export default function EstadosFinancieros() {
   }
 
   const [cuentas, setCuentas] = useState<CuentaMapeo[]>([])
+  const [erroresIntegridad, setErroresIntegridad] = useState<string[]>([])
   const [loading, setLoading] = useState(false)
   const [pestana, setPestana] = useState<'balance'|'resultados'>('balance')
   const [mostrarComparativo, setMostrarComparativo] = useState(true)
@@ -149,7 +150,7 @@ export default function EstadosFinancieros() {
   })
 
   const cargarCuentasDesdeDB = async () => {
-    if (!activeEmpresaId) { setCuentas([]); return }
+    if (!activeEmpresaId) { setCuentas([]); setErroresIntegridad([]); return }
     setLoading(true)
     try {
       await asegurarPlanCuentas(activeEmpresaId)
@@ -163,8 +164,15 @@ export default function EstadosFinancieros() {
 
       // Nunca conservar ni mostrar datos de demostración como saldos reales.
       setCuentas(mapeadas)
+      const alertas: string[] = []
+      if (!res.cuadraSaldoInicial) alertas.push('Los saldos iniciales no cuadran.')
+      if (!res.cuadraMovimientos) alertas.push('Los movimientos del período no cumplen partida doble.')
+      if (!res.cuadraSaldoFinal) alertas.push('Los saldos finales no cuadran.')
+      if (!res.cuadraIntegridadCuentas) alertas.push('Hay cuentas que no existen en el plan: ' + res.cuentasNoEncontradas.join(', '))
+      setErroresIntegridad(alertas)
     } catch (err) {
       setCuentas([])
+      setErroresIntegridad(['No se pudo verificar la integridad del balance. Reintenta la carga antes de usar este reporte.'])
       console.warn('Error cargando cuentas reales para Estados Financieros:', err)
     } finally {
       setLoading(false)
@@ -221,7 +229,7 @@ export default function EstadosFinancieros() {
   const totalPatrimonio = suma(porCat('patrimonio'), 'saldoActual')
   const totalPasivoPatrimonio = totalPasivo + totalPatrimonio
   const diferenciaCuadre = Math.abs(totalActivo - totalPasivoPatrimonio)
-  const cuadra = diferenciaCuadre < 0.02
+  const cuadra = diferenciaCuadre < 0.02 && erroresIntegridad.length === 0
 
   // Estado de Resultados
   const totalIngresos  = suma(porCat('ingresos'), 'saldoActual')
@@ -283,7 +291,7 @@ export default function EstadosFinancieros() {
           <AlertTriangle size={18} style={{ color: '#ff003c', flexShrink: 0 }} />
           <div>
             <span style={{ color: '#ff003c', fontWeight: 700, fontSize: 14 }}>{e.balanceNoCuadra}</span>
-            <span style={{ color: '#9ca3af', fontSize: 13, marginLeft: 8 }}>{e.diferenciaDe} ${diferenciaCuadre.toFixed(2)} {e.revisaCuentas}</span>
+            <span style={{ color: '#9ca3af', fontSize: 13, marginLeft: 8 }}>{e.diferenciaDe} ${diferenciaCuadre.toFixed(2)} {e.revisaCuentas}{erroresIntegridad.length > 0 ? ' · ' + erroresIntegridad.join(' ') : ''}</span>
           </div>
         </motion.div>
       )}
