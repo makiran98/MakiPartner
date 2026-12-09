@@ -323,3 +323,49 @@ describe('parsearItemsPDF', () => {
   })
 
 })
+
+describe('controles de ambigüedad y duplicados del parser', () => {
+  it('omite filas con débito y crédito simultáneos y deja una advertencia explícita', async () => {
+    const csv = [
+      'Fecha;Referencia;Descripción;Débito;Crédito',
+      '08/12/2026;AMB-01;Fila ambigua;100,00;100,00',
+      '08/12/2026;OK-01;Pago válido;25,00;'
+    ].join('\\n')
+    const file = new File([csv], 'ambiguedad.csv', { type: 'text/csv' })
+    const result = await parsearEstadoCuentaBancario(file, 'banco')
+
+    expect(result.totalMovimientos).toBe(1)
+    expect(result.movimientos[0].referencia).toBe('OK-01')
+    expect(result.movimientos[0].monto).toBe(-25)
+    expect(result.advertencias.some(texto => texto.includes('simultáneos en Débito y Crédito'))).toBe(true)
+  })
+
+  it('detecta posibles duplicados por fecha, referencia e importe sin borrar filas', async () => {
+    const csv = [
+      'Fecha;Referencia;Descripción;Débito;Crédito',
+      '08/12/2026;DUP-01;Pago servicio;10,00;',
+      '08/12/2026;DUP-01;Pago servicio;10,00;'
+    ].join('\\n')
+    const file = new File([csv], 'duplicados.csv', { type: 'text/csv' })
+    const result = await parsearEstadoCuentaBancario(file, 'banco')
+
+    expect(result.totalMovimientos).toBe(2)
+    expect(result.totalDebitos).toBe(20)
+    expect(result.advertencias.some(texto => texto.includes('posible(s) duplicado(s)'))).toBe(true)
+  })
+
+  it('omite asientos con Debe y Haber simultáneos en modo libro', async () => {
+    const csv = [
+      'Fecha;Referencia;Descripción;Debe;Haber',
+      '08/12/2026;AMB-02;Asiento ambiguo;50,00;50,00',
+      '08/12/2026;OK-02;Débito de banco;75,00;'
+    ].join('\\n')
+    const file = new File([csv], 'libro-ambiguo.csv', { type: 'text/csv' })
+    const result = await parsearEstadoCuentaBancario(file, 'libro')
+
+    expect(result.totalMovimientos).toBe(1)
+    expect(result.movimientos[0].referencia).toBe('OK-02')
+    expect(result.movimientos[0].monto).toBe(75)
+    expect(result.advertencias.some(texto => texto.includes('simultáneos en Debe y Haber'))).toBe(true)
+  })
+})
