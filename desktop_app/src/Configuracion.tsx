@@ -7,7 +7,7 @@ import {
   LockIcon, EyeOff, FileText, Archive, MessageSquareWarning,
   Building2, Upload, CheckCircle2, Activity
 } from 'lucide-react'
-import { exportDB, importInto } from "dexie-export-import"
+import { exportDB } from "dexie-export-import"
 import { useVirtualizer } from '@tanstack/react-virtual'
 import { db } from './db/database'
 import { useConfig } from './context/ConfigContext'
@@ -107,27 +107,6 @@ export default function Configuracion({ onClose }: ConfiguracionProps) {
       console.error("Error exporting DB", error);
       alert("Error al crear backup.");
     }
-  }
-
-  const handleRestoreBackup = () => {
-    const input = document.createElement('input');
-    input.type = 'file';
-    input.accept = 'application/json';
-    input.onchange = async (e: any) => {
-      const file = e.target.files?.[0];
-      if (!file) return;
-      if (confirm('⚠️ ATENCIÓN: Esto reemplazará toda tu base de datos actual con la del backup seleccionado. Los datos más recientes se perderán. ¿Deseas continuar?')) {
-        try {
-          await importInto(db, file, { clearTablesBeforeImport: true });
-          alert('¡Base de datos restaurada con éxito! La aplicación se reiniciará.');
-          window.location.reload();
-        } catch (error) {
-          console.error("Error importing DB", error);
-          alert("El archivo de backup es inválido o está corrupto.");
-        }
-      }
-    };
-    input.click();
   }
 
   const allTabs: { id: ConfigTab; label: string; icon: React.ReactNode }[] = [
@@ -292,18 +271,18 @@ export default function Configuracion({ onClose }: ConfiguracionProps) {
                       <div style={{ background: 'rgba(255,255,255,0.02)', padding: '20px 24px', borderRadius: 16, border: '1px solid rgba(255,255,255,0.05)', display: 'flex', flexDirection: 'column', gap: 24 }}>
                         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                           <div>
-                            <div style={{ color: '#fff', fontWeight: 600, fontSize: 13 }}>Exportar Base de Datos</div>
-                            <div style={{ color: '#6b7280', fontSize: 11, marginTop: 4 }}>Descarga una copia completa de toda la información (JSON).</div>
+                            <div style={{ color: '#fff', fontWeight: 600, fontSize: 13 }}>Exportar datos Dexie (copia parcial)</div>
+                            <div style={{ color: '#6b7280', fontSize: 11, marginTop: 4 }}>Exporta únicamente IndexedDB/Dexie; no incluye SQLite ni adjuntos externos.</div>
                           </div>
-                          <button onClick={handleCreateBackup} style={{ background: 'rgba(0,170,255,0.1)', border: '1px solid rgba(0,170,255,0.2)', color: '#00aaff', padding: '8px 16px', borderRadius: 8, fontWeight: 600, fontSize: 13, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 6 }}><Upload size={14} /> Respaldar Ahora</button>
+                          <button onClick={handleCreateBackup} style={{ background: 'rgba(0,170,255,0.1)', border: '1px solid rgba(0,170,255,0.2)', color: '#00aaff', padding: '8px 16px', borderRadius: 8, fontWeight: 600, fontSize: 13, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 6 }}><Upload size={14} /> Exportar Dexie</button>
                         </div>
                         <div style={{ height: 1, background: 'rgba(255,255,255,0.06)' }} />
                         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                           <div>
-                            <div style={{ color: '#ff3366', fontWeight: 600, fontSize: 13 }}>Restaurar desde Backup</div>
-                            <div style={{ color: '#6b7280', fontSize: 11, marginTop: 4 }}>Reemplaza tu base de datos actual con un archivo de respaldo.</div>
+                            <div style={{ color: '#ffb454', fontWeight: 600, fontSize: 13 }}>Restauración integral temporalmente deshabilitada</div>
+                            <div style={{ color: '#6b7280', fontSize: 11, marginTop: 4 }}>El respaldo actual solo contiene Dexie. No restaura SQLite ni garantiza recuperación conjunta.</div>
                           </div>
-                          <button onClick={handleRestoreBackup} style={{ background: 'rgba(255,51,102,0.1)', border: '1px solid rgba(255,51,102,0.2)', color: '#ff3366', padding: '8px 16px', borderRadius: 8, fontWeight: 600, fontSize: 13, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 6 }}><Activity size={14} /> Restaurar Backup</button>
+                          <button disabled title="Pendiente de restauración integral con validación y rollback" style={{ background: 'rgba(255,255,255,0.04)', border: '1px solid rgba(255,255,255,0.08)', color: '#6b7280', padding: '8px 16px', borderRadius: 8, fontWeight: 600, fontSize: 13, cursor: 'not-allowed', display: 'flex', alignItems: 'center', gap: 6 }}><Activity size={14} /> Restauración no disponible</button>
                         </div>
                       </div>
                     </div>
@@ -438,30 +417,13 @@ export default function Configuracion({ onClose }: ConfiguracionProps) {
                             }}
                             style={{ display: 'flex', alignItems: 'center', gap: 8, background: 'linear-gradient(90deg, rgba(34,197,94,0.15), rgba(34,197,94,0.08))', border: '1px solid rgba(34,197,94,0.3)', color: '#22c55e', padding: '12px 24px', borderRadius: 10, fontSize: 13, fontWeight: 700, cursor: 'pointer' }}
                           >
-                            <HardDrive size={16} /> Exportar Respaldo
+                            <HardDrive size={16} /> Exportar Dexie (parcial)
                           </button>
-                          <input type="file" id="import-backup-file" accept=".json" style={{ display: 'none' }} onChange={async (e) => {
-                            const file = e.target.files?.[0];
-                            if (!file) return;
-                            try {
-                              await db.delete(); // Borramos la bd actual
-                              await db.open(); // Creamos de nuevo
-                              await importInto(db, file);
-                              alert('✅ Datos restaurados con éxito. La app se recargará.');
-                              window.location.reload();
-                            } catch (err: any) {
-                              alert('❌ Error importando datos: ' + err.message);
-                            }
-                            e.target.value = '';
-                          }} />
-                          <button
-                            onClick={() => document.getElementById('import-backup-file')?.click()}
-                            style={{ display: 'flex', alignItems: 'center', gap: 8, background: 'rgba(255,255,255,0.03)', border: '1px solid rgba(255,255,255,0.1)', color: '#9ca3af', padding: '12px 24px', borderRadius: 10, fontSize: 13, fontWeight: 700, cursor: 'pointer' }}
-                          >
-                            <Upload size={16} /> Importar Respaldo
+                          <button disabled title="La restauración se reactivará cuando incluya SQLite + Dexie y rollback" style={{ display: 'flex', alignItems: 'center', gap: 8, background: 'rgba(255,255,255,0.02)', border: '1px solid rgba(255,255,255,0.06)', color: '#6b7280', padding: '12px 24px', borderRadius: 10, fontSize: 13, fontWeight: 700, cursor: 'not-allowed' }}>
+                            <Upload size={16} /> Restauración integral en desarrollo
                           </button>
                           <div style={{ color: '#4b5563', fontSize: 11, flex: 1, minWidth: 200 }}>
-                            ⚠️ Importar un respaldo <strong style={{ color: '#6b7280' }}>reemplazará todos los datos actuales</strong>. Exporta primero si tienes información reciente.
+                            Esta exportación es parcial y no debe usarse como respaldo integral ni como restauración de producción.
                           </div>
                         </div>
                       </div>
