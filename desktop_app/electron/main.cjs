@@ -43,6 +43,7 @@ const chat = require('./chatServer.cjs')
 const p2p = require('./p2pSecureServer.cjs')
 const bridge = require('./mqttBridge.cjs')
 const { machineIdSync } = require('node-machine-id')
+const { assertWalCheckpointComplete } = require('./sqliteBackupSafety.cjs')
 
 
 // ─── Auto-Update ─────────────────────────────────────────────────────────────
@@ -1680,8 +1681,11 @@ app.whenReady().then(() => {
       if (fs.existsSync(dbPath)) {
         const fecha = new Date().toISOString().split('T')[0]
         const backupPath = path.join(backupDir, `MakiPartner_AutoBackup_${fecha}.sqlite`)
-        // Checkpoint WAL
-        try { require('./database.cjs').__dbInstance?.pragma('wal_checkpoint(TRUNCATE)') } catch(e){}
+        // Solo copiar el archivo principal si el WAL quedó completamente checkpointed.
+        // Si SQLite informa busy, páginas pendientes o un error, se cancela el respaldo:
+        // copiar únicamente makipartner.db podría omitir transacciones confirmadas.
+        const activeDatabase = require('./database.cjs').__dbInstance
+        assertWalCheckpointComplete(activeDatabase)
         fs.copyFileSync(dbPath, backupPath)
         console.log('[Backup] Auto-Backup guardado en:', backupPath)
       }
