@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import ExcelJS from 'exceljs'
 import {
   parsearEstadoCuentaBancario,
   parsearItemsPDF,
@@ -12,6 +13,34 @@ const pdfItem = (str: string, x: number, y: number, width: number) => ({
 })
 
 describe('parsearEstadoCuentaBancario', () => {
+  it('consolida movimientos de todas las hojas XLSX y no cuenta encabezados repetidos', async () => {
+    const workbook = new ExcelJS.Workbook()
+    const enero = workbook.addWorksheet('Enero')
+    enero.addRows([
+      ['Fecha', 'Referencia', 'Descripción', 'Débito', 'Crédito'],
+      ['01/07/2026', 'DEP-ENE-01', 'Depósito enero', 0, 125.5]
+    ])
+    const febrero = workbook.addWorksheet('Febrero')
+    febrero.addRows([
+      ['Fecha', 'Referencia', 'Descripción', 'Débito', 'Crédito'],
+      ['02/08/2026', 'PAG-FEB-01', 'Pago febrero', 25.5, 0]
+    ])
+
+    const buffer = await workbook.xlsx.writeBuffer()
+    const file = new File([buffer], 'extractos-mensuales.xlsx', {
+      type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+    })
+    const result = await parsearEstadoCuentaBancario(file)
+
+    expect(result.ok).toBe(true)
+    expect(result.totalMovimientos).toBe(2)
+    expect(result.movimientos.map(item => item.referencia)).toEqual(['DEP-ENE-01', 'PAG-FEB-01'])
+    expect(result.movimientos.map(item => item.monto)).toEqual([125.5, -25.5])
+    expect(result.totalCreditos).toBe(125.5)
+    expect(result.totalDebitos).toBe(25.5)
+    expect(result.filasConFechaInvalida).toBe(0)
+  })
+
   it('detecta punto y coma aunque los importes tengan comas decimales y pocas columnas', async () => {
     const csv = [
       'Fecha;Descripción;Valor',
