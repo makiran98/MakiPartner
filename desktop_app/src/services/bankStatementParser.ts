@@ -21,6 +21,9 @@ export interface ParseBankStatementResult {
   ok: boolean
   banco: string
   totalMovimientos: number
+  filasConFechaInvalida?: number
+  filasConImporteInvalido?: number
+  filasAmbiguas?: number
   totalDebitos: number
   totalCreditos: number
   movimientos: MovimientoBancarioParsed[]
@@ -534,6 +537,8 @@ export async function parsearEstadoCuentaBancario(
   let totalDebitos = 0
   let totalCreditos = 0
   let filasConFechaInvalida = 0
+  let filasConImporteInvalido = 0
+  let filasAmbiguas = 0
   const saldosConsecutivos: Array<{ fila: number; saldo: number; monto: number }> = []
 
   for (let r = headerIndex + 1; r < rawRows.length; r++) {
@@ -557,10 +562,12 @@ export async function parsearEstadoCuentaBancario(
       const debe = colDebeMayor !== -1 ? parseMonto(row[colDebeMayor]) : 0
       const haber = colHaberMayor !== -1 ? parseMonto(row[colHaberMayor]) : 0
       if (!Number.isFinite(debe) || !Number.isFinite(haber)) {
+        filasConImporteInvalido++
         advertencias.push(`Fila ${r + 1}: importe inválido en Debe/Haber; se omitió para evitar alterar los totales.`)
         continue
       }
       if (debe !== 0 && haber !== 0) {
+        filasAmbiguas++
         advertencias.push(`Fila ${r + 1}: contiene valores simultáneos en Debe y Haber; se omitió por ambigüedad.`)
         continue
       }
@@ -575,10 +582,12 @@ export async function parsearEstadoCuentaBancario(
       const d = colDebito !== -1 ? parseMonto(row[colDebito]) : 0
       const c = colCredito !== -1 ? parseMonto(row[colCredito]) : 0
       if (!Number.isFinite(d) || !Number.isFinite(c)) {
+        filasConImporteInvalido++
         advertencias.push(`Fila ${r + 1}: importe inválido en Débito/Crédito; se omitió para evitar alterar los totales.`)
         continue
       }
       if (d !== 0 && c !== 0) {
+        filasAmbiguas++
         advertencias.push(`Fila ${r + 1}: contiene valores simultáneos en Débito y Crédito; se omitió por ambigüedad.`)
         continue
       }
@@ -592,6 +601,7 @@ export async function parsearEstadoCuentaBancario(
     } else if (colMonto !== -1) {
       monto = parseMonto(row[colMonto])
       if (!Number.isFinite(monto)) {
+        filasConImporteInvalido++
         advertencias.push(`Fila ${r + 1}: importe inválido en la columna Monto/Valor; se omitió para evitar alterar los totales.`)
         continue
       }
@@ -677,6 +687,9 @@ export async function parsearEstadoCuentaBancario(
     ok: movimientos.length > 0,
     banco: bancoDetectado,
     totalMovimientos: movimientos.length,
+    filasConFechaInvalida,
+    filasConImporteInvalido,
+    filasAmbiguas,
     totalDebitos: Math.round(totalDebitos * 100) / 100,
     totalCreditos: Math.round(totalCreditos * 100) / 100,
     movimientos,
