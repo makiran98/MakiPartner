@@ -330,7 +330,7 @@ describe('controles de ambigüedad y duplicados del parser', () => {
       'Fecha;Referencia;Descripción;Débito;Crédito',
       '08/12/2026;AMB-01;Fila ambigua;100,00;100,00',
       '08/12/2026;OK-01;Pago válido;25,00;'
-    ].join('\\n')
+    ].join('\n')
     const file = new File([csv], 'ambiguedad.csv', { type: 'text/csv' })
     const result = await parsearEstadoCuentaBancario(file, 'banco')
 
@@ -345,7 +345,7 @@ describe('controles de ambigüedad y duplicados del parser', () => {
       'Fecha;Referencia;Descripción;Débito;Crédito',
       '08/12/2026;DUP-01;Pago servicio;10,00;',
       '08/12/2026;DUP-01;Pago servicio;10,00;'
-    ].join('\\n')
+    ].join('\n')
     const file = new File([csv], 'duplicados.csv', { type: 'text/csv' })
     const result = await parsearEstadoCuentaBancario(file, 'banco')
 
@@ -359,7 +359,7 @@ describe('controles de ambigüedad y duplicados del parser', () => {
       'Fecha;Referencia;Descripción;Debe;Haber',
       '08/12/2026;AMB-02;Asiento ambiguo;50,00;50,00',
       '08/12/2026;OK-02;Débito de banco;75,00;'
-    ].join('\\n')
+    ].join('\n')
     const file = new File([csv], 'libro-ambiguo.csv', { type: 'text/csv' })
     const result = await parsearEstadoCuentaBancario(file, 'libro')
 
