@@ -461,7 +461,7 @@ describe('fechas no normalizadas', () => {
       'Fecha;Referencia;Descripción;Débito;Crédito',
       'fecha pendiente;REF-77;Pago con fecha por verificar;25,00;0',
       '09/12/2026;REF-78;Pago con fecha válida;10,00;0'
-    ].join('\\n')
+    ].join('\n')
     const file = new File([csv], 'fechas-no-normalizadas.csv', { type: 'text/csv' })
     const result = await parsearEstadoCuentaBancario(file)
 
