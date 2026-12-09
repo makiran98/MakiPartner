@@ -86,9 +86,13 @@ export function conciliarMovimientos(
       Math.abs(fechaLibro - fechaBanco) <= toleranciaDias * MILISEGUNDOS_DIA
   }
   const dentroDeTolerancia = (banco: MovimientoParaConciliar, libro: MovimientoParaConciliar) => {
-    const diferenciaMonto = Math.abs(Number(libro.montoNum) - Number(banco.montoNum))
+    const montoBanco = Number(banco.montoNum)
+    const montoLibro = Number(libro.montoNum)
+    const diferenciaMonto = Math.abs(montoLibro - montoBanco)
     const fechaBanco = Number(banco.fechaTime)
     const fechaLibro = Number(libro.fechaTime)
+    if (!Number.isFinite(montoBanco) || !Number.isFinite(montoLibro)) return false
+    if (Math.sign(montoBanco) !== Math.sign(montoLibro)) return false
     if (!Number.isFinite(diferenciaMonto) || diferenciaMonto > toleranciaMonto + 0.000001) return false
     if (!Number.isFinite(fechaBanco) || !Number.isFinite(fechaLibro) || !fechaBanco || !fechaLibro) return false
     const diferenciaMilisegundos = Math.abs(fechaLibro - fechaBanco)
