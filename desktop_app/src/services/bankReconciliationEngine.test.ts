@@ -252,12 +252,12 @@ describe('conciliarMovimientos', () => {
   it('no reutiliza movimientos bancarios al agrupar pagos de distintos asientos', () => {
     const banco = [
       movimiento('2026-07-10', 100, 'AB-1', 'Abono compartido'),
-      movimiento('2026-07-10', 200, 'AB-2', 'Abono adicional'),
-      movimiento('2026-07-10', 300, 'AB-3', 'Abono adicional')
+      movimiento('2026-07-10', 150, 'AB-2', 'Abono adicional'),
+      movimiento('2026-07-10', 200, 'AB-3', 'Abono adicional')
     ]
     const libro = [
-      movimiento('2026-07-10', 300, 'FAC-300', 'Factura A'),
-      movimiento('2026-07-10', 400, 'FAC-400', 'Factura B')
+      movimiento('2026-07-10', 250, 'FAC-250', 'Factura A'),
+      movimiento('2026-07-10', 300, 'FAC-300', 'Factura B')
     ]
 
     const result = conciliarMovimientos(banco, libro)
