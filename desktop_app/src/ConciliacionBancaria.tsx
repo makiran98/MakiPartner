@@ -35,6 +35,7 @@ interface MatchResult {
   estado: 'perfecto' | 'parcial' | 'no_registrado'
   detalles: string
   esGastoBancario?: boolean
+  comprobantesContables?: string[]
 }
 
 const fmtMonto = (n: number) => `${n < 0 ? '-' : ''}$${Math.abs(n).toLocaleString('es-EC', { minimumFractionDigits: 2 })}`
