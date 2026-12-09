@@ -28,12 +28,15 @@ Dexie aplica dexie-encrypted después de unlockDatabase(password). La exportaci�
 
 ### Etapa A — Contrato y formato
 - Definir un contenedor de respaldo versionado con manifiesto y componentes separados.
+- El contenedor cifrado usa componentes binarios (longitudes + manifiesto + bytes), evitando la expansión de tamaño de Base64; AES-256-GCM autentica el contenido completo y scrypt deriva la clave.
 - Definir qué tablas de Dexie se incluyen y cuáles son específicas del dispositivo.
 - Decidir cómo cifrar el contenedor sin reutilizar claves privadas ni derivaciones débiles.
 
 ### Etapa B — Exportación
-- Exportar Dexie desde el renderer, donde IndexedDB está disponible.
-- Crear copia SQLite consistente usando la API de backup de SQLite, no una copia simple del archivo activo mientras WAL está en uso.
+
+**Estado actual:** el formato binario cifrado está implementado y tiene pruebas unitarias con datos sintéticos. Todavía no está conectado a SQLite ni a Dexie reales. No genera aún un archivo integral desde la interfaz.
+- Exportar Dexie desde el renderer, donde IndexedDB está disponible. `dexie-encrypted` se aplica al abrir la DB; verificar con pruebas que el export lee valores descifrados y que una restauración temporal los vuelve a cifrar correctamente.
+- Crear copia SQLite consistente usando la API de backup de SQLite, no una copia simple del archivo activo mientras WAL está en uso. La base utiliza `better-sqlite3-multiple-ciphers` y ChaCha20 cuando se proporciona contraseña; hay que confirmar cómo conserva el cifrado la API de backup antes de integrarla. No asumir que el fallback `better-sqlite3` cifra.
 - Reunir los componentes en un contenedor temporal, calcular hashes y verificarlo antes de guardarlo.
 
 ### Etapa C — Restauración transaccional
