@@ -691,6 +691,7 @@ export async function parsearEstadoCuentaBancario(
     // Fechas de texto desconocidas se conservan para auditoría, pero no son
     // aptas para cruces automáticos hasta que el usuario las corrija.
     if (!/^\d{2}\/\d{2}\/\d{4}$/.test(fecha)) {
+      filasPendientes++
       filasConFechaNoNormalizada++
       advertencias.push(`Fila ${r + 1}: fecha no reconocida ("${String(rawFecha)}"); el movimiento se conserva, pero no se conciliará automáticamente.`)
     }
@@ -720,6 +721,7 @@ export async function parsearEstadoCuentaBancario(
       } else if (haber !== 0) {
         monto = -Math.abs(haber)
       } else {
+        filasOmitidas++
         continue
       }
     } else if (colDebito !== -1 || colCredito !== -1) {
@@ -742,6 +744,7 @@ export async function parsearEstadoCuentaBancario(
       } else if (c !== 0) {
         monto = Math.abs(c)
       } else {
+        filasOmitidas++
         continue
       }
     } else if (colMonto !== -1) {
