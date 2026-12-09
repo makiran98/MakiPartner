@@ -112,9 +112,9 @@ describe('cierreContableEngine', () => {
     expect(result.totalDebe).toBe(result.totalHaber)
   })
 
-  it('rechaza cuentas de resultados cuya naturaleza no coincide con su código', () => {
+  it('rechaza cuentas de resultados cuyo tipo no coincide con su código', () => {
     const planIncorrecto = cuentas.map(cuenta =>
-      cuenta.codigo === '4.1.01' ? { ...cuenta, naturaleza: 'deudora' as const } : cuenta
+      cuenta.codigo === '4.1.01' ? { ...cuenta, tipo: 'gasto' as const } : cuenta
     )
     const result = calcularLineasCierre([
       asiento('cuenta-mal-configurada', [
@@ -123,7 +123,7 @@ describe('cierreContableEngine', () => {
     ], planIncorrecto)
 
     expect(result.ok).toBe(false)
-    expect(result.error).toMatch(/clasificación contable esperada/i)
+    expect(result.error).toMatch(/tipo contable esperado/i)
   })
 
 })
