@@ -229,6 +229,8 @@ function setupDatabaseIPC() {
   ipcMain.handle('db:exportBackup', () => db.exportBackup(null, dialog))
   ipcMain.handle('db:importBackup', () => db.importBackup(null, dialog))
   ipcMain.handle('db:exportFullJSON', () => db.exportFullJSON())
+  ipcMain.handle('db:createFullBackup', (_, dexieBytes, sqlitePassword, backupPassword) =>
+    db.createFullBackup(dexieBytes, sqlitePassword, backupPassword, dialog, app.getVersion()))
 }
 
 // ─── IPC Handlers — Chat P2P ──────────────────────────────────────────────────
