@@ -2,6 +2,7 @@ import "fake-indexeddb/auto"
 import { afterEach, describe, expect, it } from 'vitest'
 import { applyEncryptionMiddleware, NON_INDEXED_FIELDS } from 'dexie-encrypted'
 import nacl from 'tweetnacl'
+import { peakImportFile } from 'dexie-export-import'
 import { MakiDatabase } from './database'
 import { exportDexieBackup, restoreDexieBackup, validateDexieBackupMetadata } from './dexieBackup'
 
@@ -173,7 +174,7 @@ describe('respaldo Dexie con IndexedDB y dexie-encrypted', () => {
     expect(backup).toBeInstanceOf(Uint8Array)
     expect(backup.byteLength).toBeGreaterThan(0)
 
-    const metadata = await peakImportFile(new Blob([backup]))
+    const metadata = await peakImportFile(new Blob([backup.slice().buffer]))
     expect(() => validateDexieBackupMetadata(metadata, source)).not.toThrow()
     expect(metadata.data.tables.find(table => table.name === 'empresas')?.rowCount).toBe(1)
     expect(metadata.data.tables.find(table => table.name === 'cuentasContables')?.rowCount).toBe(1)
