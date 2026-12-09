@@ -7,6 +7,12 @@ on:
       - fix/fase1-conciliacion-bancaria
       - fix/fase1-motor-asientos-cuentas
     paths:
+      - "desktop_app/electron/database.cjs"
+      - "desktop_app/electron/sqliteDriver.cjs"
+      - "desktop_app/electron/sqliteDriver.test.ts"
+      - "desktop_app/electron/backupContainer.cjs"
+      - "desktop_app/electron/backupContainer.test.ts"
+      - "docs/RESPALDO_INTEGRAL_SQLITE_DEXIE.md"
       - "desktop_app/src/services/invoiceDocumentIdentity.ts"
       - "desktop_app/src/services/invoiceDocumentIdentity.test.ts"
       - "desktop_app/src/services/cashManagementGenerator.test.ts"
