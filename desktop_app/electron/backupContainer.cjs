@@ -27,7 +27,11 @@ function deriveKey(password, salt) {
   return crypto.scryptSync(password, salt, 32, SCRYPT_OPTIONS)
 }
 
-function buildPayload({ sqlite, dexie, appVersion = 'unknown', dexieSchemaVersion = 11 }) {
+function buildPayload(input = {}) {
+  const { sqlite, dexie, appVersion = 'unknown', dexieSchemaVersion = 11 } = input
+  if (sqlite == null || dexie == null) {
+    throw new Error('El respaldo debe incluir SQLite y Dexie')
+  }
   const sqliteBytes = asBuffer(sqlite, 'SQLite')
   const dexieBytes = asBuffer(dexie, 'Dexie')
   if (!sqliteBytes.length || !dexieBytes.length) throw new Error('El respaldo debe incluir SQLite y Dexie')
