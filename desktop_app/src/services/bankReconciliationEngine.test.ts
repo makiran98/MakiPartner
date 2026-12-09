@@ -368,4 +368,24 @@ describe('conciliarMovimientos', () => {
   })
 
 
+  it('conserva el origen de varios archivos en coincidencias agrupadas y pendientes', () => {
+    const banco = [
+      { ...movimiento('2026-07-10', -120, 'PAGO-1', 'Cuota 1'), archivoOrigen: 'extracto-julio.csv (#1)' },
+      { ...movimiento('2026-07-11', -180, 'PAGO-2', 'Cuota 2'), archivoOrigen: 'extracto-agosto.xlsx (#2)' }
+    ]
+    const libro = [
+      { ...movimiento('2026-07-10', -100, 'FAC-1', 'Factura 1'), archivoOrigen: 'mayor-enero.xlsx (#1)' },
+      { ...movimiento('2026-07-11', -200, 'FAC-2', 'Factura 2'), archivoOrigen: 'mayor-febrero.xlsx (#2)' }
+    ]
+
+    const result = conciliarMovimientos(banco, libro)
+    const grupo = result.find(item => item.detalles.includes('Pagos bancarios agrupados'))
+
+    expect(grupo?.archivosBanco).toEqual(['extracto-julio.csv (#1)', 'extracto-agosto.xlsx (#2)'])
+    expect(grupo?.archivosContables).toEqual(['mayor-enero.xlsx (#1)', 'mayor-febrero.xlsx (#2)'])
+    expect(grupo?.detalles).toContain('Origen banco:')
+    expect(grupo?.detalles).toContain('Origen contable:')
+  })
+
+
 })
