@@ -65,6 +65,40 @@ describe('parsearEstadoCuentaBancario', () => {
     expect(result.movimientos[3].esGastoBancario).toBe(true)
   })
 
+  it('advierte importes ilegibles en vez de omitirlos silenciosamente', async () => {
+    const csv = [
+      'Fecha;Descripción;Valor',
+      '01/07/2026;Depósito válido;100,00',
+      '02/07/2026;Pago con importe ilegible;NO-DISPONIBLE'
+    ].join('\\n')
+
+    const file = new File([csv], 'importe-ilegible.csv', { type: 'text/csv' })
+    const result = await parsearEstadoCuentaBancario(file)
+
+    expect(result.totalMovimientos).toBe(1)
+    expect(result.totalCreditos).toBe(100)
+    expect(result.advertencias).toContain(
+      'Fila 3: importe inválido en la columna Monto/Valor; se omitió para evitar alterar los totales.'
+    )
+  })
+
+  it('advierte importes ilegibles en columnas de débito y crédito', async () => {
+    const csv = [
+      'Fecha;Descripción;Débito;Crédito',
+      '01/07/2026;Pago proveedor;NO-DISPONIBLE;0',
+      '02/07/2026;Depósito válido;0;50,00'
+    ].join('\\n')
+
+    const file = new File([csv], 'debito-ilegible.csv', { type: 'text/csv' })
+    const result = await parsearEstadoCuentaBancario(file)
+
+    expect(result.totalMovimientos).toBe(1)
+    expect(result.totalCreditos).toBe(50)
+    expect(result.advertencias).toContain(
+      'Fila 2: importe inválido en Débito/Crédito; se omitió para evitar alterar los totales.'
+    )
+  })
+
   it('descarta fechas imposibles y advierte cuántas filas omitió', async () => {
     const csv = [
       'Fecha;Referencia;Descripción;Débito;Crédito;Saldo',
