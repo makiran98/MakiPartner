@@ -664,7 +664,7 @@ export async function parsearEstadoCuentaBancario(
   let filasConFechaNoNormalizada = 0
   let filasConImporteInvalido = 0
   let filasAmbiguas = 0
-  const saldosConsecutivos: Array<{ fila: number; saldo: number; monto: number }> = []
+  const saldosConsecutivos: Array<{ hoja?: string; fila: number; saldo: number; monto: number }> = []
 
   for (let r = headerIndex + 1; r < rawRows.length; r++) {
     const row = rawRows[r]
@@ -693,7 +693,7 @@ export async function parsearEstadoCuentaBancario(
     if (!/^\d{2}\/\d{2}\/\d{4}$/.test(fecha)) {
       filasPendientes++
       filasConFechaNoNormalizada++
-      advertencias.push(`Fila ${r + 1}: fecha no reconocida ("${String(rawFecha)}"); el movimiento se conserva, pero no se conciliará automáticamente.`)
+      advertencias.push(`Fila ${origenesFilas[r]?.fila ?? r + 1}: fecha no reconocida ("${String(rawFecha)}"); el movimiento se conserva, pero no se conciliará automáticamente.`)
     }
 
     const referencia = colRef !== -1 && row[colRef] ? String(row[colRef]).trim() : `BCO-${r}`
@@ -707,13 +707,13 @@ export async function parsearEstadoCuentaBancario(
       if (!Number.isFinite(debe) || !Number.isFinite(haber)) {
         filasOmitidas++
         filasConImporteInvalido++
-        advertencias.push(`Fila ${r + 1}: importe inválido en Debe/Haber; se omitió para evitar alterar los totales.`)
+        advertencias.push(`Fila ${origenesFilas[r]?.fila ?? r + 1}: importe inválido en Debe/Haber; se omitió para evitar alterar los totales.`)
         continue
       }
       if (debe !== 0 && haber !== 0) {
         filasOmitidas++
         filasAmbiguas++
-        advertencias.push(`Fila ${r + 1}: contiene valores simultáneos en Debe y Haber; se omitió por ambigüedad.`)
+        advertencias.push(`Fila ${origenesFilas[r]?.fila ?? r + 1}: contiene valores simultáneos en Debe y Haber; se omitió por ambigüedad.`)
         continue
       }
       if (debe !== 0) {
@@ -730,13 +730,13 @@ export async function parsearEstadoCuentaBancario(
       if (!Number.isFinite(d) || !Number.isFinite(c)) {
         filasOmitidas++
         filasConImporteInvalido++
-        advertencias.push(`Fila ${r + 1}: importe inválido en Débito/Crédito; se omitió para evitar alterar los totales.`)
+        advertencias.push(`Fila ${origenesFilas[r]?.fila ?? r + 1}: importe inválido en Débito/Crédito; se omitió para evitar alterar los totales.`)
         continue
       }
       if (d !== 0 && c !== 0) {
         filasOmitidas++
         filasAmbiguas++
-        advertencias.push(`Fila ${r + 1}: contiene valores simultáneos en Débito y Crédito; se omitió por ambigüedad.`)
+        advertencias.push(`Fila ${origenesFilas[r]?.fila ?? r + 1}: contiene valores simultáneos en Débito y Crédito; se omitió por ambigüedad.`)
         continue
       }
       if (d !== 0) {
@@ -752,7 +752,7 @@ export async function parsearEstadoCuentaBancario(
       if (!Number.isFinite(monto)) {
         filasOmitidas++
         filasConImporteInvalido++
-        advertencias.push(`Fila ${r + 1}: importe inválido en la columna Monto/Valor; se omitió para evitar alterar los totales.`)
+        advertencias.push(`Fila ${origenesFilas[r]?.fila ?? r + 1}: importe inválido en la columna Monto/Valor; se omitió para evitar alterar los totales.`)
         continue
       }
       if (monto === 0) { filasOmitidas++; continue }
@@ -774,9 +774,9 @@ export async function parsearEstadoCuentaBancario(
     const saldoParseado = valorSaldo === undefined || String(valorSaldo).trim() === '' ? undefined : parseMonto(valorSaldo)
     const saldo = saldoParseado === undefined || Number.isFinite(saldoParseado) ? saldoParseado : undefined
     if (saldoParseado !== undefined && !Number.isFinite(saldoParseado)) {
-      advertencias.push(`Fila ${r + 1}: saldo inválido; el movimiento se conserva, pero no se usará ese saldo.`)
+      advertencias.push(`Fila ${origenesFilas[r]?.fila ?? r + 1}: saldo inválido; el movimiento se conserva, pero no se usará ese saldo.`)
     } else if (saldo !== undefined) {
-      saldosConsecutivos.push({ fila: r + 1, saldo, monto })
+      saldosConsecutivos.push({ hoja: origenesFilas[r]?.hoja, fila: origenesFilas[r]?.fila ?? r + 1, saldo, monto })
     }
 
     // Avisar sobre referencias repetidas con misma fecha e importe, sin borrar
@@ -819,7 +819,7 @@ export async function parsearEstadoCuentaBancario(
     const anterior = saldosConsecutivos[i - 1]
     const actual = saldosConsecutivos[i]
     // No comparar a través de filas omitidas o saldos inválidos: no son adyacentes.
-    if (actual.fila !== anterior.fila + 1) continue
+    if (actual.hoja !== anterior.hoja || actual.fila !== anterior.fila + 1) continue
     const diferencia = Math.round((actual.saldo - anterior.saldo) * 100) / 100
     const errorOrdenAscendente = Math.abs(diferencia - actual.monto)
     const errorOrdenDescendente = Math.abs(-diferencia - anterior.monto)
