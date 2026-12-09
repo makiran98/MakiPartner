@@ -497,41 +497,68 @@ export async function parsearEstadoCuentaBancario(
     rawRows.forEach((_, index) => origenesFilas.push({ fila: index + 1 }))
   }
 
-  // Seguridad mult hoja: el parser actual comparte índices de columnas entre filas.
-  // Hasta que cada hoja tenga su propio pipeline, bloquear estructuras incompatibles
-  // en vez de importar silenciosamente valores de columnas equivocadas.
-  if (rangosHojas.length > 1) {
+  // Normalizar cada hoja Excel de forma independiente antes de unirlas.
+  // Así cada hoja conserva su propio mapa de columnas, aunque cambien el orden
+  // o los nombres equivalentes de encabezado entre meses/cuentas.
+  if (rangosHojas.length > 0) {
     const clasificarCabecera = (valor: any): string => {
       const cell = normalizar(String(valor ?? ''))
       if (!cell) return ''
       if (cell.includes('fecha') || cell.includes('date') || cell === 'fec') return 'fecha'
       if (cell.includes('referencia') || cell.includes('comprobante') || cell.includes('documento') || cell.includes('transaccion') || cell.includes('secuencial') || cell === 'ref' || cell === 'num') return 'referencia'
       if (cell.includes('concepto') || cell.includes('descripcion') || cell.includes('detalle') || cell.includes('movimiento') || cell.includes('beneficiario') || cell.includes('motivo')) return 'descripcion'
-      if (cell.includes('debito') || cell.includes('cargo') || cell.includes('egreso') || cell.includes('retiro') || cell === 'debe') return 'debito'
-      if (cell.includes('credito') || cell.includes('abono') || cell.includes('ingreso') || cell.includes('deposito') || cell === 'haber') return 'credito'
+      if (cell === 'debe') return 'debe'
+      if (cell === 'haber') return 'haber'
+      if (cell.includes('debito') || cell.includes('cargo') || cell.includes('egreso') || cell.includes('retiro')) return 'debito'
+      if (cell.includes('credito') || cell.includes('abono') || cell.includes('ingreso') || cell.includes('deposito')) return 'credito'
       if (cell === 'monto' || cell === 'valor' || cell === 'importe' || cell === 'amount') return 'monto'
       if (cell.includes('saldo') || cell.includes('balance')) return 'saldo'
       if (cell === 'tipo' || cell.includes('tipo movimiento') || cell.includes('naturaleza') || cell === 'operacion') return 'tipo'
-      return 'otra:' + cell
+      return ''
     }
-    const firmas = rangosHojas.map(rango => {
-      let firma: string | null = null
-      for (let i = rango.inicio; i < Math.min(rango.fin, rango.inicio + 25); i++) {
-        const row = rawRows[i] || []
-        const categorias = row.map(clasificarCabecera)
-        const tieneFecha = categorias.includes('fecha')
-        const tieneImporte = categorias.some(c => ['debito', 'credito', 'monto'].includes(c))
+    const columnasCanonicas = ['Fecha', 'Referencia', 'Descripción', 'Débito', 'Crédito', 'Monto', 'Saldo', 'Tipo', 'Debe', 'Haber']
+    const categoriasCanonicas = ['fecha', 'referencia', 'descripcion', 'debito', 'credito', 'monto', 'saldo', 'tipo', 'debe', 'haber']
+    const filasNormalizadas: any[][] = []
+    const origenesNormalizados: Array<{ hoja?: string; fila: number }> = []
+    const hojasSinCabecera: string[] = []
+
+    for (const rango of rangosHojas) {
+      let indiceCabecera = -1
+      let mapa: Record<string, number> = {}
+      for (let i = rango.inicio; i < Math.min(rango.fin, rango.inicio + 30); i++) {
+        const fila = rawRows[i] || []
+        const candidato: Record<string, number> = {}
+        fila.forEach((valor, indice) => {
+          const categoria = clasificarCabecera(valor)
+          if (categoria && candidato[categoria] === undefined) candidato[categoria] = indice
+        })
+        const tieneFecha = candidato.fecha !== undefined
+        const tieneImporte = ['debito', 'credito', 'monto', 'debe', 'haber'].some(key => candidato[key] !== undefined)
         if (tieneFecha && tieneImporte) {
-          firma = categorias.join('|')
+          indiceCabecera = i
+          mapa = candidato
           break
         }
       }
-      return { nombre: rango.nombre, firma }
-    })
-    const firmaBase = firmas[0]?.firma
-    const incompatibles = firmas.filter(item => !item.firma || item.firma !== firmaBase)
-    if (incompatibles.length > 0) {
-      const detalle = incompatibles.map(item => item.nombre + (item.firma ? ' (columnas u orden distintos)' : ' (sin encabezado reconocible)')).join(', ')
+
+      if (indiceCabecera < 0) {
+        hojasSinCabecera.push(rango.nombre)
+        continue
+      }
+
+      filasNormalizadas.push(columnasCanonicas)
+      origenesNormalizados.push(origenesFilas[indiceCabecera] || { hoja: rango.nombre, fila: indiceCabecera - rango.inicio + 1 })
+      for (let i = indiceCabecera + 1; i < rango.fin; i++) {
+        const fila = rawRows[i] || []
+        const normalizada = categoriasCanonicas.map(categoria =>
+          mapa[categoria] === undefined ? '' : (fila[mapa[categoria]] ?? '')
+        )
+        filasNormalizadas.push(normalizada)
+        origenesNormalizados.push(origenesFilas[i] || { hoja: rango.nombre, fila: i - rango.inicio + 1 })
+      }
+    }
+
+    if (hojasSinCabecera.length > 0) {
       return {
         ok: false,
         banco: detectarBanco(fullTextHeader),
@@ -540,11 +567,14 @@ export async function parsearEstadoCuentaBancario(
         totalCreditos: 0,
         movimientos: [],
         advertencias: [
-          'Importación detenida por seguridad: las hojas no comparten una estructura de columnas compatible. No se importó ninguna fila para evitar asignar fechas o importes a columnas equivocadas.',
-          'Hojas que requieren revisión: ' + detalle
+          'Importación detenida por seguridad: no se encontró en cada hoja una fila de encabezados reconocible con fecha e importe.',
+          'Hojas que requieren revisión: ' + hojasSinCabecera.join(', ')
         ]
       }
     }
+
+    rawRows = filasNormalizadas
+    origenesFilas.splice(0, origenesFilas.length, ...origenesNormalizados)
   }
 
   const bancoDetectado = detectarBanco(fullTextHeader)
