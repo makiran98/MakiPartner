@@ -112,7 +112,7 @@ describe('conciliarMovimientos', () => {
       movimiento('2026-07-10', -60, 'FAC-060', 'Factura 60'),
       movimiento('2026-07-10', -40, 'FAC-040', 'Factura 40'),
       ...Array.from({ length: 13 }, (_, indice) =>
-        movimiento('2026-07-10', -(indice + 1), 'FAC-PEQ-' + indice, 'Factura pequeña')
+        movimiento('2026-07-10', -((indice % 3) + 1), 'FAC-PEQ-' + indice, 'Factura pequeña')
       )
     ]
 
