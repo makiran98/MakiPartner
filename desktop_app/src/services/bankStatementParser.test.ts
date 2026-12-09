@@ -760,6 +760,25 @@ describe('parsearItemsPDF', () => {
     expect(result.map(item => item.descripcion)).toEqual(['DEPÓSITO CLIENTE DEP-100', 'PAGO PROVEEDOR PROV-01'])
   })
 
+  it('conserva códigos numéricos con puntos como referencia/descripción en extractos bancarios PDF', () => {
+    const items = [
+      pdfItem('FECHA', 10, 700, 40),
+      pdfItem('DESCRIPCIÓN', 100, 700, 100),
+      pdfItem('RETIROS (-)', 300, 700, 60),
+      pdfItem('DEPÓSITOS (+)', 430, 700, 80),
+      pdfItem('09/07/2026', 10, 675, 55),
+      pdfItem('1.1.03.01', 100, 675, 65),
+      pdfItem('DEPÓSITO CLIENTE', 180, 675, 130),
+      pdfItem('$50.00', 455, 675, 50)
+    ]
+
+    const result = parsearItemsPDF(items, 1, {}, 'banco')
+
+    expect(result).toHaveLength(1)
+    expect(result[0].monto).toBe(50)
+    expect(result[0].descripcion).toContain('1.1.03.01')
+  })
+
   it('reconoce un débito PDF con importe encerrado entre paréntesis', () => {
     const items = [
       pdfItem('FECHA', 10, 700, 40),
