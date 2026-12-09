@@ -169,9 +169,12 @@ describe('respaldo Dexie con IndexedDB y dexie-encrypted', () => {
     })
 
     const backup = await exportDexieBackup(source)
+    console.info('[dexie-backup-diagnostic] export complete', backup.byteLength)
     source.close()
 
+    console.info('[dexie-backup-diagnostic] opening restore database')
     const restored = await openEncryptedDatabase()
+    console.info('[dexie-backup-diagnostic] restore database opened')
     await restored.empresas.add({
       id: 999,
       nombre: 'Registro que debe desaparecer',
@@ -193,11 +196,14 @@ describe('respaldo Dexie con IndexedDB y dexie-encrypted', () => {
       obligadoContabilidad: false,
     })
 
+    console.info('[dexie-backup-diagnostic] starting import')
     await restoreDexieBackup(restored, backup)
+    console.info('[dexie-backup-diagnostic] import complete')
 
     // Inspecciona IndexedDB nativo sin pasar por el middleware de descifrado.
     // Esto permite distinguir si el importador persiste mal __encryptedData
     // o si el problema está en la clave/descifrado del middleware.
+    console.info('[dexie-backup-diagnostic] reading native IndexedDB')
     const nativeDb = restored.backendDB()
     if (!nativeDb) throw new Error('No se pudo abrir el backend IndexedDB nativo')
     const rawEncryptedRows = await new Promise<unknown[]>((resolve, reject) => {
@@ -222,6 +228,7 @@ describe('respaldo Dexie con IndexedDB y dexie-encrypted', () => {
       `IndexedDB raw encrypted payload shape: ${JSON.stringify(rawShape)}`
     ).toBe(true)
 
+    console.info('[dexie-backup-diagnostic] native encrypted payload validated')
     const empresas = await restored.empresas.toArray()
     const cuentas = await restored.cuentasContables.toArray()
     const asientos = await restored.asientosContables.toArray()
