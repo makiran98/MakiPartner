@@ -300,7 +300,7 @@ describe('parsearEstadoCuentaBancario', () => {
       '01/07/2026;Depósito;USD 1.234,56',
       '02/07/2026;Pago; (USD 25,50)',
       '03/07/2026;Ajuste;−10,00'
-    ].join('\\n')
+    ].join('\n')
 
     const file = new File([csv], 'importes-con-moneda.csv', { type: 'text/csv' })
     const result = await parsearEstadoCuentaBancario(file)
