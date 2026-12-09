@@ -237,14 +237,47 @@ export default function ConciliacionBancaria() {
               advertenciasLecturaContable.push(file.name + ': ' + detalle)
               continue
             }
-            movimientosContablesArchivo.push(...resultadoLibro.movimientos.map(movimiento => ({
+
+            // Un Libro Mayor completo contiene muchas cuentas. Solo se concilian
+            // movimientos de Bancos (1.1.03 y subcuentas); nunca se mezclan
+            // cuentas por cobrar, proveedores, ingresos, gastos u otras.
+            const movimientosConCuenta = resultadoLibro.movimientos.filter(movimiento =>
+              Boolean(String(movimiento.cuentaCodigo || '').trim())
+            )
+            if (movimientosConCuenta.length === 0) {
+              advertenciasLecturaContable.push(
+                file.name + ': no se detectó una columna Código de cuenta/Cuenta contable. ' +
+                'No se importó para evitar mezclar cuentas ajenas a Bancos. ' +
+                'Incluye el código de cuenta en el Libro Mayor.'
+              )
+              continue
+            }
+            const movimientosBancoLibro = movimientosConCuenta.filter(movimiento => {
+              const codigo = String(movimiento.cuentaCodigo || '').trim()
+              return codigo === '1.1.03' || codigo.startsWith('1.1.03.')
+            })
+            const excluidosOtrasCuentas = movimientosConCuenta.length - movimientosBancoLibro.length
+            if (excluidosOtrasCuentas > 0) {
+              advertenciasLecturaContable.push(
+                file.name + ': se excluyeron ' + excluidosOtrasCuentas +
+                ' filas de cuentas distintas de Bancos (1.1.03 y subcuentas).'
+              )
+            }
+            if (movimientosBancoLibro.length === 0) {
+              advertenciasLecturaContable.push(
+                file.name + ': se detectó el código de cuenta, pero no contiene movimientos de Bancos 1.1.03 ni subcuentas.'
+              )
+              continue
+            }
+            movimientosContablesArchivo.push(...movimientosBancoLibro.map(movimiento => ({
               archivoOrigen: `${file.name} (#${fileIndex + 1})`,
               linea: movimiento.fecha + ' ' + movimiento.referencia + ' ' + movimiento.descripcion + ' ' + movimiento.monto,
               fechaRaw: movimiento.fecha,
               fechaTime: parseDateToTime(movimiento.fecha),
               montoNum: movimiento.monto,
               desc: movimiento.descripcion,
-              comprobante: movimiento.referencia
+              comprobante: movimiento.referencia,
+              cuentaCodigo: movimiento.cuentaCodigo
             })))
           } catch (error: any) {
             const mensaje = error?.message || 'No se pudo leer el archivo.'
