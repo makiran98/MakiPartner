@@ -130,7 +130,6 @@ export function conciliarMovimientos(
   // movimiento contable. Solo se reserva una combinación única y no ambigua.
   const gruposBancoPorLibro = new Map<number, number[]>()
   const bancosEnGrupoInverso = new Map<number, number>()
-  const librosReservadosPorGrupoInverso = new Set<number>()
   const toleranciaCentavosInversa = Math.round(toleranciaMonto * 100)
 
   movimientosContables.forEach((libro, indiceLibro) => {
@@ -186,7 +185,6 @@ export function conciliarMovimientos(
       return
     }
     indices.forEach(indice => bancosEnGrupoInverso.set(indice, indiceLibro))
-    librosReservadosPorGrupoInverso.add(indiceLibro)
   })
 
   const bancosProcesadosEnGrupoInverso = new Set<number>()
