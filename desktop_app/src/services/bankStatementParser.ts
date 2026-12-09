@@ -529,6 +529,8 @@ export async function parsearEstadoCuentaBancario(
   }
 
   const movimientos: MovimientoBancarioParsed[] = []
+  const clavesMovimiento = new Set<string>()
+  let duplicadosDetectados = 0
   let totalDebitos = 0
   let totalCreditos = 0
   let filasConFechaInvalida = 0
@@ -557,6 +559,10 @@ export async function parsearEstadoCuentaBancario(
         advertencias.push(`Fila ${r + 1}: importe inválido en Debe/Haber; se omitió para evitar alterar los totales.`)
         continue
       }
+      if (debe !== 0 && haber !== 0) {
+        advertencias.push(`Fila ${r + 1}: contiene valores simultáneos en Debe y Haber; se omitió por ambigüedad.`)
+        continue
+      }
       if (debe !== 0) {
         monto = Math.abs(debe)
       } else if (haber !== 0) {
@@ -569,6 +575,10 @@ export async function parsearEstadoCuentaBancario(
       const c = colCredito !== -1 ? parseMonto(row[colCredito]) : 0
       if (!Number.isFinite(d) || !Number.isFinite(c)) {
         advertencias.push(`Fila ${r + 1}: importe inválido en Débito/Crédito; se omitió para evitar alterar los totales.`)
+        continue
+      }
+      if (d !== 0 && c !== 0) {
+        advertencias.push(`Fila ${r + 1}: contiene valores simultáneos en Débito y Crédito; se omitió por ambigüedad.`)
         continue
       }
       if (d !== 0) {
@@ -604,6 +614,14 @@ export async function parsearEstadoCuentaBancario(
       advertencias.push(`Fila ${r + 1}: saldo inválido; el movimiento se conserva, pero no se usará ese saldo.`)
     }
 
+    // Avisar sobre referencias repetidas con misma fecha e importe, sin borrar
+    // automáticamente: pueden existir operaciones legítimas iguales en un extracto.
+    if (referencia && !/^BCO-\\d+$/.test(referencia)) {
+      const clave = `${fecha}| ${normalizar(referencia)}| ${monto.toFixed(2)}`
+      if (clavesMovimiento.has(clave)) duplicadosDetectados++
+      else clavesMovimiento.add(clave)
+    }
+
     if (monto < 0) totalDebitos += Math.abs(monto)
     else totalCreditos += monto
 
@@ -625,6 +643,9 @@ export async function parsearEstadoCuentaBancario(
 
   if (filasConFechaInvalida > 0) {
     advertencias.push(`Se omitieron ${filasConFechaInvalida} fila(s) con fechas imposibles o inválidas.`)
+  }
+  if (duplicadosDetectados > 0) {
+    advertencias.push(`Se detectaron ${duplicadosDetectados} posible(s) duplicado(s) por referencia, fecha e importe. Se conservaron para revisión; no se eliminaron automáticamente.`)
   }
 
   return {
