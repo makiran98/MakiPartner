@@ -281,8 +281,8 @@ export default function Configuracion({ onClose }: ConfiguracionProps) {
                       <div style={{ background: 'rgba(255,255,255,0.02)', padding: '20px 24px', borderRadius: 16, border: '1px solid rgba(255,255,255,0.05)', display: 'flex', flexDirection: 'column', gap: 24 }}>
                         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                           <div>
-                            <div style={{ color: '#fff', fontWeight: 600, fontSize: 13 }}>Exportar datos Dexie (copia parcial)</div>
-                            <div style={{ color: '#6b7280', fontSize: 11, marginTop: 4 }}>Exporta únicamente IndexedDB/Dexie; no incluye SQLite ni adjuntos externos.</div>
+                            <div style={{ color: '#fff', fontWeight: 600, fontSize: 13 }}>Respaldo cifrado SQLite + Dexie</div>
+                            <div style={{ color: '#6b7280', fontSize: 11, marginTop: 4 }}>Genera un archivo cifrado con SQLite y Dexie. Los adjuntos externos y la restauración segura siguen pendientes.</div>
                           </div>
                           <button onClick={handleCreateBackup} style={{ background: 'rgba(0,170,255,0.1)', border: '1px solid rgba(0,170,255,0.2)', color: '#00aaff', padding: '8px 16px', borderRadius: 8, fontWeight: 600, fontSize: 13, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 6 }}><Upload size={14} /> Exportar Dexie</button>
                         </div>
