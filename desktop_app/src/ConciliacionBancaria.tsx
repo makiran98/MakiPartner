@@ -323,7 +323,8 @@ export default function ConciliacionBancaria() {
                 fechaTime: parseDateToTime(String(a.fecha || '')),
                 montoNum,
                 desc: String(a.descripcion || 'Movimiento contable').slice(0, 100),
-                comprobante: String(a.documentoRef || a.id || 'ASIENTO') + (index ? '-' + index : '')
+                comprobante: String(a.documentoRef || a.id || 'ASIENTO') + (index ? '-' + index : ''),
+                cuentaCodigo: String(linea.cuentaCodigo || '').trim()
               }
             })
             .filter(Boolean))
@@ -424,6 +425,26 @@ export default function ConciliacionBancaria() {
       const parsedContable = movimientosContablesBD !== null
         ? movimientosContablesBD
         : (movimientosContablesArchivo || [])
+
+      // Una sola conciliación solo puede usar una cuenta bancaria contable.
+      // Si el Libro Mayor trae varias subcuentas 1.1.03, no hay asociación
+      // fiable con cada extracto: detenerse evita cruces entre cuentas.
+      const cuentasBancariasContables = [...new Set(
+        parsedContable
+          .map(item => String(item.cuentaCodigo || '').trim())
+          .filter(Boolean)
+      )]
+      if (cuentasBancariasContables.length > 1) {
+        const advertencia = 'Se detectaron varias cuentas bancarias contables (' +
+          cuentasBancariasContables.join(', ') +
+          '). No se ejecutó la conciliación conjunta porque todavía no existe una asociación explícita entre cada extracto y su subcuenta del Libro Mayor. Selecciona un Libro Mayor filtrado a una sola cuenta bancaria.'
+        setAdvertenciasLectura([...advertenciasLecturaBanco, ...advertenciasLecturaContable, advertencia])
+        setResumenLecturaArchivos(resumenLecturaNuevos)
+        setResultados([])
+        alert(advertencia)
+        setStep(1)
+        return
+      }
 
       if (parsedBanco.length === 0) {
         setResultados([])
