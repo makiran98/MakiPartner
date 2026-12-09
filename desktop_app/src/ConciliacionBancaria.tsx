@@ -209,7 +209,7 @@ export default function ConciliacionBancaria() {
 
       if (filesContable.length > 0) {
         movimientosContablesArchivo = []
-        for (const file of filesContable) {
+        for (const [fileIndex, file] of filesContable.entries()) {
           try {
             const resultadoLibro = await parsearEstadoCuentaBancario(file, 'libro')
             resumenLecturaNuevos.push({
@@ -227,7 +227,7 @@ export default function ConciliacionBancaria() {
               continue
             }
             movimientosContablesArchivo.push(...resultadoLibro.movimientos.map(movimiento => ({
-              archivoOrigen: file.name,
+              archivoOrigen: `${file.name} (#${fileIndex + 1})`,
               linea: movimiento.fecha + ' ' + movimiento.referencia + ' ' + movimiento.descripcion + ' ' + movimiento.monto,
               fechaRaw: movimiento.fecha,
               fechaTime: parseDateToTime(movimiento.fecha),
@@ -307,7 +307,7 @@ export default function ConciliacionBancaria() {
       const parsedBanco: any[] = []
       const advertenciasLecturaBanco: string[] = []
 
-      for (const file of filesBanco) {
+      for (const [fileIndex, file] of filesBanco.entries()) {
         try {
           const res = await parsearEstadoCuentaBancario(file, 'banco')
           resumenLecturaNuevos.push({
