@@ -72,9 +72,12 @@ function parseMonto(val: any): number {
   if (typeof val === 'number') return Number.isFinite(val) ? Math.round(val * 100) / 100 : Number.NaN
   if (val === null || val === undefined || String(val).trim() === '') return 0
 
-  let str = String(val).trim()
+  let str = String(val).trim().replace(/[−–]/g, '-')
   const negativo = /^\s*-/.test(str) || /-$/.test(str) || /^\(.*\)$/.test(str)
-  str = str.replace(/[()$€£\s+]/g, '').replace(/-$/g, '').replace(/^-/, '')
+  // Algunos bancos exportan el código ISO de moneda junto al importe.
+  // Retirarlo antes de normalizar separadores evita descartar filas válidas.
+  str = str.replace(/\b(?:USD|EUR|GBP|CAD|AUD)\b/gi, '')
+    .replace(/[()$€£\s+]/g, '').replace(/-$/g, '').replace(/^-/, '')
   if (!str) return Number.NaN
 
   const lastComma = str.lastIndexOf(',')
