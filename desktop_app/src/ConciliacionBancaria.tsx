@@ -24,6 +24,7 @@ interface ResumenLecturaArchivo {
   filasOmitidas?: number
   filasPendientes?: number
   filasAmbiguas?: number
+  movimientosCuentaBanco?: number
   totalDebitos: number
   totalCreditos: number
   advertencias: string[]
@@ -261,6 +262,7 @@ export default function ConciliacionBancaria() {
               continue
             }
             const movimientosBancoLibro = filtradoCuenta.movimientos
+            resumenLecturaNuevos[resumenLecturaNuevos.length - 1].movimientosCuentaBanco = movimientosBancoLibro.length
             if (filtradoCuenta.excluidos > 0) {
               advertenciasLecturaContable.push(
                 file.name + ': se excluyeron ' + filtradoCuenta.excluidos +
@@ -347,6 +349,7 @@ export default function ConciliacionBancaria() {
           archivo: 'Base de datos · cuenta 1.1.03 y subcuentas',
           banco: 'Plan contable de la empresa',
           totalMovimientos: movimientosLibroLocal.length,
+          movimientosCuentaBanco: movimientosLibroLocal.length,
           totalDebitos: Math.round(movimientosLibroLocal.filter(item => item.montoNum < 0).reduce((suma, item) => suma + Math.abs(item.montoNum), 0) * 100) / 100,
           totalCreditos: Math.round(movimientosLibroLocal.filter(item => item.montoNum > 0).reduce((suma, item) => suma + item.montoNum, 0) * 100) / 100,
           advertencias: movimientosLibroLocal.length === 0
@@ -901,6 +904,7 @@ export default function ConciliacionBancaria() {
                       </div>
                       <div>
                         <div><div style={{ color: '#64748b', fontSize: 9 }}>MOVIMIENTOS EXTRAÍDOS</div><div style={{ color: '#fff', fontSize: 14, fontWeight: 800 }}>{item.totalMovimientos}</div></div>
+                        {item.origen === 'Libro Mayor' && <div style={{ color: '#86efac', fontSize: 9 }}>En cuenta(s) Bancos 1.1.03: {item.movimientosCuentaBanco ?? 0}</div>}
                         <div style={{ color: '#94a3b8', fontSize: 9, marginTop: 3 }}>Leídas: {item.filasLeidas ?? '—'} · Procesadas: {item.filasProcesadas ?? '—'}</div>
                         <div style={{ color: (item.filasOmitidas || item.filasPendientes || item.filasAmbiguas) ? '#fbbf24' : '#64748b', fontSize: 9 }}>Omitidas: {item.filasOmitidas ?? '—'} · Pendientes: {item.filasPendientes ?? '—'} · Ambiguas: {item.filasAmbiguas ?? '—'}</div>
                       </div>
