@@ -616,7 +616,7 @@ export async function parsearEstadoCuentaBancario(
 
     // Avisar sobre referencias repetidas con misma fecha e importe, sin borrar
     // automáticamente: pueden existir operaciones legítimas iguales en un extracto.
-    if (referencia && !/^BCO-\\d+$/.test(referencia)) {
+    if (referencia && !/^BCO-\d+$/.test(referencia)) {
       const clave = `${fecha}| ${normalizar(referencia)}| ${monto.toFixed(2)}`
       if (clavesMovimiento.has(clave)) duplicadosDetectados++
       else clavesMovimiento.add(clave)
