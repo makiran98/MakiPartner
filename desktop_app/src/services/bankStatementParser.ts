@@ -360,7 +360,8 @@ async function parsearMovimientosPDF(file: File, advertencias: string[], modo: '
     const textContent = await page.getTextContent()
     const filas = agruparFilasPDF(textContent.items as any[])
     bancoTexto += ' ' + filas.map(row => row.items.map(item => item.str).join(' ')).join(' ')
-    movimientos.push(...parsearItemsPDF(textContent.items as any[], pageNo, anclasColumnas, modo, diagnostics))
+    const movimientosPagina = parsearItemsPDF(textContent.items as any[], pageNo, anclasColumnas, modo, diagnostics)
+    movimientosPagina.forEach(movimiento => movimientos.push(movimiento))
   }
 
   if (movimientos.length === 0) {
@@ -444,7 +445,7 @@ export async function parsearEstadoCuentaBancario(
       if (rows.length > 0) {
         const inicio = rawRows.length
         fullTextHeader += ' ' + sheetName
-        rawRows.push(...rows)
+        rows.forEach(row => rawRows.push(row))
         rangosHojas.push({ nombre: sheetName, inicio, fin: rawRows.length })
         rows.forEach((_, index) => origenesFilas.push({ hoja: sheetName, fila: primeraFilaFisica + index + 1 }))
       }
@@ -472,7 +473,7 @@ export async function parsearEstadoCuentaBancario(
       if (filasHoja.length > 0) {
         const inicio = rawRows.length
         fullTextHeader += ' ' + worksheet.name
-        rawRows.push(...filasHoja)
+        filasHoja.forEach(fila => rawRows.push(fila))
         rangosHojas.push({ nombre: worksheet.name, inicio, fin: rawRows.length })
         numerosFilaHoja.forEach(fila => origenesFilas.push({ hoja: worksheet.name, fila }))
       }
@@ -622,7 +623,8 @@ export async function parsearEstadoCuentaBancario(
     }
 
     rawRows = filasNormalizadas
-    origenesFilas.splice(0, origenesFilas.length, ...origenesNormalizados)
+    origenesFilas.length = 0
+    origenesNormalizados.forEach(origen => origenesFilas.push(origen))
   }
 
   const bancoDetectado = detectarBanco(fullTextHeader)
