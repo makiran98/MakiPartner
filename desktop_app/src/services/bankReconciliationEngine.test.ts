@@ -19,6 +19,21 @@ const movimiento = (
 })
 
 describe('conciliarMovimientos', () => {
+  it('cruza 1.200 comprobantes bancarios y contables por referencia sin perder registros', () => {
+    const banco = Array.from({ length: 1200 }, (_, indice) =>
+      movimiento('2026-07-01', -(indice + 1), `CHQ-${indice + 1}`, `Pago ${indice + 1}`)
+    )
+    const libro = Array.from({ length: 1200 }, (_, indice) =>
+      movimiento('2026-07-01', -(indice + 1), `CHQ-${indice + 1}`, `Asiento ${indice + 1}`)
+    )
+
+    const result = conciliarMovimientos(banco, libro)
+
+    expect(result).toHaveLength(1200)
+    expect(result.every(item => item.estado === 'perfecto')).toBe(true)
+    expect(new Set(result.map(item => item.comprobanteBanco)).size).toBe(1200)
+  })
+
   it('concilia el extracto y el Libro Mayor de demostración sin inventar registros', () => {
     const banco = [
       movimiento('2026-07-01', 1500, 'DEP-100', 'DEPOSITO EN EFECTIVO DEP-100'),
