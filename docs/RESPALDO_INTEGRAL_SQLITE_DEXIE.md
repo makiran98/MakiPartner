@@ -39,6 +39,18 @@ Dexie aplica dexie-encrypted después de unlockDatabase(password). La exportaci�
 - Crear copia SQLite consistente usando la API de backup de SQLite, no una copia simple del archivo activo mientras WAL está en uso. La base utiliza `better-sqlite3-multiple-ciphers` y ChaCha20 cuando se proporciona contraseña; hay que confirmar cómo conserva el cifrado la API de backup antes de integrarla. No asumir que el fallback `better-sqlite3` cifra.
 - Reunir los componentes en un contenedor temporal, calcular hashes y verificarlo antes de guardarlo.
 
+
+### Verificación del mecanismo de backup SQLite
+
+La documentación de `better-sqlite3-multiple-ciphers` indica que `.backup(destination)` crea un archivo SQLite regular. La discusión del mantenedor sobre bases cifradas advierte que el destino no queda cifrado automáticamente; la copia debe cifrarse antes de persistirla o exponerse. No se debe dejar una copia temporal en disco sin cifrar como solución intermedia.
+
+Fuentes técnicas consultadas:
+- API de `better-sqlite3-multiple-ciphers`: https://github.com/m4heshd/better-sqlite3-multiple-ciphers/blob/master/docs/api.md
+- Discusión del mantenedor sobre `.backup()` y cifrado: https://github.com/m4heshd/better-sqlite3-multiple-ciphers/issues/46
+- SQLite3 Multiple Ciphers, cifrado y cambio de clave: https://utelle.github.io/SQLite3MultipleCiphers/docs/features/feat_rekey/
+
+**Decisión de implementación:** no integrar todavía `db.backup(tempPath)` en el flujo de usuario. Primero se debe validar un destino cifrado con el mismo esquema ChaCha20 o generar el snapshot en memoria y cifrarlo antes de escribirlo. La integración también debe validar `PRAGMA integrity_check` usando el esquema y clave correctos. El auto-backup actual sigue siendo únicamente SQLite y no sustituye el respaldo integral.
+
 ### Etapa C — Restauración transaccional
 - Leer y validar el manifiesto, hashes, versiones y componentes.
 - Importar Dexie en una base temporal o mecanismo reversible.
