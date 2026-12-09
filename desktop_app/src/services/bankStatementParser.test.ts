@@ -353,6 +353,24 @@ describe('parsearEstadoCuentaBancario', () => {
     )
   })
 
+  it('advierte y contabiliza filas con importe pero sin fecha', async () => {
+    const csv = [
+      'Fecha;Referencia;Descripción;Débito;Crédito',
+      ';SIN-FECHA;Pago sin fecha;25,00;0',
+      '01/03/2026;OK-01;Movimiento válido;0;50,00'
+    ].join('\\n')
+    const file = new File([csv], 'movimiento-sin-fecha.csv', { type: 'text/csv' })
+    const result = await parsearEstadoCuentaBancario(file)
+
+    expect(result.totalMovimientos).toBe(1)
+    expect(result.filasConFechaInvalida).toBe(1)
+    expect(result.filasOmitidas).toBe(1)
+    expect(result.movimientos[0].referencia).toBe('OK-01')
+    expect(result.advertencias).toContain(
+      'Fila 2: contiene un importe, pero no tiene fecha; se omitió y requiere revisión.'
+    )
+  })
+
   it('descarta fechas imposibles y advierte cuántas filas omitió', async () => {
     const csv = [
       'Fecha;Referencia;Descripción;Débito;Crédito;Saldo',
