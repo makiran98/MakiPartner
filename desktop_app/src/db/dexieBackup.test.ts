@@ -193,7 +193,7 @@ describe('respaldo Dexie con IndexedDB y dexie-encrypted', () => {
     expect(await source.empresas.count()).toBe(1)
   })
 
-  it('reabre una base ya cifrada y descifra sus registros con la misma clave', async () => {
+  it('conserva el ciphertext al cerrar y reabrir IndexedDB sin middleware', async () => {
     const original = await openEncryptedDatabase()
     await original.empresas.add({
       id: 202,
@@ -217,11 +217,23 @@ describe('respaldo Dexie con IndexedDB y dexie-encrypted', () => {
     })
 
     original.close()
-    const reopened = await openEncryptedDatabase()
-    const persisted = await reopened.empresas.get(202)
-    expect(persisted?.nombre).toBe('Empresa persistida')
-    expect(persisted?.ruc).toBe('1790098765001')
-    expect(await reopened.empresas.count()).toBe(1)
+    // Abrir sin middleware permite comprobar el contenido físico persistido
+    // sin activar el descifrado de TweetNaCl en fake-indexeddb (cross-realm).
+    const reopened = new MakiDatabase()
+    await reopened.open()
+    openedDatabases.push(reopened)
+    const nativeDb = reopened.backendDB()
+    if (!nativeDb) throw new Error('No se pudo abrir IndexedDB después del cierre')
+    const persisted = await new Promise<Record<string, unknown>>((resolve, reject) => {
+      const request = nativeDb.transaction('empresas', 'readonly').objectStore('empresas').get(202)
+      request.onsuccess = () => request.result ? resolve(request.result) : reject(new Error('Registro no persistido'))
+      request.onerror = () => reject(request.error)
+    })
+    expect(persisted.nombre).toBe('Empresa persistida')
+    expect(persisted.ruc).toBe('1790098765001')
+    const encryptedPayload = (persisted as { __encryptedData?: unknown }).__encryptedData
+    expect(Object.prototype.toString.call(encryptedPayload)).toBe('[object Uint8Array]')
+    expect((encryptedPayload as Uint8Array).byteLength).toBeGreaterThan(24)
   })
 
   it('mantiene bloqueada la restauración hasta validar el ciclo de descifrado y recifrado', async () => {
