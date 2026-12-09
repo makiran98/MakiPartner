@@ -302,9 +302,10 @@ export function conciliarMovimientos(
       const indicesGrupo = gruposBancoPorLibro.get(indiceLibroAgrupado) || []
       indicesGrupo.forEach(indice => bancosProcesadosEnGrupoInverso.add(indice))
       indicesContablesConciliados.add(indiceLibroAgrupado)
-      const lineasBanco = [...indicesGrupo].sort((a, b) => a - b).map(indice => movimientosBanco[indice])
+      const indicesGrupoOrdenados = [...indicesGrupo].sort((a, b) => a - b)
+      const lineasBanco = indicesGrupoOrdenados.map(indice => movimientosBanco[indice])
       const referenciasBanco = lineasBanco.map((linea, posicion) =>
-        linea.comprobante && linea.comprobante !== '---' ? linea.comprobante : 'L' + (indicesGrupo[posicion] + 1)
+        linea.comprobante && linea.comprobante !== '---' ? linea.comprobante : 'L' + (indicesGrupoOrdenados[posicion] + 1)
       )
       const libro = movimientosContables[indiceLibroAgrupado]
       const sumaBanco = lineasBanco.reduce((suma, linea) => suma + Math.round(linea.montoNum * 100), 0) / 100
