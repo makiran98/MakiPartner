@@ -174,6 +174,8 @@ describe('parsearEstadoCuentaBancario', () => {
       ['Fecha', 'Referencia', 'Descripción', 'Débito', 'Crédito'],
       ['01/07/2026', 'XLS-OFFSET', 'Importe ilegible', 'NO-DISPONIBLE', 0]
     ], { origin: 'A5' } as any)
+    // Asegura que el fixture realmente empieza en la fila física 5; evita una prueba falsa positiva.
+    expect(XLSX.utils.decode_range(hoja['!ref']).s.r).toBe(4)
     XLSX.utils.book_append_sheet(workbook, hoja, 'Movimientos')
     const buffer = XLSX.write(workbook, { type: 'array', bookType: 'xls' })
     const file = new File([buffer], 'rango-desplazado.xls', { type: 'application/vnd.ms-excel' })
