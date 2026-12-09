@@ -36,28 +36,25 @@ Dexie aplica dexie-encrypted después de unlockDatabase(password). La exportaci�
 
 **Estado actual:** el formato binario cifrado está implementado y tiene pruebas unitarias con datos sintéticos. Todavía no está conectado a SQLite ni a Dexie reales. No genera aún un archivo integral desde la interfaz.
 - Exportar Dexie desde el renderer, donde IndexedDB está disponible. `dexie-encrypted` se aplica al abrir la DB; verificar con pruebas que el export lee valores descifrados y que una restauración temporal los vuelve a cifrar correctamente.
-- Crear copia SQLite consistente usando la API de backup de SQLite, no una copia simple del archivo activo mientras WAL está en uso. La base utiliza `better-sqlite3-multiple-ciphers` y ChaCha20 cuando se proporciona contraseña; hay que confirmar cómo conserva el cifrado la API de backup antes de integrarla. No asumir que el fallback `better-sqlite3` cifra.
+- Capturar SQLite desde su archivo cifrado: consolidar primero el WAL, bloquear escrituras concurrentes durante la lectura y copiar los bytes del archivo principal. No usar `Database#serialize()` para conservar cifrado de archivo: la serialización puede producir una imagen lógica que no es un archivo cifrado reabrible.
+- Verificar el snapshot en un archivo temporal con permisos restrictivos, usando el mismo cipher y clave. El temporal debe eliminarse incluso si falla la apertura o la verificación.
 - Reunir los componentes en un contenedor temporal, calcular hashes y verificarlo antes de guardarlo.
 
+### Snapshot SQLite cifrado
 
+El adaptador rechaza bases `:memory:` y conexiones con una transacción activa. Ejecuta `integrity_check` sobre el origen, consolida WAL con `wal_checkpoint(TRUNCATE)`, abre una transacción `BEGIN IMMEDIATE` para impedir escrituras concurrentes durante la lectura del archivo principal, y copia los bytes cifrados originales. Después abre una copia temporal con ChaCha20 y la misma clave, ejecuta `integrity_check` y elimina el temporal en `finally`. La prueba de integración compara los bytes del snapshot con el archivo fuente y valida lectura de datos desde una copia restaurada. La validación CI de esta nueva estrategia está pendiente.
 
-### Snapshot SQLite en memoria y carga del controlador
-
-- Se añadió un adaptador de snapshot que usa `Database#serialize()`, valida el origen y consolida WAL antes de capturar. SQLite3 Multiple Ciphers no cifra bases `:memory:`, por lo que el snapshot se verifica en un archivo temporal con permisos restrictivos, conservando los bytes cifrados de la base original. El archivo temporal se abre con ChaCha20 y la misma clave, se ejecuta `integrity_check` y se elimina en un bloque `finally`. No se escribe una copia SQLite en claro. La prueba de integración valida lectura y cifrado del snapshot.
-- El snapshot se mantiene en memoria para su empaquetado; durante la verificación se crea brevemente un archivo temporal que conserva el cifrado ChaCha20 original, con permisos restrictivos y eliminación garantizada. No se crea una copia SQLite en claro.
 - Se eliminó el fallback silencioso a `better-sqlite3` sin cifrado. Si no está disponible `better-sqlite3-multiple-ciphers`, el inicio de la base debe fallar cerrado.
 - Aún falta integrar el snapshot con Dexie, el contenedor AES-GCM, el diálogo de guardado y el proceso de restauración reversible.
 
 ### Verificación del mecanismo de backup SQLite
 
-La documentación de `better-sqlite3-multiple-ciphers` indica que `.backup(destination)` crea un archivo SQLite regular. La discusión del mantenedor sobre bases cifradas advierte que el destino no queda cifrado automáticamente; la copia debe cifrarse antes de persistirla o exponerse. No se debe dejar una copia temporal en disco sin cifrar como solución intermedia.
+No integrar una API de backup que produzca una copia en claro. El snapshot de archivo debe conservar el cifrado original y pasar una apertura/verificación con el esquema y la clave correctos antes de empaquetarse.
 
 Fuentes técnicas consultadas:
 - API de `better-sqlite3-multiple-ciphers`: https://github.com/m4heshd/better-sqlite3-multiple-ciphers/blob/master/docs/api.md
 - Discusión del mantenedor sobre `.backup()` y cifrado: https://github.com/m4heshd/better-sqlite3-multiple-ciphers/issues/46
 - SQLite3 Multiple Ciphers, cifrado y cambio de clave: https://utelle.github.io/SQLite3MultipleCiphers/docs/features/feat_rekey/
-
-**Decisión de implementación:** no integrar todavía `db.backup(tempPath)` en el flujo de usuario. Primero se debe validar un destino cifrado con el mismo esquema ChaCha20 o generar el snapshot en memoria y cifrarlo antes de escribirlo. La integración también debe validar `PRAGMA integrity_check` usando el esquema y clave correctos. El auto-backup actual sigue siendo únicamente SQLite y no sustituye el respaldo integral.
 
 ### Etapa C — Restauración transaccional
 - Leer y validar el manifiesto, hashes, versiones y componentes.
