@@ -154,7 +154,7 @@ describe('parsearEstadoCuentaBancario', () => {
       '01/03/2026;BAD-IMPORTE;Importe inválido;NO-DISPONIBLE;0',
       '02/03/2026;AMB-01;Débito y crédito;10,00;10,00',
       '03/03/2026;OK-01;Movimiento válido;5,00;0'
-    ].join('\\n')
+    ].join('\n')
     const file = new File([csv], 'conteo-filas.csv', { type: 'text/csv' })
     const result = await parsearEstadoCuentaBancario(file)
 
