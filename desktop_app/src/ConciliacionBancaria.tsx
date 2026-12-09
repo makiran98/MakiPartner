@@ -10,7 +10,7 @@ import { useFiles } from './context/FilesContext'
 import ExcelJS from 'exceljs'
 import { db } from './db/database'
 import { useEmpresas } from './context/EmpresasContext'
-import { parsearEstadoCuentaBancario, detectarDuplicadosEntreArchivos } from './services/bankStatementParser'
+import { parsearEstadoCuentaBancario, detectarDuplicadosEntreArchivos, filtrarMovimientosCuentaBancaria } from './services/bankStatementParser'
 import { conciliarMovimientos } from './services/bankReconciliationEngine'
 
 // ─── Tipos y Datos ────────────────────────────────────────────────────────────
@@ -241,10 +241,8 @@ export default function ConciliacionBancaria() {
             // Un Libro Mayor completo contiene muchas cuentas. Solo se concilian
             // movimientos de Bancos (1.1.03 y subcuentas); nunca se mezclan
             // cuentas por cobrar, proveedores, ingresos, gastos u otras.
-            const movimientosConCuenta = resultadoLibro.movimientos.filter(movimiento =>
-              Boolean(String(movimiento.cuentaCodigo || '').trim())
-            )
-            if (movimientosConCuenta.length === 0) {
+            const filtradoCuenta = filtrarMovimientosCuentaBancaria(resultadoLibro.movimientos)
+            if (filtradoCuenta.sinCodigo === resultadoLibro.movimientos.length) {
               advertenciasLecturaContable.push(
                 file.name + ': no se detectó una columna Código de cuenta/Cuenta contable. ' +
                 'No se importó para evitar mezclar cuentas ajenas a Bancos. ' +
@@ -252,15 +250,12 @@ export default function ConciliacionBancaria() {
               )
               continue
             }
-            const movimientosBancoLibro = movimientosConCuenta.filter(movimiento => {
-              const codigo = String(movimiento.cuentaCodigo || '').trim()
-              return codigo === '1.1.03' || codigo.startsWith('1.1.03.')
-            })
-            const excluidosOtrasCuentas = movimientosConCuenta.length - movimientosBancoLibro.length
-            if (excluidosOtrasCuentas > 0) {
+            const movimientosBancoLibro = filtradoCuenta.movimientos
+            if (filtradoCuenta.excluidos > 0) {
               advertenciasLecturaContable.push(
-                file.name + ': se excluyeron ' + excluidosOtrasCuentas +
-                ' filas de cuentas distintas de Bancos (1.1.03 y subcuentas).'
+                file.name + ': se excluyeron ' + filtradoCuenta.excluidos +
+                ' filas que no pertenecen a Bancos 1.1.03 y sus subcuentas; ' +
+                filtradoCuenta.sinCodigo + ' no tenían código de cuenta.'
               )
             }
             if (movimientosBancoLibro.length === 0) {
