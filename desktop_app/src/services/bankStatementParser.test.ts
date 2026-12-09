@@ -557,6 +557,23 @@ describe('parsearEstadoCuentaBancario', () => {
 })
 
 describe('filtrarMovimientosCuentaBancaria', () => {
+  it('calcula débitos y créditos únicamente de las cuentas bancarias filtradas', () => {
+    const result = filtrarMovimientosCuentaBancaria([
+      { cuentaCodigo: '1.1.03.01', monto: 1500 },
+      { cuentaCodigo: '1.1.03.01', monto: -500 },
+      { cuentaCodigo: '1.1.03.02', monto: 3200 },
+      { cuentaCodigo: '2.1.01', monto: -800 },
+      { cuentaCodigo: '', monto: 999 }
+    ])
+
+    expect(result.movimientos).toHaveLength(3)
+    expect(result.totalDebitos).toBe(500)
+    expect(result.totalCreditos).toBe(4700)
+    expect(result.cuentas).toEqual(['1.1.03.01', '1.1.03.02'])
+    expect(result.excluidos).toBe(2)
+    expect(result.sinCodigo).toBe(1)
+  })
+
   it('conserva únicamente Bancos 1.1.03 y subcuentas, contando las filas excluidas', () => {
     const result = filtrarMovimientosCuentaBancaria([
       { cuentaCodigo: '1.1.03', id: 'banco' },
