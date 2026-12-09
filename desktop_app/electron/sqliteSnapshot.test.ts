@@ -6,6 +6,12 @@ import Database from 'better-sqlite3-multiple-ciphers'
 import { createSqliteSnapshot } from './sqliteSnapshot.cjs'
 
 const tempDirs: string[] = []
+const TEST_KEY = 'test-sqlite-encryption-passphrase'
+
+function configureEncryptedDatabase(database: InstanceType<typeof Database>) {
+  database.pragma("cipher = 'chacha20'")
+  database.pragma(`key = '${TEST_KEY}'`)
+}
 
 afterEach(() => {
   for (const dir of tempDirs.splice(0)) fs.rmSync(dir, { recursive: true, force: true })
@@ -19,18 +25,18 @@ describe('createSqliteSnapshot', () => {
     const db = new Database(dbPath)
 
     try {
-      db.pragma("cipher = 'chacha20'")
-      db.pragma("key = 'test-sqlite-encryption-passphrase'")
+      configureEncryptedDatabase(db)
       db.exec('CREATE TABLE ledger (id INTEGER PRIMARY KEY, amount INTEGER NOT NULL)')
       db.prepare('INSERT INTO ledger (amount) VALUES (?)').run(1250)
       db.pragma('journal_mode = WAL')
 
-      const snapshot = createSqliteSnapshot(db, Database)
+      const snapshot = createSqliteSnapshot(db, Database, configureEncryptedDatabase)
       expect(Buffer.isBuffer(snapshot)).toBe(true)
       expect(snapshot.length).toBeGreaterThan(0)
 
       const restoredInMemory = new Database(snapshot)
       try {
+        configureEncryptedDatabase(restoredInMemory)
         expect(restoredInMemory.pragma('integrity_check', { simple: true })).toBe('ok')
         expect(restoredInMemory.prepare('SELECT amount FROM ledger WHERE id = 1').get())
           .toEqual({ amount: 1250 })
@@ -45,13 +51,22 @@ describe('createSqliteSnapshot', () => {
   it('rechaza una conexión cerrada', () => {
     const db = new Database(':memory:')
     db.close()
-    expect(() => createSqliteSnapshot(db, Database)).toThrow(/no está abierta/)
+    expect(() => createSqliteSnapshot(db, Database, configureEncryptedDatabase)).toThrow(/no está abierta/)
   })
 
   it('rechaza un constructor de verificación ausente', () => {
     const db = new Database(':memory:')
     try {
-      expect(() => createSqliteSnapshot(db, null as never)).toThrow(/constructor SQLite/)
+      expect(() => createSqliteSnapshot(db, null as never, configureEncryptedDatabase)).toThrow(/constructor SQLite/)
+    } finally {
+      db.close()
+    }
+  })
+
+  it('exige configurar el cifrado antes de verificar el snapshot', () => {
+    const db = new Database(':memory:')
+    try {
+      expect(() => createSqliteSnapshot(db, Database, null as never)).toThrow(/configurar el cifrado/)
     } finally {
       db.close()
     }
