@@ -22,6 +22,13 @@ describe('backupContainer', () => {
     expect(restored.manifest.dexieSchemaVersion).toBe(11)
   })
 
+  it('usa componentes binarios sin expansión base64', () => {
+    const backup = createBackupContainer(components, password)
+    const restored = openBackupContainer(backup, password)
+    expect(restored.sqlite).toEqual(components.sqlite)
+    expect(restored.dexie).toEqual(components.dexie)
+  })
+
   it('rechaza contraseñas cortas antes de crear el paquete', () => {
     expect(() => createBackupContainer(components, 'corta')).toThrow(/12 caracteres/)
   })
@@ -37,7 +44,7 @@ describe('backupContainer', () => {
       .toThrow(/Contraseña incorrecta o respaldo alterado/)
   })
 
-  it('rechaza la alteración del encabezado o del contenido cifrado', () => {
+  it('rechaza la alteración del contenido cifrado', () => {
     const backup = createBackupContainer(components, password)
     const altered = Buffer.from(backup)
     altered[altered.length - 1] ^= 0x01
@@ -51,5 +58,10 @@ describe('backupContainer', () => {
     unknown[0] = 0x00
     expect(() => openBackupContainer(unknown, password)).toThrow(/Formato de respaldo desconocido/)
     expect(() => openBackupContainer(Buffer.from('short'), password)).toThrow(/Tamaño de contenedor inválido/)
+  })
+
+  it('rechaza versiones de esquema inválidas', () => {
+    expect(() => createBackupContainer({ ...components, dexieSchemaVersion: 0 }, password))
+      .toThrow(/Versión de esquema Dexie inválida/)
   })
 })
