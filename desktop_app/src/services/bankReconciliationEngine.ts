@@ -204,7 +204,7 @@ export function conciliarMovimientos(
         linea.comprobante && linea.comprobante !== '---' ? linea.comprobante : 'L' + (indicesGrupo[posicion] + 1)
       )
       const libro = movimientosContables[indiceLibroAgrupado]
-      const sumaBanco = lineasBanco.reduce((suma, linea) => suma + linea.montoNum, 0)
+      const sumaBanco = lineasBanco.reduce((suma, linea) => suma + Math.round(linea.montoNum * 100), 0) / 100
       resultados.push({
         id: 'B' + indiceBanco,
         comprobanteBanco: referenciasBanco.join(' + '),
