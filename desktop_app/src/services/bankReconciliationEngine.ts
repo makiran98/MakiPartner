@@ -197,7 +197,7 @@ export function conciliarMovimientos(
       }
       if (grupo) {
         grupo.forEach(indice => indicesContablesConciliados.add(indice))
-        const lineas = grupo.map(indice => movimientosContables[indice])
+        const lineas = [...grupo].sort((a, b) => a - b).map(indice => movimientosContables[indice])
         const referencias = lineas.map(linea => linea.comprobante || 'ASIENTO')
         const montoGrupo = lineas.reduce((suma, linea) => suma + linea.montoNum, 0)
         resultados.push({
