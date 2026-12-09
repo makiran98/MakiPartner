@@ -267,4 +267,56 @@ describe('conciliarMovimientos', () => {
   })
 
 
+  it('agrupa cuotas de egresos bancarios con signo negativo', () => {
+    const banco = [
+      movimiento('2026-07-10', -125.25, 'PAGO-1', 'Primer débito'),
+      movimiento('2026-07-12', -74.75, 'PAGO-2', 'Segundo débito')
+    ]
+    const libro = [movimiento('2026-07-10', -200, 'PROV-200', 'Pago total proveedor')]
+
+    const result = conciliarMovimientos(banco, libro)
+
+    expect(result).toHaveLength(1)
+    expect(result[0].estado).toBe('parcial')
+    expect(result[0].monto).toBe(-200)
+    expect(result[0].comprobanteBanco).toBe('PAGO-1 + PAGO-2')
+  })
+
+  it('prioriza una coincidencia individual y no la duplica como pago en cuotas', () => {
+    const banco = [
+      movimiento('2026-07-10', 300, 'ABONO-COMPLETO', 'Abono total'),
+      movimiento('2026-07-10', 120, 'ABONO-1', 'Abono parcial'),
+      movimiento('2026-07-11', 180, 'ABONO-2', 'Abono parcial')
+    ]
+    const libro = [movimiento('2026-07-10', 300, 'FAC-300', 'Factura')]
+
+    const result = conciliarMovimientos(banco, libro)
+
+    expect(result).toHaveLength(3)
+    expect(result[0].comprobanteBanco).toBe('ABONO-COMPLETO')
+    expect(result[0].estado).toBe('perfecto')
+    expect(result.filter(item => item.estado === 'parcial')).toHaveLength(0)
+    expect(result.filter(item => item.estado === 'no_registrado')).toHaveLength(2)
+  })
+
+  it('no reutiliza la misma cuota en dos grupos contables posibles', () => {
+    const banco = [
+      movimiento('2026-07-10', 100, 'AB-1', 'Cuota compartida'),
+      movimiento('2026-07-10', 150, 'AB-2', 'Cuota A'),
+      movimiento('2026-07-10', 200, 'AB-3', 'Cuota B')
+    ]
+    const libro = [
+      movimiento('2026-07-10', 250, 'FAC-250', 'Factura A'),
+      movimiento('2026-07-10', 300, 'FAC-300', 'Factura B')
+    ]
+
+    const result = conciliarMovimientos(banco, libro)
+    const grupos = result.filter(item => item.detalles.includes('Pagos bancarios agrupados'))
+
+    expect(grupos).toHaveLength(0)
+    expect(result).toHaveLength(5)
+    expect(result.every(item => item.estado === 'no_registrado')).toBe(true)
+  })
+
+
 })
