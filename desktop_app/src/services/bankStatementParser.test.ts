@@ -616,6 +616,47 @@ describe('parsearItemsPDF', () => {
 
 })
 
+
+describe('auditoría de filas omitidas en PDF', () => {
+  it('cuenta filas con importe sin fecha y filas con fecha sin importe, sin perder la fila válida', () => {
+    const diagnostics = {
+      filasLeidas: 0,
+      filasProcesadas: 0,
+      filasOmitidas: 0,
+      filasConFechaInvalida: 0,
+      filasConImporteInvalido: 0
+    }
+    const items = [
+      pdfItem('FECHA', 10, 700, 40),
+      pdfItem('DESCRIPCIÓN', 100, 700, 100),
+      pdfItem('RETIROS (-)', 300, 700, 60),
+      pdfItem('DEPÓSITOS (+)', 430, 700, 80),
+
+      pdfItem('PAGO SIN FECHA', 100, 675, 130),
+      pdfItem('$25.00', 310, 675, 50),
+
+      pdfItem('08/12/2026', 10, 655, 55),
+      pdfItem('DEPÓSITO SIN IMPORTE', 100, 655, 150),
+
+      pdfItem('09/12/2026', 10, 635, 55),
+      pdfItem('DEPÓSITO VÁLIDO DEP-09', 100, 635, 160),
+      pdfItem('$50.00', 455, 635, 50)
+    ]
+
+    const result = parsearItemsPDF(items, 1, {}, 'banco', diagnostics)
+
+    expect(result).toHaveLength(1)
+    expect(result[0].referencia).toBe('DEP-09')
+    expect(diagnostics).toEqual({
+      filasLeidas: 3,
+      filasProcesadas: 1,
+      filasOmitidas: 2,
+      filasConFechaInvalida: 1,
+      filasConImporteInvalido: 1
+    })
+  })
+})
+
 describe('controles de ambigüedad y duplicados del parser', () => {
   it('omite filas con débito y crédito simultáneos y deja una advertencia explícita', async () => {
     const csv = [
