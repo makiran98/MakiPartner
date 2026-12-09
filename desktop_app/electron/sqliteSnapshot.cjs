@@ -3,6 +3,7 @@
 const fs = require('node:fs')
 const os = require('node:os')
 const path = require('node:path')
+const { assertWalCheckpointComplete } = require('./sqliteBackupSafety.cjs')
 
 function createSqliteSnapshot(database, DatabaseCtor, configureVerifier) {
   if (!database || database.open !== true || typeof database.pragma !== 'function') {
@@ -28,11 +29,8 @@ function createSqliteSnapshot(database, DatabaseCtor, configureVerifier) {
     throw new Error('La base SQLite de origen no supera integrity_check')
   }
 
-  // Consolidar WAL antes de leer el archivo principal cifrado.
-  const checkpoint = database.pragma('wal_checkpoint(TRUNCATE)')[0]
-  if (checkpoint && checkpoint.busy !== 0) {
-    throw new Error('No se pudo completar el checkpoint WAL antes del snapshot')
-  }
+  // Consolidar y verificar todas las páginas WAL antes de copiar el archivo cifrado.
+  assertWalCheckpointComplete(database)
 
   // Reservar escritura impide que otra conexión modifique la base durante la copia.
   database.exec('BEGIN IMMEDIATE')
