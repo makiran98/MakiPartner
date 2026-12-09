@@ -378,7 +378,7 @@ describe('conciliarMovimientos', () => {
     ]
 
     const result = conciliarMovimientos(banco, libro)
-    const grupo = result.find(item => item.detalles.includes('Pagos bancarios agrupados'))
+    const grupo = result.find(item => item.comprobanteBanco.includes('PAGO-1') && item.comprobanteBanco.includes('PAGO-2'))
 
     expect(grupo?.archivosBanco).toEqual(['extracto-julio.csv (#1)', 'extracto-agosto.xlsx (#2)'])
     expect(grupo?.archivosContables).toEqual(['mayor-enero.xlsx (#1)'])
