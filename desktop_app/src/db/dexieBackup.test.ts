@@ -26,7 +26,7 @@ const validMetadata = {
 }
 
 describe('validateDexieBackupMetadata', () => {
-  it('acepta únicamente el formato, versión y tablas esperadas', () => {
+  it('acepta únicamente el formato, versión, tablas y conteos esperados', () => {
     expect(() => validateDexieBackupMetadata(validMetadata, fakeDatabase())).not.toThrow()
   })
 
@@ -42,6 +42,30 @@ describe('validateDexieBackupMetadata', () => {
       ...validMetadata,
       data: { ...validMetadata.data, tables: validMetadata.data.tables.slice(0, 2) },
     }, fakeDatabase())).toThrow(/exactamente las tablas esperadas/)
+  })
+
+  it('rechaza nombres duplicados', () => {
+    expect(() => validateDexieBackupMetadata({
+      ...validMetadata,
+      data: {
+        ...validMetadata.data,
+        tables: [...validMetadata.data.tables, { name: 'empresas', rowCount: 0 }],
+      },
+    }, fakeDatabase())).toThrow(/exactamente las tablas esperadas/)
+  })
+
+  it('rechaza conteos de filas negativos o no enteros', () => {
+    for (const rowCount of [-1, 1.5, Number.MAX_SAFE_INTEGER + 1]) {
+      expect(() => validateDexieBackupMetadata({
+        ...validMetadata,
+        data: {
+          ...validMetadata.data,
+          tables: validMetadata.data.tables.map((table, index) =>
+            index === 0 ? { ...table, rowCount } : table
+          ),
+        },
+      }, fakeDatabase())).toThrow(/nombres o cantidades de filas inválidos/)
+    }
   })
 
   it('rechaza una base cerrada o bloqueada', () => {
