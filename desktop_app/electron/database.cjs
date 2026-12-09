@@ -6,6 +6,9 @@
 const path = require('path')
 const fs = require('fs')
 const crypto = require('crypto')
+const { loadEncryptedSqliteDriver } = require('./sqliteDriver.cjs')
+const { createSqliteSnapshot } = require('./sqliteSnapshot.cjs')
+const { createBackupContainer } = require('./backupContainer.cjs')
 
 const MAKI_PUBLIC_KEY = `-----BEGIN PUBLIC KEY-----
 MIICIjANBgkqhkiG9w0BAQEFAAOCAg8AMIICCgKCAgEAxgH7pY+tUVNzwHkt3uhV
@@ -88,13 +91,8 @@ function getDbPath(app) {
 
 function initDatabase(app, password) {
   try {
-    // Usar better-sqlite3-multiple-ciphers si está disponible, si no, fallback a better-sqlite3
-    let Database
-    try {
-      Database = require('better-sqlite3-multiple-ciphers')
-    } catch {
-      Database = require('better-sqlite3')
-    }
+    // Nunca degradar silenciosamente a SQLite sin cifrado.
+    const Database = loadEncryptedSqliteDriver()
 
     const dbPath = getDbPath(app)
     console.log('[DB] Iniciando base de datos en:', dbPath)
@@ -668,6 +666,65 @@ function exportFullJSON() {
   }
 }
 
+
+async function createFullBackup(dexieBytes, sqlitePassword, backupPassword, dialog, appVersion = 'unknown') {
+  if (!db || db.open !== true) throw new Error('SQLite debe estar desbloqueada para crear el respaldo integral')
+  if (typeof sqlitePassword !== 'string' || sqlitePassword.length === 0) {
+    throw new Error('Se requiere la contraseña actual de SQLite para verificar el snapshot')
+  }
+  if (typeof backupPassword !== 'string' || backupPassword.length < 12) {
+    throw new Error('La contraseña del respaldo debe tener al menos 12 caracteres')
+  }
+  if (!(Buffer.isBuffer(dexieBytes) || dexieBytes instanceof Uint8Array) || dexieBytes.byteLength === 0) {
+    throw new Error('La exportación Dexie no contiene datos binarios válidos')
+  }
+  if (!dialog || typeof dialog.showSaveDialog !== 'function') {
+    throw new Error('No está disponible el diálogo para guardar el respaldo')
+  }
+
+  const Database = loadEncryptedSqliteDriver()
+  const configureVerifier = (verifier) => {
+    verifier.pragma("cipher = 'chacha20'")
+    const safePass = sqlitePassword.replace(/'/g, "''")
+    verifier.pragma(`key = '${safePass}'`)
+    verifier.prepare('SELECT count(*) AS count FROM sqlite_master').get()
+  }
+  const sqliteSnapshot = createSqliteSnapshot(db, Database, configureVerifier)
+  const encryptedContainer = createBackupContainer({
+    sqlite: sqliteSnapshot,
+    dexie: Buffer.from(dexieBytes),
+    appVersion,
+    dexieSchemaVersion: 11
+  }, backupPassword)
+
+  const defaultPath = `MakiPartner-Backup-${new Date().toISOString().slice(0, 10)}.makibak`
+  const result = await dialog.showSaveDialog({
+    title: 'Guardar respaldo integral de MakiPartner',
+    defaultPath,
+    filters: [{ name: 'Respaldo MakiPartner cifrado', extensions: ['makibak'] }]
+  })
+  if (result.canceled || !result.filePath) return { ok: false, canceled: true }
+
+  const temporaryPath = path.join(
+    path.dirname(result.filePath),
+    `.${path.basename(result.filePath)}.${process.pid}.${crypto.randomBytes(8).toString('hex')}.tmp`
+  )
+  try {
+    fs.writeFileSync(temporaryPath, encryptedContainer, { flag: 'wx', mode: 0o600 })
+    fs.renameSync(temporaryPath, result.filePath)
+  } catch (error) {
+    try { fs.rmSync(temporaryPath, { force: true }) } catch {}
+    throw error
+  }
+
+  return {
+    ok: true,
+    filePath: result.filePath,
+    bytes: encryptedContainer.length,
+    format: 'MakiPartnerBackup'
+  }
+}
+
 module.exports = {
   initDatabase: (app, password) => { _appRef = app; return initDatabase(app, password) },
   // Users
@@ -688,6 +745,7 @@ module.exports = {
   exportBackup, importBackup,
   // Sincronización P2P
   exportFullJSON,
+  createFullBackup,
   // Seguridad — hash seguro de contraseñas PBKDF2
   hashPassword, verifyPassword,
   get __dbInstance() { return db }

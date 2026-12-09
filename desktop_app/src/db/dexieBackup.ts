@@ -1,0 +1,110 @@
+import Dexie from 'dexie'
+import { exportDB, peakImportFile } from 'dexie-export-import'
+
+export const DEXIE_BACKUP_FORMAT_VERSION = 1
+export const DEXIE_BACKUP_SCHEMA_VERSION = 11
+export const DEXIE_BACKUP_MAX_BYTES = 512 * 1024 * 1024
+
+type DexieBackupMetadata = {
+  formatName?: string
+  formatVersion?: number
+  data?: {
+    databaseName?: string
+    databaseVersion?: number
+    tables?: Array<{ name: string; rowCount: number }>
+  }
+}
+
+function assertOpenDatabase(database: Dexie): void {
+  if (!database.isOpen()) {
+    throw new Error('La base Dexie debe estar desbloqueada y abierta para respaldar o restaurar')
+  }
+  if (database.name !== 'MakiPartnerDB') {
+    throw new Error('La base Dexie no corresponde a MakiPartnerDB')
+  }
+  if (database.verno !== DEXIE_BACKUP_SCHEMA_VERSION) {
+    throw new Error('La versión del esquema Dexie no es compatible con este respaldo')
+  }
+}
+
+export function validateDexieBackupMetadata(
+  metadata: DexieBackupMetadata,
+  database: Dexie
+): void {
+  assertOpenDatabase(database)
+
+  if (
+    metadata?.formatName !== 'dexie' ||
+    metadata.formatVersion !== DEXIE_BACKUP_FORMAT_VERSION ||
+    metadata.data?.databaseName !== database.name ||
+    metadata.data.databaseVersion !== database.verno ||
+    !Array.isArray(metadata.data.tables)
+  ) {
+    throw new Error('El archivo no es un respaldo Dexie compatible con esta instalación')
+  }
+
+  const expected = database.tables.map(table => table.name).sort()
+  const actualEntries = metadata.data.tables
+  if (actualEntries.some(table =>
+    !table ||
+    typeof table.name !== 'string' ||
+    !Number.isSafeInteger(table.rowCount) ||
+    table.rowCount < 0
+  )) {
+    throw new Error('El manifiesto Dexie contiene nombres o cantidades de filas inválidos')
+  }
+
+  const actual = actualEntries.map(table => table.name).sort()
+  if (
+    new Set(actual).size !== actual.length ||
+    actual.length !== expected.length ||
+    actual.some((name, index) => name !== expected[index])
+  ) {
+    throw new Error('El respaldo Dexie no contiene exactamente las tablas esperadas')
+  }
+}
+
+/**
+ * Exporta IndexedDB mediante dexie-export-import. Se conserva el formato
+ * estructurado de Dexie (incluidos Date, Blob y ArrayBuffer), no JSON manual.
+ * Debe llamarse después de unlockDatabase() para mantener activo el middleware
+ * de cifrado y su configuración.
+ */
+export async function exportDexieBackup(database: Dexie): Promise<Uint8Array> {
+  assertOpenDatabase(database)
+  // Exportar desde una conexión Dexie paralela SIN el middleware de descifrado.
+  // Así se preservan los bytes cifrados almacenados realmente en IndexedDB y
+  // evitamos que dexie-export-import atraviese el hook de decryptEntity.
+  const stores = Object.fromEntries(database.tables.map(table => {
+    const indexes = table.schema.indexes.map(index => index.src)
+    return [table.name, [table.schema.primKey.src, ...indexes].join(', ')]
+  }))
+  const rawDatabase = new Dexie(database.name)
+  rawDatabase.version(database.verno).stores(stores)
+
+  try {
+    await rawDatabase.open()
+    const blob = await exportDB(rawDatabase, { prettyJson: false })
+    if (blob.size === 0 || blob.size > DEXIE_BACKUP_MAX_BYTES) {
+      throw new Error('El respaldo Dexie está vacío o supera el límite de 512 MiB')
+    }
+    const metadata = await peakImportFile(blob)
+    validateDexieBackupMetadata(metadata, database)
+    return new Uint8Array(await blob.arrayBuffer())
+  } finally {
+    rawDatabase.close()
+  }
+}
+
+/**
+ * La restauración se mantiene bloqueada hasta disponer de una importación
+ * transaccional que descifre el respaldo temporal y vuelva a cifrar los datos
+ * al escribirlos en la base activa. Importar el dump cifrado directamente
+ * mediante importInto atraviesa el middleware y puede cifrarlo por segunda vez.
+ */
+export async function restoreDexieBackup(
+  _database: Dexie,
+  _bytes: Uint8Array
+): Promise<void> {
+  throw new Error('La restauración Dexie todavía no está habilitada; el respaldo se conserva sin modificar la base activa')
+}

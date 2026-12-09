@@ -69,4 +69,61 @@ describe('cierreContableEngine', () => {
     ])], cuentas)
     expect(result.ok).toBe(false)
   })
+  it('rechaza importes no finitos aunque el motor se invoque sin el servicio', () => {
+    const result = calcularLineasCierre([
+      asiento('importe-invalido', [
+        { cuentaId: 'e-4.1.01', cuentaCodigo: '4.1.01', cuentaNombre: 'Ventas', debe: 0, haber: Number.NaN },
+      ]),
+    ], cuentas)
+
+    expect(result.ok).toBe(false)
+    expect(result.error).toMatch(/importes inválidos/i)
+    expect(result.lineas).toHaveLength(0)
+  })
+
+  it('rechaza una línea con debe y haber simultáneos', () => {
+    const result = calcularLineasCierre([
+      asiento('doble-lado', [
+        { cuentaId: 'e-4.1.01', cuentaCodigo: '4.1.01', cuentaNombre: 'Ventas', debe: 10, haber: 10 },
+      ]),
+    ], cuentas)
+
+    expect(result.ok).toBe(false)
+    expect(result.error).toMatch(/importes inválidos/i)
+  })
+
+  it('acepta devoluciones y descuentos en ventas como contra-ingreso de naturaleza deudora', () => {
+    const plan = [
+      ...cuentas,
+      { id: 'e-4.1.05', empresaId: 'e', codigo: '4.1.05', nombre: 'Devoluciones y Descuentos en Ventas', tipo: 'ingreso', naturaleza: 'deudora', nivel: 3 },
+    ] as CuentaContableEntity[]
+    const result = calcularLineasCierre([
+      asiento('venta-y-devolucion', [
+        { cuentaId: 'e-4.1.01', cuentaCodigo: '4.1.01', cuentaNombre: 'Ventas', debe: 0, haber: 100 },
+        { cuentaId: 'e-4.1.05', cuentaCodigo: '4.1.05', cuentaNombre: 'Devoluciones y Descuentos en Ventas', debe: 10, haber: 0 },
+        { cuentaId: 'e-6.1.01', cuentaCodigo: '6.1.01', cuentaNombre: 'Gastos', debe: 20, haber: 0 },
+      ]),
+    ], plan)
+
+    expect(result.ok).toBe(true)
+    expect(result.totalIngresos).toBe(90)
+    expect(result.utilidadPerdida).toBe(70)
+    expect(result.lineas.find(linea => linea.cuentaCodigo === '4.1.05')).toMatchObject({ debe: 0, haber: 10 })
+    expect(result.totalDebe).toBe(result.totalHaber)
+  })
+
+  it('rechaza cuentas de resultados cuyo tipo no coincide con su código', () => {
+    const planIncorrecto = cuentas.map(cuenta =>
+      cuenta.codigo === '4.1.01' ? { ...cuenta, tipo: 'gasto' as const } : cuenta
+    )
+    const result = calcularLineasCierre([
+      asiento('cuenta-mal-configurada', [
+        { cuentaId: 'e-4.1.01', cuentaCodigo: '4.1.01', cuentaNombre: 'Ventas', debe: 0, haber: 100 },
+      ]),
+    ], planIncorrecto)
+
+    expect(result.ok).toBe(false)
+    expect(result.error).toMatch(/tipo contable esperado/i)
+  })
+
 })

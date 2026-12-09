@@ -153,6 +153,7 @@
     "vite": "^8.1.0",
     "vite-plugin-javascript-obfuscator": "^3.1.0",
     "vitest": "^4.1.10",
-    "wait-on": "^9.0.10"
+    "wait-on": "^9.0.10",
+    "fake-indexeddb": "6.2.8"
   }
 }

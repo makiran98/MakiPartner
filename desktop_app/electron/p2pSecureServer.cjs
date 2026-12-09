@@ -17,11 +17,11 @@ const path = require('path')
 const crypto = require('crypto')
 const http = require('http')
 const { getConfig, getUserById } = require('./database.cjs')
-const { SYNCABLE_TABLES, createInviteToken, isValidSyncMutation, isPrivateNetworkAddress, isValidDeviceIdentity, isFolderAllowed, isFolderAccessible, isFolderVisible, isSafeFileName, isPathInside: isPathSafelyInside } = require('./p2pPolicy.cjs')
+const { createInviteToken, isValidSyncMutation, isPrivateNetworkAddress, isValidDeviceIdentity, isFolderAllowed, isFolderAccessible, isFolderVisible, isSafeFileName, isPathInside: isPathSafelyInside } = require('./p2pPolicy.cjs')
 
 // ─── Constantes ──────────────────────────────────────────────────────────────
 const FILE_PORT = 7432
-const SYNCABLE_TABLES = new Set(['empresas', 'activosEstudio', 'empleadosCliente', 'inventarioCliente', 'eventosFiscales', 'vacacionesCliente', 'referenciasCliente', 'cuentasContables', 'asientosContables', 'cobrosPagos'])         // Puerto del servidor de archivos seguro
+// Puerto del servidor de archivos seguro; la allowlist vive en p2pPolicy.cjs.
 const HTTP_FILE_PORT = 8081    // Puerto del micro-servidor HTTP de archivos gigantes
 const TOKEN_TTL_MS = 10 * 60 * 1000  // Invitación temporal: 10 minutos
 const MAX_FAILED_ATTEMPTS = 5              // Intentos antes de bloqueo

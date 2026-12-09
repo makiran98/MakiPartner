@@ -6,7 +6,16 @@ on:
     branches:
       - fix/fase1-conciliacion-bancaria
       - fix/fase1-motor-asientos-cuentas
+      - feat/respaldo-integral-sqlite-dexie
     paths:
+      - "desktop_app/electron/database.cjs"
+      - "desktop_app/electron/sqliteDriver.cjs"
+      - "desktop_app/electron/sqliteDriver.test.ts"
+      - "desktop_app/electron/sqliteSnapshot.cjs"
+      - "desktop_app/electron/sqliteSnapshot.test.ts"
+      - "desktop_app/electron/backupContainer.cjs"
+      - "desktop_app/electron/backupContainer.test.ts"
+      - "docs/RESPALDO_INTEGRAL_SQLITE_DEXIE.md"
       - "desktop_app/src/services/invoiceDocumentIdentity.ts"
       - "desktop_app/src/services/invoiceDocumentIdentity.test.ts"
       - "desktop_app/src/services/cashManagementGenerator.test.ts"
@@ -69,6 +78,8 @@ on:
       - "desktop_app/src/services/syncTables.ts"
       - "desktop_app/src/services/syncTables.test.ts"
       - "desktop_app/src/hooks/useDBSync.ts"
+      - "desktop_app/src/db/dexieBackup.ts"
+      - "desktop_app/src/db/dexieBackup.test.ts"
       - "desktop_app/src/db/database.ts"
       - "desktop_app/package.json"
       - "desktop_app/package-lock.json"
@@ -78,6 +89,14 @@ on:
     branches:
       - main
     paths:
+      - "desktop_app/electron/database.cjs"
+      - "desktop_app/electron/sqliteDriver.cjs"
+      - "desktop_app/electron/sqliteDriver.test.ts"
+      - "desktop_app/electron/sqliteSnapshot.cjs"
+      - "desktop_app/electron/sqliteSnapshot.test.ts"
+      - "desktop_app/electron/backupContainer.cjs"
+      - "desktop_app/electron/backupContainer.test.ts"
+      - "docs/RESPALDO_INTEGRAL_SQLITE_DEXIE.md"
       - "desktop_app/src/services/invoiceDocumentIdentity.ts"
       - "desktop_app/src/services/invoiceDocumentIdentity.test.ts"
       - "desktop_app/src/services/cashManagementGenerator.test.ts"
@@ -136,6 +155,8 @@ on:
       - "desktop_app/src/services/syncTables.ts"
       - "desktop_app/src/services/syncTables.test.ts"
       - "desktop_app/src/hooks/useDBSync.ts"
+      - "desktop_app/src/db/dexieBackup.ts"
+      - "desktop_app/src/db/dexieBackup.test.ts"
       - "desktop_app/src/db/database.ts"
       - "desktop_app/src/services/invoicePaymentService.ts"
       - "desktop_app/src/services/invoicePaymentService.test.ts"

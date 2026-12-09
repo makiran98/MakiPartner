@@ -79,6 +79,8 @@ contextBridge.exposeInMainWorld('makiElectron', {
     exportBackup: () => ipcRenderer.invoke('db:exportBackup'),
     importBackup: () => ipcRenderer.invoke('db:importBackup'),
     exportFullJSON: () => ipcRenderer.invoke('db:exportFullJSON'),
+    createFullBackup: (dexieBytes, sqlitePassword, backupPassword) =>
+      ipcRenderer.invoke('db:createFullBackup', dexieBytes, sqlitePassword, backupPassword),
   },
 
   // ─── Chat P2P en LAN ──────────────────────────────────────────────────────

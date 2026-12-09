@@ -121,6 +121,19 @@ Firebase y Supabase no son la base de datos operativa de escritorio. La migraci�
 - El transporte MQTT público ya no se inicia automáticamente desde el escritorio. La sincronización contable del cliente de escritorio queda por LAN/WireGuard; no hay fallback automático a brokers públicos.
 - El cliente de escritorio permite ingresar IP WireGuard/LAN y una invitación temporal, que se consume al autenticar.
 
+## Hallazgo de auditoría del chat legado (HEAD 2d0acf0)
+
+La revisión directa de `electron/chatServer.cjs` y su registro IPC en `electron/main.cjs` confirma un bloqueo de seguridad que impide considerar seguro el chat/transferencia de archivos:
+
+- El WebSocket acepta un mensaje `join` validando únicamente que `userId` y `userName` sean cadenas no vacías. No verifica la cuenta SQLite, contraseña/PIN, dispositivo aprobado ni una sesión del servidor P2P seguro.
+- El servidor asigna internamente el rol `empleado_full`, pero al anunciar el evento de conexión retransmite `msg.role` proporcionado por el cliente.
+- Después de ese `join`, entrega `fileTransferToken` global en `online_users`. El endpoint HTTP de descarga valida ese token compartido y que el origen sea una IP privada; no comprueba una sesión o permiso individual.
+- La restricción a LAN/WireGuard reduce exposición desde Internet, pero no autentica a una persona o dispositivo dentro de esa red.
+
+**Riesgo:** cualquier equipo que alcance la red privada puede intentar suplantar la identidad de un empleado en el chat y obtener el token global de transferencia. No debe usarse el chat legado para compartir documentos sensibles ni anunciarse como canal P2P autenticado.
+
+**Corrección requerida antes de producción:** vincular el chat a una sesión P2P ya autenticada y aprobada, derivar identidad/rol del servidor (nunca del mensaje), aplicar permisos por usuario/carpeta a cada operación HTTP y emitir tokens de descarga por sesión con expiración/revocación. Si esa integración no está lista, deshabilitar el servicio legado sin afectar el canal P2P seguro.
+
 ## Reglas de firewall iniciales
 
 La subred de ejemplo es `10.77.0.0/24`. Permitir desde esa subred hacia el equipo principal:
