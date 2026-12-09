@@ -674,7 +674,6 @@ export function detectarDuplicadosEntreArchivos(
   etiqueta: string
 ): string[] {
   const archivosPorClave = new Map<string, Set<string>>()
-  const archivosPorNombre = new Map<string, Set<string>>()
 
   for (const movimiento of movimientos) {
     const referencia = normalizar(String(movimiento.comprobante || ''))
@@ -683,7 +682,7 @@ export function detectarDuplicadosEntreArchivos(
     const archivo = String(movimiento.archivoOrigen || '').trim()
     if (!archivo || !fecha || !referencia || !Number.isFinite(monto)) continue
     // Referencias generadas por el parser no identifican una operación real.
-    if (/^bco-(?:\\d+|p\\d+-f\\d+)$/.test(referencia)) continue
+    if (/^bco-(?:\d+|p\d+-f\d+)$/.test(referencia)) continue
 
     const clave = `${fecha}|${referencia}|${Math.round(monto * 100)}`
     const archivos = archivosPorClave.get(clave) || new Set<string>()
