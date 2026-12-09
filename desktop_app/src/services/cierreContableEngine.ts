@@ -64,9 +64,31 @@ export function calcularLineasCierre(
           utilidadPerdida: 0, totalDebe: 0, totalHaber: 0, diferencia: 0,
         }
       }
+      const debe = Number(linea.debe)
+      const haber = Number(linea.haber)
+      if (!Number.isFinite(debe) || !Number.isFinite(haber) || debe < 0 || haber < 0 || (debe > 0 && haber > 0)) {
+        return {
+          ok: false,
+          error: `La línea de la cuenta ${codigo} del asiento ${asiento.id} contiene importes inválidos. No se generó el cierre.`,
+          lineas: [],
+          totalIngresos: 0, totalGastos: 0, totalCostos: 0,
+          utilidadPerdida: 0, totalDebe: 0, totalHaber: 0, diferencia: 0,
+        }
+      }
+      const tipoEsperado = codigo.startsWith('4.') ? 'ingreso' : codigo.startsWith('5.') ? 'costo' : 'gasto'
+      const naturalezaEsperada = codigo.startsWith('4.') ? 'acreedora' : 'deudora'
+      if (cuenta.tipo !== tipoEsperado || cuenta.naturaleza !== naturalezaEsperada) {
+        return {
+          ok: false,
+          error: `La cuenta ${codigo} no coincide con su clasificación contable esperada (${tipoEsperado}, naturaleza ${naturalezaEsperada}). No se generó el cierre.`,
+          lineas: [],
+          totalIngresos: 0, totalGastos: 0, totalCostos: 0,
+          utilidadPerdida: 0, totalDebe: 0, totalHaber: 0, diferencia: 0,
+        }
+      }
       const saldo = saldos.get(codigo) || { debe: 0, haber: 0 }
-      saldo.debe += centavos(linea.debe)
-      saldo.haber += centavos(linea.haber)
+      saldo.debe += centavos(debe)
+      saldo.haber += centavos(haber)
       saldos.set(codigo, saldo)
     }
   }
