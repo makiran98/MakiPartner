@@ -966,6 +966,22 @@ export function filtrarMovimientosCuentaBancaria<T extends { cuentaCodigo?: stri
 }
 
 /**
+ * Verifica que un lote contable corresponda como máximo a una subcuenta bancaria.
+ * No intenta adivinar la relación entre extractos y cuentas: si hay más de una,
+ * el llamador debe detener la conciliación y solicitar separación/asociación.
+ */
+export function evaluarCuentaContableUnica<T extends { cuentaCodigo?: string }>(
+  movimientos: T[]
+): { esUnica: boolean; cuentas: string[] } {
+  const cuentas = [...new Set(
+    movimientos
+      .map(item => String(item.cuentaCodigo || '').trim())
+      .filter(Boolean)
+  )]
+  return { esUnica: cuentas.length <= 1, cuentas }
+}
+
+/**
  * Detecta movimientos posiblemente repetidos entre archivos del mismo origen.
  * No elimina filas: dos pagos legítimos pueden coincidir en fecha, referencia e importe.
  */
