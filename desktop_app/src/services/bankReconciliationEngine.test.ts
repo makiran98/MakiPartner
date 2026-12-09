@@ -34,6 +34,25 @@ describe('conciliarMovimientos', () => {
     expect(new Set(result.map(item => item.comprobanteBanco)).size).toBe(1200)
   })
 
+  it('procesa 1.200 movimientos contra un Libro Mayor de más de 10.000 líneas sin perder coincidencias', () => {
+    const libroBase = Array.from({ length: 10000 }, (_, indice) =>
+      movimiento('2010-01-01', -1, 'HIST-' + indice, 'Asiento histórico ' + indice)
+    )
+    const libroObjetivo = Array.from({ length: 1200 }, (_, indice) => {
+      const fechaObjetivo = new Date(Date.UTC(2026, 0, 1 + indice * 5)).toISOString().slice(0, 10)
+      return movimiento(fechaObjetivo, -(indice + 10), 'OBJ-' + indice, 'Asiento objetivo ' + indice)
+    })
+    const banco = libroObjetivo.map(item =>
+      movimiento(item.fechaRaw, item.montoNum, 'OBJ-' + item.comprobante.slice(4), 'Movimiento bancario')
+    )
+
+    const result = conciliarMovimientos(banco, [...libroBase, ...libroObjetivo])
+
+    expect(result).toHaveLength(11200)
+    expect(result.slice(0, 1200).every(item => item.estado === 'perfecto')).toBe(true)
+    expect(result.slice(1200).every(item => item.estado === 'no_registrado')).toBe(true)
+  })
+
   it('usa la ventana de fechas para localizar coincidencias en un Libro Mayor de 10.000 líneas', () => {
     const libro = Array.from({ length: 10000 }, (_, indice) =>
       movimiento(new Date(Date.UTC(2020, 0, 1 + indice * 10)).toISOString().slice(0, 10), -1, 'AS-' + indice, 'Asiento ' + indice)
@@ -145,6 +164,16 @@ describe('conciliarMovimientos', () => {
     const libro = [movimiento('2026-07-06', 100, 'DEP-1', 'Cobro')]
 
     const result = conciliarMovimientos(banco, libro, { toleranciaDias: 3 })
+
+    expect(result).toHaveLength(2)
+    expect(result.every(item => item.estado === 'no_registrado')).toBe(true)
+  })
+
+  it('no cruza signos contrarios aunque la tolerancia monetaria sea amplia', () => {
+    const banco = [movimiento('2026-07-01', -125, 'TR-AMPLIA', 'Pago')]
+    const libro = [movimiento('2026-07-01', 125, 'TR-AMPLIA', 'Depósito')]
+
+    const result = conciliarMovimientos(banco, libro, { toleranciaMonto: 250 })
 
     expect(result).toHaveLength(2)
     expect(result.every(item => item.estado === 'no_registrado')).toBe(true)
