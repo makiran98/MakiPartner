@@ -25,6 +25,9 @@ interface ResumenLecturaArchivo {
   filasPendientes?: number
   filasAmbiguas?: number
   movimientosCuentaBanco?: number
+  totalDebitosCuentaBanco?: number
+  totalCreditosCuentaBanco?: number
+  cuentasContablesBanco?: string[]
   totalDebitos: number
   totalCreditos: number
   advertencias: string[]
@@ -263,6 +266,9 @@ export default function ConciliacionBancaria() {
             }
             const movimientosBancoLibro = filtradoCuenta.movimientos
             resumenLecturaNuevos[resumenLecturaNuevos.length - 1].movimientosCuentaBanco = movimientosBancoLibro.length
+            resumenLecturaNuevos[resumenLecturaNuevos.length - 1].totalDebitosCuentaBanco = filtradoCuenta.totalDebitos
+            resumenLecturaNuevos[resumenLecturaNuevos.length - 1].totalCreditosCuentaBanco = filtradoCuenta.totalCreditos
+            resumenLecturaNuevos[resumenLecturaNuevos.length - 1].cuentasContablesBanco = filtradoCuenta.cuentas
             if (filtradoCuenta.excluidos > 0) {
               advertenciasLecturaContable.push(
                 file.name + ': se excluyeron ' + filtradoCuenta.excluidos +
@@ -904,12 +910,16 @@ export default function ConciliacionBancaria() {
                       </div>
                       <div>
                         <div><div style={{ color: '#64748b', fontSize: 9 }}>MOVIMIENTOS EXTRAÍDOS</div><div style={{ color: '#fff', fontSize: 14, fontWeight: 800 }}>{item.totalMovimientos}</div></div>
-                        {item.origen === 'Libro Mayor' && <div style={{ color: '#86efac', fontSize: 9 }}>En cuenta(s) Bancos 1.1.03: {item.movimientosCuentaBanco ?? 0}</div>}
+                        {item.origen === 'Libro Mayor' && <>
+                          <div style={{ color: '#86efac', fontSize: 9 }}>En cuenta(s) Bancos 1.1.03: {item.movimientosCuentaBanco ?? 0}</div>
+                          <div style={{ color: '#86efac', fontSize: 9 }}>Solo Bancos — Débitos: {item.totalDebitosCuentaBanco === undefined ? '—' : fmtMonto(-item.totalDebitosCuentaBanco)} · Créditos: {item.totalCreditosCuentaBanco === undefined ? '—' : fmtMonto(item.totalCreditosCuentaBanco)}</div>
+                          {item.cuentasContablesBanco?.length ? <div style={{ color: '#94a3b8', fontSize: 9 }}>Códigos: {item.cuentasContablesBanco.join(', ')}</div> : null}
+                        </>}
                         <div style={{ color: '#94a3b8', fontSize: 9, marginTop: 3 }}>Leídas: {item.filasLeidas ?? '—'} · Procesadas: {item.filasProcesadas ?? '—'}</div>
                         <div style={{ color: (item.filasOmitidas || item.filasPendientes || item.filasAmbiguas) ? '#fbbf24' : '#64748b', fontSize: 9 }}>Omitidas: {item.filasOmitidas ?? '—'} · Pendientes: {item.filasPendientes ?? '—'} · Ambiguas: {item.filasAmbiguas ?? '—'}</div>
                       </div>
-                      <div><div style={{ color: '#64748b', fontSize: 9 }}>DÉBITOS</div><div style={{ color: '#fca5a5', fontSize: 12, fontWeight: 700 }}>{fmtMonto(-item.totalDebitos)}</div></div>
-                      <div><div style={{ color: '#64748b', fontSize: 9 }}>CRÉDITOS</div><div style={{ color: '#86efac', fontSize: 12, fontWeight: 700 }}>{fmtMonto(item.totalCreditos)}</div></div>
+                      <div><div style={{ color: '#64748b', fontSize: 9 }}>DÉBITOS IMPORTADOS</div><div style={{ color: '#fca5a5', fontSize: 12, fontWeight: 700 }}>{fmtMonto(-item.totalDebitos)}</div></div>
+                      <div><div style={{ color: '#64748b', fontSize: 9 }}>CRÉDITOS IMPORTADOS</div><div style={{ color: '#86efac', fontSize: 12, fontWeight: 700 }}>{fmtMonto(item.totalCreditos)}</div></div>
                     </div>
                   ))}
                 </div>
