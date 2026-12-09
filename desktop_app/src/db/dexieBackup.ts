@@ -15,22 +15,6 @@ type DexieBackupMetadata = {
   }
 }
 
-function normalizeImportedBinaryValues(value: unknown): unknown {
-  if (value instanceof ArrayBuffer) return new Uint8Array(value)
-  if (ArrayBuffer.isView(value)) {
-    return new Uint8Array(value.buffer, value.byteOffset, value.byteLength).slice()
-  }
-  if (Array.isArray(value)) return value.map(normalizeImportedBinaryValues)
-  if (!value || typeof value !== 'object') return value
-
-  const prototype = Object.getPrototypeOf(value)
-  if (prototype !== Object.prototype && prototype !== null) return value
-
-  return Object.fromEntries(
-    Object.entries(value).map(([key, nested]) => [key, normalizeImportedBinaryValues(nested)])
-  )
-}
-
 function assertOpenDatabase(database: Dexie): void {
   if (!database.isOpen()) {
     throw new Error('La base Dexie debe estar desbloqueada y abierta para respaldar o restaurar')
