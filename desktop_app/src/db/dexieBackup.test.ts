@@ -1,5 +1,7 @@
-import { describe, expect, it } from 'vitest'
-import { validateDexieBackupMetadata } from './dexieBackup'
+import { afterEach, describe, expect, it } from 'vitest'
+import { applyEncryptionMiddleware, NON_INDEXED_FIELDS } from 'dexie-encrypted'
+import { MakiDatabase } from './database'
+import { exportDexieBackup, restoreDexieBackup, validateDexieBackupMetadata } from './dexieBackup'
 
 function fakeDatabase(overrides: Record<string, unknown> = {}) {
   return {
@@ -24,6 +26,41 @@ const validMetadata = {
     ],
   },
 }
+
+const encryptionKey = new Uint8Array(32).fill(37)
+const encryptedTables = {
+  empresas: NON_INDEXED_FIELDS,
+  activosEstudio: NON_INDEXED_FIELDS,
+  empleadosCliente: NON_INDEXED_FIELDS,
+  inventarioCliente: NON_INDEXED_FIELDS,
+  eventosFiscales: NON_INDEXED_FIELDS,
+  mensajesChat: NON_INDEXED_FIELDS,
+  normativasFiscales: NON_INDEXED_FIELDS,
+  miembrosEquipo: NON_INDEXED_FIELDS,
+  vacacionesCliente: NON_INDEXED_FIELDS,
+  referenciasCliente: NON_INDEXED_FIELDS,
+  cuentasContables: NON_INDEXED_FIELDS,
+  asientosContables: NON_INDEXED_FIELDS,
+  cobrosPagos: NON_INDEXED_FIELDS,
+}
+
+let openedDatabases: MakiDatabase[] = []
+
+async function openEncryptedDatabase(): Promise<MakiDatabase> {
+  const database = new MakiDatabase()
+  applyEncryptionMiddleware(database, encryptionKey, encryptedTables, async () => {})
+  await database.open()
+  openedDatabases.push(database)
+  return database
+}
+
+afterEach(async () => {
+  for (const database of openedDatabases) {
+    database.close()
+    await database.delete()
+  }
+  openedDatabases = []
+})
 
 describe('validateDexieBackupMetadata', () => {
   it('acepta únicamente el formato, versión, tablas y conteos esperados', () => {
@@ -72,5 +109,103 @@ describe('validateDexieBackupMetadata', () => {
     expect(() => validateDexieBackupMetadata(validMetadata, fakeDatabase({
       isOpen: () => false,
     }))).toThrow(/desbloqueada y abierta/)
+  })
+})
+
+describe('respaldo Dexie con IndexedDB y dexie-encrypted', () => {
+  it('exporta y restaura empresas, cuentas y asientos conservando los datos legibles', async () => {
+    const source = await openEncryptedDatabase()
+    await source.empresas.add({
+      id: 101,
+      nombre: 'Empresa de integración',
+      ruc: '1790012345001',
+      tipo: 'sociedad',
+      sector: 'servicios',
+      categoriaNegocio: 'general',
+      responsable: 'Responsable de prueba',
+      email: 'prueba@example.invalid',
+      telefono: '000000000',
+      ciudad: 'Quito',
+      fechaInicio: '2026-01-01',
+      estado: 'activa',
+      salud: 100,
+      pendientes: 0,
+      completados: 1,
+      ultimaActividad: '2026-12-08',
+      regimen: 'general',
+      obligadoContabilidad: true,
+    })
+    await source.cuentasContables.add({
+      id: '1.1.01',
+      empresaId: '101',
+      codigo: '1.1.01',
+      nombre: 'Caja general',
+      tipo: 'activo',
+      naturaleza: 'deudora',
+      nivel: 3,
+      padreId: null,
+    })
+    await source.asientosContables.add({
+      id: 'asiento-integracion-1',
+      empresaId: '101',
+      fecha: '2026-12-08',
+      descripcion: 'Aporte inicial de prueba',
+      lineas: [{
+        cuentaId: '1.1.01',
+        cuentaCodigo: '1.1.01',
+        cuentaNombre: 'Caja general',
+        debe: 1250,
+        haber: 0,
+      }, {
+        cuentaId: '3.1.01',
+        cuentaCodigo: '3.1.01',
+        cuentaNombre: 'Capital',
+        debe: 0,
+        haber: 1250,
+      }],
+      total: 1250,
+      estado: 'asentado',
+    })
+
+    const backup = await exportDexieBackup(source)
+    source.close()
+
+    const restored = await openEncryptedDatabase()
+    await restored.empresas.add({
+      id: 999,
+      nombre: 'Registro que debe desaparecer',
+      ruc: '1790099999001',
+      tipo: 'sociedad',
+      sector: 'prueba',
+      categoriaNegocio: 'general',
+      responsable: 'Prueba',
+      email: 'stale@example.invalid',
+      telefono: '000000000',
+      ciudad: 'Quito',
+      fechaInicio: '2026-01-01',
+      estado: 'activa',
+      salud: 0,
+      pendientes: 0,
+      completados: 0,
+      ultimaActividad: '2026-12-08',
+      regimen: 'general',
+      obligadoContabilidad: false,
+    })
+
+    await restoreDexieBackup(restored, backup)
+
+    const empresas = await restored.empresas.toArray()
+    const cuentas = await restored.cuentasContables.toArray()
+    const asientos = await restored.asientosContables.toArray()
+    expect(empresas).toHaveLength(1)
+    expect(empresas[0]).toMatchObject({ id: 101, nombre: 'Empresa de integración' })
+    expect(cuentas).toHaveLength(1)
+    expect(cuentas[0]).toMatchObject({ id: '1.1.01', nombre: 'Caja general' })
+    expect(asientos).toHaveLength(1)
+    expect(asientos[0]).toMatchObject({
+      id: 'asiento-integracion-1',
+      total: 1250,
+      estado: 'asentado',
+    })
   })
 })
