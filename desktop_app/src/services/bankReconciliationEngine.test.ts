@@ -61,6 +61,39 @@ describe('conciliarMovimientos', () => {
     expect(cargosBancarios.map(item => item.monto)).toEqual([-25, -5.5])
   })
 
+  it('reconoce un pago bancario que agrupa dos asientos contables cuando la suma es única', () => {
+    const banco = [movimiento('2026-07-10', -300, 'PAGO-LOTE-01', 'Pago agrupado a proveedores')]
+    const libro = [
+      movimiento('2026-07-10', -100, 'FAC-101', 'Factura proveedor A'),
+      movimiento('2026-07-11', -200, 'FAC-102', 'Factura proveedor B')
+    ]
+
+    const result = conciliarMovimientos(banco, libro)
+
+    expect(result).toHaveLength(1)
+    expect(result[0].estado).toBe('parcial')
+    expect(result[0].comprobantesContables).toEqual(['FAC-101', 'FAC-102'])
+    expect(result[0].comprobanteContable).toBe('FAC-101 + FAC-102')
+    expect(result[0].detalles).toContain('Coincidencia agrupada única')
+  })
+
+  it('no elige una combinación agrupada cuando existen dos sumas posibles', () => {
+    const banco = [movimiento('2026-07-10', -300, 'PAGO-LOTE-02', 'Pago agrupado ambiguo')]
+    const libro = [
+      movimiento('2026-07-10', -100, 'FAC-201', 'Factura A'),
+      movimiento('2026-07-10', -200, 'FAC-202', 'Factura B'),
+      movimiento('2026-07-10', -120, 'FAC-203', 'Factura C'),
+      movimiento('2026-07-10', -180, 'FAC-204', 'Factura D')
+    ]
+
+    const result = conciliarMovimientos(banco, libro)
+
+    expect(result).toHaveLength(5)
+    expect(result[0].estado).toBe('no_registrado')
+    expect(result[0].detalles).not.toContain('Coincidencia agrupada única')
+    expect(result.slice(1).every(item => item.estado === 'no_registrado')).toBe(true)
+  })
+
   it('no cruza montos iguales si las fechas superan la tolerancia', () => {
     const banco = [movimiento('2026-07-01', 100, 'DEP-1', 'Depósito')]
     const libro = [movimiento('2026-07-06', 100, 'DEP-1', 'Cobro')]
