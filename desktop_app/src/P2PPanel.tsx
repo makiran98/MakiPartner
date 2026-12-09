@@ -10,7 +10,7 @@ import { useT } from './context/i18nContext'
 export default function P2PPanel() {
   const { currentUser } = useAuth()
   const t = useT().archivos
-  const { info, error, loading, startServer, stopServer, rotateToken, isAvailable } = useSecureP2P()
+  const { info, error, loading, startServer, stopServer, rotateToken, authorizeDevice, revokeDevice, setPermissions, isAvailable } = useSecureP2P()
 
   const [open, setOpen] = useState(false)
   const isJefe = currentUser?.role === 'jefe'
@@ -78,9 +78,9 @@ export default function P2PPanel() {
                 isRunning ? (
                   <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
                     <div style={{ background: 'rgba(34,197,94,0.1)', border: '1px solid rgba(34,197,94,0.3)', padding: 12, borderRadius: 8 }}>
-                      <div style={{ fontSize: 11, color: '#9ca3af', marginBottom: 4 }}>{t.p2p?.estadoUpnp || 'Estado UPnP (Internet)'}</div>
+                      <div style={{ fontSize: 11, color: '#9ca3af', marginBottom: 4 }}>Conectividad privada</div>
                       <div style={{ color: info.upnpActive ? '#22c55e' : '#f59e0b', fontWeight: 'bold', fontSize: 13 }}>
-                        {info.upnpActive ? (t.p2p?.puertoAbierto || '✅ Port open (Global Access)') : (t.p2p?.soloLan || '⚠️ LAN Only')}
+                        {info.upnpActive ? 'UPnP activo (no recomendado)' : 'LAN / WireGuard · sin abrir puertos P2P'}
                       </div>
                     </div>
 
@@ -89,8 +89,12 @@ export default function P2PPanel() {
                       
                       <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: 10 }}>
                         <span style={{ color: '#6b7280', fontSize: 12 }}>{t.p2p?.ipServidor || 'Server IP:'}</span>
-                        <strong style={{ color: '#00aaff', fontSize: 13 }}>{info.publicIP || info.localIP}</strong>
+                        <strong style={{ color: '#00aaff', fontSize: 13 }}>{info.wireguardIP || info.lanIP || info.localIP}</strong>
                       </div>
+                      {info.wireguardIP && info.lanIP && (
+                        <div style={{ color: '#9ca3af', fontSize: 10, textAlign: 'right', marginTop: 4 }}>LAN: {info.lanIP}</div>
+                      )}
+                      <div style={{ color: '#9ca3af', fontSize: 10, textAlign: 'right', marginTop: 4 }}>Puerto P2P: {info.port}</div>
                       
                       <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: 6, alignItems: 'center' }}>
                         <span style={{ color: '#6b7280', fontSize: 12 }}>{t.p2p?.tokenAcceso || 'Access Token:'}</span>
@@ -105,6 +109,79 @@ export default function P2PPanel() {
                         {t.p2p?.expiraEn || 'Expires in:'} {info.tokenExpiresIn}
                       </div>
                     </div>
+
+                    {!!info.pendingDevices?.length && (
+                      <div style={{ background: 'rgba(245,158,11,0.08)', border: '1px solid rgba(245,158,11,0.3)', padding: 12, borderRadius: 8 }}>
+                        <div style={{ color: '#f59e0b', fontWeight: 800, fontSize: 12, marginBottom: 8 }}>
+                          Dispositivos pendientes de aprobación ({info.pendingDevices.length})
+                        </div>
+                        {info.pendingDevices.map((device: any) => (
+                          <div key={device.deviceId} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, padding: '7px 0', borderTop: '1px solid rgba(255,255,255,0.06)' }}>
+                            <div style={{ minWidth: 0 }}>
+                              <div style={{ color: '#fff', fontSize: 12, fontWeight: 700 }}>{device.userName}</div>
+                              <div style={{ color: '#9ca3af', fontSize: 10, overflowWrap: 'anywhere' }}>{device.deviceId}</div>
+                            </div>
+                            <button onClick={() => authorizeDevice(device.deviceId)} style={{ background: '#16a34a', color: '#fff', border: 0, borderRadius: 6, padding: '7px 9px', cursor: 'pointer', fontSize: 11, fontWeight: 800 }}>
+                              Aprobar
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+
+                    {!!info.authorizedDevices?.length && (
+                      <div style={{ background: 'rgba(0,170,255,0.06)', border: '1px solid rgba(0,170,255,0.2)', padding: 12, borderRadius: 8 }}>
+                        <div style={{ color: '#7dd3fc', fontWeight: 800, fontSize: 12, marginBottom: 8 }}>
+                          Dispositivos autorizados ({info.authorizedDevices.length})
+                        </div>
+                        {info.authorizedDevices.map((device: any) => {
+                          const perms = info.userPermissions?.[device.userId] || {}
+                          const syncEnabled = perms.canSyncDatabase === true
+                          const writeEnabled = perms.canModifyData === true
+                          const downloadEnabled = perms.canDownload === true
+                          const uploadEnabled = perms.canUpload === true
+                          const applyPermissions = (patch: Record<string, any>) => {
+                            const next = { canDownload: false, canUpload: false, canDelete: false, canSyncDatabase: false, canModifyData: false, allowedFolders: [], ...perms, ...patch }
+                            if (!next.canSyncDatabase) next.canModifyData = false
+                            if (patch.canDownload !== undefined || patch.canUpload !== undefined) {
+                              if (next.canDownload || next.canUpload) {
+                                if (!Array.isArray(next.allowedFolders) || next.allowedFolders.length === 0) next.allowedFolders = null
+                              } else {
+                                next.allowedFolders = []
+                              }
+                            }
+                            setPermissions(device.userId, next)
+                          }
+                          return (
+                            <div key={device.deviceId} style={{ padding: '8px 0', borderTop: '1px solid rgba(255,255,255,0.06)' }}>
+                              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+                                <div style={{ minWidth: 0 }}>
+                                  <div style={{ color: '#fff', fontSize: 12, fontWeight: 700 }}>{device.userName}</div>
+                                  <div style={{ color: '#9ca3af', fontSize: 10, overflowWrap: 'anywhere' }}>{device.deviceId}</div>
+                                </div>
+                                <button onClick={() => revokeDevice(device.deviceId)} style={{ background: 'rgba(255,0,60,0.12)', color: '#fb7185', border: '1px solid rgba(255,0,60,0.25)', borderRadius: 6, padding: '6px 8px', cursor: 'pointer', fontSize: 10 }}>
+                                  Revocar
+                                </button>
+                              </div>
+                              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 8 }}>
+                                <button onClick={() => applyPermissions({ canDownload: !downloadEnabled })} style={{ background: downloadEnabled ? 'rgba(34,197,94,0.16)' : 'rgba(255,255,255,0.08)', color: downloadEnabled ? '#4ade80' : '#d1d5db', border: '1px solid rgba(255,255,255,0.12)', borderRadius: 6, padding: '6px 8px', cursor: 'pointer', fontSize: 10 }}>
+                                  Descargar {downloadEnabled ? 'permitido' : 'bloqueado'}
+                                </button>
+                                <button onClick={() => applyPermissions({ canUpload: !uploadEnabled })} style={{ background: uploadEnabled ? 'rgba(34,197,94,0.16)' : 'rgba(255,255,255,0.08)', color: uploadEnabled ? '#4ade80' : '#d1d5db', border: '1px solid rgba(255,255,255,0.12)', borderRadius: 6, padding: '6px 8px', cursor: 'pointer', fontSize: 10 }}>
+                                  Subir {uploadEnabled ? 'permitido' : 'bloqueado'}
+                                </button>
+                                <button onClick={() => applyPermissions({ canSyncDatabase: !syncEnabled })} style={{ background: syncEnabled ? 'rgba(34,197,94,0.16)' : 'rgba(255,255,255,0.08)', color: syncEnabled ? '#4ade80' : '#d1d5db', border: '1px solid rgba(255,255,255,0.12)', borderRadius: 6, padding: '6px 8px', cursor: 'pointer', fontSize: 10 }}>
+                                  Sincronización {syncEnabled ? 'activada' : 'desactivada'}
+                                </button>
+                                <button disabled={!syncEnabled} onClick={() => applyPermissions({ canModifyData: !writeEnabled })} style={{ background: writeEnabled ? 'rgba(245,158,11,0.16)' : 'rgba(255,255,255,0.08)', color: writeEnabled ? '#fbbf24' : '#d1d5db', border: '1px solid rgba(255,255,255,0.12)', borderRadius: 6, padding: '6px 8px', cursor: syncEnabled ? 'pointer' : 'not-allowed', opacity: syncEnabled ? 1 : 0.45, fontSize: 10 }}>
+                                  Modificación {writeEnabled ? 'permitida' : 'bloqueada'}
+                                </button>
+                              </div>
+                            </div>
+                          )
+                        })}
+                      </div>
+                    )}
 
                     <div style={{ fontSize: 12, color: '#9ca3af' }}>
                       {t.p2p?.usuariosConectados || 'Connected users:'} <strong style={{ color: '#fff' }}>{info.clientCount}</strong>
@@ -122,7 +199,7 @@ export default function P2PPanel() {
                     <Server size={40} color="#00aaff" style={{ marginBottom: 16 }} />
                     <h4 style={{ color: '#fff', margin: '0 0 8px 0' }}>{t.p2p?.activaDespacho || 'Activate Your Office'}</h4>
                     <p style={{ color: '#9ca3af', fontSize: 12, lineHeight: 1.5, marginBottom: 20 }}>
-                      {t.p2p?.permiteContadores || 'Allow your accountants to connect to your computer securely (AES-256) without installing additional software like Tailscale.'}
+                      {t.p2p?.permiteContadores || 'Conecta equipos autorizados por la red local o por WireGuard. El servidor no abre puertos P2P automáticamente.'}
                     </p>
                     
                     {error && (

@@ -43,8 +43,8 @@ describe('conciliarMovimientos', () => {
     const result = conciliarMovimientos(banco, libro)
 
     expect(result).toHaveLength(9)
-    expect(result.filter(item => item.estado === 'perfecto')).toHaveLength(3)
-    expect(result.filter(item => item.estado === 'parcial')).toHaveLength(2)
+    expect(result.filter(item => item.estado === 'perfecto')).toHaveLength(2)
+    expect(result.filter(item => item.estado === 'parcial')).toHaveLength(3)
     expect(result.filter(item => item.estado === 'no_registrado')).toHaveLength(4)
 
     const chequeCobradoTarde = result.find(item => item.comprobanteBanco === 'BCO-P1-F2')
@@ -80,4 +80,95 @@ describe('conciliarMovimientos', () => {
     expect(result).toHaveLength(2)
     expect(result.every(item => item.estado === 'no_registrado')).toBe(true)
   })
+  it('reserva primero la referencia exacta aunque el movimiento parcial aparezca antes', () => {
+    const banco = [
+      movimiento('2026-07-01', -100, 'BCO-SIN-REF', 'Pago en lote'),
+      movimiento('2026-07-01', -100, 'FAC-002', 'Pago factura 002'),
+    ]
+    const libro = [
+      movimiento('2026-07-01', -100, 'FAC-002', 'Pago factura'),
+      movimiento('2026-07-02', -100, 'CHQ-101', 'Pago cheque'),
+    ]
+
+    const result = conciliarMovimientos(banco, libro)
+
+    expect(result).toHaveLength(2)
+    expect(result[0].comprobanteContable).toBe('CHQ-101')
+    expect(result[0].estado).toBe('parcial')
+    expect(result[1].comprobanteContable).toBe('FAC-002')
+    expect(result[1].estado).toBe('perfecto')
+  })
+
+  it('no reserva una referencia si más de una línea contable o bancaria la comparte', () => {
+    const banco = [
+      movimiento('2026-07-01', -100, 'FAC-DUP', 'Pago 1'),
+      movimiento('2026-07-01', -100, 'FAC-DUP', 'Pago 2'),
+    ]
+    const libro = [
+      movimiento('2026-07-01', -100, 'FAC-DUP', 'Asiento 1'),
+      movimiento('2026-07-01', -100, 'FAC-DUP', 'Asiento 2'),
+    ]
+
+    const result = conciliarMovimientos(banco, libro)
+
+    expect(result).toHaveLength(4)
+    expect(result.slice(0, 2).every(item => item.estado === 'no_registrado')).toBe(true)
+    expect(result.slice(0, 2).every(item => item.detalles.includes('ambigua'))).toBe(true)
+  })
+
+  it('no marca como perfecta una coincidencia de fecha e importe sin la misma referencia', () => {
+    const banco = [movimiento('2026-07-01', -100, 'BCO-1', 'Pago proveedor')]
+    const libro = [movimiento('2026-07-01', -100, 'CHQ-100', 'Pago proveedor')]
+
+    const result = conciliarMovimientos(banco, libro)
+
+    expect(result).toHaveLength(1)
+    expect(result[0].estado).toBe('parcial')
+    expect(result[0].detalles).toContain('referencia distinta')
+  })
+
+  it('deja sin conciliar movimientos ambiguos con igual fecha e importe', () => {
+    const banco = [movimiento('2026-07-01', -100, 'BCO-99', 'Pago en lote')]
+    const libro = [
+      movimiento('2026-07-01', -100, 'CHQ-101', 'Pago proveedor A'),
+      movimiento('2026-07-01', -100, 'CHQ-102', 'Pago proveedor B'),
+    ]
+
+    const result = conciliarMovimientos(banco, libro)
+
+    expect(result).toHaveLength(3)
+    expect(result[0].estado).toBe('no_registrado')
+    expect(result[0].comprobanteContable).toBe('---')
+    expect(result[0].detalles).toContain('Coincidencia ambigua')
+    expect(result.filter(item => item.comprobanteBanco === '---')).toHaveLength(2)
+  })
+
+  it('usa la referencia coincidente para resolver dos movimientos del mismo importe', () => {
+    const banco = [movimiento('2026-07-01', -100, 'CHQ-102', 'Pago en lote')]
+    const libro = [
+      movimiento('2026-07-01', -100, 'CHQ-101', 'Pago proveedor A'),
+      movimiento('2026-07-01', -100, 'CHQ-102', 'Pago proveedor B'),
+    ]
+
+    const result = conciliarMovimientos(banco, libro)
+
+    expect(result).toHaveLength(2)
+    expect(result[0].estado).toBe('perfecto')
+    expect(result[0].comprobanteContable).toBe('CHQ-102')
+    expect(result[1].comprobanteContable).toBe('CHQ-101')
+    expect(result[1].estado).toBe('no_registrado')
+  })
+
+  it('no acepta una diferencia de más de tres días aunque el redondeo la acerque', () => {
+    const banco = [movimiento('2026-07-01', -100, 'REF-1', 'Pago')]
+    const libro = [movimiento('2026-07-04', -100, 'REF-1', 'Pago')]
+    banco[0].fechaTime = fecha('2026-07-01')
+    libro[0].fechaTime = fecha('2026-07-01') + 3.5 * 86400000
+
+    const result = conciliarMovimientos(banco, libro, { toleranciaDias: 3 })
+
+    expect(result).toHaveLength(2)
+    expect(result.every(item => item.estado === 'no_registrado')).toBe(true)
+  })
+
 })

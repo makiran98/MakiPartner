@@ -14,6 +14,16 @@ import { parsearEstadoCuentaBancario } from './services/bankStatementParser'
 import { conciliarMovimientos } from './services/bankReconciliationEngine'
 
 // ─── Tipos y Datos ────────────────────────────────────────────────────────────
+interface ResumenLecturaArchivo {
+  origen: 'Banco' | 'Libro Mayor' | 'Libro Diario local'
+  archivo: string
+  banco: string
+  totalMovimientos: number
+  totalDebitos: number
+  totalCreditos: number
+  advertencias: string[]
+}
+
 interface MatchResult {
   id: string
   comprobanteBanco: string
@@ -127,6 +137,8 @@ export default function ConciliacionBancaria() {
   const [progress, setProgress] = useState(0)
   const [isAgentScanning, setIsAgentScanning] = useState(false)
   const [resultados, setResultados] = useState<MatchResult[]>([])
+  const [advertenciasLectura, setAdvertenciasLectura] = useState<string[]>([])
+  const [resumenLecturaArchivos, setResumenLecturaArchivos] = useState<ResumenLecturaArchivo[]>([])
   const dirInputRef = useRef<HTMLInputElement>(null)
 
   const handleAgentScan = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -178,6 +190,8 @@ export default function ConciliacionBancaria() {
     }
     setStep(2)
     setProgress(0)
+    setAdvertenciasLectura([])
+    setResumenLecturaArchivos([])
     const tick = setInterval(() => setProgress(p => Math.min(p + 8, 85)), 300)
     let nuevosResultados: MatchResult[] = []
 
@@ -185,25 +199,60 @@ export default function ConciliacionBancaria() {
       // 1. El estado de cuenta se lee con el parser estructurado (PDF/CSV/Excel/TXT).
       // No se usa extracción de texto plano como respaldo para evitar importes ambiguos.
 
-      // Leer el Libro Mayor desde archivos estructurados o desde los asientos reales de la empresa.
+      // Leer todos los archivos del Libro Mayor de forma independiente.
+      // Un archivo dañado no debe descartar los movimientos válidos de otros.
       let movimientosContablesBD: any[] | null = null
       let movimientosContablesArchivo: any[] | null = null
+      const advertenciasLecturaContable: string[] = []
+      const resumenLecturaNuevos: ResumenLecturaArchivo[] = []
+
       if (filesContable.length > 0) {
         movimientosContablesArchivo = []
         for (const file of filesContable) {
-          const resultadoLibro = await parsearEstadoCuentaBancario(file, 'libro')
-          if (!resultadoLibro.ok || resultadoLibro.movimientos.length === 0) {
-            const detalle = resultadoLibro.advertencias?.join(' ') || 'No se reconocieron filas de movimientos.'
-            throw new Error('No se pudo leer el Libro Mayor "' + file.name + '": ' + detalle)
+          try {
+            const resultadoLibro = await parsearEstadoCuentaBancario(file, 'libro')
+            resumenLecturaNuevos.push({
+              origen: 'Libro Mayor',
+              archivo: file.name,
+              banco: resultadoLibro.banco,
+              totalMovimientos: resultadoLibro.totalMovimientos,
+              totalDebitos: resultadoLibro.totalDebitos,
+              totalCreditos: resultadoLibro.totalCreditos,
+              advertencias: resultadoLibro.advertencias || [],
+            })
+            if (!resultadoLibro.ok || resultadoLibro.movimientos.length === 0) {
+              const detalle = resultadoLibro.advertencias?.join(' ') || 'No se reconocieron filas de movimientos.'
+              advertenciasLecturaContable.push(file.name + ': ' + detalle)
+              continue
+            }
+            movimientosContablesArchivo.push(...resultadoLibro.movimientos.map(movimiento => ({
+              linea: movimiento.fecha + ' ' + movimiento.referencia + ' ' + movimiento.descripcion + ' ' + movimiento.monto,
+              fechaRaw: movimiento.fecha,
+              fechaTime: parseDateToTime(movimiento.fecha),
+              montoNum: movimiento.monto,
+              desc: movimiento.descripcion,
+              comprobante: movimiento.referencia
+            })))
+          } catch (error: any) {
+            const mensaje = error?.message || 'No se pudo leer el archivo.'
+            advertenciasLecturaContable.push(file.name + ': ' + mensaje)
+            resumenLecturaNuevos.push({
+              origen: 'Libro Mayor',
+              archivo: file.name,
+              banco: 'No detectado',
+              totalMovimientos: 0,
+              totalDebitos: 0,
+              totalCreditos: 0,
+              advertencias: [mensaje],
+            })
           }
-          movimientosContablesArchivo.push(...resultadoLibro.movimientos.map(movimiento => ({
-            linea: movimiento.fecha + ' ' + movimiento.referencia + ' ' + movimiento.descripcion + ' ' + movimiento.monto,
-            fechaRaw: movimiento.fecha,
-            fechaTime: parseDateToTime(movimiento.fecha),
-            montoNum: movimiento.monto,
-            desc: movimiento.descripcion,
-            comprobante: movimiento.referencia
-          })))
+        }
+
+        if (movimientosContablesArchivo.length === 0) {
+          throw new Error(
+            'No se pudo leer ningún archivo del Libro Mayor. ' +
+            advertenciasLecturaContable.join(' ')
+          )
         }
       } else {
         // Solo se leen asientos asentados de la empresa activa y de la cuenta real de Bancos (1.1.03).
@@ -216,7 +265,7 @@ export default function ConciliacionBancaria() {
         movimientosContablesBD = asientosEmpresa
           .filter(a => a.estado === 'asentado')
           .flatMap(a => (a.lineas || [])
-            .filter(linea => String(linea.cuentaCodigo || '').startsWith('1.1.03'))
+            .filter(linea => String(linea.cuentaCodigo || '') === '1.1.03')
             .map((linea, index) => {
               const debe = Number(linea.debe) || 0
               const haber = Number(linea.haber) || 0
@@ -232,6 +281,22 @@ export default function ConciliacionBancaria() {
               }
             })
             .filter(Boolean))
+
+        const movimientosLibroLocal = movimientosContablesBD
+        resumenLecturaNuevos.push({
+          origen: 'Libro Diario local',
+          archivo: 'Base de datos · cuenta 1.1.03',
+          banco: 'Plan contable de la empresa',
+          totalMovimientos: movimientosLibroLocal.length,
+          totalDebitos: Math.round(movimientosLibroLocal.filter(item => item.montoNum < 0).reduce((suma, item) => suma + Math.abs(item.montoNum), 0) * 100) / 100,
+          totalCreditos: Math.round(movimientosLibroLocal.filter(item => item.montoNum > 0).reduce((suma, item) => suma + item.montoNum, 0) * 100) / 100,
+          advertencias: movimientosLibroLocal.length === 0
+            ? ['No hay movimientos asentados de la cuenta 1.1.03 para la empresa seleccionada. Revisa el Libro Mayor y los códigos de cuenta.']
+            : [],
+        })
+        if (movimientosLibroLocal.length === 0) {
+          advertenciasLecturaContable.push('La base local no contiene movimientos asentados en la cuenta Bancos 1.1.03.')
+        }
       }
 
       clearInterval(tick)
@@ -239,32 +304,52 @@ export default function ConciliacionBancaria() {
 
       const parsedBanco: any[] = []
       const advertenciasLecturaBanco: string[] = []
-      try {
-        const structuredItems: any[] = []
-        for (const f of filesBanco) {
-          const res = await parsearEstadoCuentaBancario(f, 'banco')
+
+      for (const file of filesBanco) {
+        try {
+          const res = await parsearEstadoCuentaBancario(file, 'banco')
+          resumenLecturaNuevos.push({
+            origen: 'Banco',
+            archivo: file.name,
+            banco: res.banco,
+            totalMovimientos: res.totalMovimientos,
+            totalDebitos: res.totalDebitos,
+            totalCreditos: res.totalCreditos,
+            advertencias: res.advertencias || [],
+          })
           if (res.advertencias?.length) {
-            advertenciasLecturaBanco.push(f.name + ': ' + res.advertencias.join(' '))
+            advertenciasLecturaBanco.push(file.name + ': ' + res.advertencias.join(' '))
           }
           if (res.ok && res.movimientos.length > 0) {
-            for (const m of res.movimientos) {
-              structuredItems.push({
-                linea: `${m.fecha} ${m.referencia} ${m.descripcion} ${m.monto}`,
-                fechaRaw: m.fecha,
-                fechaTime: parseDateToTime(m.fecha),
-                montoNum: m.monto,
-                desc: m.descripcion,
-                comprobante: m.referencia,
-                esGastoBancario: m.esGastoBancario
-              })
-            }
+            parsedBanco.push(...res.movimientos.map(movimiento => ({
+              linea: `${movimiento.fecha} ${movimiento.referencia} ${movimiento.descripcion} ${movimiento.monto}`,
+              fechaRaw: movimiento.fecha,
+              fechaTime: parseDateToTime(movimiento.fecha),
+              montoNum: movimiento.monto,
+              desc: movimiento.descripcion,
+              comprobante: movimiento.referencia,
+              esGastoBancario: movimiento.esGastoBancario
+            })))
+          } else if (!res.advertencias?.length) {
+            advertenciasLecturaBanco.push(file.name + ': no se detectaron movimientos legibles.')
           }
+        } catch (error: any) {
+          const mensaje = error?.message || 'No se pudo leer el archivo.'
+          advertenciasLecturaBanco.push(file.name + ': ' + mensaje)
+          resumenLecturaNuevos.push({
+            origen: 'Banco',
+            archivo: file.name,
+            banco: 'No detectado',
+            totalMovimientos: 0,
+            totalDebitos: 0,
+            totalCreditos: 0,
+            advertencias: [mensaje],
+          })
         }
-        parsedBanco.push(...structuredItems)
-      } catch (e: any) {
-        advertenciasLecturaBanco.push('Error al leer el estado de cuenta: ' + (e?.message || 'error desconocido'))
-        console.warn('[Conciliacion] Error al parsear el estado de cuenta:', e)
       }
+
+      setAdvertenciasLectura([...advertenciasLecturaBanco, ...advertenciasLecturaContable])
+      setResumenLecturaArchivos(resumenLecturaNuevos)
 
       const parsedContable = movimientosContablesBD !== null
         ? movimientosContablesBD
@@ -680,6 +765,37 @@ export default function ConciliacionBancaria() {
         {step === 3 && (
           <motion.div key="step3" initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 16 }}>
             
+            {resumenLecturaArchivos.length > 0 && (
+              <div style={{ background: 'rgba(26,29,45,0.8)', border: '1px solid rgba(255,255,255,0.08)', borderRadius: 10, padding: 14 }}>
+                <div style={{ color: '#fff', fontWeight: 800, fontSize: 12, marginBottom: 9 }}>Diagnóstico de lectura por archivo</div>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                  {resumenLecturaArchivos.map((item, indice) => (
+                    <div key={indice} style={{ display: 'grid', gridTemplateColumns: 'minmax(130px, 1.4fr) minmax(100px, 1fr) repeat(2, minmax(85px, 0.7fr))', gap: 10, padding: '8px 0', borderTop: '1px solid rgba(255,255,255,0.05)', alignItems: 'center' }}>
+                      <div style={{ minWidth: 0 }}>
+                        <div style={{ color: item.origen === 'Banco' ? '#38bdf8' : '#86efac', fontSize: 10, fontWeight: 800 }}>{item.origen}</div>
+                        <div style={{ color: '#e5e7eb', fontSize: 11, overflowWrap: 'anywhere' }}>{item.archivo}</div>
+                        <div style={{ color: '#64748b', fontSize: 10 }}>{item.banco}</div>
+                        {item.advertencias.length > 0 && <div style={{ color: '#fbbf24', fontSize: 10 }}>{item.advertencias.join(' ')}</div>}
+                      </div>
+                      <div><div style={{ color: '#64748b', fontSize: 9 }}>MOVIMIENTOS</div><div style={{ color: '#fff', fontSize: 14, fontWeight: 800 }}>{item.totalMovimientos}</div></div>
+                      <div><div style={{ color: '#64748b', fontSize: 9 }}>DÉBITOS</div><div style={{ color: '#fca5a5', fontSize: 12, fontWeight: 700 }}>{fmtMonto(-item.totalDebitos)}</div></div>
+                      <div><div style={{ color: '#64748b', fontSize: 9 }}>CRÉDITOS</div><div style={{ color: '#86efac', fontSize: 12, fontWeight: 700 }}>{fmtMonto(item.totalCreditos)}</div></div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {advertenciasLectura.length > 0 && (
+              <div role="alert" style={{ background: 'rgba(245,158,11,0.08)', border: '1px solid rgba(245,158,11,0.25)', borderRadius: 10, padding: '12px 16px', color: '#fbbf24', fontSize: 12 }}>
+                <strong>Lectura parcial: revisa estos archivos.</strong>
+                <ul style={{ margin: '8px 0 0', paddingLeft: 20 }}>
+                  {advertenciasLectura.map((advertencia, indice) => <li key={indice}>{advertencia}</li>)}
+                </ul>
+                <div style={{ marginTop: 7, color: '#d1d5db' }}>Los resultados se calcularon solo con los movimientos extraídos correctamente. Comprueba que no falten páginas o períodos.</div>
+              </div>
+            )}
+
             {/* Header Resultados */}
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', background: 'rgba(26,29,45,0.8)', padding: '16px 24px', borderRadius: 12, border: '1px solid rgba(0,170,255,0.15)' }}>
               <div style={{ display: 'flex', gap: 24 }}>

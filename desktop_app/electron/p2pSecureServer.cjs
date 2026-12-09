@@ -1,14 +1,13 @@
 /**
- * MakiPartner — Servidor P2P Seguro con UPnP
+ * MakiPartner — Servidor P2P privado para LAN y WireGuard
  * 
  * Características:
- * - UPnP automático: negocia con el router para abrir una puerta pública
- * - Token de invitación: genera un código único que expira en 24h
+ * - Acceso limitado a redes privadas LAN/WireGuard
+ * - Invitaciones criptográficas temporales de un solo uso
  * - Lista blanca de dispositivos (Device Fingerprint)
  * - Permisos por empleado: qué carpetas puede ver/descargar/subir
  * - Cifrado de sesión: cada conexión usa un token de sesión único
  * - Protección anti-fuerza-bruta: bloquea IPs después de 5 intentos fallidos
- * - Detección automática de IP pública
  */
 
 const { WebSocketServer, WebSocket } = require('ws')
@@ -16,14 +15,15 @@ const os = require('os')
 const fs = require('fs')
 const path = require('path')
 const crypto = require('crypto')
-const https = require('https')
 const http = require('http')
-const { getConfig } = require('./database.cjs')
+const { getConfig, getUserById } = require('./database.cjs')
+const { SYNCABLE_TABLES, createInviteToken, isValidSyncMutation, isPrivateNetworkAddress, isValidDeviceIdentity, isFolderAllowed, isFolderAccessible, isFolderVisible, isSafeFileName, isPathInside: isPathSafelyInside } = require('./p2pPolicy.cjs')
 
 // ─── Constantes ──────────────────────────────────────────────────────────────
-const FILE_PORT = 7432         // Puerto del servidor de archivos seguro
+const FILE_PORT = 7432
+const SYNCABLE_TABLES = new Set(['empresas', 'activosEstudio', 'empleadosCliente', 'inventarioCliente', 'eventosFiscales', 'vacacionesCliente', 'referenciasCliente', 'cuentasContables', 'asientosContables', 'cobrosPagos'])         // Puerto del servidor de archivos seguro
 const HTTP_FILE_PORT = 8081    // Puerto del micro-servidor HTTP de archivos gigantes
-const TOKEN_TTL_MS = 30 * 24 * 60 * 60 * 1000  // Token válido 30 días (renovable con el botón)
+const TOKEN_TTL_MS = 10 * 60 * 1000  // Invitación temporal: 10 minutos
 const MAX_FAILED_ATTEMPTS = 5              // Intentos antes de bloqueo
 const BLOCK_DURATION_MS = 60 * 60 * 1000  // Bloqueo de 1 hora
 
@@ -31,13 +31,12 @@ const BLOCK_DURATION_MS = 60 * 60 * 1000  // Bloqueo de 1 hora
 let wss = null
 let mainWindowRef = null
 let activeFolderPath = null
-let upnpClient = null
-let upnpMapped = false
-let publicIP = null
 let inviteToken = null       // Token que el Jefe comparte con empleados
 let inviteExpires = null     // Timestamp de expiración del token
 let httpServer = null        // Servidor HTTP
-let httpToken = null         // Token efímero para descargas HTTP
+let activeHttpPort = null
+let activeP2PPort = null
+const httpTokens = new Map()  // Tokens de descarga vinculados a cada usuario/sesión
 
 /** @type {Map<string, {ws, userId, userName, role, deviceId, sessionToken}>} */
 const clients = new Map()
@@ -47,6 +46,7 @@ const failedAttempts = new Map()
 
 /** @type {Map<string, {deviceId, userId, userName, lastSeen}>} Dispositivos autorizados */
 let authorizedDevices = new Map()
+const pendingDevices = new Map()
 
 /** @type {Map<string, {permissions}>} Permisos por usuario (cargados desde DB) */
 let userPermissions = new Map()
@@ -60,9 +60,7 @@ let onMessageCallback = null
  * Formato: MAKI-XXXX-XXXX-XXXX (letras y números)
  */
 function generateToken(prefix = 'MAKI') {
-  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
-  const segment = () => Array.from({ length: 4 }, () => chars[Math.floor(Math.random() * chars.length)]).join('')
-  return `${prefix}-${segment()}-${segment()}-${segment()}`
+  return createInviteToken(prefix)
 }
 
 /**
@@ -75,37 +73,25 @@ function generateSessionId() {
 /**
  * Obtiene la IP local en la red LAN
  */
-function getLocalIP() {
+function getNetworkAddresses() {
   const interfaces = os.networkInterfaces()
+  const candidates = []
   for (const name of Object.keys(interfaces)) {
-    for (const iface of interfaces[name]) {
-      if (iface.family === 'IPv4' && !iface.internal) {
-        return iface.address
-      }
+    for (const iface of interfaces[name] || []) {
+      if (iface.family !== 'IPv4' || iface.internal) continue
+      candidates.push({ name, address: iface.address })
     }
   }
-  return '127.0.0.1'
+  const vpn = candidates.find(item =>
+    item.address.startsWith('10.77.0.') || /wireguard|wg[-_ ]?maki/i.test(item.name)
+  )
+  const lan = candidates.find(item => item !== vpn)
+  return { wireguardIP: vpn?.address || null, lanIP: lan?.address || null }
 }
 
-/**
- * Obtiene la IP pública del router via API externa (solo para mostrarla al Jefe)
- */
-function fetchPublicIP() {
-  return new Promise((resolve) => {
-    const req = https.get('https://api.ipify.org?format=json', { timeout: 5000 }, (res) => {
-      let data = ''
-      res.on('data', chunk => data += chunk)
-      res.on('end', () => {
-        try {
-          resolve(JSON.parse(data).ip)
-        } catch {
-          resolve(null)
-        }
-      })
-    })
-    req.on('error', () => resolve(null))
-    req.on('timeout', () => { req.destroy(); resolve(null) })
-  })
+function getLocalIP() {
+  const addresses = getNetworkAddresses()
+  return addresses.wireguardIP || addresses.lanIP || '127.0.0.1'
 }
 
 /**
@@ -142,61 +128,6 @@ function clearFailedAttempts(ip) {
   failedAttempts.delete(ip)
 }
 
-// ─── UPnP — Apertura automática del router ───────────────────────────────────
-
-/**
- * Intenta abrir el puerto FILE_PORT en el router via UPnP
- * Si falla, el servidor funciona solo en LAN (red local)
- */
-async function setupUPnP() {
-  try {
-    // Importación dinámica de nat-upnp-2 (ESM)
-    const { default: natUpnp } = await import('nat-upnp-2')
-    upnpClient = natUpnp.createClient()
-
-    return new Promise((resolve) => {
-      const timeout = setTimeout(() => {
-        console.log('[UPnP] Tiempo de espera agotado. Modo LAN solamente.')
-        resolve(false)
-      }, 8000)
-
-      upnpClient.portMapping({
-        public: FILE_PORT,
-        private: FILE_PORT,
-        ttl: 86400,               // 24 horas
-        description: 'MakiPartner P2P'
-      }, (err) => {
-        clearTimeout(timeout)
-        if (err) {
-          console.log('[UPnP] Router no compatible o UPnP desactivado. Modo LAN.')
-          upnpMapped = false
-          resolve(false)
-        } else {
-          console.log(`[UPnP] ✅ Puerto ${FILE_PORT} abierto en el router automáticamente`)
-          upnpMapped = true
-          resolve(true)
-        }
-      })
-    })
-  } catch (err) {
-    console.log('[UPnP] No disponible:', err.message)
-    return false
-  }
-}
-
-/**
- * Cierra el mapeo UPnP al apagar el servidor
- */
-function cleanupUPnP() {
-  if (upnpClient && upnpMapped) {
-    try {
-      upnpClient.portUnmapping({ public: FILE_PORT }, () => {
-        console.log('[UPnP] Puerto cerrado en el router')
-      })
-    } catch {}
-  }
-}
-
 // ─── Gestión de Tokens ───────────────────────────────────────────────────────
 
 /**
@@ -206,7 +137,7 @@ function cleanupUPnP() {
 function generateInviteToken() {
   inviteToken = generateToken('MP')
   inviteExpires = Date.now() + TOKEN_TTL_MS
-  console.log(`[P2P Seguro] Nuevo token generado: ${inviteToken} (válido 30 días)`)
+  console.log('[P2P Seguro] Invitación temporal nueva generada (válida 10 minutos)')
   return inviteToken
 }
 
@@ -231,10 +162,12 @@ function validateInviteToken(token) {
  */
 function getUserPermissions(userId) {
   return userPermissions.get(userId) || {
-    canDownload: true,
+    canDownload: false,
     canUpload: false,
-    allowedFolders: null,   // null = todas las carpetas permitidas
     canDelete: false,
+    canSyncDatabase: false,
+    canModifyData: false,
+    allowedFolders: [],   // Sin acceso a carpetas hasta aprobación explícita
   }
 }
 
@@ -242,7 +175,25 @@ function getUserPermissions(userId) {
  * Establece permisos para un usuario
  */
 function setUserPermissions(userId, permissions) {
-  userPermissions.set(userId, permissions)
+  if (typeof userId !== 'string' || !userId.trim() || !permissions || typeof permissions !== 'object') return false
+  const normalized = {
+    canDownload: permissions.canDownload === true,
+    canUpload: permissions.canUpload === true,
+    canDelete: permissions.canDelete === true,
+    canSyncDatabase: permissions.canSyncDatabase === true,
+    canModifyData: permissions.canSyncDatabase === true && permissions.canModifyData === true,
+    allowedFolders: Array.isArray(permissions.allowedFolders)
+      ? permissions.allowedFolders.filter(folder => typeof folder === 'string' && folder.trim()).map(folder => folder.trim())
+      : null,
+  }
+  userPermissions.set(userId, normalized)
+  try {
+    require('./database.cjs').setConfig('p2p_user_permissions', JSON.stringify(Object.fromEntries(userPermissions)))
+  } catch (error) {
+    console.error('[P2P Seguro] No se pudieron guardar permisos:', error.message)
+    return false
+  }
+  return true
 }
 
 // ─── Servidor WebSocket Seguro ───────────────────────────────────────────────
@@ -258,21 +209,34 @@ async function startSecureServer(mainWindow) {
     return getServerInfo()
   }
 
-  // 1. Generar token de invitación
+  // Cargar lista blanca persistente; los dispositivos nuevos requieren aprobación.
+  try {
+    const stored = getConfig('p2p_authorized_devices')
+    const parsed = stored ? JSON.parse(stored) : []
+    authorizedDevices = new Map(parsed.filter(d => d && d.deviceId && d.userId).map(d => [d.deviceId, d]))
+  } catch (error) {
+    authorizedDevices = new Map()
+    console.error('[P2P Seguro] No se pudo leer la lista blanca local:', error.message)
+  }
+  try {
+    const storedPermissions = getConfig('p2p_user_permissions')
+    const parsedPermissions = storedPermissions ? JSON.parse(storedPermissions) : {}
+    userPermissions = new Map(Object.entries(parsedPermissions).filter(([userId, perms]) => userId && perms && typeof perms === 'object'))
+  } catch (error) {
+    userPermissions = new Map()
+    console.error('[P2P Seguro] No se pudieron leer permisos locales:', error.message)
+  }
+
+  // Invitación temporal. El acceso remoto se realizará por WireGuard, nunca por UPnP.
   generateInviteToken()
-
-  // 2. Intentar UPnP en paralelo con el inicio del servidor
-  const [upnpResult, publicIPResult] = await Promise.all([
-    setupUPnP(),
-    fetchPublicIP()
-  ])
-  publicIP = publicIPResult
-
-  // 3. Generar token efímero HTTP
-  httpToken = crypto.randomBytes(16).toString('hex')
 
   // 4. Iniciar servidor HTTP para archivos grandes
   httpServer = http.createServer((req, res) => {
+    const remoteAddress = req.socket.remoteAddress || ''
+    if (!isPrivateNetworkAddress(remoteAddress)) {
+      res.writeHead(403)
+      return res.end('Forbidden')
+    }
     res.setHeader('Access-Control-Allow-Origin', '*')
     res.setHeader('Access-Control-Allow-Methods', 'GET, OPTIONS')
 
@@ -284,10 +248,22 @@ async function startSecureServer(mainWindow) {
     try {
       const urlObj = new URL(req.url, `http://${req.headers.host}`)
       if (urlObj.pathname === '/download') {
+        if (req.method !== 'GET') {
+          res.writeHead(405)
+          return res.end('Method Not Allowed')
+        }
         const token = urlObj.searchParams.get('token')
-        if (token !== httpToken) {
+        const tokenRecord = httpTokens.get(token)
+        if (!tokenRecord || Date.now() > tokenRecord.expiresAt) {
+          if (tokenRecord) httpTokens.delete(token)
           res.writeHead(403, { 'Content-Type': 'application/json' })
           return res.end(JSON.stringify({ error: 'Acceso Denegado' }))
+        }
+
+        const downloadPermissions = getUserPermissions(tokenRecord.userId)
+        if (!downloadPermissions.canDownload) {
+          res.writeHead(403, { 'Content-Type': 'application/json' })
+          return res.end(JSON.stringify({ error: 'Descarga no autorizada' }))
         }
 
         if (!activeFolderPath) {
@@ -302,7 +278,8 @@ async function startSecureServer(mainWindow) {
         const resolvedTarget = path.resolve(filePath)
         const resolvedActive = path.resolve(activeFolderPath)
 
-        if (!resolvedTarget.startsWith(resolvedActive)) {
+        const relativeFolder = path.dirname(path.relative(resolvedActive, resolvedTarget))
+        if (!isFolderAllowed(downloadPermissions.allowedFolders, relativeFolder === '.' ? '' : relativeFolder) || !isPathInside(resolvedActive, resolvedTarget)) {
           res.writeHead(403, { 'Content-Type': 'application/json' })
           return res.end(JSON.stringify({ error: 'Path Traversal bloqueado' }))
         }
@@ -332,53 +309,53 @@ async function startSecureServer(mainWindow) {
 
   // Helper para encontrar puerto libre intentando hasta 10 veces
   function tryListen(server, startPort, label) {
-    return new Promise((resolve) => {
+    return new Promise((resolve, reject) => {
       const attempt = (port) => {
-        server.once('error', (err) => {
-          if (err.code === 'EADDRINUSE') {
+        const onError = (err) => {
+          server.removeListener('listening', onListening)
+          if (err.code === 'EADDRINUSE' && port < startPort + 10) {
             console.warn(`[P2P Seguro] Puerto ${port} ocupado, intentando ${port + 1}...`)
             attempt(port + 1)
           } else {
             console.error(`[P2P Seguro] Error en ${label}:`, err.message)
-            resolve(port)
+            reject(err)
           }
-        })
-        server.once('listening', () => {
-          console.log(`[P2P Seguro] ${label} activo en puerto ${port}`)
-          resolve(port)
-        })
-        if (server.listen) {
-          server.listen(port)
-        } else {
-          resolve(port)
         }
+        const onListening = () => {
+          server.removeListener('error', onError)
+          const actual = server.address()?.port || port
+          console.log(`[P2P Seguro] ${label} activo en puerto ${actual}`)
+          resolve(actual)
+        }
+        server.once('error', onError)
+        server.once('listening', onListening)
+        server.listen(port, '0.0.0.0')
       }
       attempt(startPort)
     })
   }
 
-  await tryListen(httpServer, HTTP_FILE_PORT, 'Servidor HTTP de descargas')
+  activeHttpPort = await tryListen(httpServer, HTTP_FILE_PORT, 'Servidor HTTP de descargas')
 
-  // 5. Iniciar servidor WebSocket con manejo de puerto
-  await new Promise((resolve) => {
+  // 5. Iniciar servidor WebSocket con límite de reintentos.
+  await new Promise((resolve, reject) => {
     const tryWss = (port) => {
-      const server = new WebSocketServer({ port })
+      const server = new WebSocketServer({ port, host: '0.0.0.0', maxPayload: 24 * 1024 * 1024, perMessageDeflate: false })
       server.once('error', (err) => {
-        if (err.code === 'EADDRINUSE') {
+        if (err.code === 'EADDRINUSE' && port < FILE_PORT + 10) {
           console.warn(`[P2P Seguro] Puerto WS ${port} ocupado, intentando ${port + 1}...`)
           tryWss(port + 1)
         } else {
           console.error('[P2P Seguro] Error WebSocket:', err.message)
-          resolve()
+          reject(err)
         }
       })
       server.once('listening', () => {
         wss = server
+        activeP2PPort = server.address()?.port || port
         const localIP = getLocalIP()
-        console.log(`[P2P Seguro] ✅ Servidor WebSocket iniciado en puerto ${port}`)
-        console.log(`[P2P Seguro] IP Local: ${localIP}`)
-        console.log(`[P2P Seguro] IP Pública: ${publicIP || 'No detectada'}`)
-        console.log(`[P2P Seguro] UPnP: ${upnpResult ? '✅ Activo' : '❌ No disponible (solo LAN)'}`)
+        console.log(`[P2P Seguro] Servidor WebSocket iniciado en puerto ${activeP2PPort}`)
+        console.log(`[P2P Seguro] IP de acceso local/VPN: ${localIP}`)
         mainWindow?.webContents.send('p2p-server-ready', getServerInfo())
         resolve()
       })
@@ -386,9 +363,13 @@ async function startSecureServer(mainWindow) {
     tryWss(FILE_PORT)
   })
 
-
   wss.on('connection', (ws, req) => {
     const clientIP = req.socket.remoteAddress?.replace('::ffff:', '') || 'unknown'
+    if (!isPrivateNetworkAddress(clientIP)) {
+      ws.close(1008, 'Conexión permitida solo desde LAN o WireGuard')
+      console.warn(`[P2P Seguro] Conexión pública rechazada: ${clientIP}`)
+      return
+    }
     
     // ── Verificar bloqueo por IP ──
     if (isIPBlocked(clientIP)) {
@@ -407,7 +388,17 @@ async function startSecureServer(mainWindow) {
       }
     }, 10000)
 
+    let messageWindowStart = Date.now()
+    let messageCount = 0
     ws.on('message', (data) => {
+      const now = Date.now()
+      if (now - messageWindowStart >= 10000) { messageWindowStart = now; messageCount = 0 }
+      messageCount += 1
+      if (messageCount > 120) {
+        ws.close(1008, 'Límite de mensajes excedido')
+        registerFailedAttempt(clientIP)
+        return
+      }
       try {
         const msg = JSON.parse(data.toString())
         handleSecureMessage(ws, msg, clientIP, authTimeout)
@@ -422,6 +413,7 @@ async function startSecureServer(mainWindow) {
       for (const [id, client] of clients) {
         if (client.ws === ws) {
           clients.delete(id)
+          if (client.httpToken) httpTokens.delete(client.httpToken)
           console.log(`[P2P Seguro] ${client.userName} desconectado`)
           mainWindowRef?.webContents.send('p2p-user-left', {
             userId: client.userId,
@@ -483,12 +475,24 @@ function handleSecureMessage(ws, msg, clientIP, authTimeout) {
       ws.send(JSON.stringify({ type: 'pong', ts: Date.now() }))
       break
     case 'db_sync_request':
-      // El empleado pide la BD al jefe. Se lo pasamos al Renderer (Jefe) para que lo resuelva.
+      if (!getUserPermissions(client.userId).canSyncDatabase) {
+        ws.send(JSON.stringify({ type: 'error', code: 'SYNC_NOT_ALLOWED', message: 'El administrador aún no autorizó la sincronización de datos para este usuario.' }))
+        break
+      }
       if (mainWindowRef) {
         mainWindowRef.webContents.send('p2p-db-sync-request', { clientId, requestMsg: msg })
       }
       break
-    case 'db_mutation':
+    case 'db_mutation': {
+      if (!getUserPermissions(client.userId).canModifyData) {
+        ws.send(JSON.stringify({ type: 'error', code: 'MUTATION_NOT_ALLOWED', message: 'El administrador no autorizó modificaciones de datos para este usuario.' }))
+        break
+      }
+      const mutation = msg.mutation
+      if (!isValidSyncMutation(mutation)) {
+        ws.send(JSON.stringify({ type: 'error', code: 'MUTATION_INVALID', message: 'Mutación inválida o fuera de las tablas compartidas.' }))
+        break
+      }
       // Un cliente (o el Jefe local) hizo una mutación.
       // Si vino de un empleado, se la mandamos al Jefe para que actualice su BD local,
       // y también la retransmitimos a TODOS los demás empleados (excepto al que la envió).
@@ -498,7 +502,7 @@ function handleSecureMessage(ws, msg, clientIP, authTimeout) {
       
       // Retransmitir a los demás clientes
       for (const [id, c] of clients.entries()) {
-        if (id !== clientId) {
+        if (id !== clientId && getUserPermissions(c.userId).canSyncDatabase) {
           c.ws.send(JSON.stringify({
             type: 'db_mutation_broadcast',
             mutation: msg.mutation
@@ -506,6 +510,7 @@ function handleSecureMessage(ws, msg, clientIP, authTimeout) {
         }
       }
       break
+    }
     default:
       // Mensaje desconocido — ignorar silenciosamente
       break
@@ -519,38 +524,50 @@ function handleSecureMessage(ws, msg, clientIP, authTimeout) {
  *   - PIN abierto (túnel externo): token = 'OPEN' o 'ANY' — valida el PIN del empleado
  */
 function handleAuth(ws, msg, clientIP, authTimeout) {
-  const { token, userId, userName, role, deviceId, pin } = msg
+  const { token, userId, userName, deviceId } = msg
 
-  const isOpenAuth = token === 'OPEN' || token === 'ANY'
-
-  if (isOpenAuth) {
-    // ── Modo externo: validar por PIN ──
-    // Si el Jefe tiene configurado un PIN en la BD, compararlo con el enviado
-    const serverPin = getConfig('server_pin') || getConfig('host_pin')
-    if (serverPin && pin !== serverPin) {
-      registerFailedAttempt(clientIP)
-      ws.send(JSON.stringify({ type: 'auth_failed', reason: 'PIN_INVALID' }))
-      ws.close(1008, 'PIN incorrecto')
-      console.warn(`[P2P Seguro] Autenticación fallida (PIN incorrecto) desde ${clientIP}`)
-      return
-    }
-    // Si no hay PIN configurado en el servidor, aceptar (modo onboarding / sin PIN)
-    console.log(`[P2P Seguro] Acceso por PIN externo desde ${clientIP} — userId: ${userId}`)
-  } else {
-    // ── Modo LAN: validar token de invitación ──
-    if (!validateInviteToken(token)) {
-      registerFailedAttempt(clientIP)
-      ws.send(JSON.stringify({ type: 'auth_failed', reason: 'TOKEN_INVALID' }))
-      ws.close(1008, 'Token inválido')
-      console.warn(`[P2P Seguro] Autenticación fallida (token) desde ${clientIP}`)
-      return
-    }
+  if (token === 'OPEN' || token === 'ANY') {
+    registerFailedAttempt(clientIP)
+    ws.send(JSON.stringify({ type: 'auth_failed', reason: 'OPEN_AUTH_DISABLED' }))
+    ws.close(1008, 'Autenticación abierta deshabilitada; use invitación temporal')
+    return
+  }
+  if (!validateInviteToken(token)) {
+    registerFailedAttempt(clientIP)
+    ws.send(JSON.stringify({ type: 'auth_failed', reason: 'TOKEN_INVALID' }))
+    ws.close(1008, 'Token inválido o expirado')
+    return
   }
 
-  // ── Verificar dispositivo en lista blanca ──
-  // Si el dispositivo nunca ha conectado, lo registramos automáticamente
+  // ── Verificar identidad y aprobación explícita del dispositivo ──
+  if (!isValidDeviceIdentity(deviceId, userId, userName)) {
+    registerFailedAttempt(clientIP)
+    ws.send(JSON.stringify({ type: 'auth_failed', reason: 'IDENTITY_INVALID' }))
+    ws.close(1008, 'Identidad de dispositivo inválida')
+    return
+  }
+
+  // Verificar que el usuario existe y está activo en la base local de esta computadora.
+  const account = getUserById(userId)
+  if (!account || account.error || !account.id) {
+    registerFailedAttempt(clientIP)
+    ws.send(JSON.stringify({ type: 'auth_failed', reason: account?.error === 'locked' ? 'AUTH_DB_LOCKED' : 'USER_NOT_FOUND' }))
+    ws.close(1008, 'Usuario local inexistente, inactivo o base bloqueada')
+    return
+  }
+  const normalizedUserId = String(account.id)
+  const trustedUserName = String(account.nombre || account.email || 'Usuario MakiPartner')
+  const trustedRole = String(account.role || 'empleado_lectura')
   const knownDevice = authorizedDevices.get(deviceId)
-  if (knownDevice && knownDevice.userId !== userId) {
+  if (!knownDevice) {
+    const pending = { deviceId, userId: normalizedUserId, userName: trustedUserName, role: trustedRole, requestedAt: new Date().toISOString(), ip: clientIP }
+    pendingDevices.set(deviceId, pending)
+    mainWindowRef?.webContents.send('p2p-device-approval-request', pending)
+    ws.send(JSON.stringify({ type: 'auth_failed', reason: 'DEVICE_PENDING_APPROVAL' }))
+    ws.close(1008, 'Dispositivo pendiente de aprobación')
+    return
+  }
+  if (String(knownDevice.userId) !== normalizedUserId) {
     // El deviceId pertenece a otro usuario — rechazar
     registerFailedAttempt(clientIP)
     ws.send(JSON.stringify({ type: 'auth_failed', reason: 'DEVICE_MISMATCH' }))
@@ -563,35 +580,39 @@ function handleAuth(ws, msg, clientIP, authTimeout) {
   clearTimeout(authTimeout)
 
   const sessionToken = generateSessionId()
+  const clientHttpToken = crypto.randomBytes(32).toString('hex')
   const clientEntry = {
     ws,
-    userId,
-    userName,
-    role: role || 'empleado_full',
+    userId: normalizedUserId,
+    userName: trustedUserName,
+    role: trustedRole || knownDevice.role || 'empleado_lectura',
     deviceId,
     sessionToken,
+    httpToken: clientHttpToken,
     ip: clientIP,
     connectedAt: Date.now(),
   }
   
-  const clientId = 'p2p-' + Date.now() + '-' + Math.random().toString(36).substr(2, 4)
+  const clientId = 'p2p-' + crypto.randomUUID()
   clients.set(clientId, clientEntry)
+  httpTokens.set(clientHttpToken, { userId: normalizedUserId, expiresAt: Date.now() + 60 * 60 * 1000 })
 
-  // Registrar dispositivo en lista blanca
-  authorizedDevices.set(deviceId, {
-    deviceId,
-    userId,
-    userName,
-    lastSeen: new Date().toISOString(),
-  })
+  // Actualizar actividad de un dispositivo previamente aprobado.
+  authorizedDevices.set(deviceId, { ...knownDevice, lastSeen: new Date().toISOString() })
+  persistAuthorizedDevices()
 
-  console.log(`[P2P Seguro] ✅ ${userName} autenticado desde ${clientIP} (modo: ${isOpenAuth ? 'PIN externo' : 'token LAN'})`)
+  // La invitación se consume tras autenticar un dispositivo ya aprobado.
+  inviteToken = null
+  inviteExpires = null
+  mainWindowRef?.webContents.send('p2p-token-rotated', getServerInfo())
+
+  console.log(`[P2P Seguro] ✅ ${trustedUserName} autenticado desde ${clientIP} (invitación temporal de un solo uso)`)
   
   // Notificar al Jefe
   try {
     mainWindowRef?.webContents.send('p2p-user-joined', {
-      userId,
-      userName,
+      userId: normalizedUserId,
+      userName: trustedUserName,
       deviceId,
       ip: clientIP,
     })
@@ -602,24 +623,19 @@ function handleAuth(ws, msg, clientIP, authTimeout) {
     type: 'auth_ok',
     sessionToken,
     serverName: 'Jefe Despacho',
-    permissions: getUserPermissions(userId),
+    permissions: getUserPermissions(normalizedUserId),
     hasFolder: !!activeFolderPath,
     licenseStatus: 'active',
     licensePlan: 'Pro (Vitalicio)',
-    httpToken: httpToken,
-    httpPort: HTTP_FILE_PORT
+    httpToken: clientEntry.httpToken,
+    httpPort: activeHttpPort || HTTP_FILE_PORT
   }))
 }
 
 
 // ─── Helper de seguridad de rutas case-insensitive y anti-traversal ─────────
 function isPathInside(basePath, targetPath) {
-  if (!basePath || !targetPath) return false
-  const base = path.resolve(basePath).toLowerCase()
-  const target = path.resolve(targetPath).toLowerCase()
-  if (base === target) return true
-  const rel = path.relative(base, target)
-  return !rel.startsWith('..') && !path.isAbsolute(rel)
+  return isPathSafelyInside(basePath, targetPath)
 }
 
 /**
@@ -632,6 +648,10 @@ function handleListDir(ws, msg, client) {
   }
 
   const permissions = getUserPermissions(client.userId)
+  if (!permissions.canDownload && !permissions.canUpload) {
+    ws.send(JSON.stringify({ type: 'fs_error', message: 'No tienes permiso para acceder a archivos.' }))
+    return
+  }
   let parts = (msg.subdir || '').split(/[\/\\]/).filter(Boolean)
   const rootBase = path.basename(activeFolderPath).toLowerCase()
   if (parts.length > 0 && parts[0].toLowerCase() === rootBase) {
@@ -645,19 +665,16 @@ function handleListDir(ws, msg, client) {
     return
   }
 
-  // Verificar permisos de carpeta específica
-  if (permissions.allowedFolders && msg.subdir) {
-    const allowed = permissions.allowedFolders.some(f => msg.subdir.startsWith(f))
-    if (!allowed) {
-      ws.send(JSON.stringify({ type: 'fs_error', message: 'No tienes acceso a esta carpeta.' }))
-      return
-    }
+  // Verificar permisos de carpeta con límites de segmento.
+  if (!isFolderAccessible(permissions.allowedFolders, parts.join(path.sep))) {
+    ws.send(JSON.stringify({ type: 'fs_error', message: 'No tienes acceso a esta carpeta.' }))
+    return
   }
 
   try {
     const entries = fs.readdirSync(targetPath, { withFileTypes: true })
     const nodes = entries
-      .filter(e => !e.name.startsWith('.'))
+      .filter(e => !e.name.startsWith('.') && isFolderVisible(permissions.allowedFolders, parts.join(path.sep), e.name))
       .map(e => {
         if (e.isDirectory()) return { name: e.name, kind: 'directory' }
         let size = 0
@@ -708,6 +725,10 @@ function handleDownloadFile(ws, msg, client) {
   }
 
   if (!activeFolderPath) return
+  if (!isSafeFileName(msg.fileName)) {
+    ws.send(JSON.stringify({ type: 'fs_error', message: 'Nombre de archivo inválido.' }))
+    return
+  }
 
   let parts = (msg.subdir || '').split(/[\/\\]/).filter(Boolean)
   const rootBase = path.basename(activeFolderPath).toLowerCase()
@@ -717,7 +738,7 @@ function handleDownloadFile(ws, msg, client) {
   const filePath = parts.length ? path.join(activeFolderPath, ...parts, msg.fileName) : path.join(activeFolderPath, msg.fileName)
 
   // Seguridad anti path-traversal
-  if (!isPathInside(activeFolderPath, filePath)) {
+  if (!isFolderAllowed(permissions.allowedFolders, parts.join(path.sep)) || !isPathInside(activeFolderPath, filePath)) {
     ws.send(JSON.stringify({ type: 'fs_error', message: 'Acceso denegado.' }))
     return
   }
@@ -799,16 +820,28 @@ function handleUploadFile(ws, msg, client) {
   if (!activeFolderPath) return
 
   const subdir = msg.subdir || ''
+  if (!isSafeFileName(msg.fileName)) {
+    ws.send(JSON.stringify({ type: 'fs_error', message: 'Nombre de archivo inválido.' }))
+    return
+  }
   const filePath = path.join(activeFolderPath, subdir, msg.fileName)
 
-  if (!isPathInside(activeFolderPath, filePath)) {
+  if (!isFolderAllowed(permissions.allowedFolders, subdir) || !isPathInside(activeFolderPath, filePath)) {
     ws.send(JSON.stringify({ type: 'fs_error', message: 'Acceso denegado.' }))
     return
   }
 
   try {
     const buffer = Buffer.from(msg.fileData, 'base64')
-    fs.writeFileSync(filePath, buffer)
+    if (buffer.length > 15 * 1024 * 1024) {
+      ws.send(JSON.stringify({ type: 'fs_error', message: 'Archivo excede el límite de 15 MB por transferencia.' }))
+      return
+    }
+    if (fs.existsSync(filePath) && !permissions.canDelete) {
+      ws.send(JSON.stringify({ type: 'fs_error', message: 'No tienes permiso para reemplazar archivos existentes.' }))
+      return
+    }
+    fs.writeFileSync(filePath, buffer, { flag: permissions.canDelete ? 'w' : 'wx' })
 
     console.log(`[P2P Seguro] 📤 Archivo recibido de ${client.userName}: ${msg.fileName} (${buffer.length} bytes)`)
     
@@ -855,16 +888,18 @@ function getServerInfo() {
   return {
     running: wss !== null,
     localIP,
-    publicIP: publicIP || null,
-    port: FILE_PORT,
-    httpPort: HTTP_FILE_PORT,
-    httpToken: httpToken,
-    upnpActive: upnpMapped,
+    wireguardIP: getNetworkAddresses().wireguardIP,
+    lanIP: getNetworkAddresses().lanIP,
+    port: activeP2PPort || FILE_PORT,
+    httpPort: activeHttpPort || HTTP_FILE_PORT,
+    upnpActive: false,
     inviteToken: inviteToken || null,
     tokenExpiresIn: expiresInStr,
     tokenExpired: Date.now() > (inviteExpires || 0),
     clientCount: clients.size,
     authorizedDevices: Array.from(authorizedDevices.values()),
+    pendingDevices: Array.from(pendingDevices.values()),
+    userPermissions: Object.fromEntries(userPermissions),
     onlineUsers: Array.from(clients.values()).map(c => ({
       userId: c.userId,
       userName: c.userName,
@@ -880,12 +915,30 @@ function rotateToken() {
   return inviteToken
 }
 
+function persistAuthorizedDevices() {
+  try { require('./database.cjs').setConfig('p2p_authorized_devices', JSON.stringify(Array.from(authorizedDevices.values()))) }
+  catch (error) { console.error('[P2P Seguro] No se pudo guardar la lista blanca:', error.message) }
+}
+
+function authorizeDevice(deviceId) {
+  const pending = pendingDevices.get(deviceId)
+  if (!pending) return { ok: false, error: 'DISPOSITIVO_NO_PENDIENTE' }
+  authorizedDevices.set(deviceId, { ...pending, approvedAt: new Date().toISOString(), lastSeen: null, role: pending.role || 'empleado_lectura' })
+  pendingDevices.delete(deviceId)
+  persistAuthorizedDevices()
+  mainWindowRef?.webContents.send('p2p-device-approved', { deviceId })
+  return { ok: true }
+}
+
 function revokeDevice(deviceId) {
   authorizedDevices.delete(deviceId)
+  pendingDevices.delete(deviceId)
+  persistAuthorizedDevices()
   // Desconectar si está activo
   for (const [id, client] of clients) {
     if (client.deviceId === deviceId) {
       client.ws.close(1008, 'Acceso revocado por el administrador')
+      if (client.httpToken) httpTokens.delete(client.httpToken)
       clients.delete(id)
     }
   }
@@ -893,7 +946,6 @@ function revokeDevice(deviceId) {
 }
 
 function stopSecureServer() {
-  cleanupUPnP()
   if (wss) {
     // Notificar a todos los clientes antes de cerrar
     for (const [, client] of clients) {
@@ -905,10 +957,15 @@ function stopSecureServer() {
     clients.clear()
     wss.close()
     wss = null
-    inviteToken = null
-    inviteExpires = null
-    console.log('[P2P Seguro] Servidor detenido')
   }
+  if (httpServer) { try { httpServer.close() } catch {} httpServer = null }
+  activeP2PPort = null
+  activeHttpPort = null
+  httpTokens.clear()
+  inviteToken = null
+  inviteExpires = null
+  pendingDevices.clear()
+  console.log('[P2P Seguro] Servidor detenido')
 }
 
 function setMessageCallback(cb) {
@@ -920,12 +977,33 @@ function setMessageCallback(cb) {
  */
 function sendDbSyncResponse(clientId, dbDump) {
   const client = clients.get(clientId)
-  if (client) {
-    client.ws.send(JSON.stringify({
-      type: 'db_sync_response',
-      dbDump
-    }))
+  if (!client || !getUserPermissions(client.userId).canSyncDatabase || typeof dbDump !== 'string') return false
+  const chunkSize = 256 * 1024
+  const total = Math.ceil(dbDump.length / chunkSize)
+  if (total < 1 || total > 512) {
+    client.ws.send(JSON.stringify({ type: 'error', code: 'SYNC_SNAPSHOT_TOO_LARGE', message: 'El snapshot supera el límite de sincronización configurado.' }))
+    return false
   }
+  const syncId = crypto.randomUUID()
+  let index = 0
+  const sendNext = () => {
+    if (client.ws.readyState !== WebSocket.OPEN) return
+    if (index >= total) {
+      client.ws.send(JSON.stringify({ type: 'db_sync_complete', syncId, total }))
+      return
+    }
+    const payload = JSON.stringify({ type: 'db_sync_chunk', syncId, index, total, data: dbDump.slice(index * chunkSize, (index + 1) * chunkSize) })
+    client.ws.send(payload, (error) => {
+      if (error) {
+        console.error('[P2P Seguro] Error enviando chunk de sincronización:', error.message)
+        return
+      }
+      index += 1
+      sendNext()
+    })
+  }
+  sendNext()
+  return true
 }
 
 /**
@@ -933,10 +1011,12 @@ function sendDbSyncResponse(clientId, dbDump) {
  */
 function broadcastLocalDbMutation(mutation) {
   for (const [id, c] of clients.entries()) {
-    c.ws.send(JSON.stringify({
-      type: 'db_mutation_broadcast',
-      mutation
-    }))
+    if (getUserPermissions(c.userId).canSyncDatabase) {
+      c.ws.send(JSON.stringify({
+        type: 'db_mutation_broadcast',
+        mutation
+      }))
+    }
   }
 }
 
@@ -948,6 +1028,7 @@ module.exports = {
   getUserPermissions,
   getServerInfo,
   rotateToken,
+  authorizeDevice,
   revokeDevice,
   setMessageCallback,
   sendDbSyncResponse,

@@ -1,16 +1,75 @@
-name: Bank reconciliation validation
+name: Accounting and bank reconciliation validation
+# Includes SRI document-type safeguards and their regression tests.
 
 on:
   push:
     branches:
       - fix/fase1-conciliacion-bancaria
+      - fix/fase1-motor-asientos-cuentas
     paths:
+      - "desktop_app/src/services/invoiceDocumentIdentity.ts"
+      - "desktop_app/src/services/invoiceDocumentIdentity.test.ts"
+      - "desktop_app/src/services/cashManagementGenerator.test.ts"
+      - "desktop_app/src/RecursosHumanos.tsx"
+      - "desktop_app/src/services/nominaAsientoGenerator.ts"
+      - "desktop_app/src/services/nominaEmployeeRules.ts"
+      - "desktop_app/src/services/nominaEmployeeRules.test.ts"
+      - "desktop_app/src/services/cashManagementGenerator.ts"
+      - "desktop_app/src/services/ocrAmountParser.ts"
+      - "desktop_app/src/services/ocrAmountParser.test.ts"
+      - "desktop_app/src/OCRFacturas.tsx"
+      - "desktop_app/src/services/fiscalAuditorService.ts"
+      - "desktop_app/src/services/fiscalAuditorEngine.ts"
+      - "desktop_app/src/services/fiscalAuditorEngine.test.ts"
+      - "desktop_app/src/services/cierreContable.ts"
+      - "desktop_app/src/services/cierreContableEngine.ts"
+      - "desktop_app/src/services/cierreContableEngine.test.ts"
+      - "desktop_app/src/LibroMayor.tsx"
+      - "desktop_app/src/services/balanceComprobacion.ts"
+      - "desktop_app/src/services/balanceComprobacionEngine.ts"
+      - "desktop_app/src/services/balanceComprobacionEngine.test.ts"
+      - "desktop_app/src/services/mobileRelay.ts"
+      - "mobile_app/src/screens/ScannerScreen.tsx"
+      - "mobile_app/package.json"
+      - "mobile_app/package-lock.json"
+      - "mobile_app/tsconfig.app.json"
       - "desktop_app/src/ConciliacionBancaria.tsx"
+      - "desktop_app/src/EstadosFinancieros.tsx"
+      - "desktop_app/src/services/invoiceSettlement.ts"
+      - "desktop_app/src/services/invoiceSettlement.test.ts"
+      - "desktop_app/src/services/invoicePaymentService.ts"
+      - "desktop_app/src/services/invoicePaymentService.test.ts"
       - "desktop_app/src/localAnalyzer.ts"
       - "desktop_app/src/services/bankStatementParser.ts"
       - "desktop_app/src/services/bankStatementParser.test.ts"
       - "desktop_app/src/services/bankReconciliationEngine.ts"
       - "desktop_app/src/services/bankReconciliationEngine.test.ts"
+      - "desktop_app/src/services/aiAccountingAgent.ts"
+      - "desktop_app/src/services/mobileInvoiceAccounting.ts"
+      - "desktop_app/src/App.tsx"
+      - "desktop_app/src/CobrosPagos.tsx"
+      - "desktop_app/src/services/invoiceJournalBuilder.ts"
+      - "desktop_app/src/services/invoiceJournalBuilder.test.ts"
+      - "desktop_app/src/services/sriConsolidadoParser.ts"
+      - "desktop_app/src/services/sriConsolidadoParser.test.ts"
+      - "desktop_app/src/services/planCuentasSeeder.ts"
+      - "desktop_app/electron/p2pAuth.cjs"
+      - "desktop_app/electron/p2pAuth.test.ts"
+      - "desktop_app/electron/p2pSecureServer.cjs"
+      - "desktop_app/src/context/LanP2PContext.tsx"
+      - "desktop_app/src/context/MakiBridgeContext.tsx"
+      - "desktop_app/electron/chatServer.cjs"
+      - "desktop_app/electron/p2pPolicy.cjs"
+      - "desktop_app/electron/p2pPolicy.test.ts"
+      - "desktop_app/electron/main.cjs"
+      - "desktop_app/electron/preload.cjs"
+      - "desktop_app/src/P2PPanel.tsx"
+      - "desktop_app/src/hooks/useSecureP2P.ts"
+      - "docs/RED_MAKIPARTNER_WIREGUARD_Y_SERVIDOR_PROPIO.md"
+      - "desktop_app/src/services/syncTables.ts"
+      - "desktop_app/src/services/syncTables.test.ts"
+      - "desktop_app/src/hooks/useDBSync.ts"
+      - "desktop_app/src/db/database.ts"
       - "desktop_app/package.json"
       - "desktop_app/package-lock.json"
       - "desktop_app/.npmrc"
@@ -19,12 +78,67 @@ on:
     branches:
       - main
     paths:
+      - "desktop_app/src/services/invoiceDocumentIdentity.ts"
+      - "desktop_app/src/services/invoiceDocumentIdentity.test.ts"
+      - "desktop_app/src/services/cashManagementGenerator.test.ts"
+      - "desktop_app/src/RecursosHumanos.tsx"
+      - "desktop_app/src/services/nominaAsientoGenerator.ts"
+      - "desktop_app/src/services/nominaEmployeeRules.ts"
+      - "desktop_app/src/services/nominaEmployeeRules.test.ts"
+      - "desktop_app/src/services/cashManagementGenerator.ts"
+      - "desktop_app/src/services/ocrAmountParser.ts"
+      - "desktop_app/src/services/ocrAmountParser.test.ts"
+      - "desktop_app/src/OCRFacturas.tsx"
+      - "desktop_app/src/services/fiscalAuditorService.ts"
+      - "desktop_app/src/services/fiscalAuditorEngine.ts"
+      - "desktop_app/src/services/fiscalAuditorEngine.test.ts"
+      - "desktop_app/src/services/cierreContable.ts"
+      - "desktop_app/src/services/cierreContableEngine.ts"
+      - "desktop_app/src/services/cierreContableEngine.test.ts"
+      - "desktop_app/src/LibroMayor.tsx"
+      - "desktop_app/src/services/balanceComprobacion.ts"
+      - "desktop_app/src/services/balanceComprobacionEngine.ts"
+      - "desktop_app/src/services/balanceComprobacionEngine.test.ts"
+      - "desktop_app/src/services/mobileRelay.ts"
+      - "mobile_app/src/screens/ScannerScreen.tsx"
+      - "mobile_app/package.json"
+      - "mobile_app/package-lock.json"
+      - "mobile_app/tsconfig.app.json"
+      - "desktop_app/src/services/mobileInvoiceAccounting.ts"
+      - "desktop_app/src/App.tsx"
+      - "desktop_app/src/CobrosPagos.tsx"
       - "desktop_app/src/ConciliacionBancaria.tsx"
+      - "desktop_app/src/EstadosFinancieros.tsx"
       - "desktop_app/src/localAnalyzer.ts"
       - "desktop_app/src/services/bankStatementParser.ts"
       - "desktop_app/src/services/bankStatementParser.test.ts"
       - "desktop_app/src/services/bankReconciliationEngine.ts"
       - "desktop_app/src/services/bankReconciliationEngine.test.ts"
+      - "desktop_app/src/services/aiAccountingAgent.ts"
+      - "desktop_app/src/services/invoiceJournalBuilder.ts"
+      - "desktop_app/src/services/invoiceJournalBuilder.test.ts"
+      - "desktop_app/src/services/sriConsolidadoParser.ts"
+      - "desktop_app/src/services/sriConsolidadoParser.test.ts"
+      - "desktop_app/src/services/planCuentasSeeder.ts"
+      - "desktop_app/electron/p2pAuth.cjs"
+      - "desktop_app/electron/p2pAuth.test.ts"
+      - "desktop_app/electron/p2pSecureServer.cjs"
+      - "desktop_app/src/context/LanP2PContext.tsx"
+      - "desktop_app/src/context/MakiBridgeContext.tsx"
+      - "desktop_app/electron/chatServer.cjs"
+      - "desktop_app/electron/p2pPolicy.cjs"
+      - "desktop_app/electron/p2pPolicy.test.ts"
+      - "desktop_app/electron/main.cjs"
+      - "desktop_app/electron/preload.cjs"
+      - "desktop_app/src/P2PPanel.tsx"
+      - "desktop_app/src/hooks/useSecureP2P.ts"
+      - "docs/RED_MAKIPARTNER_WIREGUARD_Y_SERVIDOR_PROPIO.md"
+      - "desktop_app/src/services/syncTables.ts"
+      - "desktop_app/src/services/syncTables.test.ts"
+      - "desktop_app/src/hooks/useDBSync.ts"
+      - "desktop_app/src/db/database.ts"
+      - "desktop_app/src/services/invoicePaymentService.ts"
+      - "desktop_app/src/services/invoicePaymentService.test.ts"
       - "desktop_app/package.json"
       - "desktop_app/package-lock.json"
       - "desktop_app/.npmrc"
@@ -54,4 +168,23 @@ jobs:
       - name: Run tests
         run: npm test
       - name: Build application
+        run: npm run build
+
+  validate-mobile:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: mobile_app
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: mobile_app/package-lock.json
+      - name: Install mobile dependencies
+        run: npm ci
+      - name: Build mobile application
         run: npm run build

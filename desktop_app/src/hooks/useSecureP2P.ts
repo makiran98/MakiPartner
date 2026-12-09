@@ -6,7 +6,8 @@ const p2pApi = isElectron ? (window as any).makiElectron.p2p : null
 export interface P2PInfo {
   running: boolean
   localIP: string
-  publicIP: string | null
+  wireguardIP: string | null
+  lanIP: string | null
   port: number
   upnpActive: boolean
   inviteToken: string | null
@@ -14,6 +15,8 @@ export interface P2PInfo {
   tokenExpired: boolean
   clientCount: number
   authorizedDevices: any[]
+  pendingDevices: any[]
+  userPermissions: Record<string, any>
   onlineUsers: any[]
 }
 
@@ -100,6 +103,38 @@ export function useSecureP2P() {
     }
   }
 
+  const authorizeDevice = async (deviceId: string) => {
+    if (!p2pApi) return
+    try {
+      const result = await p2pApi.authorizeDevice(deviceId)
+      if (!result?.ok) throw new Error(result?.error || 'No se pudo autorizar el dispositivo')
+      await fetchInfo()
+    } catch (err: any) {
+      setError(err.message)
+    }
+  }
+
+  const revokeDevice = async (deviceId: string) => {
+    if (!p2pApi) return
+    try {
+      await p2pApi.revokeDevice(deviceId)
+      await fetchInfo()
+    } catch (err: any) {
+      setError(err.message)
+    }
+  }
+
+  const setPermissions = async (userId: string, permissions: Record<string, any>) => {
+    if (!p2pApi) return
+    try {
+      const ok = await p2pApi.setPermissions(userId, permissions)
+      if (!ok) throw new Error('No se pudieron guardar los permisos del usuario')
+      await fetchInfo()
+    } catch (err: any) {
+      setError(err.message)
+    }
+  }
+
   const rotateToken = async () => {
     if (!p2pApi) return
     try {
@@ -116,6 +151,9 @@ export function useSecureP2P() {
     startServer,
     stopServer,
     rotateToken,
+    authorizeDevice,
+    revokeDevice,
+    setPermissions,
     fetchInfo,
     isAvailable: isElectron
   }

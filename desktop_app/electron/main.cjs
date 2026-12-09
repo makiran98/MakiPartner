@@ -291,19 +291,16 @@ function setupChatIPC() {
 
 // ─── IPC Handlers — Puente Digital Empresarial (MQTT Bridge) ─────────────────
 function setupP2PIPC() {
-  // Inicia el servidor WebSocket local (LAN) Y el puente MQTT (internet)
-  ipcMain.handle('p2p:startServer', async (_, codigoDespacho) => {
-    // 1. Servidor local WebSocket para conexiones LAN (misma red)
+  // El P2P se comunica directamente por LAN o por la VPN WireGuard.
+  // No iniciar MQTT/Firebase automáticamente: la conectividad local/remota no depende de la nube.
+  ipcMain.handle('p2p:startServer', async () => {
     try {
-      p2p.startSecureServer(mainWindow)
+      return await p2p.startSecureServer(mainWindow)
     } catch (e) {
-      console.warn('[P2P] startSecureServer error:', e.message)
+      try { p2p.stopSecureServer() } catch {}
+      console.error('[P2P] startSecureServer error:', e.message)
+      throw e
     }
-    // 2. Puente Digital MQTT para conexiones remotas (cualquier ciudad/red)
-    if (codigoDespacho) {
-      bridge.startHostBridge(codigoDespacho, mainWindow)
-    }
-    return { p2p: p2p.getServerInfo(), bridge: bridge.getBridgeInfo() }
   })
 
   // Obtener info del puente activo
@@ -316,10 +313,7 @@ function setupP2PIPC() {
     return true
   })
 
-  ipcMain.handle('p2p:getServerInfo', () => ({
-    p2p: p2p.getServerInfo(),
-    bridge: bridge.getBridgeInfo()
-  }))
+  ipcMain.handle('p2p:getServerInfo', () => p2p.getServerInfo())
 
   // El renderer (Jefe) responde a una solicitud de auth de un empleado
   ipcMain.handle('p2p:respondToAuth', (_, clientId, success, payload) => {
@@ -329,28 +323,25 @@ function setupP2PIPC() {
 
   ipcMain.handle('p2p:rotateToken', () => p2p.rotateToken())
 
+  ipcMain.handle('p2p:authorizeDevice', (_, deviceId) => p2p.authorizeDevice(deviceId))
+
   ipcMain.handle('p2p:revokeDevice', (_, deviceId) => {
     p2p.revokeDevice(deviceId)
     return true
   })
 
-  ipcMain.handle('p2p:setPermissions', (_, userId, perms) => {
-    p2p.setUserPermissions(userId, perms)
-    return true
-  })
+  ipcMain.handle('p2p:setPermissions', (_, userId, perms) => p2p.setUserPermissions(userId, perms))
 
   // Responder con BD sincronizada al empleado
   ipcMain.handle('p2p:sendDbSyncResponse', (_, clientId, dbDump) => {
-    // Intentar primero via WebSocket local (LAN), luego via MQTT (internet)
-    try { p2p.sendDbSyncResponse(clientId, dbDump) } catch (e) {}
-    bridge.sendDbSyncResponse(clientId, dbDump)
+    // Enviar exclusivamente por la sesión P2P autenticada (LAN/WireGuard).
+    p2p.sendDbSyncResponse(clientId, dbDump)
     return true
   })
 
   // Broadcast de mutación de BD a todos los empleados
   ipcMain.handle('p2p:broadcastLocalDbMutation', (_, mutation) => {
-    try { p2p.broadcastLocalDbMutation(mutation) } catch (e) {}
-    bridge.broadcastLocalDbMutation(mutation)
+    p2p.broadcastLocalDbMutation(mutation)
     return true
   })
 

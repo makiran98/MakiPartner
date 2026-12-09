@@ -1,0 +1,90 @@
+import { describe, expect, it } from 'vitest';
+import { createRequire } from 'node:module';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+
+const require = createRequire(import.meta.url);
+const { SYNCABLE_TABLES, createInviteToken, isValidSyncMutation, isPrivateNetworkAddress, isValidDeviceIdentity, isFolderAllowed, isFolderAccessible, isFolderVisible, isSafeFileName, isPathInside } = require('./p2pPolicy.cjs');
+
+describe('políticas P2P', () => {
+  it('genera invitaciones criptográficamente aleatorias y con formato inequívoco', () => {
+    const first = createInviteToken();
+    const second = createInviteToken();
+    expect(first).toMatch(/^MP-[A-F0-9]{32}$/);
+    expect(second).toMatch(/^MP-[A-F0-9]{32}$/);
+    expect(first).not.toBe(second);
+  });
+
+  it('solo acepta mutaciones para las tablas contables y de negocio compartidas', () => {
+    expect(isValidSyncMutation({ table: 'asientosContables', action: 'put', key: 1, obj: { id: 1 } })).toBe(true);
+    expect(isValidSyncMutation({ table: 'cuentasContables', action: 'delete', key: 2 })).toBe(true);
+    expect(isValidSyncMutation({ table: 'miembrosEquipo', action: 'put', key: 1, obj: { id: 1 } })).toBe(false);
+    expect(isValidSyncMutation({ table: 'asientosContables', action: 'drop', key: 1 })).toBe(false);
+    expect(isValidSyncMutation({ table: 'asientosContables', action: 'put', key: 1, obj: [] })).toBe(false);
+    expect(SYNCABLE_TABLES.size).toBe(10);
+  });
+
+  it('solo acepta conexiones directas desde LAN, loopback o rangos privados VPN', () => {
+    expect(isPrivateNetworkAddress('10.77.0.2')).toBe(true);
+    expect(isPrivateNetworkAddress('192.168.1.20')).toBe(true);
+    expect(isPrivateNetworkAddress('172.20.1.10')).toBe(true);
+    expect(isPrivateNetworkAddress('::ffff:10.77.0.2')).toBe(true);
+    expect(isPrivateNetworkAddress('8.8.8.8')).toBe(false);
+    expect(isPrivateNetworkAddress('203.0.113.10')).toBe(false);
+  });
+
+  it('rechaza identidades incompletas o excesivamente largas', () => {
+    expect(isValidDeviceIdentity('device-123', 'user-1', 'Operador')).toBe(true);
+    expect(isValidDeviceIdentity('', 'user-1', 'Operador')).toBe(false);
+    expect(isValidDeviceIdentity('device-123', '', 'Operador')).toBe(false);
+    expect(isValidDeviceIdentity('device-123', 'user-1', ' '.repeat(3))).toBe(false);
+    expect(isValidDeviceIdentity('x'.repeat(129), 'user-1', 'Operador')).toBe(false);
+  });
+
+  it('aplica permisos de carpeta por límites de segmento, no por prefijo parcial', () => {
+    expect(isFolderAllowed(['facturas'], 'facturas/2026/enero')).toBe(true);
+    expect(isFolderAllowed(['facturas'], 'facturas-secretas')).toBe(false);
+    expect(isFolderAllowed(['facturas/2026'], 'facturas')).toBe(false);
+    expect(isFolderAccessible(['facturas/2026'], 'facturas')).toBe(true);
+    expect(isFolderAccessible(['facturas/2026'], '')).toBe(true);
+    expect(isFolderAllowed(['facturas'], '../privado')).toBe(false);
+    expect(isFolderAllowed([], 'facturas')).toBe(false);
+    expect(isFolderAllowed(null, 'cualquier-carpeta')).toBe(true);
+  });
+
+  it('filtra la raíz para mostrar solo carpetas autorizadas y sus ancestros', () => {
+    expect(isFolderVisible(['facturas/2026'], '', 'facturas')).toBe(true);
+    expect(isFolderVisible(['facturas/2026'], '', 'nomina')).toBe(false);
+    expect(isFolderVisible(['facturas/2026'], 'facturas', '2026')).toBe(true);
+    expect(isFolderVisible(['facturas/2026'], 'facturas', '2025')).toBe(false);
+    expect(isFolderVisible(['facturas'], 'facturas', 'enero.pdf')).toBe(true);
+  });
+
+  it('rechaza nombres de archivo con separadores, traversal o caracteres nulos', () => {
+    expect(isSafeFileName('factura-001.pdf')).toBe(true);
+    expect(isSafeFileName('../secreto.txt')).toBe(false);
+    expect(isSafeFileName('subdir\\\\secreto.txt')).toBe(false);
+    expect(isSafeFileName('')).toBe(false);
+  });
+
+  it('impide salir de la carpeta raíz y escapar mediante enlaces simbólicos', () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'maki-p2p-root-'));
+    const outside = fs.mkdtempSync(path.join(os.tmpdir(), 'maki-p2p-out-'));
+    try {
+      fs.writeFileSync(path.join(outside, 'secret.txt'), 'secret');
+      expect(isPathInside(root, path.join(root, 'file.txt'))).toBe(true);
+      expect(isPathInside(root, path.join(root, '..', 'escape.txt'))).toBe(false);
+      const link = path.join(root, 'outside-link');
+      try {
+        fs.symlinkSync(outside, link, 'junction');
+        expect(isPathInside(root, path.join(link, 'secret.txt'))).toBe(false);
+      } catch (error) {
+        if (process.platform !== 'win32') throw error;
+      }
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+      fs.rmSync(outside, { recursive: true, force: true });
+    }
+  });
+});

@@ -5,7 +5,7 @@ import {
   Building2, BarChart3, LogOut,
   X, Camera, ClipboardList, Sparkles, Smartphone,
   CheckCircle2, Database, ChevronRight, Users, Shield, Calendar, Loader2, Globe, RefreshCw,
-  Copy, Check, Eye, EyeOff, Save
+  Copy, Check, Eye, EyeOff, Save, CreditCard
 } from 'lucide-react'
 import { copyToClipboard } from './utils/clipboard'
 import { motion, AnimatePresence } from 'framer-motion'
@@ -14,6 +14,7 @@ import Empresas from './Empresas'
 import Conciliacion from './Conciliacion'
 import ArchivosHub from './ArchivosHub'
 import Inventario from './Inventario'
+import CobrosPagos from './CobrosPagos'
 
 import { NotifProvider, useNotif } from './context/NotifContext'
 import NotifPanel from './NotifPanel'
@@ -23,7 +24,7 @@ import { ConfigProvider, useConfig } from './context/ConfigContext'
 import RecursosHumanos from './RecursosHumanos'
 import ActivosEstudio from './ActivosEstudio'
 import { AuthProvider, useAuth } from './context/AuthContext'
-import { MakiBridgeProvider, useMakiBridge } from './context/MakiBridgeContext'
+import { MakiBridgeProvider } from './context/MakiBridgeContext'
 import { LanP2PProvider, useLanP2P } from './context/LanP2PContext'
 import { EmpresasProvider, useEmpresas } from './context/EmpresasContext'
 import { FilesProvider } from './context/FilesContext'
@@ -39,9 +40,10 @@ import { ErrorBoundary } from './components/ErrorBoundary'
 import SeniorAgentPanel from './components/SeniorAgentPanel'
 import { iniciarScheduler } from './services/agentScheduler'
 import { db } from './db/database'
+import { registrarBorradorEscaneoMovil } from './services/mobileInvoiceAccounting'
 
 // ─── Tipos ─────────────────────────────────────────────────────────────────
-type TabId = 'dashboard' | 'empresas' | 'calendario' | 'conciliacion' | 'archivos' | 'archivero' | 'documentos' | 'inventario' | 'comunicaciones' | 'rrhh' | 'equipo' | 'tributaria' | 'agente'
+type TabId = 'dashboard' | 'empresas' | 'calendario' | 'conciliacion' | 'archivos' | 'archivero' | 'documentos' | 'inventario' | 'comunicaciones' | 'rrhh' | 'equipo' | 'tributaria' | 'agente' | 'cobros'
 
 // ─── Mock data eliminado — todos los datos vienen de la BD ─────────────────
 
@@ -262,8 +264,7 @@ function Dashboard() {
 
 // ─── Componente Layout Principal ─────────────────────────────────────────────
 function App() {
-  const { isConnected: p2pConnected, connectToDespacho } = useMakiBridge()
-  useLanP2P() // Just keeping it so it mounts hooks if any (or we can remove it)
+  const { isConnected: p2pConnected, connectToHost } = useLanP2P()
   const { logout, currentUser, isHost, updateUser } = useAuth()
   const { config, updateConfig } = useConfig()
   const { addNotif } = useNotif()
@@ -349,44 +350,39 @@ function App() {
         icon: '📱'
       })
 
-      // ── Ingesta Contable Automática ──
+      // ── Ingesta contable móvil validada ──
       try {
-        const asientoId = `mob_${scan.id || Date.now()}`
-        const subtotal = scan.subtotal || 0
-        const iva = scan.iva || 0
-        const total = scan.total || 0
-        const tipo = (scan.tipoComprobante || 'Factura Compra').toLowerCase()
-        const esCompra = tipo.includes('compra') || tipo.includes('recibo') || tipo.includes('liquidación')
+        const resultado = await registrarBorradorEscaneoMovil(scan)
 
-        const asientoExistente = await db.asientosContables.get(asientoId).catch(() => null)
-        if (!asientoExistente) {
-          await db.asientosContables.add({
-            id: asientoId,
-            empresaId: String(scan.empresaId || 'general'),
-            fecha: scan.fechaEmision || scan.fecha || new Date().toISOString().split('T')[0],
-            descripcion: `[📱 Móvil] ${scan.tipoComprobante || 'Factura'} ${scan.numeroComprobante || ''} — ${scan.emisorNombre || scan.empresaNombre || 'Cliente'}`,
-            documentoRef: scan.id,
-            lineas: esCompra
-              ? [
-                  { cuentaId: '5.1.01', cuentaCodigo: '5.1.01', cuentaNombre: 'Gasto / Costo de Ventas', debe: subtotal, haber: 0 },
-                  { cuentaId: '1.1.05', cuentaCodigo: '1.1.05', cuentaNombre: 'IVA Crédito Tributario', debe: iva, haber: 0 },
-                  { cuentaId: '2.1.01', cuentaCodigo: '2.1.01', cuentaNombre: 'Cuentas por Pagar', debe: 0, haber: total }
-                ]
-              : [
-                  { cuentaId: '1.1.01', cuentaCodigo: '1.1.01', cuentaNombre: 'Cuentas por Cobrar', debe: total, haber: 0 },
-                  { cuentaId: '2.1.06', cuentaCodigo: '2.1.06', cuentaNombre: 'IVA en Ventas', debe: 0, haber: iva },
-                  { cuentaId: '4.1.01', cuentaCodigo: '4.1.01', cuentaNombre: 'Ventas / Ingresos', debe: 0, haber: subtotal }
-                ],
-            total,
-            estado: 'borrador'
+        if (!resultado.ok || !resultado.asientoId) {
+          // Mantener el escaneo pendiente para corregir sus datos en lugar de
+          // marcar como procesada una factura que no llegó al Libro Diario.
+          addNotif({
+            type: 'sistema',
+            title: '⚠️ Comprobante pendiente de revisión',
+            message: resultado.mensaje,
+            icon: '⚠️'
           })
-          window.dispatchEvent(new CustomEvent('maki_db_reload'))
+        } else {
+          // Solo se marca como procesado cuando hay un asiento guardado
+          // o se detecta el comprobante duplicado de forma segura.
+          await markScanProcessed(codigo, scan.id, 'procesado', resultado.asientoId)
+          addNotif({
+            type: 'sistema',
+            title: resultado.duplicado ? 'Comprobante ya registrado' : 'Borrador contable creado',
+            message: resultado.mensaje,
+            icon: resultado.duplicado ? 'ℹ️' : '✅'
+          })
         }
-
-        // Marcar como procesado en Firestore para que el celular lo vea en verde
-        await markScanProcessed(codigo, scan.id, 'procesado', asientoId)
       } catch (e) {
+        const detalle = e instanceof Error ? e.message : String(e)
         console.warn('[App] Error creando asiento desde escaneo móvil:', e)
+        addNotif({
+          type: 'sistema',
+          title: '⚠️ Comprobante pendiente de revisión',
+          message: detalle,
+          icon: '⚠️'
+        })
       }
 
       window.dispatchEvent(new CustomEvent('maki_mobile_scan_received', { detail: scan }))
@@ -464,6 +460,8 @@ function App() {
   const [profileNombre, setProfileNombre] = useState('')
   const [profileCodigo, setProfileCodigo] = useState('')
   const [profilePin, setProfilePin] = useState('')
+  const [profileHostIp, setProfileHostIp] = useState('')
+  const [profileInviteToken, setProfileInviteToken] = useState('')
   const [showProfilePin, setShowProfilePin] = useState(false)
   const [profileSavedMsg, setProfileSavedMsg] = useState<string | null>(null)
   const [copiedHostCode, setCopiedHostCode] = useState(false)
@@ -480,10 +478,16 @@ function App() {
   const isJefe = activeUser.role === 'jefe'
 
   useEffect(() => {
+    if (p2pConnected) setProfileInviteToken('')
+  }, [p2pConnected])
+
+  useEffect(() => {
     if (currentUser) {
       setProfileNombre(currentUser.nombre || '')
       setProfileCodigo(currentUser.codigoDespacho || '')
       setProfilePin(currentUser.pin || '')
+      setProfileHostIp(localStorage.getItem('maki_lan_ip') || '')
+      setProfileInviteToken(localStorage.getItem('maki_lan_token') || '')
     }
   }, [currentUser, showProfileModal])
 
@@ -504,8 +508,8 @@ function App() {
         pin: cleanPin
       })
 
-      if (!isJefe && cleanCode && !p2pConnected) {
-        connectToDespacho(cleanCode, currentUser.email, cleanPin)
+      if (!isJefe && profileHostIp.trim() && profileInviteToken.trim()) {
+        await connectToHost(profileHostIp.trim(), profileInviteToken.trim())
       }
 
       setProfileSavedMsg('¡Perfil y configuración guardados correctamente!')
@@ -530,6 +534,7 @@ function App() {
     { id: 'empresas',     label: nt.empresas,     icon: <Building2 size={17} />,       roles: ['jefe', 'empleado_full'] },
     { id: 'calendario',   label: nt.calendario,   icon: <Calendar size={17} />,        roles: ['jefe', 'empleado_full'] },
     { id: 'conciliacion', label: nt.conciliacion, icon: <BarChart3 size={17} />,       roles: ['jefe', 'empleado_full'] },
+    { id: 'cobros',       label: 'Cobros / Pagos', icon: <CreditCard size={17} />,       roles: ['jefe', 'empleado_full'] },
     // Módulo de Archivos ocultado para esta versión de Tecont
     { id: 'inventario',   label: nt.inventario,   icon: <Monitor size={17} />,         roles: ['jefe', 'empleado_full'] },
     { id: 'rrhh',         label: nt.rrhh,         icon: <Users size={17} />,           roles: ['jefe', 'empleado_full'] },
@@ -546,6 +551,7 @@ function App() {
       case 'empresas':     return <Empresas onNavigate={setActiveTab} />
       case 'calendario':   return <CalendarioFiscal />
       case 'conciliacion': return <Conciliacion />
+      case 'cobros':       return <CobrosPagos empresaId={String(activeEmpresaId || '')} />
       case 'archivos':
       case 'archivero':
       case 'documentos':   return <ArchivosHub />
@@ -1083,6 +1089,34 @@ function App() {
                           PIN de seguridad para verificar tu equipo con el despacho.
                         </span>
                       </div>
+                      {!isJefe && (
+                        <div style={{ marginTop: 14, paddingTop: 14, borderTop: '1px solid rgba(0,170,255,0.15)' }}>
+                          <label style={{ display: 'block', color: '#d1d5db', fontSize: 11, fontWeight: 600, marginBottom: 5 }}>
+                            IP WireGuard o LAN de la computadora principal
+                          </label>
+                          <input
+                            type="text"
+                            value={profileHostIp}
+                            onChange={e => setProfileHostIp(e.target.value.trim())}
+                            placeholder="10.77.0.1 o 192.168.1.20"
+                            style={{ width: '100%', boxSizing: 'border-box', background: 'rgba(0,0,0,0.35)', border: '1px solid rgba(255,255,255,0.12)', borderRadius: 8, padding: '9px 12px', color: '#fff', fontSize: 13, outline: 'none' }}
+                          />
+                          <label style={{ display: 'block', color: '#d1d5db', fontSize: 11, fontWeight: 600, margin: '10px 0 5px' }}>
+                            Invitación temporal del despacho
+                          </label>
+                          <input
+                            type="password"
+                            value={profileInviteToken}
+                            onChange={e => setProfileInviteToken(e.target.value.trim())}
+                            placeholder="MP-..."
+                            autoComplete="off"
+                            style={{ width: '100%', boxSizing: 'border-box', background: 'rgba(0,0,0,0.35)', border: '1px solid rgba(255,255,255,0.12)', borderRadius: 8, padding: '9px 12px', color: '#fff', fontSize: 13, fontFamily: 'monospace', letterSpacing: '1px', outline: 'none' }}
+                          />
+                          <span style={{ color: '#6b7280', fontSize: 10.5, marginTop: 5, display: 'block' }}>
+                            Usa la IP privada WireGuard para conectarte desde fuera de la oficina o la IP LAN dentro de ella. Cada invitación se usa una sola vez.
+                          </span>
+                        </div>
+                      )}
                     </div>
 
                     {profileSavedMsg && (

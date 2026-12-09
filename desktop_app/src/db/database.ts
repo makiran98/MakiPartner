@@ -94,8 +94,25 @@ export interface AsientoContableEntity {
   estado: 'borrador' | 'asentado';
 }
 
+export interface CobroPagoDocumentoEntity {
+  id: string;
+  empresaId: string;
+  documentoRef: string;
+  tipoOperacion: 'compra' | 'venta';
+  terceroRuc: string;
+  fecha: string;
+  importeCentavos: number;
+  metodo: 'efectivo' | 'transferencia' | 'cheque' | 'tarjeta' | 'otro';
+  referencia: string;
+  idempotencyKey: string;
+  asientoPagoId: string;
+  cuentaMovimientoCodigo: string;
+  creadoEn: string;
+}
+
 export interface EmpleadoClienteEntity {
   id?: number;
+  empresaId?: string; // empresa legal a la que pertenece el empleado; undefined = pendiente de asignación
   nombre: string;
   rol: string;
   departamento: string;
@@ -104,7 +121,12 @@ export interface EmpleadoClienteEntity {
   avatar: string;
   email?: string;
   telefono?: string;
+  identificacion?: string;
+  codigoBanco?: string;
+  tipoCuentaBancaria?: 'AHO' | 'CTE';
+  numeroCuentaBancaria?: string;
   ciudad?: string;
+  direccion?: string;
   contratoNombre?: string;
 }
 
@@ -188,6 +210,7 @@ export class MakiDatabase extends Dexie {
   referenciasCliente!: Table<ReferenciaEntity, number>;
   cuentasContables!: Table<CuentaContableEntity, string>;
   asientosContables!: Table<AsientoContableEntity, string>;
+  cobrosPagos!: Table<CobroPagoDocumentoEntity, string>;
 
   constructor() {
     super('MakiPartnerDB');
@@ -257,6 +280,18 @@ export class MakiDatabase extends Dexie {
     this.version(9).stores({
       asientosContables: 'id, empresaId, fecha, documentoRef, estado'
     });
+
+    // Esquema versión 10: vincula cada empleado de RRHH con una empresa.
+    // Los registros históricos se conservan sin asignación para evitar
+    // atribuirlos automáticamente a una empresa equivocada.
+    this.version(10).stores({
+      empleadosCliente: '++id, estado, departamento, empresaId'
+    });
+
+    // Esquema versión 11: registro persistente e idempotente de cobros y pagos.
+    this.version(11).stores({
+      cobrosPagos: 'id, empresaId, documentoRef, tipoOperacion, terceroRuc, fecha, idempotencyKey, [empresaId+idempotencyKey], [empresaId+documentoRef]'
+    });
   }
 }
 
@@ -284,6 +319,7 @@ export async function unlockDatabase(password: string) {
     referenciasCliente:NON_INDEXED_FIELDS,
     cuentasContables:  NON_INDEXED_FIELDS,
     asientosContables: NON_INDEXED_FIELDS,
+    cobrosPagos: NON_INDEXED_FIELDS,
   }, async () => {});
 
   await db.open();

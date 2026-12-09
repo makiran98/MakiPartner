@@ -11,6 +11,23 @@ const pdfItem = (str: string, x: number, y: number, width: number) => ({
 })
 
 describe('parsearEstadoCuentaBancario', () => {
+  it('detecta punto y coma aunque los importes tengan comas decimales y pocas columnas', async () => {
+    const csv = [
+      'Fecha;Descripción;Valor',
+      '01/07/2026;Depósito inicial;1.234,56',
+      '02/07/2026;Pago proveedor;25,50',
+      '03/07/2026;Comisión bancaria;10,00'
+    ].join('\n')
+
+    const file = new File([csv], 'extracto-simple.csv', { type: 'text/csv' })
+    const result = await parsearEstadoCuentaBancario(file)
+
+    expect(result.totalMovimientos).toBe(3)
+    expect(result.movimientos.map(item => item.monto)).toEqual([1234.56, -25.5, -10])
+    expect(result.totalCreditos).toBe(1234.56)
+    expect(result.totalDebitos).toBe(35.5)
+  })
+
   it('lee débitos y créditos de un CSV con formato decimal ecuatoriano', async () => {
     const csv = [
       'Fecha;Referencia;Descripción;Débito;Crédito;Saldo',
@@ -29,6 +46,53 @@ describe('parsearEstadoCuentaBancario', () => {
     expect(result.movimientos[3].esGastoBancario).toBe(true)
     expect(result.totalDebitos).toBe(505.5)
     expect(result.totalCreditos).toBe(4700)
+  })
+
+  it('no clasifica retenciones ni IVA de comisiones como gasto bancario automático', async () => {
+    const csv = [
+      'Fecha;Referencia;Descripción;Débito;Crédito;Saldo',
+      '01/07/2026;RET-01;Retención IVA Banco;5,00;0;995,00',
+      '02/07/2026;RET-02;Retención fuente banco;2,00;0;993,00',
+      '03/07/2026;IVA-01;IVA comisión banco;0,75;0;992,25',
+      '04/07/2026;COM-01;Comisión bancaria;3,50;0;988,75'
+    ].join('\n')
+
+    const file = new File([csv], 'cargos-y-retenciones.csv', { type: 'text/csv' })
+    const result = await parsearEstadoCuentaBancario(file)
+
+    expect(result.totalMovimientos).toBe(4)
+    expect(result.movimientos.slice(0, 3).every(item => !item.esGastoBancario)).toBe(true)
+    expect(result.movimientos[3].esGastoBancario).toBe(true)
+  })
+
+  it('descarta fechas imposibles y advierte cuántas filas omitió', async () => {
+    const csv = [
+      'Fecha;Referencia;Descripción;Débito;Crédito;Saldo',
+      '31/02/2026;INV-01;Pago proveedor;100,00;0;900,00',
+      '2026-03-01;DEP-01;Depósito válido;0;50,00;950,00'
+    ].join('\n')
+
+    const file = new File([csv], 'fechas-invalidas.csv', { type: 'text/csv' })
+    const result = await parsearEstadoCuentaBancario(file)
+
+    expect(result.totalMovimientos).toBe(1)
+    expect(result.movimientos[0].fecha).toBe('01/03/2026')
+    expect(result.advertencias.some(texto => texto.includes('1 fila(s)'))).toBe(true)
+  })
+
+  it('valida las fechas ISO y DD/MM/AAAA sin aceptar días fuera del mes', async () => {
+    const csv = [
+      'Fecha;Referencia;Descripción;Débito;Crédito',
+      '2026-02-30;BAD-01;Fecha imposible;100,00;0',
+      '29/02/2028;OK-01;Fecha bisiesta;0;100,00'
+    ].join('\n')
+
+    const file = new File([csv], 'fechas-bisiestas.csv', { type: 'text/csv' })
+    const result = await parsearEstadoCuentaBancario(file)
+
+    expect(result.totalMovimientos).toBe(1)
+    expect(result.movimientos[0].fecha).toBe('29/02/2028')
+    expect(result.advertencias.some(texto => texto.includes('1 fila(s)'))).toBe(true)
   })
 
   it('determina el signo desde tipo de operación cuando solo existe una columna valor', async () => {

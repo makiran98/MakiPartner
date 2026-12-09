@@ -24,18 +24,25 @@ import {
   prepararItemsNominaParaBanco,
   type BancoSoporteCash
 } from './services/cashManagementGenerator'
+import { calcularAportesIess } from './services/nominaEmployeeRules'
 
 // ─── Panel de Nómina Localizada ────────────────────────────────────────────────
 function NominaLocalizada({ pais }: { pais: string }) {
   const [salario, setSalario] = useState('')
+  const [fechaIngreso, setFechaIngreso] = useState('')
   const s = parseFloat(salario) || 0
 
   const calcEcuador = () => {
     const decimoTercero = s / 12
-    const decimoCuarto = 460 / 12 // SBU 2026 prorrateado
-    const fondosReserva = s * 0.0833
-    const aporteTrabajador = s * 0.0945
-    const aportePatronal = s * 0.1215
+    const decimoCuarto = 482 / 12 // SBU oficial 2026
+    const fecha = fechaIngreso ? new Date(`${fechaIngreso}T00:00:00`) : null
+    const aniversario = fecha ? new Date(fecha) : null
+    if (aniversario) aniversario.setFullYear(aniversario.getFullYear() + 1)
+    const cumpleAnio = !!aniversario && !Number.isNaN(aniversario.getTime()) && aniversario <= new Date()
+    const fondosReserva = cumpleAnio ? s * 0.0833 : 0
+    const aportesIess = calcularAportesIess(s)
+    const aporteTrabajador = aportesIess.personal
+    const aportePatronal = aportesIess.patronal
     const neto = s - aporteTrabajador
     return { decimoTercero, decimoCuarto, fondosReserva, aporteTrabajador, aportePatronal, neto }
   }
@@ -81,9 +88,9 @@ function NominaLocalizada({ pais }: { pais: string }) {
       rows: [
         { label: 'Décimo Tercero (mensualizado)', val: c.decimoTercero, color: '#00aaff' },
         { label: 'Décimo Cuarto (mensualizado)', val: c.decimoCuarto, color: '#00aaff' },
-        { label: 'Fondos de Reserva', val: c.fondosReserva, color: '#8b5cf6' },
+        { label: 'Fondos de Reserva (8.33%, desde el segundo año)', val: c.fondosReserva, color: '#8b5cf6' },
         { label: 'Aporte IESS Empleado (9.45%)', val: c.aporteTrabajador, color: '#ef4444' },
-        { label: 'Aporte Patronal IESS (12.15%)', val: c.aportePatronal, color: '#f59e0b' },
+        { label: 'Aporte Patronal IESS (11.15%)', val: c.aportePatronal, color: '#f59e0b' },
       ]
     }})(),
     colombia: (() => { const c = calcColombia(); return {
@@ -154,6 +161,15 @@ function NominaLocalizada({ pais }: { pais: string }) {
             />
           </div>
         </div>
+        {pais === 'ecuador' && (
+          <div style={{ marginTop: 12 }}>
+            <label style={{ display: 'block', color: '#9ca3af', fontSize: 11, marginBottom: 6 }}>
+              Fecha de ingreso (para determinar si corresponde fondo de reserva)
+            </label>
+            <input type="date" value={fechaIngreso} onChange={e => setFechaIngreso(e.target.value)}
+              style={{ width: '100%', boxSizing: 'border-box', background: '#111320', border: '1px solid rgba(255,255,255,0.12)', borderRadius: 8, padding: '10px 12px', color: '#fff' }} />
+          </div>
+        )}
       </div>
 
       {s > 0 && (
@@ -206,11 +222,16 @@ function ContabilizadorNomina() {
   const [loading, setLoading] = useState(false)
   const [asentando, setAsentando] = useState(false)
   const [notif, setNotif] = useState<{ tipo: 'ok' | 'err'; mensaje: string } | null>(null)
-  const [bancoCash, setBancoCash] = useState<BancoSoporteCash>('pichincha')
+  const [bancoCash, setBancoCash] = useState<BancoSoporteCash>('produbanco')
+  const [cuentaDebitoEmpresa, setCuentaDebitoEmpresa] = useState('')
   const [descargandoCash, setDescargandoCash] = useState(false)
 
   const handleDescargarCash = async () => {
     if (!activeEmpresaId) return
+    if (!/^\d{1,11}$/.test(cuentaDebitoEmpresa.replace(/\D/g, ''))) {
+      setNotif({ tipo: 'err', mensaje: 'Ingresa la cuenta bancaria de Produbanco de la empresa (máximo 11 dígitos).' })
+      return
+    }
     setDescargandoCash(true)
     try {
       const { items } = await prepararItemsNominaParaBanco(activeEmpresaId, mes, anio)
@@ -219,8 +240,8 @@ function ContabilizadorNomina() {
         return
       }
       const periodoStr = `${String(mes).padStart(2, '0')}_${anio}`
-      descargarArchivoCash(bancoCash, items, '2100000000', true, periodoStr)
-      setNotif({ tipo: 'ok', mensaje: `✅ Archivo Cash Management de ${bancoCash.toUpperCase()} generado para ${items.length} colaboradores.` })
+      descargarArchivoCash(bancoCash, items, cuentaDebitoEmpresa, true, periodoStr)
+      setNotif({ tipo: 'ok', mensaje: `✅ Archivo Pagos Full TXT de Produbanco generado para ${items.length} colaboradores.` })
     } catch (e: any) {
       setNotif({ tipo: 'err', mensaje: `Error generando archivo bancario: ${e.message}` })
     } finally {
@@ -253,7 +274,7 @@ function ContabilizadorNomina() {
     setAsentando(true)
     setNotif(null)
     try {
-      const res = await generarAsientoContableNomina(String(activeEmpresaId), mes, anio, true)
+      const res = await generarAsientoContableNomina(String(activeEmpresaId), mes, anio, false)
       if (res.ok) {
         setNotif({ tipo: 'ok', mensaje: res.mensaje })
       } else {
@@ -280,7 +301,7 @@ function ContabilizadorNomina() {
             Liquidación y Rol de Pagos — {empresaActual?.nombre || 'Empresa Activa'}
           </h2>
           <div style={{ color: '#9ca3af', fontSize: 12 }}>
-            Genera la provisión mensual exacta de décimos, IESS (patronal y personal) y fondos de reserva en partida doble balanceada.
+            Calcula una estimación y guarda un borrador. Requiere revisión de días trabajados, beneficios y fondos de reserva antes de asentarlo.
           </div>
         </div>
 
@@ -311,6 +332,16 @@ function ContabilizadorNomina() {
             ))}
           </select>
 
+          {/* Cuenta bancaria real de débito de la empresa */}
+          <input
+            value={cuentaDebitoEmpresa}
+            onChange={e => setCuentaDebitoEmpresa(e.target.value.replace(/\D/g, '').slice(0, 11))}
+            placeholder="Cuenta origen (máx. 11)"
+            aria-label="Cuenta bancaria origen de la empresa"
+            inputMode="numeric"
+            style={{ width: 150, background: '#111320', border: '1px solid rgba(255,255,255,0.12)', borderRadius: 8, padding: '9px 10px', color: '#fff', fontSize: 12 }}
+          />
+
           {/* Selector de Banco Cash Management */}
           <div style={{ display: 'flex', alignItems: 'center', background: '#111320', border: '1px solid rgba(0,229,255,0.3)', borderRadius: 8, padding: '2px 8px' }}>
             <span style={{ fontSize: 11, color: '#00e5ff', fontWeight: 700, marginRight: 6 }}>BANCO:</span>
@@ -319,17 +350,20 @@ function ContabilizadorNomina() {
               onChange={e => setBancoCash(e.target.value as BancoSoporteCash)}
               style={{ background: 'transparent', border: 'none', color: '#fff', fontSize: 12, fontWeight: 700, outline: 'none', cursor: 'pointer', padding: '6px 0' }}
             >
-              <option value="pichincha" style={{ background: '#1a1d2d' }}>Pichincha (Cash)</option>
-              <option value="guayaquil" style={{ background: '#1a1d2d' }}>Guayaquil (MultiCash)</option>
-              <option value="produbanco" style={{ background: '#1a1d2d' }}>Produbanco (SPI)</option>
+              <option value="pichincha" disabled style={{ background: '#1a1d2d' }}>Pichincha — plantilla pendiente</option>
+              <option value="guayaquil" disabled style={{ background: '#1a1d2d' }}>Guayaquil — plantilla pendiente</option>
+              <option value="produbanco" style={{ background: '#1a1d2d' }}>Produbanco (Pagos Full TXT · validar carga)</option>
             </select>
+          </div>
+          <div style={{ flexBasis: '100%', color: '#fbbf24', fontSize: 10, textAlign: 'right' }}>
+            Estructura Produbanco Pagos Full basada en la guía pública; valida la carga en Banca Empresas antes de pagar y confirma los códigos bancarios vigentes con tu ejecutivo. Pichincha y Banco Guayaquil siguen bloqueados hasta integrar sus plantillas.
           </div>
 
           {/* Botón Descargar Cash Management */}
           <button
             onClick={handleDescargarCash}
-            disabled={descargandoCash || !resumen || resumen.totalEmpleados === 0}
-            title="Genera el archivo plano oficial de transferencias para pagar la nómina desde la banca web empresarial"
+            disabled={descargandoCash || !resumen || resumen.totalEmpleados === 0 || !/^\d{1,11}$/.test(cuentaDebitoEmpresa)}
+            title="Genera un TXT basado en la guía pública de Pagos Full. La aceptación del banco debe probarse antes de usarlo para pagos reales."
             style={{
               background: 'rgba(0,229,255,0.12)',
               border: '1px solid rgba(0,229,255,0.4)',
@@ -347,7 +381,7 @@ function ContabilizadorNomina() {
             }}
           >
             {descargandoCash ? <Loader2 size={14} className="animate-spin" /> : <Download size={14} />}
-            🏦 Cash Management
+            🏦 Descargar Pagos Full TXT
           </button>
 
           {/* Botón Asentar */}
@@ -371,7 +405,7 @@ function ContabilizadorNomina() {
             }}
           >
             {asentando ? <Loader2 size={16} className="animate-spin" /> : <BookOpen size={16} />}
-            ⚡ Asentar en Libro Diario
+            ⚡ Crear borrador contable
           </button>
         </div>
       </div>
@@ -590,9 +624,11 @@ function ContabilizadorNomina() {
 type RRHHTab = 'empleados' | 'vacaciones' | 'referencias' | 'nomina' | 'asientoNomina'
 
 interface Empleado {
-  id: number; nombre: string; rol: string; departamento: string
+  id: number; empresaId?: string; nombre: string; rol: string; departamento: string
   salario: string; estado: 'Activo' | 'Inactivo' | 'Postulante' | 'Entrevista' | 'Prueba'; avatar: string
   email?: string; telefono?: string; ciudad?: string
+  identificacion?: string; codigoBanco?: string
+  tipoCuentaBancaria?: 'AHO' | 'CTE'; numeroCuentaBancaria?: string
   contratoNombre?: string
 }
 
@@ -697,7 +733,7 @@ function ModalPerfil({ emp, onClose, onEdit }: { emp: Empleado; onClose: () => v
 }
 
 // ─── Modal Editar Empleado ─────────────────────────────────────────────────────
-function ModalEditarEmpleado({ emp, onSave, onClose }: { emp: Empleado; onSave: (e: Empleado) => void; onClose: () => void }) {
+function ModalEditarEmpleado({ emp, empresas, onSave, onClose }: { emp: Empleado; empresas: Array<{ id?: string | number; nombre: string }>; onSave: (e: Empleado) => void; onClose: () => void }) {
   const t = useT()
   const r = t.rrhh
   const [form, setForm] = useState({ ...emp })
@@ -737,6 +773,32 @@ function ModalEditarEmpleado({ emp, onSave, onClose }: { emp: Empleado; onSave: 
             </div>
           </div>
           <div>
+            <label style={LS}>Empresa asignada para nómina</label>
+            <select style={{ ...IS, cursor: 'pointer' }} value={form.empresaId || ''} onChange={e => set('empresaId', e.target.value)}>
+              <option value="">Sin empresa asignada — excluido de nómina</option>
+              {empresas.map(empresa => <option key={empresa.id} value={String(empresa.id)}>{empresa.nombre}</option>)}
+            </select>
+          </div>
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
+            <div><label style={LS}>Cédula / RUC para pago</label><input style={IS} value={form.identificacion || ''} onChange={e => set('identificacion', e.target.value)} /></div>
+            <div>
+              <label style={LS}>Código de banco destino (Produbanco: 4 dígitos)</label>
+              <input style={IS} value={form.codigoBanco || ''} onChange={e => set('codigoBanco', e.target.value.replace(/\D/g, '').slice(0, 4))} />
+              <div style={{ color: '#fbbf24', fontSize: 10, marginTop: 4 }}>Códigos: 0036 Produbanco · 0034 Amazonas · 0010 Pichincha · 0017 Guayaquil. No usar 0034 para Produbanco.</div>
+            </div>
+          </div>
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
+            <div>
+              <label style={LS}>Tipo de cuenta bancaria</label>
+              <select style={{ ...IS, cursor: 'pointer' }} value={form.tipoCuentaBancaria || ''} onChange={e => set('tipoCuentaBancaria', e.target.value)}>
+                <option value="">Selecciona tipo</option>
+                <option value="AHO">Ahorros</option>
+                <option value="CTE">Corriente</option>
+              </select>
+            </div>
+            <div><label style={LS}>Número de cuenta bancaria</label><input style={IS} value={form.numeroCuentaBancaria || ''} onChange={e => set('numeroCuentaBancaria', e.target.value)} /></div>
+          </div>
+          <div>
             <label style={LS}>{r.contrato}</label>
             <label style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '10px 14px', background: 'rgba(0,170,255,0.04)', border: '1px dashed rgba(0,170,255,0.25)', borderRadius: 7, cursor: 'pointer', color: '#9ca3af', fontSize: 12 }}>
               <Upload size={15} style={{ color: '#00aaff' }} />
@@ -754,10 +816,10 @@ function ModalEditarEmpleado({ emp, onSave, onClose }: { emp: Empleado; onSave: 
 }
 
 // ─── Modal Nuevo Registro ──────────────────────────────────────────────────────
-function ModalNuevo({ tab, empleadosNombres, onSave, onClose }: { tab: RRHHTab; empleadosNombres: string[]; onSave: (data: any) => void; onClose: () => void }) {
+function ModalNuevo({ tab, empleadosNombres, empresas, empresaInicialId, onSave, onClose }: { tab: RRHHTab; empleadosNombres: string[]; empresas: Array<{ id?: string | number; nombre: string }>; empresaInicialId: string; onSave: (data: any) => void; onClose: () => void }) {
   const t = useT()
   const r = t.rrhh
-  const [form, setForm] = useState<any>({ estado: 'Faltante', fase: 'postulantes', estado_emp: 'Activo' })
+  const [form, setForm] = useState<any>({ estado: 'Faltante', fase: 'postulantes', estado_emp: 'Activo', empresaId: empresaInicialId })
   const set = (k: string, v: any) => setForm((f: any) => ({ ...f, [k]: v }))
   return (
     <div style={{ position: 'fixed', inset: 0, zIndex: 9999, display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'rgba(0,0,0,0.7)', backdropFilter: 'blur(5px)' }}>
@@ -775,6 +837,32 @@ function ModalNuevo({ tab, empleadosNombres, onSave, onClose }: { tab: RRHHTab; 
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
                 <div><label style={LS}>{r.nombre} *</label><input style={IS} placeholder="Juan Pérez" onChange={e => set('nombre', e.target.value)} /></div>
                 <div><label style={LS}>{r.departamento}</label><input style={IS} placeholder="Contabilidad" onChange={e => set('departamento', e.target.value)} /></div>
+              </div>
+              <div>
+                <label style={LS}>Empresa asignada para nómina</label>
+                <select style={{ ...IS, cursor: 'pointer' }} value={form.empresaId || ''} onChange={e => set('empresaId', e.target.value)}>
+                  <option value="">Sin empresa asignada — excluido de nómina</option>
+                  {empresas.map(empresa => <option key={empresa.id} value={String(empresa.id)}>{empresa.nombre}</option>)}
+                </select>
+              </div>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
+                <div><label style={LS}>Cédula / RUC para pago</label><input style={IS} onChange={e => set('identificacion', e.target.value)} /></div>
+                <div>
+                  <label style={LS}>Código de banco destino (Produbanco: 4 dígitos)</label>
+                  <input style={IS} onChange={e => set('codigoBanco', e.target.value.replace(/\D/g, '').slice(0, 4))} />
+                  <div style={{ color: '#fbbf24', fontSize: 10, marginTop: 4 }}>Códigos: 0036 Produbanco · 0034 Amazonas · 0010 Pichincha · 0017 Guayaquil. No usar 0034 para Produbanco.</div>
+                </div>
+              </div>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
+                <div>
+                  <label style={LS}>Tipo de cuenta bancaria</label>
+                  <select style={{ ...IS, cursor: 'pointer' }} onChange={e => set('tipoCuentaBancaria', e.target.value)}>
+                    <option value="">Selecciona tipo</option>
+                    <option value="AHO">Ahorros</option>
+                    <option value="CTE">Corriente</option>
+                  </select>
+                </div>
+                <div><label style={LS}>Número de cuenta bancaria</label><input style={IS} onChange={e => set('numeroCuentaBancaria', e.target.value)} /></div>
               </div>
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
                 <div><label style={LS}>{r.salario}</label><input style={IS} placeholder="$800" onChange={e => set('salario', e.target.value)} /></div>
@@ -900,7 +988,13 @@ export default function RecursosHumanos() {
   const [editEmp, setEditEmp] = useState<Empleado | null>(null)
 
   const { team, addTeamMember } = useAuth()
-  const empleadosDB = useLiveQuery(() => db.empleadosCliente.toArray()) as Empleado[] || []
+  const { activeEmpresaId, empresas } = useEmpresas()
+  const empleadosDBTodos = useLiveQuery(() => db.empleadosCliente.toArray()) as Empleado[] || []
+  // Mostrar la empresa activa y empleados históricos sin asignación para
+  // poder vincularlos manualmente. No mezclar fichas de otras empresas.
+  const empleadosDB = empleadosDBTodos.filter(emp =>
+    !activeEmpresaId || !emp.empresaId || String(emp.empresaId) === String(activeEmpresaId)
+  )
   // Mapear símbolo de moneda en tiempo de renderizado
   const empleados = empleadosDB.map(emp => ({
     ...emp,
@@ -954,6 +1048,11 @@ export default function RecursosHumanos() {
         estado: data.estado || 'Activo',
         avatar: (data.nombre || 'NN').substring(0, 2).toUpperCase(),
         email: generatedEmail,
+        empresaId: String(data.empresaId || activeEmpresaId || ''),
+        identificacion: data.identificacion,
+        codigoBanco: data.codigoBanco,
+        tipoCuentaBancaria: data.tipoCuentaBancaria,
+        numeroCuentaBancaria: data.numeroCuentaBancaria,
         telefono: data.telefono,
         contratoNombre: data.contratoNombre
       })
@@ -991,9 +1090,9 @@ export default function RecursosHumanos() {
     <div style={{ flex: 1, display: 'flex', width: '100%', background: '#0a0c10', position: 'relative', minHeight: 0 }}>
       {/* Modals */}
       <AnimatePresence>
-        {showModal && <ModalNuevo key="nuevo" tab={activeTab} empleadosNombres={empleadosNombres} onSave={handleSave} onClose={() => setShowModal(false)} />}
+        {showModal && <ModalNuevo key="nuevo" tab={activeTab} empleadosNombres={empleadosNombres} empresas={empresas} empresaInicialId={String(activeEmpresaId || '')} onSave={handleSave} onClose={() => setShowModal(false)} />}
         {perfilEmp && <ModalPerfil key="perfil" emp={perfilEmp} onClose={() => setPerfilEmp(null)} onEdit={() => { setEditEmp(perfilEmp); setPerfilEmp(null) }} />}
-        {editEmp && <ModalEditarEmpleado key="editar" emp={editEmp} onSave={handleSaveEdit} onClose={() => setEditEmp(null)} />}
+        {editEmp && <ModalEditarEmpleado key="editar" emp={editEmp} empresas={empresas} onSave={handleSaveEdit} onClose={() => setEditEmp(null)} />}
       </AnimatePresence>
 
       {/* Sidebar RRHH */}

@@ -131,18 +131,43 @@ const PLAN_BASE: Omit<CuentaContableEntity, 'id' | 'empresaId'>[] = [
   { codigo:'6.4.02',  nombre:'Impuesto a la Renta del Ejercicio',               tipo:'gasto',      naturaleza:'deudora',   nivel:3, padreId:'6.4' },
 ]
 
+/**
+ * Devuelve solo las cuentas base que faltan. Nunca reemplaza cuentas existentes:
+ * el código contable ya existente puede tener nombre, naturaleza o jerarquía
+ * personalizados por el contador y debe conservarse.
+ */
+export function construirCuentasFaltantes(
+  empresaId: string | number,
+  existentes: CuentaContableEntity[]
+): CuentaContableEntity[] {
+  const eid = String(empresaId || '').trim()
+  if (!eid) return []
+  const codigosExistentes = new Set(
+    existentes.filter(cuenta => String(cuenta.empresaId) === eid).map(cuenta => cuenta.codigo)
+  )
+  const idsExistentes = new Set(existentes.map(cuenta => String(cuenta.id || '')))
+  return PLAN_BASE
+    .filter(cuenta => !codigosExistentes.has(cuenta.codigo) && !idsExistentes.has(`${eid}-${cuenta.codigo}`))
+    .map(cuenta => ({ id: `${eid}-${cuenta.codigo}`, empresaId: eid, ...cuenta }))
+}
+
 export async function asegurarPlanCuentas(empresaId: string | number): Promise<{ creadoNuevo: boolean; totalCuentas: number }> {
-  const eid = String(empresaId)
+  const eid = String(empresaId || '').trim()
+  if (!eid) return { creadoNuevo: false, totalCuentas: 0 }
   try {
-    const existentes = await db.cuentasContables.where('empresaId').equals(eid).count()
-    if (existentes >= 10) return { creadoNuevo: false, totalCuentas: existentes }
-    const cuentas: CuentaContableEntity[] = PLAN_BASE.map(c => ({ id: `${eid}-${c.codigo}`, empresaId: eid, ...c }))
-    const BATCH = 25
-    for (let i = 0; i < cuentas.length; i += BATCH) {
-      await db.cuentasContables.bulkPut(cuentas.slice(i, i + BATCH))
-    }
-    console.log(`[PlanCuentas] Plan NEC/NIIF generado: ${cuentas.length} cuentas para empresa ${eid}`)
-    return { creadoNuevo: true, totalCuentas: cuentas.length }
+    return await db.transaction('rw', db.cuentasContables, async () => {
+      const existentes = await db.cuentasContables.where('empresaId').equals(eid).toArray()
+      const faltantes = construirCuentasFaltantes(eid, existentes)
+      if (faltantes.length > 0) {
+        // bulkAdd evita sobrescribir registros existentes, a diferencia de bulkPut.
+        await db.cuentasContables.bulkAdd(faltantes)
+      }
+      const totalCuentas = await db.cuentasContables.where('empresaId').equals(eid).count()
+      if (faltantes.length > 0) {
+        console.log(`[PlanCuentas] Se agregaron ${faltantes.length} cuentas faltantes para empresa ${eid}; total: ${totalCuentas}`)
+      }
+      return { creadoNuevo: faltantes.length > 0, totalCuentas }
+    })
   } catch (err) {
     console.error('[PlanCuentas] Error:', err)
     return { creadoNuevo: false, totalCuentas: 0 }

@@ -10,6 +10,7 @@ const fs = require('fs')
 const path = require('path')
 const http = require('http')
 const crypto = require('crypto')
+const { isPrivateNetworkAddress, isPathInside } = require('./p2pPolicy.cjs')
 
 const CHAT_PORT = 45678
 const HTTP_PORT = 8081
@@ -31,9 +32,7 @@ let activeFolderPath = null
  * Usa normalize+resolve para ser robusto frente a mayusculas y separadores de Windows.
  */
 function isPathSafe(resolvedTarget, basePath) {
-  const normalBase = path.resolve(basePath).toLowerCase() + path.sep
-  const normalTarget = path.resolve(resolvedTarget).toLowerCase()
-  return normalTarget.startsWith(normalBase) || normalTarget === path.resolve(basePath).toLowerCase()
+  return isPathInside(basePath, resolvedTarget)
 }
 
 /**
@@ -51,57 +50,6 @@ function getLocalIP() {
   return '127.0.0.1'
 }
 
-let publicIP = null
-let upnpMapped = false
-let upnpClient = null
-
-/**
- * Obtiene la IP Pública del router para cruzar ciudades
- */
-async function fetchPublicIP() {
-  try {
-    const res = await fetch('https://api.ipify.org?format=json')
-    const data = await res.json()
-    return data.ip
-  } catch (err) {
-    return null
-  }
-}
-
-/**
- * Intenta abrir el puerto CHAT_PORT en el router via UPnP
- */
-async function setupUPnP() {
-  try {
-    const { default: natUpnp } = await import('nat-upnp-2')
-    upnpClient = natUpnp.createClient()
-
-    return new Promise((resolve) => {
-      const timeout = setTimeout(() => {
-        resolve(false)
-      }, 8000)
-
-      upnpClient.portMapping({
-        public: CHAT_PORT,
-        private: CHAT_PORT,
-        ttl: 86400,
-        description: 'MakiPartner Chat'
-      }, (err) => {
-        clearTimeout(timeout)
-        if (err) {
-          upnpMapped = false
-          resolve(false)
-        } else {
-          upnpMapped = true
-          resolve(true)
-        }
-      })
-    })
-  } catch (err) {
-    return false
-  }
-}
-
 /**
  * Inicia el servidor WebSocket en la computadora del Jefe (host)
  */
@@ -111,16 +59,15 @@ async function startChatServer(mainWindow) {
   if (wss) return true
 
   try {
-    const [upnpResult, publicIPResult] = await Promise.all([
-      setupUPnP(),
-      fetchPublicIP()
-    ])
-    publicIP = publicIPResult
-
-    fileTransferToken = crypto.randomBytes(16).toString('hex')
+    // El chat solo se expone a redes privadas LAN/WireGuard. No abre puertos del router.
+    fileTransferToken = crypto.randomBytes(32).toString('hex')
 
     // ─── SERVIDOR HTTP PARA DESCARGAS +5GB ───
     httpServer = http.createServer((req, res) => {
+      if (!isPrivateNetworkAddress(req.socket.remoteAddress || '')) {
+        res.writeHead(403)
+        return res.end('Forbidden')
+      }
       // CORS headers
       res.setHeader('Access-Control-Allow-Origin', '*')
       res.setHeader('Access-Control-Allow-Methods', 'GET, OPTIONS')
@@ -186,26 +133,39 @@ async function startChatServer(mainWindow) {
       console.log(`[HTTP] Servidor de Archivos en puerto ${HTTP_PORT}`)
     })
 
-    wss = new WebSocketServer({ port: CHAT_PORT })
-    
+    wss = new WebSocketServer({ port: CHAT_PORT, host: '0.0.0.0', maxPayload: 2 * 1024 * 1024, perMessageDeflate: false })
+
     wss.on('listening', () => {
       const ip = getLocalIP()
-      console.log(`[Chat] Servidor iniciado en ws://${ip}:${CHAT_PORT}`)
-      console.log(`[Chat] IP Pública: ${publicIP || 'No detectada'}`)
-      console.log(`[Chat] UPnP: ${upnpMapped ? '✅ Activo' : '❌ No disponible'}`)
-      mainWindow?.webContents.send('chat-server-ready', { ip, publicIP, port: CHAT_PORT, upnp: upnpMapped })
+      console.log(`[Chat] Servidor privado iniciado en ws://${ip}:${CHAT_PORT}`)
+      mainWindow?.webContents.send('chat-server-ready', { ip, port: CHAT_PORT, privateNetworkOnly: true })
     })
 
     wss.on('connection', (ws, req) => {
-      const clientId = 'c' + Date.now()
-      console.log(`[Chat] Nueva conexión: ${clientId} desde ${req.socket.remoteAddress}`)
+      const remoteAddress = req.socket.remoteAddress || ''
+      if (!isPrivateNetworkAddress(remoteAddress)) {
+        ws.close(1008, 'Solo se permiten conexiones desde LAN o WireGuard')
+        return
+      }
+      const clientId = 'c' + crypto.randomUUID()
+      console.log(`[Chat] Nueva conexión privada: ${clientId}`)
 
+      let messageWindowStart = Date.now()
+      let messageCount = 0
       ws.on('message', (data) => {
+        const now = Date.now()
+        if (now - messageWindowStart >= 10000) { messageWindowStart = now; messageCount = 0 }
+        messageCount += 1
+        if (messageCount > 120) {
+          ws.close(1008, 'Límite de mensajes excedido')
+          return
+        }
         try {
           const msg = JSON.parse(data.toString())
           handleChatMessage(clientId, ws, msg)
         } catch (e) {
           console.error('[Chat] Error al parsear mensaje:', e.message)
+          ws.close(1003, 'Mensaje inválido')
         }
       })
 
@@ -247,11 +207,17 @@ function handleChatMessage(clientId, ws, msg) {
   switch (msg.type) {
     // Un empleado se conecta al servidor del Jefe
     case 'join': {
+      if (typeof msg.userId !== 'string' || !msg.userId.trim() || msg.userId.length > 128 ||
+          typeof msg.userName !== 'string' || !msg.userName.trim() || msg.userName.length > 128) {
+        ws.close(1008, 'Identidad de usuario inválida')
+        return
+      }
       clients.set(clientId, {
         ws,
         userId: msg.userId,
         userName: msg.userName,
-        role: msg.role || 'empleado_full',
+        // El cliente nunca puede asignarse el rol de jefe.
+        role: 'empleado_full',
       })
       
       // Enviar lista de usuarios online al que se acaba de conectar
@@ -703,12 +669,9 @@ function stopChatServer() {
     wss = null
   }
   clients.clear()
-  if (upnpClient && upnpMapped) {
-    try {
-      upnpClient.portUnmapping({ public: CHAT_PORT }, () => {})
-    } catch {}
-  }
-  console.log('[Chat] Servidor detenido')
+  if (httpServer) { try { httpServer.close() } catch {} httpServer = null }
+  fileTransferToken = null
+  console.log('[Chat] Servidor privado detenido')
 }
 
 function getServerInfo() {

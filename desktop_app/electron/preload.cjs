@@ -161,6 +161,7 @@ contextBridge.exposeInMainWorld('makiElectron', {
     stopServer: () => ipcRenderer.invoke('p2p:stopServer'),
     getServerInfo: () => ipcRenderer.invoke('p2p:getServerInfo'),
     rotateToken: () => ipcRenderer.invoke('p2p:rotateToken'),
+    authorizeDevice: (deviceId) => ipcRenderer.invoke('p2p:authorizeDevice', deviceId),
     revokeDevice: (deviceId) => ipcRenderer.invoke('p2p:revokeDevice', deviceId),
     setPermissions: (userId, perms) => ipcRenderer.invoke('p2p:setPermissions', userId, perms),
     sendDbSyncResponse: (clientId, dbDump) => ipcRenderer.invoke('p2p:sendDbSyncResponse', clientId, dbDump),

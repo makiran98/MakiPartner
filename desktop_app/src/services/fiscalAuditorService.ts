@@ -10,6 +10,7 @@
 
 import { db, type AsientoContableEntity, type EmpresaEntity } from '../db/database'
 import { verificarRucFantasma } from './catastroSRI'
+import { extraerCompraFiscal } from './fiscalAuditorEngine'
 
 export interface HallazgoAuditoria {
   id: string
@@ -97,26 +98,16 @@ export async function auditarPeriodoFiscal(
   let montoEnRiesgo = 0
 
   for (const asiento of asientosPeriodo) {
-    // Evaluar si es un asiento de compra
-    const lineasGasto = asiento.lineas.filter(l =>
-      l.cuentaCodigo?.startsWith('5.') ||
-      l.cuentaCodigo?.startsWith('6.') ||
-      l.cuentaCodigo?.startsWith('2.1.01')
-    )
+    // Detectar compras por cuenta de proveedor o descripción y sumar
+    // gastos, costos e inventarios; excluir el IVA crédito y el pasivo.
+    const compra = extraerCompraFiscal(asiento)
+    if (!compra) continue
 
-    if (lineasGasto.length === 0) continue
-
-    const subtotalCompra = lineasGasto.reduce((acc, l) => acc + (l.debe || 0), 0)
+    const { subtotalCompra, numeroDocumento: numeroDoc, rucProveedor: rucProv, razonSocial } = compra
     totalCompras += subtotalCompra
 
-    const ref = asiento.documentoRef || asiento.descripcion || ''
-    const partes = ref.split('|')
-    const numeroDoc = partes[0] || 'COMP-001'
-    const rucProv = partes[1] || ''
-    const razonSocial = partes[2] || asiento.descripcion || ''
-
     // 1. REGLA DE BANCARIZACIÓN (Art. 103 LORTI) — Pagos >= $1,000 en Efectivo
-    const pagoEnEfectivo = asiento.lineas.some(l => l.cuentaCodigo === '1.1.01' && l.haber > 0)
+    const pagoEnEfectivo = (asiento.lineas || []).some(l => l.cuentaCodigo === '1.1.01' && l.haber > 0)
     if (subtotalCompra >= 1000 && pagoEnEfectivo) {
       montoEnRiesgo += subtotalCompra
       hallazgos.push({

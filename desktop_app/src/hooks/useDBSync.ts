@@ -1,18 +1,7 @@
 import { useEffect, useCallback, useRef } from 'react';
 import { db } from '../db/database';
-import { exportDB, importInto } from 'dexie-export-import';
-
-// Tablas que participan en la sincronización bilateral
-const TABLES_TO_SYNC = [
-  'empresas',
-  'activosEstudio',
-  'empleadosCliente',
-  'inventarioCliente',
-  'eventosFiscales',
-];
-
-// Tablas protegidas que NUNCA se borran en el cliente (sesión local)
-const PROTECTED_TABLES = new Set(['miembrosEquipo', 'syncQueue']);
+import { exportDB } from 'dexie-export-import';
+import { TABLES_TO_SYNC } from '../services/syncTables';
 
 export function useDBSync(isHost: boolean, currentUser: any, wsClient: WebSocket | null) {
   const isElectron = typeof window !== 'undefined' && !!(window as any).makiElectron?.p2p;
@@ -20,7 +9,9 @@ export function useDBSync(isHost: boolean, currentUser: any, wsClient: WebSocket
 
   // Evita loops infinitos cuando aplicamos mutaciones que vinieron de la red
   const isApplyingRemoteMutation = useRef(false);
-  const syncChunksRef = useRef<{ totalChunks: number; chunks: string[] } | null>(null);
+  const permissionsRef = useRef({ canSyncDatabase: false, canModifyData: false });
+  const syncableTableNames = new Set<string>(TABLES_TO_SYNC);
+  const syncChunksRef = useRef(new Map<string, { total: number; chunks: string[] }>());
 
   // ─── 1. Exportar la BD completa (Solo el Jefe, llamado por IPC) ───────────
   const handleSyncRequest = useCallback(async (data: { clientId: string }) => {
@@ -28,10 +19,17 @@ export function useDBSync(isHost: boolean, currentUser: any, wsClient: WebSocket
     try {
       console.log(`[DB Sync] Exportando base de datos para cliente ${data.clientId}...`);
       const blob = await exportDB(db, { prettyJson: false });
-      const text = await blob.text();
+      const dumpData: any = JSON.parse(await blob.text());
+      if (!dumpData?.data || !Array.isArray(dumpData.data.tables) || !Array.isArray(dumpData.data.data)) {
+        throw new Error('Formato de exportación Dexie no válido');
+      }
+      const allowed = new Set<string>(TABLES_TO_SYNC);
+      dumpData.data.tables = dumpData.data.tables.filter((table: any) => allowed.has(table.name));
+      dumpData.data.data = dumpData.data.data.filter((table: any) => allowed.has(table.tableName));
+      const filteredDump = JSON.stringify(dumpData);
       if (p2pApi) {
-        await p2pApi.sendDbSyncResponse(data.clientId, text);
-        console.log(`[DB Sync] Base de datos enviada a ${data.clientId}`);
+        await p2pApi.sendDbSyncResponse(data.clientId, filteredDump);
+        console.log(`[DB Sync] Snapshot contable limitado enviado a ${data.clientId}`);
       }
     } catch (err) {
       console.error('[DB Sync] Error exportando BD:', err);
@@ -52,38 +50,40 @@ export function useDBSync(isHost: boolean, currentUser: any, wsClient: WebSocket
 
       console.log(`[DB Sync] Cola offline: ${pendingMutations.length} mutaciones pendientes`);
 
-      // B. Parsear el dump del Jefe
+      // B. Validar el formato y limitar estrictamente la importación a tablas compartidas.
       let dumpData: any;
-      try { dumpData = JSON.parse(dbDump); } catch { dumpData = null; }
+      try { dumpData = JSON.parse(dbDump); } catch { throw new Error('El snapshot recibido no es JSON válido'); }
+      if (!dumpData?.data || !Array.isArray(dumpData.data.tables) || !Array.isArray(dumpData.data.data)) {
+        throw new Error('El snapshot no contiene el esquema Dexie esperado');
+      }
+      const allowedNames = new Set<string>(TABLES_TO_SYNC);
+      const schemaNames = new Set<string>(dumpData.data.tables
+        .map((table: any) => table?.name)
+        .filter((name: any) => typeof name === 'string' && allowedNames.has(name)));
+      const tableDumps = new Map<string, any>();
+      for (const tableDump of dumpData.data.data) {
+        if (tableDump && schemaNames.has(tableDump.tableName) && Array.isArray(tableDump.rows)) {
+          tableDumps.set(tableDump.tableName, tableDump.rows);
+        }
+      }
+      const targetNames = TABLES_TO_SYNC.filter(name => schemaNames.has(name) && !!(db as any)[name]);
+      const targetTables = targetNames.map(name => (db as any)[name]);
+      if (targetTables.length === 0) throw new Error('El snapshot no contiene tablas compartidas compatibles');
 
       isApplyingRemoteMutation.current = true;
-
-      // C. Importar el dump del Jefe saltando las protegidas
-      if (dumpData?.data?.tables && dumpData?.data?.data) {
-        // Filtrar esquemas de tablas protegidas
-        dumpData.data.tables = dumpData.data.tables.filter((t: any) => {
-          if (PROTECTED_TABLES.has(t.name)) {
-            console.log(`[DB Sync] Saltando tabla protegida: ${t.name}`);
-            return false;
-          }
-          return true;
-        });
-        
-        // Filtrar datos de tablas protegidas
-        dumpData.data.data = dumpData.data.data.filter((d: any) => !PROTECTED_TABLES.has(d.tableName));
-
-        const filteredDump = JSON.stringify(dumpData);
-        const filteredBlob = new Blob([filteredDump], { type: 'application/json' });
-        await importInto(db, filteredBlob, { clearTablesBeforeImport: true, acceptVersionDiff: true });
-      } else {
-        // Fallback: importar completo sin borrar protegidas
-        const blob = new Blob([dbDump], { type: 'application/json' });
-        await importInto(db, blob, { clearTablesBeforeImport: false, acceptVersionDiff: true });
-      }
+      await db.transaction('rw', targetTables as any, async () => {
+        for (const tableName of targetNames) {
+          const table = (db as any)[tableName];
+          await table.clear();
+          const rows = tableDumps.get(tableName) || [];
+          if (rows.length) await table.bulkPut(rows);
+        }
+      });
       // D. REBASE: Aplicar mutaciones offline encima de la BD del Jefe
-      if (pendingMutations.length > 0) {
+      const shareablePendingMutations = pendingMutations.filter(mutation => syncableTableNames.has(mutation.table));
+      if (shareablePendingMutations.length > 0) {
         console.log('[DB Sync] Aplicando rebase de cola offline...');
-        for (const mutation of pendingMutations) {
+        for (const mutation of shareablePendingMutations) {
           const dbTable = (db as any)[mutation.table];
           if (!dbTable) continue;
           try {
@@ -97,11 +97,13 @@ export function useDBSync(isHost: boolean, currentUser: any, wsClient: WebSocket
           }
         }
 
-        // E. Enviar las mutaciones offline al Jefe para que él también las reciba
-        if (wsClient && wsClient.readyState === WebSocket.OPEN) {
-          console.log('[DB Sync] Enviando mutaciones offline al Jefe vía WebSocket LAN...');
-          for (const mutation of pendingMutations) {
-            wsClient.send(JSON.stringify({
+        // E. Solo enviar cambios cuando el servidor haya concedido permiso de escritura.
+        const canSendMutations = !!wsClient && wsClient.readyState === WebSocket.OPEN &&
+          permissionsRef.current.canModifyData;
+        if (canSendMutations) {
+          for (const mutation of shareablePendingMutations) {
+            if (!syncableTableNames.has(mutation.table)) continue;
+            wsClient!.send(JSON.stringify({
               type: 'db_mutation',
               mutation: {
                 table: mutation.table,
@@ -112,34 +114,15 @@ export function useDBSync(isHost: boolean, currentUser: any, wsClient: WebSocket
               }
             }));
           }
+          await db.syncQueue.where('status').equals('pending').and(mutation => syncableTableNames.has(mutation.table)).modify({ status: 'sent' });
+          setTimeout(async () => {
+            await db.syncQueue.where('status').equals('sent').delete();
+          }, 3000);
         } else {
-          // Si no hay WebSocket LAN, enviar al Jefe a través del Puente Digital MQTT
-          console.log('[DB Sync] Retransmitiendo mutaciones offline al Jefe vía Puente Digital (MQTT)...');
-          for (const mutation of pendingMutations) {
-            window.dispatchEvent(new CustomEvent('bridge-send-mutation', {
-              detail: {
-                table: mutation.table,
-                action: mutation.action,
-                key: mutation.key,
-                obj: mutation.obj,
-                senderId: currentUser?.id,
-              }
-            }));
-          }
+          console.log('[DB Sync] Cambios offline conservados: falta conexión directa o permiso de escritura.');
         }
 
-        // F. Marcar todas las mutaciones como enviadas y limpiar la cola
-        await db.syncQueue
-          .where('status')
-          .equals('pending')
-          .modify({ status: 'sent' });
-
-        // Limpiar las enviadas después de un breve delay para auditoría visual
-        setTimeout(async () => {
-          await db.syncQueue.where('status').equals('sent').delete();
-        }, 3000);
-
-        console.log(`[DB Sync] Rebase completado. ${pendingMutations.length} cambios fusionados con éxito.`);
+        console.log(`[DB Sync] Rebase local completado. ${shareablePendingMutations.length} cambios compartidos revisados.`);
       }
 
       isApplyingRemoteMutation.current = false;
@@ -208,8 +191,6 @@ export function useDBSync(isHost: boolean, currentUser: any, wsClient: WebSocket
 
       const mutation = { table, action, key, obj, senderId: currentUser.id };
       const wsConnected = wsClient && wsClient.readyState === WebSocket.OPEN;
-      const p2pConn = (window as any).globalP2PConn;
-      const p2pOpen = p2pConn && p2pConn.open;
 
       if (isHost) {
         // Jefe: broadcast a todos los empleados conectados
@@ -217,27 +198,12 @@ export function useDBSync(isHost: boolean, currentUser: any, wsClient: WebSocket
         if (p2pApi) {
           p2pApi.broadcastLocalDbMutation(mutation).catch((err: any) => console.error(err));
         }
-        // 2. Via WebRTC directamente a todas las conexiones abiertas (modo navegador/dev)
-        const hostConns: any[] = (window as any).globalP2PHostConns || [];
-        hostConns.forEach((c: any) => {
-          try { if (c.open) c.send({ type: 'db_mutation', mutation }) } catch {}
-        });
       } else {
-        // Enviar vía MakiBridge MQTT (canal universal y persistente)
-        window.dispatchEvent(new CustomEvent('bridge-send-mutation', { detail: mutation }));
-
-        if (wsConnected) {
-          // Empleado en LAN: enviar por WebSocket
+        const canWrite = permissionsRef.current.canModifyData;
+        if (canWrite && wsConnected) {
           wsClient!.send(JSON.stringify({ type: 'db_mutation', mutation }));
-        } else if (p2pOpen) {
-          // Empleado remoto: enviar por WebRTC al Jefe
-          try {
-            p2pConn.send({ type: 'db_mutation', mutation });
-          } catch (err) {
-            console.error('[DB Sync] Error enviando mutación via WebRTC:', err);
-          }
         } else {
-          // Empleado desconectado: guardar en cola offline
+          // Sin permiso o sin túnel directo, conservar la mutación localmente.
           db.syncQueue.add({
             table,
             action: action as 'put' | 'add' | 'delete',
@@ -246,7 +212,7 @@ export function useDBSync(isHost: boolean, currentUser: any, wsClient: WebSocket
             timestamp: Date.now(),
             status: 'pending',
           }).then(() => {
-            console.log(`[DB Sync] 📥 Mutación encolada offline: ${action} en ${table}`);
+            console.log(`[DB Sync] 📥 Mutación encolada localmente: ${action} en ${table}`);
           });
         }
       }
@@ -293,34 +259,18 @@ export function useDBSync(isHost: boolean, currentUser: any, wsClient: WebSocket
     };
   }, [currentUser, isHost, wsClient, p2pApi]);
 
-  // ─── Event Listener: el empleado se autenticó por P2P → pedir dump de BD ────
-  // Este evento se dispara DESPUÉS de que React procesó el setState de loginFromP2P
-  // (gracias al setTimeout de 150ms en P2PContext), por lo que isHost ya es false.
+  // Las capacidades se reciben desde el handshake P2P; sin permiso, no se transmiten cambios.
   useEffect(() => {
-    const handleAuthenticated = () => {
-      const conn = (window as any).globalP2PConn
-      if (!conn || !conn.open) {
-        console.warn('[DB Sync] p2p_authenticated recibido pero conn no está abierta')
-        return
-      }
-      console.log('[DB Sync] Solicitando dump de BD al Jefe via WebRTC...')
-      conn.send({ type: 'db_sync_request_p2p', clientId: currentUser?.id ?? 'unknown' })
-    }
-    window.addEventListener('p2p_authenticated', handleAuthenticated)
-    return () => window.removeEventListener('p2p_authenticated', handleAuthenticated)
-  }, [currentUser])
-
-  // ─── Event Listener: recibir el dump de BD del Jefe y aplicarlo ───────────
-  useEffect(() => {
-    const handleP2PSync = (e: any) => {
-      if (e.detail && typeof e.detail === 'string') {
-        console.log('[DB Sync] Dump recibido vía WebRTC, aplicando...')
-        handleSyncResponse(e.detail)
-      }
-    }
-    window.addEventListener('p2p_db_sync_response', handleP2PSync)
-    return () => window.removeEventListener('p2p_db_sync_response', handleP2PSync)
-  }, [handleSyncResponse])
+    const handlePermissions = (event: Event) => {
+      const detail = (event as CustomEvent).detail || {};
+      permissionsRef.current = {
+        canSyncDatabase: detail.canSyncDatabase === true,
+        canModifyData: detail.canModifyData === true,
+      };
+    };
+    window.addEventListener('p2p_permissions', handlePermissions);
+    return () => window.removeEventListener('p2p_permissions', handlePermissions);
+  }, []);
 
   // ─── 5. Escuchar eventos de red (WebSocket o IPC) ───────────────────────────
   useEffect(() => {
@@ -339,7 +289,23 @@ export function useDBSync(isHost: boolean, currentUser: any, wsClient: WebSocket
     const onMessage = (e: MessageEvent) => {
       try {
         const msg = JSON.parse(e.data);
-        if (msg.type === 'db_sync_response') {
+        if (msg.type === 'db_sync_chunk') {
+          if (typeof msg.syncId !== 'string' || !Number.isInteger(msg.total) ||
+              msg.total < 1 || msg.total > 512 || !Number.isInteger(msg.index) ||
+              msg.index < 0 || msg.index >= msg.total || typeof msg.data !== 'string' ||
+              msg.data.length > 256 * 1024) return;
+          let batch = syncChunksRef.current.get(msg.syncId);
+          if (!batch || batch.total !== msg.total) {
+            batch = { total: msg.total, chunks: new Array(msg.total) };
+            syncChunksRef.current.set(msg.syncId, batch);
+          }
+          batch.chunks[msg.index] = msg.data;
+          if (batch.chunks.every(chunk => typeof chunk === 'string')) {
+            const completeDump = batch.chunks.join('');
+            syncChunksRef.current.delete(msg.syncId);
+            handleSyncResponse(completeDump);
+          }
+        } else if (msg.type === 'db_sync_response') {
           handleSyncResponse(msg.dbDump);
         } else if (msg.type === 'db_mutation_broadcast') {
           handleMutationReceived(msg.mutation);
@@ -351,62 +317,6 @@ export function useDBSync(isHost: boolean, currentUser: any, wsClient: WebSocket
     return () => wsClient.removeEventListener('message', onMessage);
   }, [isHost, wsClient, handleSyncResponse, handleMutationReceived]);
 
-  // ─── 7. Suscribirse a eventos de MakiBridge MQTT (Sync y Mutaciones) ───────
-  useEffect(() => {
-    const handleBridgeSyncResponse = (e: any) => {
-      const msg = e.detail;
-      if (!msg) return;
 
-      if (msg.totalChunks && msg.totalChunks > 1) {
-        if (!syncChunksRef.current || syncChunksRef.current.totalChunks !== msg.totalChunks) {
-          syncChunksRef.current = {
-            totalChunks: msg.totalChunks,
-            chunks: new Array(msg.totalChunks),
-          };
-        }
-        syncChunksRef.current.chunks[msg.chunk] = msg.dbDump || msg.data || '';
-        const receivedCount = syncChunksRef.current.chunks.filter(c => typeof c === 'string').length;
-        if (receivedCount === msg.totalChunks) {
-          const fullDump = syncChunksRef.current.chunks.join('');
-          syncChunksRef.current = null;
-          console.log('[DB Sync] Dump completo reensamblado vía MakiBridge MQTT, aplicando...');
-          handleSyncResponse(fullDump);
-        }
-        return;
-      }
-
-      const dbDump = typeof msg === 'string' ? msg : (msg?.dbDump || msg?.data);
-      if (dbDump && typeof dbDump === 'string') {
-        console.log('[DB Sync] Dump recibido vía MakiBridge MQTT, aplicando...');
-        handleSyncResponse(dbDump);
-      }
-    };
-
-    const handleBridgeMutation = (e: any) => {
-      const mut = e.detail?.mutation || e.detail;
-      if (mut && mut.table) {
-        handleMutationReceived(mut);
-      }
-    };
-
-    const handleP2PDbSyncReq = (e: any) => {
-      if (isHost) {
-        console.log('[DB Sync] Solicitud de dump recibida en Host:', e.detail);
-        handleSyncRequest(e.detail);
-      }
-    };
-
-    window.addEventListener('bridge-db-sync-response', handleBridgeSyncResponse);
-    window.addEventListener('bridge-db-mutation', handleBridgeMutation);
-    window.addEventListener('p2p-mutation', handleBridgeMutation);
-    window.addEventListener('p2p-db-sync-request', handleP2PDbSyncReq);
-
-    return () => {
-      window.removeEventListener('bridge-db-sync-response', handleBridgeSyncResponse);
-      window.removeEventListener('bridge-db-mutation', handleBridgeMutation);
-      window.removeEventListener('p2p-mutation', handleBridgeMutation);
-      window.removeEventListener('p2p-db-sync-request', handleP2PDbSyncReq);
-    };
-  }, [isHost, handleSyncResponse, handleMutationReceived, handleSyncRequest]);
 }
 

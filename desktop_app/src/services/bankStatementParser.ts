@@ -36,7 +36,8 @@ const PATRONES_GASTO_BANCARIO = [
   'mantenimiento cuenta corriente', 'costo servicio bancario',
   'cargo por servicio bancario', 'cargo de servicio bancario',
   'tarifa bancaria', 'emision chequera', 'emision de chequera',
-  'retencion iva banco', 'retencion fuente banco', 'iva comision banco',
+  // Retenciones e IVA de comisiones no se clasifican como gasto bancario:
+  // requieren tratamiento fiscal/cuentas separadas y revisión del contador.
   'servicios bancarios', 'spi recibido costo', 'costo banca web',
   'banca web servicio', 'tasa administrativa bancaria'
 ]
@@ -85,30 +86,46 @@ function parseMonto(val: any): number {
  * Normaliza fechas variadas (DD/MM/YYYY, YYYY-MM-DD, DD-MM-YYYY)
  */
 function parseFecha(val: any): string {
-  if (!val) return ''
-  if (val instanceof Date) {
-    const d = String(val.getDate()).padStart(2, '0')
-    const m = String(val.getMonth() + 1).padStart(2, '0')
-    return d + '/' + m + '/' + val.getFullYear()
+  const formatear = (dia: number, mes: number, anio: number): string => {
+    if (!Number.isInteger(dia) || !Number.isInteger(mes) || !Number.isInteger(anio)) return ''
+    if (anio < 1900 || anio > 9999 || mes < 1 || mes > 12 || dia < 1 || dia > 31) return ''
+    const fecha = new Date(Date.UTC(anio, mes - 1, dia))
+    if (
+      fecha.getUTCFullYear() !== anio ||
+      fecha.getUTCMonth() !== mes - 1 ||
+      fecha.getUTCDate() !== dia
+    ) return ''
+    return String(dia).padStart(2, '0') + '/' +
+      String(mes).padStart(2, '0') + '/' + String(anio)
   }
+
+  if (val === null || val === undefined || val === '') return ''
+
+  if (val instanceof Date) {
+    if (!Number.isFinite(val.getTime())) return ''
+    return formatear(val.getDate(), val.getMonth() + 1, val.getFullYear())
+  }
+
   if (typeof val === 'number' && Number.isFinite(val) && val > 0 && val < 100000) {
     const fecha = new Date(Date.UTC(1899, 11, 30) + Math.floor(val) * 86400000)
-    const d = String(fecha.getUTCDate()).padStart(2, '0')
-    const m = String(fecha.getUTCMonth() + 1).padStart(2, '0')
-    return d + '/' + m + '/' + fecha.getUTCFullYear()
+    if (!Number.isFinite(fecha.getTime())) return ''
+    return formatear(fecha.getUTCDate(), fecha.getUTCMonth() + 1, fecha.getUTCFullYear())
   }
 
   const s = String(val).trim()
-  if (/^\d{4}-\d{2}-\d{2}/.test(s)) {
-    const parts = s.substring(0, 10).split('-')
-    return parts[2] + '/' + parts[1] + '/' + parts[0]
+  const iso = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})(?:T.*)?$/)
+  if (iso) {
+    return formatear(Number(iso[3]), Number(iso[2]), Number(iso[1]))
   }
 
-  const match = s.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{2,4})$/)
-  if (match) {
-    const year = match[3].length === 2 ? '20' + match[3] : match[3]
-    return match[1].padStart(2, '0') + '/' + match[2].padStart(2, '0') + '/' + year
+  const local = s.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{2,4})$/)
+  if (local) {
+    const year = local[3].length === 2 ? Number('20' + local[3]) : Number(local[3])
+    return formatear(Number(local[1]), Number(local[2]), year)
   }
+
+  // Conservar formatos de texto no reconocidos para que queden visibles
+  // como movimiento sin fecha conciliable, en vez de inventar una fecha.
   return s
 }
 
@@ -222,6 +239,8 @@ export function parsearItemsPDF(
     const textoFila = row.items.map(item => item.str).join(' ').replace(/\s+/g, ' ').trim()
     const matchFecha = textoFila.match(/\b(?:\d{1,2}[/-]\d{1,2}[/-]\d{2,4}|\d{4}[/-]\d{1,2}[/-]\d{1,2})\b/)
     if (!matchFecha) continue
+    const fechaMovimiento = parseFecha(matchFecha[0])
+    if (!fechaMovimiento) continue
 
     const candidatos = row.items.filter(esImportePDF)
     if (candidatos.length === 0) continue
@@ -278,7 +297,7 @@ export function parsearItemsPDF(
 
     movimientos.push({
       id: 'pdf-p' + pageNo + '-r' + rowIndex,
-      fecha: parseFecha(matchFecha[0]),
+      fecha: fechaMovimiento,
       referencia,
       descripcion,
       monto: Math.round(monto * 100) / 100,
@@ -397,17 +416,33 @@ export async function parsearEstadoCuentaBancario(
       return { ok: false, banco: 'Desconocido', totalMovimientos: 0, totalDebitos: 0, totalCreditos: 0, movimientos: [], advertencias: ['El archivo de texto está vacío.'] }
     }
 
-    const firstSample = lineas.slice(0, 5).join('\n')
-    let sep = ','
-    const counts = {
-      ';': (firstSample.match(/;/g) || []).length,
-      ',': (firstSample.match(/,/g) || []).length,
-      '\t': (firstSample.match(/\t/g) || []).length,
-      '|': (firstSample.match(/\|/g) || []).length,
+    // Detectar delimitador contando solo caracteres fuera de comillas.
+    // Las comas decimales (1.234,56) no deben competir con el separador CSV.
+    const muestras = lineas.slice(0, 10)
+    const candidatos = [',', ';', '\t', '|']
+    const puntuacion = (delimitador: string): number => {
+      const conteos = muestras.map(linea => {
+        let comillas = false
+        let total = 0
+        for (let i = 0; i < linea.length; i++) {
+          const caracter = linea[i]
+          if (caracter === '"') {
+            if (comillas && linea[i + 1] === '"') { i++; continue }
+            comillas = !comillas
+          } else if (caracter === delimitador && !comillas) {
+            total++
+          }
+        }
+        return total
+      })
+      if (conteos.length === 0 || !conteos.some(total => total > 0)) return 0
+      const promedio = conteos.reduce((suma, n) => suma + n, 0) / conteos.length
+      const variacion = conteos.reduce((suma, n) => suma + Math.abs(n - promedio), 0) / conteos.length
+      return promedio - variacion * 0.5
     }
-    if (counts[';'] > counts[','] && counts[';'] > counts['\t']) sep = ';'
-    else if (counts['\t'] > counts[',']) sep = '\t'
-    else if (counts['|'] > counts[',']) sep = '|'
+    const sep = candidatos
+      .map(delimitador => ({ delimitador, score: puntuacion(delimitador) }))
+      .sort((a, b) => b.score - a.score)[0].delimitador
 
     rawRows = lineas.map(line => {
       // Split básico respetando comillas
@@ -496,6 +531,7 @@ export async function parsearEstadoCuentaBancario(
   const movimientos: MovimientoBancarioParsed[] = []
   let totalDebitos = 0
   let totalCreditos = 0
+  let filasConFechaInvalida = 0
 
   for (let r = headerIndex + 1; r < rawRows.length; r++) {
     const row = rawRows[r]
@@ -504,7 +540,10 @@ export async function parsearEstadoCuentaBancario(
     const rawFecha = row[colFecha]
     if (!rawFecha) continue
     const fecha = parseFecha(rawFecha)
-    if (!fecha || fecha.length < 5) continue
+    if (!fecha || fecha.length < 5) {
+      filasConFechaInvalida++
+      continue
+    }
 
     const referencia = colRef !== -1 && row[colRef] ? String(row[colRef]).trim() : `BCO-${r}`
     const descripcion = colDesc !== -1 && row[colDesc] ? String(row[colDesc]).trim() : 'Movimiento Bancario'
@@ -566,6 +605,10 @@ export async function parsearEstadoCuentaBancario(
       esGastoBancario,
       bancoDetectado
     })
+  }
+
+  if (filasConFechaInvalida > 0) {
+    advertencias.push(`Se omitieron ${filasConFechaInvalida} fila(s) con fechas imposibles o inválidas.`)
   }
 
   return {
