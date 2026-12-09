@@ -1,4 +1,4 @@
-import type Dexie from 'dexie'
+import Dexie from 'dexie'
 import { exportDB, peakImportFile } from 'dexie-export-import'
 
 export const DEXIE_BACKUP_FORMAT_VERSION = 1
@@ -72,13 +72,28 @@ export function validateDexieBackupMetadata(
  */
 export async function exportDexieBackup(database: Dexie): Promise<Uint8Array> {
   assertOpenDatabase(database)
-  const blob = await exportDB(database, { prettyJson: false })
-  if (blob.size === 0 || blob.size > DEXIE_BACKUP_MAX_BYTES) {
-    throw new Error('El respaldo Dexie está vacío o supera el límite de 512 MiB')
+  // Exportar desde una conexión Dexie paralela SIN el middleware de descifrado.
+  // Así se preservan los bytes cifrados almacenados realmente en IndexedDB y
+  // evitamos que dexie-export-import atraviese el hook de decryptEntity.
+  const stores = Object.fromEntries(database.tables.map(table => {
+    const indexes = table.schema.indexes.map(index => index.src)
+    return [table.name, [table.schema.primKey.src, ...indexes].join(', ')]
+  }))
+  const rawDatabase = new Dexie(database.name)
+  rawDatabase.version(database.verno).stores(stores)
+
+  try {
+    await rawDatabase.open()
+    const blob = await exportDB(rawDatabase, { prettyJson: false })
+    if (blob.size === 0 || blob.size > DEXIE_BACKUP_MAX_BYTES) {
+      throw new Error('El respaldo Dexie está vacío o supera el límite de 512 MiB')
+    }
+    const metadata = await peakImportFile(blob)
+    validateDexieBackupMetadata(metadata, database)
+    return new Uint8Array(await blob.arrayBuffer())
+  } finally {
+    rawDatabase.close()
   }
-  const metadata = await peakImportFile(blob)
-  validateDexieBackupMetadata(metadata, database)
-  return new Uint8Array(await blob.arrayBuffer())
 }
 
 /**
