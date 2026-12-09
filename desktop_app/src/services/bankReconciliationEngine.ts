@@ -481,12 +481,18 @@ export function conciliarMovimientos(
   return resultados.map(resultado => {
     const indiceBanco = resultado.id.startsWith('B') ? Number(resultado.id.slice(1)) : -1
     const indiceContable = resultado.id.startsWith('C') ? Number(resultado.id.slice(1)) : -1
-    const archivosBanco = indiceBanco >= 0 && movimientosBanco[indiceBanco]?.archivoOrigen
-      ? [movimientosBanco[indiceBanco].archivoOrigen as string]
-      : resultado.comprobanteBanco.split(' + ').flatMap(referencia => {
-          const encontrados = movimientosBanco.filter(m => m.comprobante === referencia && m.archivoOrigen)
-          return encontrados.map(m => m.archivoOrigen as string)
+    const referenciasBanco = resultado.comprobanteBanco.split(' + ')
+    const archivosBanco = referenciasBanco.length > 1
+      ? referenciasBanco.flatMap(referencia => {
+          const numeroLinea = /^L(\\d+)$/.exec(referencia)
+          const encontrados = numeroLinea
+            ? [movimientosBanco[Number(numeroLinea[1]) - 1]].filter(Boolean)
+            : movimientosBanco.filter(m => m.comprobante === referencia)
+          return encontrados.map(m => m.archivoOrigen).filter((origen): origen is string => Boolean(origen))
         })
+      : indiceBanco >= 0 && movimientosBanco[indiceBanco]?.archivoOrigen
+        ? [movimientosBanco[indiceBanco].archivoOrigen as string]
+        : []
     const referencias = resultado.comprobantesContables?.length
       ? resultado.comprobantesContables
       : indiceContable >= 0
