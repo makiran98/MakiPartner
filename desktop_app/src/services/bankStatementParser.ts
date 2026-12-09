@@ -534,6 +534,7 @@ export async function parsearEstadoCuentaBancario(
   let totalDebitos = 0
   let totalCreditos = 0
   let filasConFechaInvalida = 0
+  const saldosConsecutivos: Array<{ fila: number; saldo: number; monto: number }> = []
 
   for (let r = headerIndex + 1; r < rawRows.length; r++) {
     const row = rawRows[r]
@@ -608,10 +609,13 @@ export async function parsearEstadoCuentaBancario(
       continue
     }
 
-    const saldoParseado = colSaldo !== -1 ? parseMonto(row[colSaldo]) : undefined
+    const valorSaldo = colSaldo !== -1 ? row[colSaldo] : undefined
+    const saldoParseado = valorSaldo === undefined || String(valorSaldo).trim() === '' ? undefined : parseMonto(valorSaldo)
     const saldo = saldoParseado === undefined || Number.isFinite(saldoParseado) ? saldoParseado : undefined
     if (saldoParseado !== undefined && !Number.isFinite(saldoParseado)) {
       advertencias.push(`Fila ${r + 1}: saldo inválido; el movimiento se conserva, pero no se usará ese saldo.`)
+    } else if (saldo !== undefined) {
+      saldosConsecutivos.push({ fila: r + 1, saldo, monto })
     }
 
     // Avisar sobre referencias repetidas con misma fecha e importe, sin borrar
@@ -639,6 +643,25 @@ export async function parsearEstadoCuentaBancario(
       esGastoBancario,
       bancoDetectado
     })
+  }
+
+  // Comprobar continuidad de saldos sin asumir si el extracto está ordenado
+  // ascendente o descendente. Se acepta que el saldo corresponda a la fila
+  // anterior o a la actual; nunca se eliminan movimientos por esta validación.
+  let inconsistenciasSaldo = 0
+  for (let i = 1; i < saldosConsecutivos.length; i++) {
+    const anterior = saldosConsecutivos[i - 1]
+    const actual = saldosConsecutivos[i]
+    const diferencia = Math.round((actual.saldo - anterior.saldo) * 100) / 100
+    const errorOrdenAscendente = Math.abs(diferencia - actual.monto)
+    const errorOrdenDescendente = Math.abs(-diferencia - anterior.monto)
+    if (Math.min(errorOrdenAscendente, errorOrdenDescendente) > 0.02) {
+      inconsistenciasSaldo++
+      advertencias.push(`Filas ${anterior.fila}-${actual.fila}: los saldos consecutivos varían ${diferencia.toFixed(2)}, pero los movimientos asociados son ${anterior.monto.toFixed(2)} y ${actual.monto.toFixed(2)}. Verifica filas omitidas, saldo inicial/final o columnas; ambos movimientos se conservaron.`)
+    }
+  }
+  if (inconsistenciasSaldo > 0) {
+    advertencias.push(`Control de integridad: ${inconsistenciasSaldo} salto(s) de saldo no cuadran con los movimientos contiguos. El archivo requiere revisión antes de considerar completa la importación.`)
   }
 
   if (filasConFechaInvalida > 0) {
