@@ -57,13 +57,13 @@ function normalizar(str: string): string {
  * Limpia y parsea números en formato latino (1.250,50) o anglosajón (1,250.50)
  */
 function parseMonto(val: any): number {
-  if (typeof val === 'number') return Number.isFinite(val) ? Math.round(val * 100) / 100 : 0
-  if (val === null || val === undefined || val === '') return 0
+  if (typeof val === 'number') return Number.isFinite(val) ? Math.round(val * 100) / 100 : Number.NaN
+  if (val === null || val === undefined || String(val).trim() === '') return 0
 
   let str = String(val).trim()
   const negativo = /^\s*-/.test(str) || /-$/.test(str) || /^\(.*\)$/.test(str)
   str = str.replace(/[()$€£\s+]/g, '').replace(/-$/g, '').replace(/^-/, '')
-  if (!str) return 0
+  if (!str) return Number.NaN
 
   const lastComma = str.lastIndexOf(',')
   const lastDot = str.lastIndexOf('.')
@@ -78,7 +78,7 @@ function parseMonto(val: any): number {
   }
 
   const num = Number(str)
-  if (!Number.isFinite(num)) return 0
+  if (!Number.isFinite(num)) return Number.NaN
   return Math.round((negativo ? -num : num) * 100) / 100
 }
 
@@ -262,7 +262,7 @@ export function parsearItemsPDF(
     }
 
     let monto = parseMonto(elegido.str)
-    if (!monto) continue
+    if (!Number.isFinite(monto) || monto === 0) continue
 
     const columnasDetectadas = debitX !== undefined || creditX !== undefined
     if (columnasDetectadas) {
@@ -553,6 +553,10 @@ export async function parsearEstadoCuentaBancario(
     if (modo === 'libro' && (colDebeMayor !== -1 || colHaberMayor !== -1)) {
       const debe = colDebeMayor !== -1 ? parseMonto(row[colDebeMayor]) : 0
       const haber = colHaberMayor !== -1 ? parseMonto(row[colHaberMayor]) : 0
+      if (!Number.isFinite(debe) || !Number.isFinite(haber)) {
+        advertencias.push(`Fila ${r + 1}: importe inválido en Debe/Haber; se omitió para evitar alterar los totales.`)
+        continue
+      }
       if (debe !== 0) {
         monto = Math.abs(debe)
       } else if (haber !== 0) {
@@ -563,6 +567,10 @@ export async function parsearEstadoCuentaBancario(
     } else if (colDebito !== -1 || colCredito !== -1) {
       const d = colDebito !== -1 ? parseMonto(row[colDebito]) : 0
       const c = colCredito !== -1 ? parseMonto(row[colCredito]) : 0
+      if (!Number.isFinite(d) || !Number.isFinite(c)) {
+        advertencias.push(`Fila ${r + 1}: importe inválido en Débito/Crédito; se omitió para evitar alterar los totales.`)
+        continue
+      }
       if (d !== 0) {
         monto = -Math.abs(d)
       } else if (c !== 0) {
@@ -572,6 +580,10 @@ export async function parsearEstadoCuentaBancario(
       }
     } else if (colMonto !== -1) {
       monto = parseMonto(row[colMonto])
+      if (!Number.isFinite(monto)) {
+        advertencias.push(`Fila ${r + 1}: importe inválido en la columna Monto/Valor; se omitió para evitar alterar los totales.`)
+        continue
+      }
       if (monto === 0) continue
 
       const textoOperacion = normalizar([
@@ -586,7 +598,11 @@ export async function parsearEstadoCuentaBancario(
       continue
     }
 
-    const saldo = colSaldo !== -1 ? parseMonto(row[colSaldo]) : undefined
+    const saldoParseado = colSaldo !== -1 ? parseMonto(row[colSaldo]) : undefined
+    const saldo = saldoParseado === undefined || Number.isFinite(saldoParseado) ? saldoParseado : undefined
+    if (saldoParseado !== undefined && !Number.isFinite(saldoParseado)) {
+      advertencias.push(`Fila ${r + 1}: saldo inválido; el movimiento se conserva, pero no se usará ese saldo.`)
+    }
 
     if (monto < 0) totalDebitos += Math.abs(monto)
     else totalCreditos += monto
