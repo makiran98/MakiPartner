@@ -287,6 +287,36 @@ describe('parsearEstadoCuentaBancario', () => {
     expect(result.advertencias.some(texto => texto.includes('Filas 3-4'))).toBe(true)
   })
 
+  it('importa miles de filas XLSX conservando el total y la trazabilidad', async () => {
+    const workbook = new ExcelJS.Workbook()
+    const hoja = workbook.addWorksheet('Movimientos')
+    hoja.addRow(['Fecha', 'Referencia', 'Descripción', 'Débito', 'Crédito'])
+    for (let indice = 0; indice < 2500; indice++) {
+      hoja.addRow([
+        '01/07/2026',
+        'XLSX-' + indice,
+        'Movimiento ' + indice,
+        0,
+        indice + 1
+      ])
+    }
+    const buffer = await workbook.xlsx.writeBuffer()
+    const file = new File([buffer], 'extracto-xlsx-2500.xlsx', {
+      type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+    })
+
+    const result = await parsearEstadoCuentaBancario(file)
+
+    expect(result.ok).toBe(true)
+    expect(result.totalMovimientos).toBe(2500)
+    expect(result.filasLeidas).toBe(2500)
+    expect(result.filasProcesadas).toBe(2500)
+    expect(result.filasOmitidas).toBe(0)
+    expect(result.movimientos[0].referencia).toBe('XLSX-0')
+    expect(result.movimientos[2499].referencia).toBe('XLSX-2499')
+    expect(result.movimientos[2499].filaOrigen).toBe(2501)
+  })
+
   it('procesa miles de líneas y verifica la continuidad de saldos sin omitir registros', async () => {
     const filas = ['Fecha;Referencia;Descripción;Débito;Crédito;Saldo']
     for (let i = 1; i <= 2500; i++) {
