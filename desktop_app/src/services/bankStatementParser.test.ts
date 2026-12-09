@@ -294,6 +294,23 @@ describe('parsearEstadoCuentaBancario', () => {
     expect(result.totalDebitos).toBe(35.5)
   })
 
+  it('interpreta importes con código ISO de moneda y signo menos Unicode', async () => {
+    const csv = [
+      'Fecha;Descripción;Valor',
+      '01/07/2026;Depósito;USD 1.234,56',
+      '02/07/2026;Pago; (USD 25,50)',
+      '03/07/2026;Ajuste;−10,00'
+    ].join('\\n')
+
+    const file = new File([csv], 'importes-con-moneda.csv', { type: 'text/csv' })
+    const result = await parsearEstadoCuentaBancario(file)
+
+    expect(result.totalMovimientos).toBe(3)
+    expect(result.movimientos.map(item => item.monto)).toEqual([1234.56, -25.5, -10])
+    expect(result.totalCreditos).toBe(1234.56)
+    expect(result.totalDebitos).toBe(35.5)
+  })
+
   it('lee débitos y créditos de un CSV con formato decimal ecuatoriano', async () => {
     const csv = [
       'Fecha;Referencia;Descripción;Débito;Crédito;Saldo',
