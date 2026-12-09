@@ -221,7 +221,7 @@ export function conciliarMovimientos(
       if (!grupo) {
         const descripcionNormalizada = String(banco.desc || '')
           .normalize('NFD')
-          .replace(/[\\u0300-\\u036f]/g, '')
+          .replace(/[\u0300-\u036f]/g, '')
           .toLowerCase()
         let observacion = 'Movimiento presente solo en el banco'
         if (banco.esGastoBancario) observacion = 'Cargo / Comisión Bancaria detectada automáticamente'
