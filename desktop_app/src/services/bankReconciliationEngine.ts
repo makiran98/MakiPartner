@@ -136,6 +136,9 @@ export function conciliarMovimientos(
     const objetivo = Math.round(Math.abs(libro.montoNum) * 100)
     const signo = Math.sign(libro.montoNum)
     if (!Number.isSafeInteger(objetivo) || objetivo <= 0 || !signo) return
+    // Una coincidencia individual válida del extracto tiene prioridad: no
+    // generar además un grupo de cuotas para el mismo asiento.
+    if (movimientosBanco.some(banco => dentroDeTolerancia(banco, libro))) return
 
     const candidatos = movimientosBanco
       .map((banco, indice) => ({ banco, indice }))
