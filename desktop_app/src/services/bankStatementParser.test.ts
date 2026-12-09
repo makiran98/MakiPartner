@@ -4,7 +4,8 @@ import * as XLSX from 'xlsx'
 import {
   parsearEstadoCuentaBancario,
   parsearItemsPDF,
-  detectarDuplicadosEntreArchivos
+  detectarDuplicadosEntreArchivos,
+  filtrarMovimientosCuentaBancaria
 } from './bankStatementParser'
 
 const pdfItem = (str: string, x: number, y: number, width: number) => ({
@@ -78,6 +79,26 @@ describe('parsearEstadoCuentaBancario', () => {
     expect(result.filasPendientes).toBe(0)
     expect(result.movimientos.map(item => item.hojaOrigen)).toEqual(['Enero', 'Febrero'])
     expect(result.movimientos.map(item => item.filaOrigen)).toEqual([2, 2])
+  })
+
+  it('conserva el código de cuenta al importar un Libro Mayor con varias cuentas', async () => {
+    const workbook = new ExcelJS.Workbook()
+    const hoja = workbook.addWorksheet('Mayor')
+    hoja.addRows([
+      ['Fecha', 'Código de cuenta', 'Referencia', 'Concepto', 'Debe', 'Haber'],
+      ['01/07/2026', '1.1.03', 'DEP-01', 'Depósito banco', 100, 0],
+      ['01/07/2026', '2.1.01', 'PROV-01', 'Proveedor', 0, 100],
+      ['02/07/2026', '1.1.03.01', 'PAG-02', 'Pago banco', 0, 25]
+    ])
+    const buffer = await workbook.xlsx.writeBuffer()
+    const file = new File([buffer], 'libro-mayor-cuentas.xlsx', {
+      type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+    })
+
+    const result = await parsearEstadoCuentaBancario(file, 'libro')
+
+    expect(result.ok).toBe(true)
+    expect(result.movimientos.map(m => m.cuentaCodigo)).toEqual(['1.1.03', '2.1.01', '1.1.03.01'])
   })
 
   it('normaliza Debe/Haber por hoja en un Libro Mayor XLSX con columnas reordenadas', async () => {
@@ -492,6 +513,22 @@ describe('parsearEstadoCuentaBancario', () => {
     expect(result.totalMovimientos).toBe(2)
     expect(result.movimientos[0].fecha).toBe('08/07/2026')
     expect(result.movimientos.map(item => item.monto)).toEqual([-500, -125.75])
+  })
+})
+
+describe('filtrarMovimientosCuentaBancaria', () => {
+  it('conserva únicamente Bancos 1.1.03 y subcuentas, contando las filas excluidas', () => {
+    const result = filtrarMovimientosCuentaBancaria([
+      { cuentaCodigo: '1.1.03', id: 'banco' },
+      { cuentaCodigo: '1.1.03.01', id: 'subcuenta' },
+      { cuentaCodigo: '2.1.01', id: 'proveedor' },
+      { cuentaCodigo: '1.1.02', id: 'clientes' },
+      { cuentaCodigo: '', id: 'sin-codigo' }
+    ])
+
+    expect(result.movimientos.map(item => item.id)).toEqual(['banco', 'subcuenta'])
+    expect(result.excluidos).toBe(3)
+    expect(result.sinCodigo).toBe(1)
   })
 })
 
