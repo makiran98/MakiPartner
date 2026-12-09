@@ -548,10 +548,27 @@ export async function parsearEstadoCuentaBancario(
     if (!row || row.length === 0) continue
 
     const rawFecha = row[colFecha]
-    if (!rawFecha) continue
+    if (!rawFecha) {
+      const columnasImporte = modo === 'libro' && (colDebeMayor !== -1 || colHaberMayor !== -1)
+        ? [colDebeMayor, colHaberMayor]
+        : (colDebito !== -1 || colCredito !== -1)
+          ? [colDebito, colCredito]
+          : [colMonto]
+      const tieneImporte = columnasImporte.some(columna =>
+        columna !== -1 && columna !== undefined &&
+        row[columna] !== null && row[columna] !== undefined &&
+        String(row[columna]).trim() !== ''
+      )
+      if (tieneImporte) {
+        filasConFechaInvalida++
+        advertencias.push(`Fila ${r + 1}: contiene un importe, pero no tiene fecha; se omitió y requiere revisión.`)
+      }
+      continue
+    }
     const fecha = parseFecha(rawFecha)
     if (!fecha || fecha.length < 5) {
       filasConFechaInvalida++
+      advertencias.push(`Fila ${r + 1}: fecha vacía o imposible; se omitió el movimiento.`)
       continue
     }
     // Fechas de texto desconocidas se conservan para auditoría, pero no son
