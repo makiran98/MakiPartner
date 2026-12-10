@@ -218,6 +218,7 @@ export class MakiDatabase extends Dexie {
   inventarioOperaciones!: Table<any, string>;
   inventarioLotes!: Table<any, string>;
   inventarioConfigContable!: Table<any, string>;
+  inventarioFacturasOCR!: Table<any, string>;
 
   constructor() {
     super('MakiPartnerDB');
@@ -318,6 +319,11 @@ export class MakiDatabase extends Dexie {
       inventarioLotes: 'id, empresaId, productoId, bodegaId, numeroLote, fechaCaducidad, estado, [empresaId+productoId], [empresaId+fechaCaducidad]',
       inventarioConfigContable: 'id, empresaId, cuentaInventarioId, cuentaCostoVentasId, cuentaComprasId, activa, &[empresaId]'
     });
+
+    // Esquema versión 15: bandeja de facturas OCR para asignación manual de productos.
+    this.version(15).stores({
+      inventarioFacturasOCR: 'id, empresaId, numeroComprobante, fecha, tipo, estado, [empresaId+numeroComprobante]'
+    });
   }
 }
 
@@ -353,6 +359,7 @@ export async function unlockDatabase(password: string) {
     inventarioOperaciones: NON_INDEXED_FIELDS,
     inventarioLotes: NON_INDEXED_FIELDS,
     inventarioConfigContable: NON_INDEXED_FIELDS,
+    inventarioFacturasOCR: NON_INDEXED_FIELDS,
   }, async () => {});
 
   await db.open();
