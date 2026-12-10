@@ -590,10 +590,7 @@ export default function ConciliacionBancaria() {
     const codigosBanco = detectarCodigosCuentaBancaria(cuentas)
     const codigoMovimiento = String(item.cuentaCodigo || '').trim().match(/^\d+(?:\.\d+)+/)?.[0] || ''
     const cuentaBanco = codigoMovimiento
-      ? (cuentas.find(cuenta => String(cuenta.codigo) === codigoMovimiento && cuenta.tipo === 'activo') ||
-          (codigosBanco.length === 1 && codigoMovimiento.startsWith(codigosBanco[0] + '.')
-            ? cuentas.find(cuenta => String(cuenta.codigo) === codigosBanco[0])
-            : undefined))
+      ? cuentas.find(cuenta => String(cuenta.codigo) === codigoMovimiento && cuenta.tipo === 'activo')
       : (codigosBanco.length === 1
           ? cuentas.find(cuenta => String(cuenta.codigo) === codigosBanco[0])
           : undefined)
