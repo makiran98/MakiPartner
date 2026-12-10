@@ -41,6 +41,7 @@ interface MatchResult {
   fechaContable: string
   descripcion: string
   monto: number
+  cuentaCodigo?: string
   estado: 'perfecto' | 'parcial' | 'no_registrado'
   detalles: string
   esGastoBancario?: boolean
@@ -380,11 +381,11 @@ export default function ConciliacionBancaria() {
           totalDebitos: Math.round(movimientosLibroLocal.filter(item => item.montoNum < 0).reduce((suma, item) => suma + Math.abs(item.montoNum), 0) * 100) / 100,
           totalCreditos: Math.round(movimientosLibroLocal.filter(item => item.montoNum > 0).reduce((suma, item) => suma + item.montoNum, 0) * 100) / 100,
           advertencias: movimientosLibroLocal.length === 0
-            ? ['No hay movimientos asentados de la cuenta 1.1.03 para la empresa seleccionada. Revisa el Libro Mayor y los códigos de cuenta.']
+            ? ['No hay movimientos asentados en las cuentas bancarias detectadas (' + codigosCuentaBancaria.join(', ') + '). Revisa el Libro Mayor y los códigos de cuenta.']
             : [],
         })
         if (movimientosLibroLocal.length === 0) {
-          advertenciasLecturaContable.push('La base local no contiene movimientos asentados en la cuenta Bancos 1.1.03 o sus subcuentas.')
+          advertenciasLecturaContable.push('La base local no contiene movimientos asentados en las cuentas bancarias detectadas (' + codigosCuentaBancaria.join(', ') + ') ni sus subcuentas.')
         }
       }
 
@@ -517,6 +518,11 @@ export default function ConciliacionBancaria() {
           [...asignaciones.entries()].map(([archivo, cuenta]) => archivo + ' → ' + cuenta).join('; ') +
           '. Verifica esta relación con el contador antes de aprobar la conciliación.'
         )
+      } else if (validacionCuentaContable.cuentas.length === 1) {
+        // Si el Libro Mayor contiene una sola cuenta bancaria, asociarla al
+        // extracto completo para conservarla en el resultado y en los ajustes.
+        const cuentaUnica = validacionCuentaContable.cuentas[0]
+        parsedBanco.forEach(movimiento => { movimiento.cuentaCodigo = cuentaUnica })
       } else if (!validacionCuentaContable.esUnica) {
         const advertencia = 'No se pudo identificar una subcuenta bancaria contable válida. No se ejecutó la conciliación.'
         setAdvertenciasLectura([...advertenciasLecturaBanco, ...advertenciasLecturaContable, advertencia])
@@ -581,12 +587,27 @@ export default function ConciliacionBancaria() {
 
   const obtenerCuentasParaGastoBancario = async (empresaId: string, item: MatchResult) => {
     const cuentas = await db.cuentasContables.where('empresaId').equals(empresaId).toArray()
-    const cuentaBanco = cuentas.find(cuenta => String(cuenta.codigo) === '1.1.03')
-    const descripcionNorm = String(item.descripcion || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
-    const codigoGasto = descripcionNorm.includes('comision') ? '6.3.02' : '6.3.03'
-    const cuentaGasto = cuentas.find(cuenta => String(cuenta.codigo) === codigoGasto)
+    const codigosBanco = detectarCodigosCuentaBancaria(cuentas)
+    const codigoMovimiento = String(item.cuentaCodigo || '').trim()
+    const cuentaBanco = codigoMovimiento
+      ? cuentas.find(cuenta => String(cuenta.codigo) === codigoMovimiento && cuenta.tipo === 'activo')
+      : (codigosBanco.length === 1
+          ? cuentas.find(cuenta => String(cuenta.codigo) === codigosBanco[0])
+          : undefined)
+    const descripcionNorm = String(item.descripcion || '').normalize('NFD').replace(/[\\u0300-\\u036f]/g, '').toLowerCase()
+    const cuentaGasto = cuentas.find(cuenta => {
+      if (cuenta.tipo !== 'gasto') return false
+      const nombre = String(cuenta.nombre || '').normalize('NFD').replace(/[\\u0300-\\u036f]/g, '').toLowerCase()
+      return descripcionNorm.includes('comision')
+        ? nombre.includes('comision')
+        : /(gasto bancario|servicio bancario|mantenimiento bancario)/.test(nombre)
+    })
     if (!cuentaBanco || !cuentaGasto) {
-      throw new Error('No se encontraron las cuentas 1.1.03 (Bancos) y ' + codigoGasto + ' (gastos bancarios) en el plan de cuentas de esta empresa. Cárgalo antes de contabilizar.')
+      throw new Error(
+        'No se pudo determinar una cuenta bancaria y una cuenta de gasto bancaria específicas para este movimiento. ' +
+        'Verifica el código de cuenta del extracto y configura una cuenta de gasto para comisiones/servicios bancarios. ' +
+        'No se contabilizará automáticamente en una cuenta genérica.'
+      )
     }
     return { cuentaBanco, cuentaGasto }
   }
@@ -975,7 +996,7 @@ export default function ConciliacionBancaria() {
                       <div>
                         <div><div style={{ color: '#64748b', fontSize: 9 }}>MOVIMIENTOS EXTRAÍDOS</div><div style={{ color: '#fff', fontSize: 14, fontWeight: 800 }}>{item.totalMovimientos}</div></div>
                         {item.origen === 'Libro Mayor' && <>
-                          <div style={{ color: '#86efac', fontSize: 9 }}>En cuenta(s) Bancos 1.1.03: {item.movimientosCuentaBanco ?? 0}</div>
+                          <div style={{ color: '#86efac', fontSize: 9 }}>En cuenta(s) bancaria(s): {item.movimientosCuentaBanco ?? 0}</div>
                           <div style={{ color: '#86efac', fontSize: 9 }}>Solo Bancos — Débitos: {item.totalDebitosCuentaBanco === undefined ? '—' : fmtMonto(-item.totalDebitosCuentaBanco)} · Créditos: {item.totalCreditosCuentaBanco === undefined ? '—' : fmtMonto(item.totalCreditosCuentaBanco)}</div>
                           {item.cuentasContablesBanco?.length ? <div style={{ color: '#94a3b8', fontSize: 9 }}>Códigos: {item.cuentasContablesBanco.join(', ')}</div> : null}
                         </>}
