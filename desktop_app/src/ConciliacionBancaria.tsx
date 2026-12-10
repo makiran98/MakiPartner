@@ -10,7 +10,7 @@ import { useFiles } from './context/FilesContext'
 import ExcelJS from 'exceljs'
 import { db } from './db/database'
 import { useEmpresas } from './context/EmpresasContext'
-import { parsearEstadoCuentaBancario, detectarDuplicadosEntreArchivos, filtrarMovimientosCuentaBancaria, evaluarCuentaContableUnica, detectarCuentaPadreYSubcuentas } from './services/bankStatementParser'
+import { parsearEstadoCuentaBancario, detectarDuplicadosEntreArchivos, filtrarMovimientosCuentaBancaria, detectarCodigosCuentaBancaria, evaluarCuentaContableUnica, detectarCuentaPadreYSubcuentas } from './services/bankStatementParser'
 import { conciliarMovimientos } from './services/bankReconciliationEngine'
 
 // ─── Tipos y Datos ────────────────────────────────────────────────────────────
@@ -228,6 +228,27 @@ export default function ConciliacionBancaria() {
       const advertenciasLecturaContable: string[] = []
       const resumenLecturaNuevos: ResumenLecturaArchivo[] = []
 
+      // La cuenta bancaria se identifica por el nombre y tipo de la cuenta
+      // en el plan de la empresa. No fijar 1.1.03: en el plan base del proyecto
+      // ese código corresponde a Cuentas por Cobrar y Bancos es 1.1.02.
+      const targetEmpresaId = String(activeEmpresaId)
+      const cuentasPlanEmpresa = await db.cuentasContables
+        .where('empresaId')
+        .equals(targetEmpresaId)
+        .toArray()
+      const codigosCuentaBancaria = detectarCodigosCuentaBancaria(cuentasPlanEmpresa)
+      if (codigosCuentaBancaria.length === 0) {
+        throw new Error(
+          'No se identificó ninguna cuenta bancaria en el plan contable de la empresa. ' +
+          'Verifica que exista una cuenta de tipo Activo con nombre Bancos, Banco o Cuenta bancaria. ' +
+          'No se utilizará un código fijo para evitar conciliar Cuentas por Cobrar u otra cuenta por error.'
+        )
+      }
+      const esCodigoCuentaBancaria = (valor: string) => {
+        const codigo = String(valor || '').trim().match(/^\\d+(?:\\.\\d+)+/)?.[0] || ''
+        return codigosCuentaBancaria.some(base => codigo === base || codigo.startsWith(base + '.'))
+      }
+
       if (filesContable.length > 0) {
         movimientosContablesArchivo = []
         for (const [fileIndex, file] of filesContable.entries()) {
@@ -254,9 +275,9 @@ export default function ConciliacionBancaria() {
             }
 
             // Un Libro Mayor completo contiene muchas cuentas. Solo se concilian
-            // movimientos de Bancos (1.1.03 y subcuentas); nunca se mezclan
+            // movimientos de las cuentas bancarias identificadas en el plan de la empresa; nunca se mezclan
             // cuentas por cobrar, proveedores, ingresos, gastos u otras.
-            const filtradoCuenta = filtrarMovimientosCuentaBancaria(resultadoLibro.movimientos)
+            const filtradoCuenta = filtrarMovimientosCuentaBancaria(resultadoLibro.movimientos, codigosCuentaBancaria)
             if (filtradoCuenta.sinCodigo === resultadoLibro.movimientos.length) {
               advertenciasLecturaContable.push(
                 file.name + ': no se detectó una columna Código de cuenta/Cuenta contable. ' +
@@ -273,13 +294,13 @@ export default function ConciliacionBancaria() {
             if (filtradoCuenta.excluidos > 0) {
               advertenciasLecturaContable.push(
                 file.name + ': se excluyeron ' + filtradoCuenta.excluidos +
-                ' filas que no pertenecen a Bancos 1.1.03 y sus subcuentas; ' +
+                ' filas que no pertenecen a las cuentas bancarias (' + codigosCuentaBancaria.join(', ') + ') ni sus subcuentas; ' +
                 filtradoCuenta.sinCodigo + ' no tenían código de cuenta.'
               )
             }
             if (movimientosBancoLibro.length === 0) {
               advertenciasLecturaContable.push(
-                file.name + ': se detectó el código de cuenta, pero no contiene movimientos de Bancos 1.1.03 ni subcuentas.'
+                file.name + ': se detectaron códigos contables, pero no contiene movimientos de las cuentas bancarias (' + codigosCuentaBancaria.join(', ') + ') ni sus subcuentas.'
               )
               continue
             }
@@ -318,7 +339,6 @@ export default function ConciliacionBancaria() {
         }
       } else {
         // Solo se leen asientos asentados de la empresa activa y de la cuenta real de Bancos (1.1.03).
-        const targetEmpresaId = String(activeEmpresaId)
         const asientosEmpresa = await db.asientosContables
           .where('empresaId')
           .equals(targetEmpresaId)
@@ -353,7 +373,7 @@ export default function ConciliacionBancaria() {
         const movimientosLibroLocal = movimientosContablesBD
         resumenLecturaNuevos.push({
           origen: 'Libro Diario local',
-          archivo: 'Base de datos · cuenta 1.1.03 y subcuentas',
+          archivo: 'Base de datos · cuentas bancarias ' + codigosCuentaBancaria.join(', '),
           banco: 'Plan contable de la empresa',
           totalMovimientos: movimientosLibroLocal.length,
           movimientosCuentaBanco: movimientosLibroLocal.length,
