@@ -84,6 +84,35 @@ describe('SRI tax calendar importer', () => {
     expect(events[0].description).toContain('LRTI')
   })
 
+  it('moves a weekend deadline to the last business day when rollover crosses month', () => {
+    const rule = {
+      id: 'sri-iva-month-end',
+      obligation: 'IVA mensual',
+      description: 'Declaración de IVA',
+      filingMethod: 'Formulario web',
+      frequency: 'Mensual',
+      complianceMonths: ['Febrero'],
+      taxpayerType: 'Sociedades',
+      legalBasis: 'LRTI',
+      regime: '',
+      sourceYear: 2026,
+      sourceFileName: 'calendario.xlsx',
+      sourceUrl: 'https://www.sri.gob.ec/calendario-responsabilidades-tributarias'
+    }
+    const company = {
+      id: '3',
+      nombre: 'Empresa sintética',
+      ruc: '1790012300001',
+      tipo: 'sociedad' as const,
+      categoriaNegocio: 'Sociedad',
+      regimen: 'Régimen General'
+    }
+    const events = buildSriTaxEvents([rule], [company], new Date(2026, 1, 1))
+    expect(events).toHaveLength(1)
+    expect(events[0].date.getDate()).toBe(27)
+    expect(events[0].date.getMonth()).toBe(1)
+  })
+
   it('uses the special-taxpayer ninth-day deadline for income tax', () => {
     const rule = {
       id: 'sri-ir-especial',
