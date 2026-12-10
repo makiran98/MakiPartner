@@ -173,7 +173,7 @@ export async function productosBajoMinimo(empresaId:number) { return (await list
  * La pantalla de facturas debe enviar líneas de producto confirmadas por el usuario;
  * no se debe derivar stock desde el concepto o el total de una factura.
  */
-export async function registrarOperacionDocumento(input:{empresaId:number;documentoRef:string;idempotencyKey:string;tipo:'compra'|'venta';fecha:string;lineas:InventoryDocumentLine[];creadoPor?:string}) {
+export async function registrarOperacionDocumento(input:{empresaId:number;documentoRef:string;idempotencyKey:string;tipo:'compra'|'venta';fecha:string;lineas:InventoryDocumentLine[];creadoPor?:string}):Promise<{operation:InventoryDocumentOperation;duplicate:boolean;movements:InventoryMovement[]}> {
   assertEmpresa(input.empresaId); assertText(input.documentoRef,'La referencia del documento'); assertText(input.idempotencyKey,'La clave idempotente')
   if(!input.fecha||!Number.isFinite(Date.parse(input.fecha))) throw new Error('La fecha del documento no es válida.')
   if(!Array.isArray(input.lineas)||input.lineas.length===0) throw new Error('El documento debe contener al menos una línea de producto.')
@@ -183,7 +183,7 @@ export async function registrarOperacionDocumento(input:{empresaId:number;docume
   const documentoRef=input.documentoRef.trim()
   const idempotencyKey=input.idempotencyKey.trim()
   const payloadHash=input.lineas.map(line=>[line.productoId,line.cantidad,line.bodegaId,line.costoUnitario??'',line.numeroLote??'',line.fechaCaducidad??''].join('|')).join('||')
-  return db.transaction('rw',db.inventarioOperaciones,db.inventarioProductos,db.inventarioBodegas,db.inventarioMovimientos,db.inventarioExistencias,db.inventarioLotes,async()=>{
+  return db.transaction('rw',[db.inventarioOperaciones,db.inventarioProductos,db.inventarioBodegas,db.inventarioMovimientos,db.inventarioExistencias,db.inventarioLotes],async()=>{
     const previous=await db.inventarioOperaciones.where('[empresaId+idempotencyKey]').equals([input.empresaId,idempotencyKey]).first()
     if(previous) {
       if(previous.documentoRef!==documentoRef||previous.tipo!==input.tipo||previous.fecha!==input.fecha||previous.payloadHash!==payloadHash) throw new Error('La clave idempotente ya fue usada para otro documento u operación.')
