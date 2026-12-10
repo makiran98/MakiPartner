@@ -71,3 +71,29 @@ export function notificarConciliacionLista(empresaNombre: string): void {
     tag: 'conciliacion_done'
   });
 }
+
+/**
+ * Evalúa vencimientos guardados y notifica únicamente eventos reales del calendario.
+ * Se ejecuta al abrir/actualizar la pantalla; las notificaciones en segundo plano
+ * requieren un servicio push/worker del proyecto y no se simulan aquí.
+ */
+export function notificarVencimientosDelCalendario(
+  vencimientos: Array<{ id: string; tipoObligacion: string; empresaNombre?: string; fechaLimite: string; estado: string }>
+): void {
+  if (typeof window === 'undefined' || !('Notification' in window) || Notification.permission !== 'granted') return;
+  const today = new Date();
+  const todayUtc = Date.UTC(today.getFullYear(), today.getMonth(), today.getDate());
+  for (const item of vencimientos) {
+    if (item.estado === 'declarado' || !/^\\d{4}-\\d{2}-\\d{2}$/.test(item.fechaLimite)) continue;
+    const [year, month, day] = item.fechaLimite.split('-').map(Number);
+    const dueUtc = Date.UTC(year, month - 1, day);
+    const days = Math.round((dueUtc - todayUtc) / 86400000);
+    if (days < 0 || days > 7) continue;
+    const when = days === 0 ? 'vence hoy' : `vence en ${days} día(s)`;
+    showLocalNotification(`⏰ ${item.tipoObligacion} — ${when}`, {
+      body: `${item.empresaNombre || 'Empresa'} · fecha límite: ${item.fechaLimite}`,
+      tag: `fiscal-${item.id}`,
+      renotify: false
+    });
+  }
+}
