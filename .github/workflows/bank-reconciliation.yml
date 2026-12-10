@@ -4,6 +4,7 @@ name: Accounting and bank reconciliation validation
 on:
   push:
     branches:
+      - main
       - fix/fase1-conciliacion-bancaria
       - fix/fase1-motor-asientos-cuentas
       - feat/respaldo-integral-sqlite-dexie
