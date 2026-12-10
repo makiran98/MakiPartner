@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it } from 'vitest'
 import 'fake-indexeddb/auto'
 import { db } from '../db/database'
 import { crearBodega, crearProducto, registrarOperacionDocumento } from './inventoryService'
-import { despacharLotesFefo, importarProductosCsv, parseInventoryCsv, recibirLote } from './inventoryAdvanced'
+import { despacharLotesFefo, importarProductosCsv, mapLegacyInventoryRows, parseInventoryCsv, recibirLote } from './inventoryAdvanced'
 
 describe('inventoryAdvanced',()=>{
  beforeEach(async()=>{await db.delete();await db.open()})
@@ -15,6 +15,16 @@ describe('inventoryAdvanced',()=>{
   const localized=parseInventoryCsv('SKU;Nombre;Categoría;Unidad;Costo;Precio venta\nB-2;Azúcar;Alimentos;kg;1.234,56;1.500,00')
   expect(localized[0].costoPromedio).toBe(1234.56)
   expect(localized[0].precioVenta).toBe(1500)
+ })
+ it('maps legacy SQLite rows without guessing cost or assigning company/bodega',()=>{
+  const rows=mapLegacyInventoryRows([{id:'old-1',nombre:'Papel',categoria:'Oficina',cantidad:7,precio_unitario:4.5,proveedor:'Proveedor X',ubicacion:'Estante A'}])
+  expect(rows[0].sku).toBe('LEGACY-OLD-1')
+  expect(rows[0].stockInicial).toBe(7)
+  expect(rows[0].costoPromedio).toBe(0)
+  expect(rows[0].precioVenta).toBe(0)
+  expect(rows[0].descripcion).toContain('Proveedor X')
+  expect(rows[0].descripcion).toContain('Precio unitario legado sin clasificar')
+  expect(()=>mapLegacyInventoryRows([{nombre:'Sin cantidad',cantidad:-1}])).toThrow('cantidad inválida')
  })
  it('imports catalog atomically without creating stock and rejects duplicates',async()=>{
   const rows=parseInventoryCsv('SKU,Nombre,Categoría,Unidad,Costo,Precio venta\nA-1,Arroz,Alimentos,kg,1.25,1.80')
