@@ -9,6 +9,9 @@ export interface SriCalendarRow {
   tipoContribuyente: string
   baseLegal: string
   valoresOriginales: Record<string, string>
+  /** Asociación orientativa; nunca activa obligaciones automáticamente. */
+  sugerenciaResponsabilidad: 'iva' | 'retenciones' | 'ats' | 'impuestoRenta' | 'iessPatronal' | 'sin_asociacion'
+  estadoAsociacion: 'pendiente_revision'
 }
 
 export interface SriCalendarImportResult {
@@ -34,6 +37,17 @@ const ALIASES: Record<keyof Omit<SriCalendarRow, 'valoresOriginales'>, string[]>
 
 const findHeader = (headers: string[], aliases: string[]) =>
   headers.findIndex(header => aliases.includes(normalizar(header)))
+
+/** Clasifica por texto explícito de la obligación, sin inferir responsabilidades. */
+export function sugerirResponsabilidadSRI(texto: string): SriCalendarRow['sugerenciaResponsabilidad'] {
+  const value = normalizar(texto)
+  if (/\bats\b|anexo transaccional simplificado/.test(value)) return 'ats'
+  if (/retencion|retenciones/.test(value)) return 'retenciones'
+  if (/impuesto al valor agregado|\biva\b/.test(value)) return 'iva'
+  if (/impuesto a la renta|renta/.test(value)) return 'impuestoRenta'
+  if (/iess|aporte patronal|seguridad social/.test(value)) return 'iessPatronal'
+  return 'sin_asociacion'
+}
 
 export function parseSriCalendarWorkbook(buffer: ArrayBuffer): SriCalendarImportResult {
   if (!buffer.byteLength) throw new Error('El archivo está vacío.')
@@ -76,6 +90,8 @@ export function parseSriCalendarWorkbook(buffer: ArrayBuffer): SriCalendarImport
         mesCumplimiento,
         tipoContribuyente,
         baseLegal: get('baseLegal'),
+        sugerenciaResponsabilidad: sugerirResponsabilidadSRI([obligacion, get('descripcion')].join(' ')),
+        estadoAsociacion: 'pendiente_revision',
         valoresOriginales
       })
     }
@@ -85,7 +101,7 @@ export function parseSriCalendarWorkbook(buffer: ArrayBuffer): SriCalendarImport
       hoja: sheetName,
       encabezados: headers,
       filas,
-      advertencias: ['Importación estructurada guardada para revisión. No activa vencimientos hasta asociar las obligaciones con las responsabilidades de cada empresa y validar las reglas de fecha.']
+      advertencias: ['Importación estructurada guardada para revisión. Las asociaciones sugeridas son orientativas y no activan vencimientos. Confirma cada obligación y su regla de fecha antes de aplicarla.']
     }
   }
   throw new Error('No se reconoció la estructura oficial. Se requieren columnas de obligación, periodicidad, mes de cumplimiento y tipo de contribuyente.')
