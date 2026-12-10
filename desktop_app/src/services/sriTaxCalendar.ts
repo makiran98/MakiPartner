@@ -245,6 +245,14 @@ function nextBusinessDay(date: Date): Date {
   return adjusted
 }
 
+function previousBusinessDay(date: Date): Date {
+  const adjusted = new Date(date)
+  while (adjusted.getDay() === 0 || adjusted.getDay() === 6) {
+    adjusted.setDate(adjusted.getDate() - 1)
+  }
+  return adjusted
+}
+
 function eventTypeForRule(rule: SriCalendarRule): TaxEventType {
   const text = normalize(`${rule.obligation} ${rule.description}`)
   if (text.includes('iess') || text.includes('seguridad social')) return 'social'
@@ -287,8 +295,14 @@ export function buildSriTaxEvents(
       const appliesThisMonth = isMonthlyFollowingMonth || ruleMonths.includes(month)
       if (!appliesThisMonth) continue
 
-      const day = DUE_DAYS_BY_NINTH_DIGIT[ninthDigit]
-      const dueDate = nextBusinessDay(new Date(year, month, day))
+      const isSpecialIncomeReturn =
+        normalize(company.categoriaNegocio || '').includes('contribuyente especial') &&
+        normalize(rule.obligation).includes('renta')
+      const day = isSpecialIncomeReturn ? 9 : DUE_DAYS_BY_NINTH_DIGIT[ninthDigit]
+      const baseDueDate = new Date(year, month, day)
+      const dueDate = isSpecialIncomeReturn
+        ? previousBusinessDay(baseDueDate)
+        : nextBusinessDay(baseDueDate)
       const daysLeft = Math.ceil((dueDate.getTime() - today.getTime()) / 86400000)
       const id = `sri-${company.id}-${rule.id}-${year}-${String(month + 1).padStart(2, '0')}`
       const status: TaxEvent['status'] = doneEvents.includes(id)
