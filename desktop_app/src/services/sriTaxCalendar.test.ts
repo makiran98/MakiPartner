@@ -84,6 +84,34 @@ describe('SRI tax calendar importer', () => {
     expect(events[0].description).toContain('LRTI')
   })
 
+  it('uses the special-taxpayer ninth-day deadline for income tax', () => {
+    const rule = {
+      id: 'sri-ir-especial',
+      obligation: 'Impuesto a la Renta',
+      description: 'Declaración anual',
+      filingMethod: 'Formulario web',
+      frequency: 'Anual',
+      complianceMonths: ['Abril'],
+      taxpayerType: 'Contribuyentes especiales',
+      legalBasis: 'LRTI',
+      regime: '',
+      sourceYear: 2026,
+      sourceFileName: 'calendario.xlsx',
+      sourceUrl: 'https://www.sri.gob.ec/calendario-responsabilidades-tributarias'
+    }
+    const company = {
+      id: '2',
+      nombre: 'Contribuyente especial sintético',
+      ruc: '1790012345001',
+      tipo: 'sociedad' as const,
+      categoriaNegocio: 'Contribuyente Especial',
+      regimen: 'Régimen General'
+    }
+    const events = buildSriTaxEvents([rule], [company], new Date(2026, 3, 1))
+    expect(events).toHaveLength(1)
+    expect(events[0].date.getDate()).toBe(9)
+  })
+
   it('does not auto-import a PDF through heuristic OCR', async () => {
     const file = new File(['contenido'], 'calendario.pdf', { type: 'application/pdf' })
     const preview = await parseSriCalendarFile(file, 2026)
