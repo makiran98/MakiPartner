@@ -5,6 +5,7 @@
  */
 
 import ExcelJS from 'exceljs'
+import { verificarIntegridadSaldos, type ResultadoIntegridadSaldos } from './bankBalanceIntegrity'
 
 export interface MovimientoBancarioParsed {
   id: string
@@ -37,6 +38,7 @@ export interface ParseBankStatementResult {
   totalCreditos: number
   movimientos: MovimientoBancarioParsed[]
   advertencias: string[]
+  controlesSaldo?: Array<{ hoja?: string; filaSaldoInicial?: number; filaSaldoFinal?: number; saldoInicial?: number; saldoFinal?: number; resultado: ResultadoIntegridadSaldos }>
 }
 
 // Palabras clave para detectar gastos y comisiones del banco
@@ -100,6 +102,62 @@ function parseMonto(val: any): number {
 /**
  * Normaliza fechas variadas (DD/MM/YYYY, YYYY-MM-DD, DD-MM-YYYY)
  */
+
+interface SaldoExplicitoDetectado {
+  saldoInicial?: number
+  saldoFinal?: number
+  filaSaldoInicial?: number
+  filaSaldoFinal?: number
+  ambiguo: boolean
+}
+
+/**
+ * Solo reconoce filas de resumen con etiquetas explícitas. Nunca deduce los
+ * saldos de apertura/cierre a partir del primer o último movimiento.
+ */
+function detectarSaldosExplicitosEnFilas(
+  filas: any[][],
+  origenes: Array<{ hoja?: string; fila: number }>,
+  inicio: number,
+  fin: number
+): SaldoExplicitoDetectado {
+  const iniciales: Array<{ valor: number; fila: number }> = []
+  const finales: Array<{ valor: number; fila: number }> = []
+  const etiquetasIniciales = new Set(['saldo inicial', 'saldo anterior', 'saldo de apertura', 'saldo al inicio'])
+  const etiquetasFinales = new Set(['saldo final', 'saldo de cierre', 'saldo al cierre', 'saldo al final'])
+
+  for (let i = inicio; i < fin; i++) {
+    const fila = filas[i] || []
+    for (let c = 0; c < fila.length; c++) {
+      const etiqueta = normalizar(String(fila[c] ?? '')).replace(/[:：]/g, '').trim()
+      const destino = etiquetasIniciales.has(etiqueta) ? iniciales
+        : etiquetasFinales.has(etiqueta) ? finales : undefined
+      if (!destino) continue
+      const candidatos: number[] = []
+      // El valor debe estar en otra celda de la misma fila; no se extraen
+      // números incrustados en textos ni valores de filas de movimientos.
+      for (let j = 0; j < fila.length; j++) {
+        if (j === c || fila[j] === null || fila[j] === undefined || String(fila[j]).trim() === '') continue
+        const valor = parseMonto(fila[j])
+        if (Number.isFinite(valor)) candidatos.push(valor)
+      }
+      const unicos = [...new Set(candidatos.map(valor => Math.round(valor * 100) / 100))]
+      if (unicos.length === 1) destino.push({ valor: unicos[0], fila: origenes[i]?.fila ?? i + 1 })
+      else destino.push({ valor: Number.NaN, fila: origenes[i]?.fila ?? i + 1 })
+    }
+  }
+
+  const valoresIniciales = [...new Set(iniciales.filter(x => Number.isFinite(x.valor)).map(x => x.valor))]
+  const valoresFinales = [...new Set(finales.filter(x => Number.isFinite(x.valor)).map(x => x.valor))]
+  const ambiguo = iniciales.some(x => !Number.isFinite(x.valor)) || finales.some(x => !Number.isFinite(x.valor)) ||
+    valoresIniciales.length > 1 || valoresFinales.length > 1 || iniciales.length > 1 && valoresIniciales.length === 0 || finales.length > 1 && valoresFinales.length === 0
+  return {
+    ...(valoresIniciales.length === 1 ? { saldoInicial: valoresIniciales[0], filaSaldoInicial: iniciales.find(x => x.valor === valoresIniciales[0])?.fila } : {}),
+    ...(valoresFinales.length === 1 ? { saldoFinal: valoresFinales[0], filaSaldoFinal: finales.find(x => x.valor === valoresFinales[0])?.fila } : {}),
+    ambiguo
+  }
+}
+
 function parseFecha(val: any): string {
   const formatear = (dia: number, mes: number, anio: number): string => {
     if (!Number.isInteger(dia) || !Number.isInteger(mes) || !Number.isInteger(anio)) return ''
@@ -565,6 +623,16 @@ export async function parsearEstadoCuentaBancario(
     lineasConNumero.forEach(item => origenesFilas.push({ fila: item.numero }))
   }
 
+  // Capturar los resúmenes antes de normalizar: la normalización conserva
+  // movimientos y encabezados, pero descarta deliberadamente filas de título.
+  const gruposSaldo = rangosHojas.length > 0
+    ? rangosHojas.map(rango => ({ nombre: rango.nombre, inicio: rango.inicio, fin: rango.fin }))
+    : [{ nombre: undefined as string | undefined, inicio: 0, fin: rawRows.length }]
+  const metadatosSaldo = gruposSaldo.map(grupo => ({
+    ...grupo,
+    ...detectarSaldosExplicitosEnFilas(rawRows, origenesFilas, grupo.inicio, grupo.fin)
+  }))
+
   // Normalizar cada hoja Excel de forma independiente antes de unirlas.
   // Así cada hoja conserva su propio mapa de columnas, aunque cambien el orden
   // o los nombres equivalentes de encabezado entre meses/cuentas.
@@ -955,6 +1023,37 @@ export async function parsearEstadoCuentaBancario(
     advertencias.push(`Se detectaron ${duplicadosDetectados} posible(s) duplicado(s) por referencia, fecha e importe. Se conservaron para revisión; no se eliminaron automáticamente.`)
   }
 
+  const controlesSaldo = metadatosSaldo.map(grupo => {
+    const movimientosGrupo = movimientos.filter(movimiento => grupo.nombre
+      ? movimiento.hojaOrigen === grupo.nombre
+      : !movimiento.hojaOrigen)
+    const resultado = grupo.ambiguo
+      ? {
+          estado: 'requiere_revision' as const,
+          totalCreditos: Math.round(movimientosGrupo.filter(m => m.monto > 0).reduce((s, m) => s + m.monto, 0) * 100) / 100,
+          totalDebitos: Math.round(movimientosGrupo.filter(m => m.monto < 0).reduce((s, m) => s + Math.abs(m.monto), 0) * 100) / 100,
+          tolerancia: 0.02,
+          motivo: 'Las etiquetas de saldo inicial/final están repetidas o tienen valores ambiguos en esta hoja.'
+        }
+      : verificarIntegridadSaldos(grupo.saldoInicial, grupo.saldoFinal, movimientosGrupo)
+    return {
+      ...(grupo.nombre ? { hoja: grupo.nombre } : {}),
+      ...(grupo.filaSaldoInicial ? { filaSaldoInicial: grupo.filaSaldoInicial } : {}),
+      ...(grupo.filaSaldoFinal ? { filaSaldoFinal: grupo.filaSaldoFinal } : {}),
+      ...(grupo.saldoInicial !== undefined ? { saldoInicial: grupo.saldoInicial } : {}),
+      ...(grupo.saldoFinal !== undefined ? { saldoFinal: grupo.saldoFinal } : {}),
+      resultado
+    }
+  })
+  controlesSaldo.forEach(control => {
+    if (control.resultado.estado !== 'correcto') {
+      advertencias.push(
+        (control.hoja ? 'Hoja ' + control.hoja + ': ' : '') +
+        'Control saldo inicial/final: ' + control.resultado.estado + '. ' + control.resultado.motivo
+      )
+    }
+  })
+
   return {
     ok: movimientos.length > 0,
     banco: bancoDetectado,
@@ -970,7 +1069,8 @@ export async function parsearEstadoCuentaBancario(
     totalDebitos: Math.round(totalDebitos * 100) / 100,
     totalCreditos: Math.round(totalCreditos * 100) / 100,
     movimientos,
-    advertencias
+    advertencias,
+    controlesSaldo
   }
 }
 
