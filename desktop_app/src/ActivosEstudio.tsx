@@ -281,7 +281,13 @@ export default function ActivosEstudio({ empresaId }: { empresaId?: number } = {
   const i = t.activos
   const activosTodos = useLiveQuery(() => db.activosEstudio.toArray()) || []
   const activos = empresaId ? activosTodos.filter(a => a.empresaId === empresaId) : activosTodos
-  const activosSinAsignar = empresaId ? activosTodos.filter(a => !a.empresaId).length : 0
+  const activosSinAsignarRows = empresaId ? activosTodos.filter(a => !a.empresaId) : []
+  const activosSinAsignar = activosSinAsignarRows.length
+  const asignarActivoHeredado = async (id: string) => {
+    if (!empresaId) return
+    const activo = await db.activosEstudio.get(id)
+    if (activo && !activo.empresaId) await db.activosEstudio.put({ ...activo, empresaId })
+  }
   const [busqueda, setBusqueda] = useState('')
   const [filtroEstado, setFiltroEstado] = useState<EstadoActivo | 'Todos'>('Todos')
   const [seleccionado, setSeleccionado] = useState<ActivoEstudio | null>(null)
@@ -322,7 +328,7 @@ export default function ActivosEstudio({ empresaId }: { empresaId?: number } = {
       </AnimatePresence>
 
       <div style={{ background: 'rgba(26,29,45,0.9)', border: '1px solid rgba(0,85,255,0.2)', borderRadius: 12, overflow: 'hidden' }}>
-        {empresaId && activosSinAsignar > 0 && <div style={{ padding: 12, color: '#fbbf24', background: 'rgba(217,119,6,.12)', borderBottom: '1px solid rgba(217,119,6,.3)', fontSize: 12 }}>{activosSinAsignar} activos heredados no tienen empresa asignada y no se muestran en esta empresa. Requieren asignación manual para evitar mezclar datos entre clientes.</div>}
+        {empresaId && activosSinAsignar > 0 && <div style={{ padding: 12, color: '#fbbf24', background: 'rgba(217,119,6,.12)', borderBottom: '1px solid rgba(217,119,6,.3)', fontSize: 12 }}><p style={{margin:'0 0 8px'}}>Hay {activosSinAsignar} activos heredados sin empresa asignada. No se mezclan con esta empresa; revisa cada uno antes de asignarlo.</p>{activosSinAsignarRows.map(a=><div key={a.id} style={{display:'flex',alignItems:'center',gap:8,marginTop:6}}><span style={{flex:1}}>{a.nombre} · {a.serial || 'Sin serie'}</span><button onClick={()=>void asignarActivoHeredado(a.id)} style={{background:'#92400e',color:'#fff',border:0,borderRadius:6,padding:'5px 9px',cursor:'pointer'}}>Asignar a esta empresa</button></div>)}</div>}
         {/* Header */}
         <div style={{ padding: '16px 20px', borderBottom: '1px solid rgba(0,85,255,0.1)', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12 }}>
           <div>
