@@ -4,6 +4,7 @@
  * de todas las empresas y emite notificaciones sin que el contador las pida.
  */
 import { db } from '../db/database'
+import { buildSriTaxEvents, type SriCalendarRule } from './sriTaxCalendar'
 import { isPilotoAutomatico } from './autonomousBuzon'
 import { generarAsientoContableNomina } from './nominaAsientoGenerator'
 
@@ -101,40 +102,62 @@ export async function ejecutarRevisionDiaria(
         totalBorrador += borradores.length
       }
 
-      // 2. Alertas tributarias: sólo vencimientos vinculados a una regla SRI
-      // importada y confirmada. Los eventos heredados/inferidos no disparan avisos.
-      const fiscalEvents = await db.eventosFiscales.toArray()
-      for (const event of fiscalEvents) {
-        const verified = (event as any).sriFuenteVerificada === true
-        const eventEmpresaId = String((event as any).empresaId ?? '')
-        if (!verified || eventEmpresaId !== eid || (event as any).estado === 'declarado') continue
-        if (!/^\d{4}-\d{2}-\d{2}$/.test(event.fecha || '')) continue
+      // 2. Alertas sólo desde reglas oficiales SRI confirmadas.
+      const normativaSRI = await db.normativasFiscales.get(`ecuador-${anio}`)
+      let reglasSRI: SriCalendarRule[] = []
+      try {
+        const parsed = normativaSRI?.reglas ? JSON.parse(normativaSRI.reglas) : null
+        if (parsed?.format === 'sri-calendar-v1' && Array.isArray(parsed.rules)) {
+          reglasSRI = parsed.rules as SriCalendarRule[]
+        }
+      } catch {
+        reglasSRI = []
+      }
 
-        const [yearEvent, monthEvent, dayEvent] = event.fecha.split('-').map(Number)
-        const eventDate = new Date(yearEvent, monthEvent - 1, dayEvent)
-        const diffDias = Math.round((eventDate.getTime() - new Date(hoy.getFullYear(), hoy.getMonth(), hoy.getDate()).getTime()) / 86400000)
-        const threshold = diffDias < 0 ? 'overdue' : diffDias === 0 ? 'today' : diffDias <= 3 ? '3d' : diffDias <= 7 ? '7d' : ''
-        if (!threshold || diffDias < -15) continue
+      if (reglasSRI.length > 0) {
+        const empresasCalendario = empresas.map(item => ({
+          id: String(item.id),
+          nombre: item.nombre,
+          ruc: item.ruc,
+          tipo: /persona natural/i.test(item.categoriaNegocio || item.tipo) ? 'persona_natural' as const : 'sociedad' as const,
+          categoriaNegocio: item.categoriaNegocio,
+          regimen: item.regimen
+        }))
+        const mesesARevisar = [
+          new Date(anio, hoy.getMonth(), 1),
+          new Date(anio, hoy.getMonth() + 1, 1)
+        ]
+        const eventosSRI = mesesARevisar.flatMap(mes =>
+          buildSriTaxEvents(reglasSRI, empresasCalendario, mes)
+        ).filter(event => event.client.id === eid)
 
-        const alertKey = `maki_sri_alert_${event.id}_${threshold}_${event.fecha}`
-        if (localStorage.getItem(alertKey)) continue
-        localStorage.setItem(alertKey, new Date().toISOString())
+        for (const event of eventosSRI) {
+          const diffDias = event.daysLeft
+          if (diffDias < -15 || diffDias > 7) continue
+          const estadoDeclaracion = await db.eventosFiscales.get(event.id)
+          if ((estadoDeclaracion as any)?.estado === 'declarado') continue
 
-        const title = diffDias < 0
-          ? `Declaración vencida — ${empresa.nombre}`
-          : diffDias === 0
-            ? `Vence hoy — ${empresa.nombre}`
-            : `Vence en ${diffDias} días — ${empresa.nombre}`
-        const message = `${event.titulo}. RUC ${empresa.ruc}. Fecha límite: ${event.fecha}. ${event.descripcion || ''}`
-        addNotif({
-          type: 'alerta',
-          title,
-          message,
-          icon: diffDias < 0 ? '🚨' : '🔔',
-          empresaId: eid,
-          empresaNombre: empresa.nombre,
-        })
-        await dispararNotificacionOS(title, message, diffDias <= 3 ? 'alta' : 'normal')
+          const threshold = diffDias < 0 ? 'overdue' : diffDias === 0 ? 'today' : diffDias <= 3 ? '3d' : '7d'
+          const alertKey = `maki_sri_alert_${event.id}_${threshold}_${event.date.toISOString().slice(0, 10)}`
+          if (localStorage.getItem(alertKey)) continue
+          localStorage.setItem(alertKey, new Date().toISOString())
+
+          const title = diffDias < 0
+            ? `Obligación vencida — ${empresa.nombre}`
+            : diffDias === 0
+              ? `Vence hoy — ${empresa.nombre}`
+              : `Vence en ${diffDias} días — ${empresa.nombre}`
+          const message = `${event.title}. RUC ${empresa.ruc}. Fecha límite: ${event.date.toLocaleDateString('es-EC')}. ${event.description || ''}`
+          addNotif({
+            type: 'alerta',
+            title,
+            message,
+            icon: diffDias < 0 ? '🚨' : '🔔',
+            empresaId: eid,
+            empresaNombre: empresa.nombre,
+          })
+          await dispararNotificacionOS(title, message, diffDias <= 3 ? 'alta' : 'normal')
+        }
       }
 
       // 3. Verificar si hay asientos del mes actual
