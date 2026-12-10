@@ -17,6 +17,7 @@ import { useAuth } from './context/AuthContext'
 import { useConfig } from './context/ConfigContext'
 import { getActiveModule } from './localAnalyzer'
 import { useT } from './context/i18nContext'
+import { parseInventoryText } from './services/inventoryImportParser'
 
 
 // ─── Types ─────────────────────────────────────────────────────────────────────
@@ -245,75 +246,6 @@ function ModalCompartir({ documento, onClose }: { documento: DocumentoInventario
 }
 
 // ─── Algoritmo heurístico de parsing de inventario ──────────────────────────────
-function parseImportNumber(raw: string): number {
-  const value = raw.trim().replace(/[^\d,.-]/g, '')
-  if (!value) return NaN
-  const comma = value.lastIndexOf(',')
-  const dot = value.lastIndexOf('.')
-  let normalized = value
-  if (comma >= 0 && dot >= 0) {
-    const decimal = comma > dot ? ',' : '.'
-    normalized = value.replace(decimal === ',' ? /\./g : /,/g, '').replace(decimal, '.')
-  } else if (comma >= 0) {
-    normalized = /,\d{1,2}$/.test(value) ? value.replace(/\./g, '').replace(',', '.') : value.replace(/,/g, '')
-  } else if ((value.match(/\./g) || []).length > 1) {
-    normalized = value.replace(/\./g, '')
-  } else if (dot >= 0 && !/\.\d{1,2}$/.test(value)) {
-    normalized = value.replace(/\./g, '')
-  }
-  return Number(normalized)
-}
-
-function parsearTextoInventario(texto: string, _empresaNombre: string): ItemInventario[] {
-  if (!texto.trim()) return []
-  const lineas = texto.split('\n').filter(l => l.trim().length > 2)
-  const items: ItemInventario[] = []
-  const cantidadRgx = /\b(\d{1,7})\s*(?:x|unid(?:ades?)?|pcs?|u|piezas?|sacos?|frascos?|cajas?|fundas?|kit|kg|lt?s?|m\b)/i
-  const currencyRgx = /(?:\$|USD\s*)\s*(\d[\d.,]*)/i
-  const numberRgx = /\d[\d.,]*/g
-
-  lineas.forEach((linea, idx) => {
-    const cantidadMatch = cantidadRgx.exec(linea)
-    const cantidad = cantidadMatch ? Number(cantidadMatch[1]) : 1
-    const currencyMatch = currencyRgx.exec(linea)
-    let valorUnitario = currencyMatch ? parseImportNumber(currencyMatch[1]) : NaN
-    if (!Number.isFinite(valorUnitario)) {
-      const numeros = [...linea.matchAll(numberRgx)]
-      const precioToken = numeros.find(match => {
-        const index = match.index ?? -1
-        return !cantidadMatch || index !== cantidadMatch.index
-      })
-      valorUnitario = precioToken ? parseImportNumber(precioToken[0]) : NaN
-    }
-    if (!Number.isSafeInteger(cantidad) || cantidad <= 0 || !Number.isFinite(valorUnitario) || valorUnitario < 0 || valorUnitario >= 1_000_000) return
-
-    let nombre = linea
-      .replace(currencyRgx, '')
-      .replace(cantidadRgx, '')
-      .replace(/\$?\s*\d[\d.,]*/g, '')
-      .replace(/\s+/g, ' ').trim().replace(/^[-:;,.]+|[-:;,.]+$/g, '')
-    if (nombre.length < 2) return
-
-    const nombreLow = nombre.toLowerCase()
-    let categoria = 'Otro'
-    if (/comput|laptop|pc|monitor|servidor|teclad|mouse|impres/i.test(nombreLow)) categoria = 'Tecnología'
-    else if (/silla|escritorio|mesa|mueble|estante|armario/i.test(nombreLow)) categoria = 'Mobiliario'
-    else if (/balanceado|larva|semilla|insumo|abono|fertil/i.test(nombreLow)) categoria = 'Insumos'
-    else if (/camiseta|jean|ropa|blusa|vestido|calzado|zapato/i.test(nombreLow)) categoria = 'Mercadería'
-    else if (/pastilla|medicament|suero|alcohol|fármaco|antibiótico/i.test(nombreLow)) categoria = 'Medicamento'
-    else if (/bebida|gaseosa|agua|jugo|leche|alimento/i.test(nombreLow)) categoria = 'Alimentos'
-    else if (/herramienta|martillo|taladro|sierra|llave/i.test(nombreLow)) categoria = 'Herramientas'
-
-    items.push({
-      id: 'parse-' + Date.now() + '-' + idx,
-      nombre: nombre.substring(0, 80), categoria, cantidad, valorUnitario,
-      unidadMedida: cantidadMatch ? cantidadMatch[0].replace(/\d+\s*/, '').trim() : 'Unidades',
-      estado: 'Bueno', ubicacion: 'Por asignar',
-      notas: 'Importado para revisión; verificar cantidad y costo antes de confirmar.'
-    })
-  })
-  return items
-}
 
 // ─── Modal Capturar (Heurístico) ───────────────────────────────────────────────
 function ModalScanIA({ empresaNombre, onItemsDetectados, onClose }: { empresaNombre: string; onItemsDetectados: (items: ItemInventario[]) => void; onClose: () => void }) {
@@ -349,7 +281,7 @@ function ModalScanIA({ empresaNombre, onItemsDetectados, onClose }: { empresaNom
       setProgress(45)
       const texto = await extraerTexto(file)
       setProgress(80)
-      const items = parsearTextoInventario(texto, empresaNombre)
+      const items = parseInventoryText(texto, empresaNombre)
       setProgress(100)
       setTimeout(() => {
         procesarYMostrar(items)
@@ -376,7 +308,7 @@ function ModalScanIA({ empresaNombre, onItemsDetectados, onClose }: { empresaNom
       p += Math.random() * 30
       if (p >= 100) {
         p = 100; clearInterval(iv)
-        setTimeout(() => procesarYMostrar(parsearTextoInventario(textoManual, empresaNombre)), 300)
+        setTimeout(() => procesarYMostrar(parseInventoryText(textoManual, empresaNombre)), 300)
       }
       setProgress(Math.min(p, 100))
     }, 120)
@@ -844,7 +776,7 @@ function VistaDetalleEmpresa({
     try {
       const { extraerTexto } = await import('./localAnalyzer')
       const texto = await extraerTexto(file)
-      const items = parsearTextoInventario(texto, empresa.nombre)
+      const items = parseInventoryText(texto, empresa.nombre)
       if (items.length === 0) {
         setUploadError(`No se detectaron artículos en «${file.name}». Intenta con un archivo que contenga nombres, cantidades y precios.`)
       } else {
