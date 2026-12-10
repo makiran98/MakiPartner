@@ -79,7 +79,7 @@ export function generarEventosEmpresa(
   const resp = empresa.responsabilidades || RESPONSABILIDADES_PENDIENTES;
   const result: EventoCalendarioGenerado[] = [];
 
-  const add = (obligacion: keyof ResponsabilidadesTributarias, periodo: string, year: number, month: number, periodicidad: 'mensual' | 'semestral' = 'mensual') => {
+  const add = (obligacion: keyof ResponsabilidadesTributarias, periodo: string, year: number, month: number) => {
     const date = obtenerFechaBaseRuc(year, month, ruc);
     if (!date) return;
     result.push({
@@ -103,7 +103,7 @@ export function generarEventosEmpresa(
       add('iva', `${ejercicio}-${pad(m)}`, m === 12 ? ejercicio + 1 : ejercicio, dueMonth);
     }
   } else if (resp.iva.estado === 'aplica' && resp.iva.periodicidad === 'semestral') {
-    add('iva', `${ejercicio}-S1`, ejercicio, 7, 'semestral');
+    add('iva', `${ejercicio}-S1`, ejercicio, 7);
     add('iva', `${ejercicio}-S2`, ejercicio + 1, 1, 'semestral');
   }
 
