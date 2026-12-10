@@ -89,6 +89,9 @@ export async function registrarMovimiento(input:InventoryMovementInput) {
     if(!product||product.empresaId!==input.empresaId||!product.activo) throw new Error('El producto no existe o no pertenece a esta empresa.')
     const quantity=roundQuantity(input.cantidad)
     const current=product.stock
+    const allBalances=(await db.inventarioExistencias.where('productoId').equals(product.id).toArray()).filter(row=>row.empresaId===input.empresaId)
+    const warehouseTotal=roundQuantity(allBalances.reduce((sum,row)=>sum+row.cantidad,0))
+    if(Math.abs(warehouseTotal-current)>0.0001) throw new Error('El stock total no coincide con la suma de existencias por bodega. Ejecuta una revisión de inventario antes de continuar.')
     const sourceId=input.tipo==='salida'||input.tipo==='transferencia'?input.bodegaOrigenId:input.bodegaDestinoId
     const destinationId=input.tipo==='transferencia'?input.bodegaDestinoId:sourceId
     const sourceWarehouse=sourceId?await db.inventarioBodegas.get(sourceId):undefined
