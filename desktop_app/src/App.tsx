@@ -82,7 +82,7 @@ function Dashboard() {
   const t = useT()
   const d = t.dashboard
   const [busqueda, setBusqueda] = useState('')
-  const { empresas } = useEmpresas()
+  const { empresas, activeEmpresaId } = useEmpresas()
   const { team } = useAuth()
 
   // Datos reales: equipo del despacho
@@ -257,7 +257,7 @@ function Dashboard() {
       )}
 
       {/* ── Activos del Estudio ─────────────────────── */}
-      {!busqueda && <ActivosEstudio />}
+      {!busqueda && <ActivosEstudio empresaId={Number(activeEmpresaId || empresas[0]?.id || 0) || undefined} />}
     </div>
   )
 }
