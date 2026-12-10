@@ -675,19 +675,25 @@ export default function ConciliacionBancaria() {
       if (!activeEmpresaId) throw new Error('Selecciona una empresa antes de contabilizar.')
       const empresaId = String(activeEmpresaId)
       const datos = await crearDatosAsientoBancario(item, empresaId)
-      const duplicado = await asientoBancarioYaExiste(empresaId, datos.fecha, datos.documentoRef, datos.total)
-      if (duplicado) {
+      // Comprobar duplicado y guardar en una sola transacción para evitar que
+      // dos clics simultáneos creen el mismo ajuste bancario.
+      const guardado = await db.transaction('rw', db.asientosContables, async () => {
+        const duplicado = await asientoBancarioYaExiste(empresaId, datos.fecha, datos.documentoRef, datos.total)
+        if (duplicado) return { duplicado }
+        await db.asientosContables.add(datos)
+        return { duplicado: null }
+      })
+      if (guardado.duplicado) {
         setResultados(prev => prev.map(r => r.id === item.id ? {
           ...r,
           estado: 'parcial',
-          comprobanteContable: duplicado.documentoRef || item.comprobanteBanco,
+          comprobanteContable: guardado.duplicado!.documentoRef || item.comprobanteBanco,
           detalles: 'Ya existe un asiento bancario automático con fecha, referencia e importe idénticos; no se duplicó.'
         } : r))
         alert('Este movimiento ya tiene un asiento bancario registrado. No se creó un duplicado.')
         return
       }
 
-      await db.asientosContables.add(datos)
       setResultados(prev => prev.map(r => r.id === item.id ? {
         ...r,
         estado: 'parcial',
