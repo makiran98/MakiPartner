@@ -28,7 +28,7 @@ describe('inventoryService', () => {
     const p = await crearProducto({ empresaId: 1, sku: 'B1', nombre: 'Producto', categoria: '', unidad: 'u', precioVenta: 10, stockMinimo: 1 })
     const a = await crearBodega({ empresaId: 1, nombre: 'Principal' })
     const b = await crearBodega({ empresaId: 1, nombre: 'Secundaria' })
-    await registrarMovimiento({ empresaId: 1, productoId: p.id, tipo: 'entrada', cantidad: 4 })
+    await registrarMovimiento({ empresaId: 1, productoId: p.id, tipo: 'entrada', cantidad: 4, bodegaDestinoId: a.id })
     await registrarMovimiento({ empresaId: 1, productoId: p.id, tipo: 'transferencia', cantidad: 2, bodegaOrigenId: a.id, bodegaDestinoId: b.id })
     expect((await listarMovimientos(1, p.id)).map(x => x.tipo)).toEqual(['transferencia', 'entrada'])
   })
