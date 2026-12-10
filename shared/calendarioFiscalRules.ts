@@ -55,7 +55,7 @@ const iso = (year: number, month: number, day: number) =>
   `${year}-${pad(month)}-${pad(day)}`;
 
 export function obtenerNovenoDigito(ruc: string): string | null {
-  const normalized = String(ruc || '').replace(/\\D/g, '');
+  const normalized = String(ruc || '').replace(/\D/g, '');
   if (normalized.length !== 13) return null;
   return normalized[8];
 }
@@ -73,7 +73,7 @@ export function generarEventosEmpresa(
   empresa: EmpresaCalendarioInput,
   ejercicio: number
 ): EventoCalendarioGenerado[] {
-  const ruc = String(empresa.ruc || '').replace(/\\D/g, '');
+  const ruc = String(empresa.ruc || '').replace(/\D/g, '');
   const digit = obtenerNovenoDigito(ruc);
   if (!digit) return [];
   const resp = empresa.responsabilidades || RESPONSABILIDADES_PENDIENTES;
