@@ -1058,3 +1058,16 @@ describe('encabezados ampliados de importe', () => {
     expect(result.totalCreditos).toBe(125)
   })
 })
+
+
+describe('compatibilidad entre planes contables históricos', () => {
+  it('identifica Bancos aunque el código sea 1.1.03 en el plan NEC/NIIF', () => {
+    const codigos = detectarCodigosCuentaBancaria([
+      { codigo: '1.1.02', nombre: 'Caja Chica', tipo: 'activo' },
+      { codigo: '1.1.03', nombre: 'Bancos e Instituciones Financieras', tipo: 'activo' },
+      { codigo: '1.1.05', nombre: 'Cuentas y Documentos por Cobrar Clientes', tipo: 'activo' }
+    ])
+
+    expect(codigos).toEqual(['1.1.03'])
+  })
+})
