@@ -533,6 +533,25 @@ describe('conciliarMovimientos', () => {
     expect(result.some(item => item.comprobanteContable === 'REF-COMUN' && item.estado !== 'no_registrado')).toBe(false)
   })
 
+  it('agrupa cuotas solo dentro de la subcuenta explícitamente asignada', () => {
+    const banco = [
+      movimiento('2026-07-10', -40, 'CUOTA-A1', 'Primera cuota cuenta A', false, '1.1.03.01'),
+      movimiento('2026-07-11', -60, 'CUOTA-A2', 'Segunda cuota cuenta A', false, '1.1.03.01')
+    ]
+    const libro = [
+      movimiento('2026-07-10', -100, 'AS-A', 'Factura cuenta A', false, '1.1.03.01'),
+      movimiento('2026-07-10', -100, 'AS-B', 'Factura cuenta B', false, '1.1.03.02')
+    ]
+
+    const result = conciliarMovimientos(banco, libro)
+    const grupo = result.find(item => item.detalles.includes('Pagos bancarios agrupados'))
+
+    expect(grupo).toBeDefined()
+    expect(grupo?.comprobanteContable).toBe('AS-A')
+    expect(grupo?.estado).toBe('parcial')
+    expect(result.some(item => item.comprobanteContable === 'AS-B' && item.estado !== 'no_registrado')).toBe(false)
+  })
+
   it('no agrupa cuotas de un extracto sin subcuenta entre varias cuentas contables', () => {
     const banco = [
       movimiento('2026-07-10', -40, 'CUOTA-1', 'Primera cuota'),
