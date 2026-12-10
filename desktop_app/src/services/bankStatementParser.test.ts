@@ -1167,3 +1167,23 @@ describe('control de saldo inicial y final por hoja', () => {
     expect(result.controlesSaldo?.[0].resultado.estado).toBe('requiere_revision')
   })
 })
+
+
+describe('control de saldos explícitos en CSV', () => {
+  it('detecta resumen de apertura y cierre antes de la cabecera CSV', async () => {
+    const csv = [
+      'Estado de cuenta',
+      'Saldo inicial;100,00',
+      'Saldo final;130,00',
+      'Fecha;Referencia;Descripción;Débito;Crédito',
+      '01/07/2026;DEP-01;Depósito;0;40,00',
+      '02/07/2026;PAG-01;Pago;10,00;0'
+    ].join('\n')
+    const file = new File([csv], 'resumen-csv.csv', { type: 'text/csv' })
+    const result = await parsearEstadoCuentaBancario(file)
+
+    expect(result.controlesSaldo?.[0].saldoInicial).toBe(100)
+    expect(result.controlesSaldo?.[0].saldoFinal).toBe(130)
+    expect(result.controlesSaldo?.[0].resultado.estado).toBe('correcto')
+  })
+})
