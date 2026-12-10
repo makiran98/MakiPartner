@@ -202,16 +202,48 @@ export default function CalendarioFiscal() {
     setSriScanning(true)
 
     try {
+      const id = `${config.pais}-${currentYear}`
+      const normativaExistente = await db.normativasFiscales.get(id)
+      const extension = file.name.split('.').pop()?.toLowerCase()
+      const esTabla = ['xlsx', 'xls', 'csv'].includes(extension || '')
+
+      if (esTabla) {
+        const { parseSriCalendarWorkbook } = await import('./services/sriCalendarImporter')
+        const imported = parseSriCalendarWorkbook(await file.arrayBuffer())
+        const reglas = {
+          version: 2,
+          origen: 'archivo_estructurado',
+          hoja: imported.hoja,
+          encabezados: imported.encabezados,
+          filas: imported.filas,
+          advertencias: imported.advertencias
+        }
+        await db.normativasFiscales.put({
+          id,
+          pais: config.pais,
+          anio: currentYear,
+          reglas: JSON.stringify(reglas),
+          fechaImportacion: new Date().toISOString(),
+          pdfBlob: normativaExistente?.pdfBlob,
+          pdfNombre: normativaExistente?.pdfNombre,
+          archivoBlob: file,
+          archivoNombre: file.name,
+          formatoArchivo: extension
+        })
+        setSriResult({
+          msg: `Se importaron ${imported.filas.length} filas estructuradas desde la hoja "${imported.hoja}". Se guardaron obligación, periodicidad, mes, tipo de contribuyente y base legal. No se activaron vencimientos automáticamente: falta asociar cada fila a las responsabilidades de cada empresa y validar fechas oficiales.`,
+          events: imported.filas.map(row => row.obligacion)
+        })
+        return
+      }
+
       const { extraerTexto } = await import('./localAnalyzer')
       const rawText = await extraerTexto(file)
       const textUpper = rawText.toUpperCase()
       const obligacionesDetectadas = ['IVA', 'RETENCIONES', 'IMPUESTO A LA RENTA', 'ATS', 'IESS']
         .filter(label => textUpper.includes(label))
 
-      // OCR/PDF no es una tabla estructurada fiable. Guardamos el original,
-      // pero no alteramos fechas ni creamos obligaciones sin validar los datos.
-      const id = `${config.pais}-${currentYear}`
-      const normativaExistente = await db.normativasFiscales.get(id)
+      // PDF/OCR se archiva como referencia; nunca modifica reglas automáticamente.
       await db.normativasFiscales.put({
         id,
         pais: config.pais,
@@ -219,13 +251,16 @@ export default function CalendarioFiscal() {
         reglas: normativaExistente?.reglas || '{}',
         fechaImportacion: new Date().toISOString(),
         pdfBlob: file,
-        pdfNombre: file.name
+        pdfNombre: file.name,
+        archivoBlob: file,
+        archivoNombre: file.name,
+        formatoArchivo: 'pdf'
       })
 
       setSriResult({
         msg: obligacionesDetectadas.length
-          ? `Documento guardado. Se detectaron referencias a ${obligacionesDetectadas.join(', ')}, pero no se activaron vencimientos: falta validar e importar una tabla oficial estructurada.`
-          : 'Documento guardado. No se modificaron vencimientos; revisa el archivo en Ver PDFs.',
+          ? `Documento guardado. Se detectaron referencias a ${obligacionesDetectadas.join(', ')}, pero el PDF/OCR no activa vencimientos; utiliza el archivo XLSX/CSV oficial para importar la tabla.`
+          : 'Documento guardado como referencia. No se modificaron vencimientos; revisa el archivo en Ver PDFs.',
         events: []
       })
     } catch (err: any) {
