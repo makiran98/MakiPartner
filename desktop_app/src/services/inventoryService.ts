@@ -6,7 +6,7 @@ export interface InventoryWarehouse { id:string; empresaId:number; nombre:string
 export interface InventoryStock { id:string; empresaId:number; productoId:string; bodegaId:string; cantidad:number; actualizadoEn:string }
 export interface InventoryMovement { id:string; empresaId:number; productoId:string; tipo:InventoryMovementType; cantidad:number; costoUnitario:number; costoTotal:number; bodegaOrigenId?:string; bodegaDestinoId?:string; referencia?:string; observacion?:string; creadoPor?:string; fechaDocumento?:string; creadoEn:string }
 export interface InventoryDocumentOperation { id:string; empresaId:number; documentoRef:string; idempotencyKey:string; tipo:'compra'|'venta'; fecha:string; payloadHash:string; movimientosIds:string[]; creadoEn:string }
-export interface InventoryDocumentLine { productoId:string; cantidad:number; bodegaId:string; costoUnitario?:number }
+export interface InventoryDocumentLine { productoId:string; cantidad:number; bodegaId:string; costoUnitario?:number; numeroLote?:string; fechaCaducidad?:string }
 export interface InventoryMovementInput { empresaId:number; productoId:string; tipo:InventoryMovementType; cantidad:number; costoUnitario?:number; bodegaOrigenId?:string; bodegaDestinoId?:string; referencia?:string; observacion?:string; creadoPor?:string; fechaDocumento?:string; allowLotManaged?:boolean }
 const now = () => new Date().toISOString()
 const id = (prefix:string) => prefix + '-' + (globalThis.crypto?.randomUUID?.() || Date.now().toString(36) + Math.random().toString(36).slice(2))
@@ -170,6 +170,8 @@ export async function registrarOperacionDocumento(input:{empresaId:number;docume
   if(!input.fecha||!Number.isFinite(Date.parse(input.fecha))) throw new Error('La fecha del documento no es válida.')
   if(!Array.isArray(input.lineas)||input.lineas.length===0) throw new Error('El documento debe contener al menos una línea de producto.')
   if(input.tipo==='compra'&&input.lineas.some(line=>!Number.isFinite(line.costoUnitario)||Number(line.costoUnitario)<0)) throw new Error('Cada línea de compra debe incluir un costo unitario válido.')
+  if(input.tipo==='compra'&&input.lineas.some(line=>!!line.numeroLote!==!!line.fechaCaducidad))throw new Error('Cada lote de compra debe incluir número de lote y fecha de caducidad.')
+  if(input.tipo==='venta'&&input.lineas.some(line=>line.numeroLote||line.fechaCaducidad))throw new Error('En las ventas, la selección de lotes se realiza automáticamente por FEFO.')
   const documentoRef=input.documentoRef.trim()
   const idempotencyKey=input.idempotencyKey.trim()
   const payloadHash=input.lineas.map(line=>[line.productoId,line.cantidad,line.bodegaId,line.costoUnitario??''].join('|')).join('||')
@@ -182,12 +184,21 @@ export async function registrarOperacionDocumento(input:{empresaId:number;docume
     const movements:InventoryMovement[]=[]
     for(let index=0;index<input.lineas.length;index++) {
       const line=input.lineas[index]
+      if(input.tipo==='compra'&&line.numeroLote&&line.fechaCaducidad){
+        if(line.fechaCaducidad<now().slice(0,10))throw new Error('No se puede recibir un lote vencido.')
+        const duplicateLot=await db.inventarioLotes.where('[empresaId+productoId]').equals([input.empresaId,line.productoId]).filter(l=>l.bodegaId===line.bodegaId&&l.numeroLote===line.numeroLote!.trim()).first()
+        if(duplicateLot)throw new Error('El lote '+line.numeroLote+' ya existe para este producto y bodega.')
+      }
       const result=await registrarMovimiento({
         empresaId:input.empresaId,productoId:line.productoId,tipo:input.tipo==='compra'?'entrada':'salida',
         cantidad:line.cantidad,costoUnitario:line.costoUnitario,fechaDocumento:input.fecha,bodegaDestinoId:input.tipo==='compra'?line.bodegaId:undefined,
         bodegaOrigenId:input.tipo==='venta'?line.bodegaId:undefined,
-        referencia:documentoRef + ' · línea ' + (index+1),observacion:'Movimiento generado desde documento ' + input.tipo,creadoPor:input.creadoPor
+        referencia:documentoRef + ' · línea ' + (index+1),observacion:'Movimiento generado desde documento ' + input.tipo,creadoPor:input.creadoPor,
+        allowLotManaged:input.tipo==='compra'&&!!line.numeroLote&&!!line.fechaCaducidad
       })
+      if(input.tipo==='compra'&&line.numeroLote&&line.fechaCaducidad){
+        await db.inventarioLotes.add({id:id('lot'),empresaId:input.empresaId,productoId:line.productoId,bodegaId:line.bodegaId,numeroLote:line.numeroLote.trim(),fechaCaducidad:line.fechaCaducidad,cantidadInicial:line.cantidad,cantidadDisponible:line.cantidad,costoUnitario:line.costoUnitario,creadoEn:now()})
+      }
       movements.push(result.movement)
     }
     const operation:InventoryDocumentOperation={id:id('opinv'),empresaId:input.empresaId,documentoRef,idempotencyKey,tipo:input.tipo,fecha:input.fecha,payloadHash,movimientosIds:movements.map(m=>m.id),creadoEn:now()}
