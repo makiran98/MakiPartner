@@ -10,7 +10,7 @@ import { useFiles } from './context/FilesContext'
 import ExcelJS from 'exceljs'
 import { db } from './db/database'
 import { useEmpresas } from './context/EmpresasContext'
-import { parsearEstadoCuentaBancario, detectarDuplicadosEntreArchivos, filtrarMovimientosCuentaBancaria, evaluarCuentaContableUnica } from './services/bankStatementParser'
+import { parsearEstadoCuentaBancario, detectarDuplicadosEntreArchivos, filtrarMovimientosCuentaBancaria, evaluarCuentaContableUnica, detectarCuentaPadreYSubcuentas } from './services/bankStatementParser'
 import { conciliarMovimientos } from './services/bankReconciliationEngine'
 
 // ─── Tipos y Datos ────────────────────────────────────────────────────────────
@@ -457,10 +457,7 @@ export default function ConciliacionBancaria() {
       // cuando el Libro Mayor contiene más de una. Nunca inferir la cuenta
       // bancaria a partir del nombre del banco, del importe o de la referencia.
       const validacionCuentaContable = evaluarCuentaContableUnica(parsedContable)
-      const cuentasNormalizadas = validacionCuentaContable.cuentas.map(cuenta => cuenta.replace(/\s+/g, ''))
-      const existeCuentaPadreYSubcuentas = cuentasNormalizadas.some(cuenta =>
-        cuentasNormalizadas.some(otra => otra !== cuenta && otra.startsWith(cuenta + '.'))
-      )
+      const existeCuentaPadreYSubcuentas = detectarCuentaPadreYSubcuentas(validacionCuentaContable.cuentas)
       if (existeCuentaPadreYSubcuentas) {
         throw new Error(
           'El Libro Mayor contiene movimientos tanto en una cuenta bancaria padre como en sus subcuentas. ' +
