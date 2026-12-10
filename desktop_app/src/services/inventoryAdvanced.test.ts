@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it } from 'vitest'
 import 'fake-indexeddb/auto'
 import { db } from '../db/database'
 import { crearBodega, crearProducto, registrarOperacionDocumento } from './inventoryService'
-import { despacharLotesFefo, importarProductosCsv, mapLegacyInventoryRows, parseInventoryCsv, recibirLote } from './inventoryAdvanced'
+import { ajustarExistenciaLote, despacharLotesFefo, importarProductosCsv, mapLegacyInventoryRows, parseInventoryCsv, recibirLote } from './inventoryAdvanced'
 
 describe('inventoryAdvanced',()=>{
  beforeEach(async()=>{await db.delete();await db.open()})
@@ -71,6 +71,18 @@ describe('inventoryAdvanced',()=>{
   const lot=(await db.inventarioLotes.toArray())[0]
   expect(lot.cantidadDisponible).toBe(1)
   expect((await db.inventarioProductos.get(product.id))?.stock).toBe(1)
+ })
+ it('adjusts a counted lot balance atomically and records the stock difference',async()=>{
+  const product=await crearProducto({empresaId:1,sku:'LOT-ADJ',nombre:'Producto ajustable',categoria:'',unidad:'u',precioVenta:2,stockMinimo:0})
+  const warehouse=await crearBodega({empresaId:1,nombre:'Ajuste'})
+  const {lot}=await recibirLote({empresaId:1,productoId:product.id,bodegaId:warehouse.id,numeroLote:'COUNT-1',fechaCaducidad:'2027-12-31',cantidad:5,costoUnitario:1})
+  const result=await ajustarExistenciaLote({empresaId:1,loteId:lot.id,cantidadContada:3,referencia:'CONTEO-FISICO-1'})
+  expect(result.lot.cantidadDisponible).toBe(3)
+  expect(result.movement.tipo).toBe('ajuste')
+  expect(result.movement.cantidad).toBe(2)
+  expect((await db.inventarioExistencias.toArray())[0].cantidad).toBe(3)
+  expect((await db.inventarioProductos.get(product.id))?.stock).toBe(3)
+  await expect(ajustarExistenciaLote({empresaId:1,loteId:lot.id,cantidadContada:-1})).rejects.toThrow('no negativo')
  })
  it('receives lots and dispatches FEFO without exceeding lot balance',async()=>{
   const product=await crearProducto({empresaId:1,sku:'LOT-1',nombre:'Producto',categoria:'',unidad:'u',precioVenta:2,stockMinimo:0})
