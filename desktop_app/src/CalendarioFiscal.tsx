@@ -157,7 +157,7 @@ export default function CalendarioFiscal() {
     }
   }, [config.pais, currentYear]);
 
-  const [extraObligations, setExtraObligations] = useState<{title: string, date: Date}[]>([])
+  const extraObligations: {title: string, date: Date}[] = []
 
   const [showImport, setShowImport] = useState(false)
   const [sriFile, setSriFile] = useState<File | null>(null)
