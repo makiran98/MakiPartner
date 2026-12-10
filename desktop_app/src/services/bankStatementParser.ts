@@ -1014,7 +1014,7 @@ export function filtrarMovimientosCuentaBancaria<T extends { cuentaCodigo?: stri
  */
 export function detectarCuentaPadreYSubcuentas(cuentas: string[]): boolean {
   const codigos = [...new Set(cuentas.map(cuenta => {
-    const coincidencia = String(cuenta || '').replace(/\\s+/g, '').match(/^(\\d+(?:\\.\\d+)+)/)
+    const coincidencia = String(cuenta || '').replace(/\s+/g, '').match(/^(\d+(?:\.\d+)+)/)
     return coincidencia?.[1] || ''
   }).filter(Boolean))]
   const conjunto = new Set(codigos)
