@@ -16,9 +16,10 @@ function assertText(value:string,label:string) { if (!value.trim()) throw new Er
 
 export async function crearBodega(input:{empresaId:number;nombre:string;ubicacion?:string}) {
   assertEmpresa(input.empresaId); assertText(input.nombre,'El nombre de la bodega')
-  const existing = (await db.inventarioBodegas.where('empresaId').equals(input.empresaId).toArray()).find(x => x.nombre.trim().toLocaleLowerCase() === input.nombre.trim().toLocaleLowerCase())
+  const nombreClave=input.nombre.trim().toLocaleLowerCase()
+  const existing = await db.inventarioBodegas.where('[empresaId+nombreClave]').equals([input.empresaId,nombreClave]).first()
   if (existing) throw new Error('Ya existe una bodega con ese nombre.')
-  const row:InventoryWarehouse = {...input,nombre:input.nombre.trim(),id:id('bod'),activo:true,creadoEn:now()}
+  const row:InventoryWarehouse = {...input,nombre:input.nombre.trim(),nombreClave,id:id('bod'),activo:true,creadoEn:now()}
   await db.inventarioBodegas.add(row); return row
 }
 export async function crearProducto(input:{empresaId:number;sku:string;codigoBarras?:string;nombre:string;descripcion?:string;categoria:string;unidad:string;costoPromedio?:number;precioVenta:number;stockMinimo:number}) {
