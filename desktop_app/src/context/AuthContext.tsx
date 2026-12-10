@@ -533,7 +533,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     localStorage.removeItem('maki_saved_user')
     localStorage.setItem('maki_session_user_id', user.id)
     try {
-      const { pin: _p, password: _pw, ...safeUser } = user as any
       localStorage.setItem('maki_p2p_session', JSON.stringify(safeP2PUser))
     } catch { /* cuota excedida */ }
     localStorage.removeItem('maki_p2p_credentials')
