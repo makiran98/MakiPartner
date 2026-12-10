@@ -972,7 +972,7 @@ export function detectarCodigosCuentaBancaria(
       return cuenta.tipo === 'activo' &&
         (nombre.includes('banco') || nombre.includes('bank') || /cuentas? bancarias?/.test(nombre))
     })
-    .map(cuenta => String(cuenta.codigo || '').trim().match(/^\\d+(?:\\.\\d+)+/)?.[0] || '')
+    .map(cuenta => String(cuenta.codigo || '').trim().match(/^\d+(?:\.\d+)+/)?.[0] || '')
     .filter(Boolean)
   return [...new Set(codigos)].sort()
 }
@@ -993,13 +993,13 @@ export function filtrarMovimientosCuentaBancaria<T extends { cuentaCodigo?: stri
   totalCreditos: number
 } {
   const codigosBase = [...new Set(codigosCuentaBancaria
-    .map(codigo => String(codigo || '').trim().match(/^\\d+(?:\\.\\d+)+/)?.[0] || '')
+    .map(codigo => String(codigo || '').trim().match(/^\d+(?:\.\d+)+/)?.[0] || '')
     .filter(Boolean))]
   const seleccionados: T[] = []
   let sinCodigo = 0
   let excluidos = 0
   for (const movimiento of movimientos) {
-    const codigo = String(movimiento.cuentaCodigo || '').trim().match(/^\\d+(?:\\.\\d+)+/)?.[0] || ''
+    const codigo = String(movimiento.cuentaCodigo || '').trim().match(/^\d+(?:\.\d+)+/)?.[0] || ''
     if (!codigo) {
       sinCodigo++
       excluidos++
