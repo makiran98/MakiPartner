@@ -77,6 +77,12 @@ describe('inventoryService', () => {
     expect((await db.inventarioProductos.get(p.id))?.stock).toBe(0)
     expect((await listarExistencias(1, p.id))[0].cantidad).toBe(0)
   })
+  it('requires a valid unit cost for every purchase document line', async () => {
+    const p = await crearProducto({ empresaId: 1, sku: 'COST-1', nombre: 'Costo', categoria: '', unidad: 'u', precioVenta: 5, stockMinimo: 0 })
+    const warehouse = await crearBodega({ empresaId: 1, nombre: 'Costo' })
+    await expect(registrarOperacionDocumento({ empresaId: 1, documentoRef: 'RUC-001', idempotencyKey: 'cost-1', tipo: 'compra', fecha: '2026-12-10', lineas: [{ productoId: p.id, cantidad: 1, bodegaId: warehouse.id }] })).rejects.toThrow('costo unitario válido')
+    expect((await db.inventarioProductos.get(p.id))?.stock).toBe(0)
+  })
   it('posts purchase and sale documents once using an idempotency key', async () => {
     const p = await crearProducto({ empresaId: 1, sku: 'E1', nombre: 'Producto', categoria: '', unidad: 'u', precioVenta: 8, stockMinimo: 0 })
     const warehouse = await crearBodega({ empresaId: 1, nombre: 'Documentos' })
