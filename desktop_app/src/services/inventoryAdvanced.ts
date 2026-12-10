@@ -79,7 +79,7 @@ export async function recibirLote(input:{empresaId:number;productoId:string;bode
   return db.transaction('rw',db.inventarioLotes,db.inventarioProductos,db.inventarioBodegas,db.inventarioMovimientos,db.inventarioExistencias,async()=>{
     const duplicate=await db.inventarioLotes.where('[empresaId+productoId]').equals([input.empresaId,input.productoId]).filter(l=>l.bodegaId===input.bodegaId&&l.numeroLote===input.numeroLote.trim()).first()
     if(duplicate)throw new Error('Ese número de lote ya existe para el producto en esta bodega.')
-    const movement=await registrarMovimiento({empresaId:input.empresaId,productoId:input.productoId,tipo:'entrada',cantidad:input.cantidad,costoUnitario:input.costoUnitario,bodegaDestinoId:input.bodegaId,referencia:input.referencia||input.numeroLote,observacion:'Recepción de lote '+input.numeroLote})
+    const movement=await registrarMovimiento({empresaId:input.empresaId,productoId:input.productoId,tipo:'entrada',cantidad:input.cantidad,costoUnitario:input.costoUnitario,bodegaDestinoId:input.bodegaId,referencia:input.referencia||input.numeroLote,observacion:'Recepción de lote '+input.numeroLote,allowLotManaged:true})
     const lot:InventoryLot={id:'lot-'+crypto.randomUUID(),empresaId:input.empresaId,productoId:input.productoId,bodegaId:input.bodegaId,numeroLote:input.numeroLote.trim(),fechaCaducidad:input.fechaCaducidad,cantidadInicial:input.cantidad,cantidadDisponible:input.cantidad,costoUnitario:input.costoUnitario,creadoEn:new Date().toISOString()}
     await db.inventarioLotes.add(lot)
     return {lot,movement:movement.movement}
@@ -94,7 +94,7 @@ export async function despacharLotesFefo(input:{empresaId:number;productoId:stri
     if(available+0.0000001<input.cantidad)throw new Error('No hay cantidad suficiente en lotes para despachar; disponible: '+available)
     let remaining=input.cantidad;const allocations:{loteId:string;cantidad:number}[]=[]
     for(const lot of lots){if(remaining<=0)break;const take=Math.min(remaining,lot.cantidadDisponible);await db.inventarioLotes.put({...lot,cantidadDisponible:Math.round((lot.cantidadDisponible-take)*10000)/10000});allocations.push({loteId:lot.id,cantidad:take});remaining=Math.round((remaining-take)*10000)/10000}
-    const result=await registrarMovimiento({empresaId:input.empresaId,productoId:input.productoId,tipo:'salida',cantidad:input.cantidad,bodegaOrigenId:input.bodegaId,referencia:input.referencia,observacion:'Despacho FEFO: '+allocations.map(x=>x.loteId+':'+x.cantidad).join(', '),creadoPor:input.creadoPor})
+    const result=await registrarMovimiento({empresaId:input.empresaId,productoId:input.productoId,tipo:'salida',cantidad:input.cantidad,bodegaOrigenId:input.bodegaId,referencia:input.referencia,observacion:'Despacho FEFO: '+allocations.map(x=>x.loteId+':'+x.cantidad).join(', '),creadoPor:input.creadoPor,allowLotManaged:true})
     return {movement:result.movement,allocations}
   })
 }
