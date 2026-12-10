@@ -252,6 +252,10 @@ export default function OCRFacturas() {
       setCola(prev => prev.map((item, indice) => indice !== indiceActivo ? item : ({ ...item, error: mensaje })))
       return
     }
+    if (!datos.numero_factura.valor.trim()) {
+      setCola(prev => prev.map((item, indice) => indice !== indiceActivo ? item : ({ ...item, error: 'Ingresa o corrige el número de comprobante antes de confirmar.' })))
+      return
+    }
     const ocrDocumentoRef = (datos.ruc.valor.trim() || empresaActiva.ruc) + '-' + datos.numero_factura.valor.trim()
     const ocrExistente = await db.inventarioFacturasOCR.where('[empresaId+documentoRef]').equals([activeEmpresaId, ocrDocumentoRef]).first()
     if (ocrExistente) {
