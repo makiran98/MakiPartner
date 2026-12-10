@@ -74,7 +74,7 @@ export async function buscarProductoPorCodigo(empresaId:number,codigo:string) {
 export async function recibirLote(input:{empresaId:number;productoId:string;bodegaId:string;numeroLote:string;fechaCaducidad:string;cantidad:number;costoUnitario:number;referencia?:string}) {
   if(!input.numeroLote.trim())throw new Error('El número de lote es obligatorio.')
   if(input.fechaCaducidad<new Date().toISOString().slice(0,10))throw new Error('No se puede recibir un lote con fecha de caducidad vencida.')
-  if(!/^\d{4}-\d{2}-\d{2}$/.test(input.fechaCaducidad)||!Number.isFinite(Date.parse(input.fechaCaducidad)))throw new Error('La fecha de caducidad no es válida.')
+  if(!validIsoDate(input.fechaCaducidad))throw new Error('La fecha de caducidad no es válida.')
   if(!Number.isFinite(input.cantidad)||input.cantidad<=0||!Number.isFinite(input.costoUnitario)||input.costoUnitario<0)throw new Error('Cantidad o costo inválido.')
   return db.transaction('rw',db.inventarioLotes,db.inventarioProductos,db.inventarioBodegas,db.inventarioMovimientos,db.inventarioExistencias,async()=>{
     const duplicate=await db.inventarioLotes.where('[empresaId+productoId]').equals([input.empresaId,input.productoId]).filter(l=>l.bodegaId===input.bodegaId&&l.numeroLote===input.numeroLote.trim()).first()
