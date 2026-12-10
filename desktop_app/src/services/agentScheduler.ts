@@ -137,6 +137,7 @@ export async function ejecutarRevisionDiaria(
           const estadoDeclaracion = await db.eventosFiscales.get(event.id)
           if ((estadoDeclaracion as any)?.estado === 'declarado') continue
 
+          empresasEnRiesgo.push(empresa.nombre)
           const threshold = diffDias < 0 ? 'overdue' : diffDias === 0 ? 'today' : diffDias <= 3 ? '3d' : '7d'
           const alertKey = `maki_sri_alert_${event.id}_${threshold}_${event.date.toISOString().slice(0, 10)}`
           if (localStorage.getItem(alertKey)) continue
@@ -261,14 +262,21 @@ export async function ejecutarRevisionDiaria(
  */
 export function iniciarScheduler(addNotif: (n: NotifAgente) => void): void {
   setTimeout(async () => {
-    // 1. Auto-sembrar el calendario fiscal para el año en curso (todos los vencimientos)
+    // Compatibilidad con la API heredada: el sembrador ya no genera obligaciones inferidas.
     try {
       const { sembrarCalendarioTodasEmpresas } = await import('./calendarioAutoSeeder')
       await sembrarCalendarioTodasEmpresas(new Date().getFullYear())
     } catch (e) {
-      console.warn('[agentScheduler] Error sembrando calendario:', e)
+      console.warn('[agentScheduler] Error inicializando calendario:', e)
     }
-    // 2. Ejecutar revisión diaria de alertas
     ejecutarRevisionDiaria(addNotif).catch(console.warn)
   }, 3000)
+
+  // Recalcular alertas después de importar una fuente SRI o actualizar una empresa.
+  window.addEventListener('calendario_fiscal_refresh', () => {
+    ejecutarRevisionDiaria(addNotif, true).catch(console.warn)
+  })
+  window.addEventListener('maki_calendario_actualizado', () => {
+    ejecutarRevisionDiaria(addNotif, true).catch(console.warn)
+  })
 }
