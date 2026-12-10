@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import 'fake-indexeddb/auto'
 import { db } from '../db/database'
-import { crearBodega, crearProducto } from './inventoryService'
+import { crearBodega, crearProducto, registrarOperacionDocumento } from './inventoryService'
 import { despacharLotesFefo, importarProductosCsv, parseInventoryCsv, recibirLote } from './inventoryAdvanced'
 
 describe('inventoryAdvanced',()=>{
@@ -32,6 +32,17 @@ describe('inventoryAdvanced',()=>{
   const product=(await db.inventarioProductos.toArray())[0]
   expect(product.stock).toBe(2.125)
   expect((await db.inventarioExistencias.toArray())[0].bodegaId).toBe(warehouse.id)
+ })
+ it('maps purchase and sale invoice lines to lot receipts and FEFO stock exits idempotently',async()=>{
+  const product=await crearProducto({empresaId:1,sku:'OCR-LOT',nombre:'Producto OCR',categoria:'',unidad:'u',precioVenta:3,stockMinimo:0})
+  const warehouse=await crearBodega({empresaId:1,nombre:'OCR'})
+  await registrarOperacionDocumento({empresaId:1,documentoRef:'1790000000001-001-001-000000001',idempotencyKey:'ocr-purchase-1',tipo:'compra',fecha:'2026-12-10',lineas:[{productoId:product.id,bodegaId:warehouse.id,cantidad:3,costoUnitario:1,numeroLote:'OCR-A',fechaCaducidad:'2027-12-31'}]})
+  const sale={empresaId:1,documentoRef:'1790000000001-001-001-000000002',idempotencyKey:'ocr-sale-1',tipo:'venta' as const,fecha:'2026-12-10',lineas:[{productoId:product.id,bodegaId:warehouse.id,cantidad:2}]}
+  await registrarOperacionDocumento(sale)
+  await registrarOperacionDocumento(sale)
+  const lot=(await db.inventarioLotes.toArray())[0]
+  expect(lot.cantidadDisponible).toBe(1)
+  expect((await db.inventarioProductos.get(product.id))?.stock).toBe(1)
  })
  it('receives lots and dispatches FEFO without exceeding lot balance',async()=>{
   const product=await crearProducto({empresaId:1,sku:'LOT-1',nombre:'Producto',categoria:'',unidad:'u',precioVenta:2,stockMinimo:0})
