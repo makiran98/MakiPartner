@@ -4,7 +4,6 @@
  * de todas las empresas y emite notificaciones sin que el contador las pida.
  */
 import { db } from '../db/database'
-import { getDiaVencimientoSRI } from './fiscalAdvisor'
 import { isPilotoAutomatico } from './autonomousBuzon'
 import { generarAsientoContableNomina } from './nominaAsientoGenerator'
 
@@ -105,7 +104,6 @@ export async function ejecutarRevisionDiaria(
       // 2. Alertas tributarias: sólo vencimientos vinculados a una regla SRI
       // importada y confirmada. Los eventos heredados/inferidos no disparan avisos.
       const fiscalEvents = await db.eventosFiscales.toArray()
-      const todayIso = new Date(hoy.getFullYear(), hoy.getMonth(), hoy.getDate()).toISOString().slice(0, 10)
       for (const event of fiscalEvents) {
         const verified = (event as any).sriFuenteVerificada === true
         const eventEmpresaId = String((event as any).empresaId ?? '')
