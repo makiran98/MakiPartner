@@ -1,4 +1,4 @@
-import type { CountryModule, TaxEvent, TaxEventType } from './types'
+import type { CountryModule, TaxEvent } from './types'
 
 export const EcuadorModule: CountryModule = {
   getNombreImpuestoPrincipal: () => 'IVA',
