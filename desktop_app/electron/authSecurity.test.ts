@@ -8,6 +8,7 @@ const {
   verifySecret,
   verifyCredential,
   verifyEmployeePin,
+  authenticateUserRecord,
   stripCredentials,
 } = require('./authSecurity.cjs')
 
