@@ -33,6 +33,8 @@ interface ResumenLecturaArchivo {
   advertencias: string[]
   controlesSaldo?: Array<{
     hoja?: string
+    filaSaldoInicial?: number
+    filaSaldoFinal?: number
     saldoInicial?: number
     saldoFinal?: number
     resultado: { estado: 'correcto' | 'requiere_revision' | 'no_verificable'; totalCreditos: number; totalDebitos: number; saldoFinalCalculado?: number; diferencia?: number; motivo: string }
@@ -896,6 +898,83 @@ export default function ConciliacionBancaria() {
     sheet.getColumn(1).width = 22; sheet.getColumn(2).width = 18; sheet.getColumn(3).width = 18
     sheet.getColumn(4).width = 14; sheet.getColumn(5).width = 14; sheet.getColumn(6).width = 42
     sheet.getColumn(7).width = 16; sheet.getColumn(8).width = 16; sheet.getColumn(9).width = 42
+
+    // HOJA DE CONTROL DE SALDOS POR ARCHIVO Y HOJA
+    const balanceSheet = workbook.addWorksheet('Control de saldos', {
+      pageSetup: { paperSize: 9, orientation: 'landscape', fitToPage: true }
+    })
+    balanceSheet.mergeCells('A1:N1')
+    balanceSheet.getCell('A1').value = 'CONTROL DE SALDOS INICIALES Y FINALES'
+    balanceSheet.getCell('A1').font = { bold: true, size: 16, color: { argb: 'FFFFFFFF' } }
+    balanceSheet.getCell('A1').fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF0F172A' } }
+    balanceSheet.getCell('A1').alignment = { horizontal: 'center', vertical: 'middle' }
+    balanceSheet.getRow(1).height = 30
+    balanceSheet.mergeCells('A2:N2')
+    balanceSheet.getCell('A2').value = 'Los saldos no detectados o no verificables requieren revisión; no se infieren a partir de los movimientos.'
+    balanceSheet.getCell('A2').font = { italic: true, size: 10, color: { argb: 'FF92400E' } }
+    balanceSheet.getCell('A2').alignment = { wrapText: true }
+    balanceSheet.getRow(2).height = 28
+
+    const balanceHeaders = [
+      'ORIGEN', 'ARCHIVO', 'BANCO', 'HOJA', 'ESTADO',
+      'SALDO INICIAL', 'SALDO FINAL DECLARADO', 'SALDO FINAL CALCULADO',
+      'DIFERENCIA', 'CRÉDITOS', 'DÉBITOS',
+      'FILA SALDO INICIAL', 'FILA SALDO FINAL', 'OBSERVACIÓN'
+    ]
+    const balanceHeader = balanceSheet.addRow(balanceHeaders)
+    balanceHeader.height = 32
+    balanceHeader.font = { bold: true, color: { argb: 'FFFFFFFF' }, size: 9 }
+    balanceHeader.eachCell(cell => {
+      cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF1E3A5F' } }
+      cell.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true }
+      cell.border = { bottom: { style: 'medium', color: { argb: 'FF00AAFF' } } }
+    })
+
+    let balanceRows = 0
+    resumenLecturaArchivos.filter(item => item.origen === 'Banco').forEach(item => {
+      const controls = item.controlesSaldo || []
+      if (controls.length === 0) {
+        balanceSheet.addRow([
+          item.origen, item.archivo, item.banco || '-', '-', 'NO VERIFICABLE',
+          null, null, null, null, null, null, null, null,
+          'El parser no proporcionó un control de saldos para este archivo.'
+        ])
+        balanceRows++
+        return
+      }
+      controls.forEach(control => {
+        const result = control.resultado
+        const row = balanceSheet.addRow([
+          item.origen, item.archivo, item.banco || '-', control.hoja || '(archivo completo)',
+          result.estado.replace('_', ' ').toUpperCase(),
+          control.saldoInicial ?? null, control.saldoFinal ?? null,
+          result.saldoFinalCalculado ?? null, result.diferencia ?? null,
+          result.totalCreditos, result.totalDebitos,
+          control.filaSaldoInicial ?? null, control.filaSaldoFinal ?? null,
+          result.motivo || ''
+        ])
+        const correct = result.estado === 'correcto'
+        row.getCell(5).font = { bold: true, color: { argb: correct ? 'FF15803D' : 'FFB45309' } }
+        row.eachCell(cell => {
+          cell.alignment = { vertical: 'middle', wrapText: true }
+          cell.border = { bottom: { style: 'thin', color: { argb: 'FFE5E7EB' } } }
+        })
+        for (const column of [6, 7, 8, 9, 10, 11]) {
+          row.getCell(column).numFmt = '"$"#,##0.00;[Red]-"$"#,##0.00'
+        }
+        balanceRows++
+      })
+    })
+    if (balanceRows === 0) {
+      balanceSheet.addRow(['-', '-', '-', '-', 'SIN DATOS', null, null, null, null, null, null, null, null, 'No se importaron archivos bancarios con controles de saldo.'])
+    }
+    balanceSheet.columns = [
+      { width: 18 }, { width: 30 }, { width: 20 }, { width: 20 }, { width: 20 },
+      { width: 17 }, { width: 20 }, { width: 20 }, { width: 16 }, { width: 16 },
+      { width: 16 }, { width: 16 }, { width: 16 }, { width: 58 }
+    ]
+    balanceSheet.views = [{ state: 'frozen', ySplit: 3 }]
+    balanceSheet.autoFilter = { from: 'A3', to: 'N${Math.max(3, balanceSheet.rowCount)}' }
 
     const buffer = await workbook.xlsx.writeBuffer()
     saveAs(new Blob([buffer]), `Reporte_Conciliacion_MakiPartner_${new Date().toISOString().slice(0,10)}.xlsx`)
