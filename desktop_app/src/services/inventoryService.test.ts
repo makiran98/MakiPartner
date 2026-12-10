@@ -16,8 +16,9 @@ describe('inventoryService', () => {
   })
   it('records entries, calculates weighted average cost and rejects negative stock atomically', async () => {
     const p = await crearProducto({ empresaId: 1, sku: 'A1', nombre: 'Producto', categoria: '', unidad: 'u', precioVenta: 10, stockMinimo: 2 })
-    await registrarMovimiento({ empresaId: 1, productoId: p.id, tipo: 'entrada', cantidad: 10, costoUnitario: 2 })
-    await registrarMovimiento({ empresaId: 1, productoId: p.id, tipo: 'entrada', cantidad: 10, costoUnitario: 4 })
+    const warehouse = await crearBodega({ empresaId: 1, nombre: 'Principal' })
+    await registrarMovimiento({ empresaId: 1, productoId: p.id, tipo: 'entrada', cantidad: 10, costoUnitario: 2, bodegaDestinoId: warehouse.id })
+    await registrarMovimiento({ empresaId: 1, productoId: p.id, tipo: 'entrada', cantidad: 10, costoUnitario: 4, bodegaDestinoId: warehouse.id })
     const [updated] = await db.inventarioProductos.where('id').equals(p.id).toArray()
     expect(updated.stock).toBe(20)
     expect(updated.costoPromedio).toBe(3)
