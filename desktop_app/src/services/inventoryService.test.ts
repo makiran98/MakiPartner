@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import 'fake-indexeddb/auto'
 import { db } from '../db/database'
-import { crearBodega, crearProducto, listarMovimientos, productosBajoMinimo, registrarMovimiento } from './inventoryService'
+import { crearBodega, crearProducto, listarExistencias, listarMovimientos, productosBajoMinimo, registrarMovimiento } from './inventoryService'
 
 describe('inventoryService', () => {
   beforeEach(async () => {
@@ -32,6 +32,18 @@ describe('inventoryService', () => {
     await registrarMovimiento({ empresaId: 1, productoId: p.id, tipo: 'entrada', cantidad: 4, bodegaDestinoId: a.id })
     await registrarMovimiento({ empresaId: 1, productoId: p.id, tipo: 'transferencia', cantidad: 2, bodegaOrigenId: a.id, bodegaDestinoId: b.id })
     expect((await listarMovimientos(1, p.id)).map(x => x.tipo)).toEqual(['transferencia', 'entrada'])
+    const balances = await listarExistencias(1, p.id)
+    expect(balances.find(x => x.bodegaId === a.id)?.cantidad).toBe(2)
+    expect(balances.find(x => x.bodegaId === b.id)?.cantidad).toBe(2)
+    expect((await db.inventarioProductos.get(p.id))?.stock).toBe(4)
+  })
+  it('allows zero-stock adjustment without creating negative balances', async () => {
+    const p = await crearProducto({ empresaId: 1, sku: 'D1', nombre: 'Ajustable', categoria: '', unidad: 'u', precioVenta: 1, stockMinimo: 0 })
+    const warehouse = await crearBodega({ empresaId: 1, nombre: 'Conteo' })
+    await registrarMovimiento({ empresaId: 1, productoId: p.id, tipo: 'entrada', cantidad: 3, bodegaDestinoId: warehouse.id, costoUnitario: 2 })
+    await registrarMovimiento({ empresaId: 1, productoId: p.id, tipo: 'ajuste', cantidad: 0, bodegaDestinoId: warehouse.id })
+    expect((await db.inventarioProductos.get(p.id))?.stock).toBe(0)
+    expect((await listarExistencias(1, p.id))[0].cantidad).toBe(0)
   })
   it('flags low and zero stock', async () => {
     await crearProducto({ empresaId: 1, sku: 'C1', nombre: 'Producto', categoria: '', unidad: 'u', precioVenta: 0, stockMinimo: 0 })
