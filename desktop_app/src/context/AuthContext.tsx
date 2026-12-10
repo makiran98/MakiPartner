@@ -499,16 +499,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }
 
   const updateUser = async (id: string, data: Partial<User>): Promise<void> => {
+    const { password: _password, pin: _pin, ...safeData } = data as any
     if (electronDB) {
       await electronDB.updateUser(id, data)
       await reloadTeam()
     } else {
-      setTeam(prev => prev.map(u => u.id === id ? { ...u, ...data } : u))
+      setTeam(prev => prev.map(u => u.id === id ? { ...u, ...safeData } : u))
     }
     if (currentUser?.id === id) {
       setCurrentUser(prev => {
         if (!prev) return null
-        const { password: _password, pin: _pin, ...safeData } = data as any
         const updated = { ...prev, ...safeData }
         try {
           const { pin: _p, password: _pw, ...safeUser } = updated as any
