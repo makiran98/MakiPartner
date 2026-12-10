@@ -1,0 +1,34 @@
+import { beforeEach, describe, expect, it } from 'vitest'
+import 'fake-indexeddb/auto'
+import { db } from '../db/database'
+import { crearBodega, crearProducto } from './inventoryService'
+import { despacharLotesFefo, importarProductosCsv, parseInventoryCsv, recibirLote } from './inventoryAdvanced'
+
+describe('inventoryAdvanced',()=>{
+ beforeEach(async()=>{await db.delete();await db.open()})
+ it('parses quoted CSV and localized decimal comma',()=>{
+  const rows=parseInventoryCsv('SKU;Nombre;Categoría;Unidad;Costo;Precio venta\nA-1;"Arroz; premium";Alimentos;kg;1,25;1,80')
+  expect(rows).toHaveLength(1)
+  expect(rows[0].nombre).toBe('Arroz; premium')
+  expect(rows[0].costoPromedio).toBe(1.25)
+  expect(rows[0].precioVenta).toBe(1.8)
+ })
+ it('imports catalog atomically without creating stock and rejects duplicates',async()=>{
+  const rows=parseInventoryCsv('SKU,Nombre,Categoría,Unidad,Costo,Precio venta\nA-1,Arroz,Alimentos,kg,1.25,1.80')
+  expect(await importarProductosCsv(1,rows)).toBe(1)
+  expect((await db.inventarioProductos.toArray())[0].stock).toBe(0)
+  await expect(importarProductosCsv(1,rows)).rejects.toThrow('Ya existe el SKU')
+  expect(await db.inventarioProductos.count()).toBe(1)
+ })
+ it('receives lots and dispatches FEFO without exceeding lot balance',async()=>{
+  const product=await crearProducto({empresaId:1,sku:'LOT-1',nombre:'Producto',categoria:'',unidad:'u',precioVenta:2,stockMinimo:0})
+  const warehouse=await crearBodega({empresaId:1,nombre:'Bodega'})
+  await recibirLote({empresaId:1,productoId:product.id,bodegaId:warehouse.id,numeroLote:'LATE',fechaCaducidad:'2027-12-31',cantidad:5,costoUnitario:1})
+  await recibirLote({empresaId:1,productoId:product.id,bodegaId:warehouse.id,numeroLote:'EARLY',fechaCaducidad:'2027-01-31',cantidad:3,costoUnitario:1.2})
+  await expect(despacharLotesFefo({empresaId:1,productoId:product.id,bodegaId:warehouse.id,cantidad:9})).rejects.toThrow('No hay cantidad suficiente en lotes')
+  const result=await despacharLotesFefo({empresaId:1,productoId:product.id,bodegaId:warehouse.id,cantidad:4})
+  expect(result.allocations[0].cantidad).toBe(3)
+  expect((await db.inventarioLotes.get(result.allocations[0].loteId))?.cantidadDisponible).toBe(0)
+  expect((await db.inventarioProductos.get(product.id))?.stock).toBe(4)
+ })
+})
