@@ -427,66 +427,42 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const cleanEmail = email.trim().toLowerCase()
     if (electronDB) {
       try {
-        const user = await electronDB.getUserByEmail(cleanEmail) as User | null
-        if (user && user.role !== 'jefe' && (!pin || !user.pin || user.pin === pin)) {
-          const codigo = user.codigoDespacho || await electronDB.getConfig('codigo_despacho') || ''
-          const fullUser = { ...user, codigoDespacho: codigo }
-          setCurrentUser(fullUser)
-          setIsHost(false)
-          if (fullUser.email) localStorage.setItem('maki_remembered_email', fullUser.email)
-          localStorage.setItem('maki_saved_user', JSON.stringify(fullUser))
-          localStorage.setItem('maki_session_user_id', user.id)
-          await electronDB.setConfig('session_user_id', user.id)
-          electronDB.logAudit(user.id, user.nombre, 'login', 'Sistema', 'Empleado inició sesión')
-          return true
-        }
-        return false
-      } catch (e) {
-        console.error('[Auth] Error en loginAsClient:', e)
-        const u = team.find((u: User) => u.role !== 'jefe' && u.email.toLowerCase() === cleanEmail && (!pin || !u.pin || u.pin === pin))
-        if (u) {
-          const codigo = u.codigoDespacho || (electronDB ? await electronDB.getConfig('codigo_despacho') : '') || ''
-          const fullUser = { ...u, codigoDespacho: codigo }
-          setCurrentUser(fullUser)
-          setIsHost(false)
-          if (fullUser.email) localStorage.setItem('maki_remembered_email', fullUser.email)
-          localStorage.setItem('maki_saved_user', JSON.stringify(fullUser))
-          localStorage.setItem('maki_session_user_id', fullUser.id)
-          return true
-        }
-        return false
-      }
-    } else {
-      try {
-        const allUsers = await db.miembrosEquipo.toArray() as any[]
-        const dexieUser = allUsers.find((u: any) =>
-          u.role !== 'jefe' &&
-          (u.email || '').toLowerCase() === cleanEmail &&
-          (!pin || !u.pin || u.pin === pin)
-        )
-        if (dexieUser) {
-          const mapped: User = { ...dexieUser, password: dexieUser.password || '', pin: dexieUser.pin || '' }
-          setCurrentUser(mapped)
-          setIsHost(false)
-          if (mapped.email) localStorage.setItem('maki_remembered_email', mapped.email)
-          localStorage.setItem('maki_saved_user', JSON.stringify(mapped))
-          localStorage.setItem('maki_session_user_id', mapped.id)
-          return true
-        }
-      } catch (e) {
-        console.error('[Auth] Error leyendo Dexie en loginAsClient:', e)
-      }
-      const u = team.find(u => u.role !== 'jefe' && u.email.toLowerCase() === cleanEmail && (!pin || !u.pin || u.pin === pin))
-      if (u) {
-        setCurrentUser(u)
+        const result = await electronDB.authenticateLocal({ email: cleanEmail, secret: pin, mode: 'employee' })
+        if (!result?.ok || !result.user) return false
+        const user = result.user as User
+        const codigo = user.codigoDespacho || await electronDB.getConfig('codigo_despacho') || ''
+        const safeUser = { ...user, codigoDespacho: codigo }
+        setCurrentUser(safeUser)
         setIsHost(false)
-        if (u.email) localStorage.setItem('maki_remembered_email', u.email)
-        localStorage.setItem('maki_saved_user', JSON.stringify(u))
-        localStorage.setItem('maki_session_user_id', u.id)
+        if (safeUser.email) localStorage.setItem('maki_remembered_email', safeUser.email)
+        localStorage.removeItem('maki_saved_user')
+        localStorage.setItem('maki_session_user_id', safeUser.id)
+        await electronDB.setConfig('session_user_id', safeUser.id)
+        electronDB.logAudit(safeUser.id, safeUser.nombre, 'login', 'Sistema', 'Empleado inició sesión')
         return true
+      } catch (error) {
+        console.error('[Auth] Error en loginAsClient:', error)
+        return false
       }
-      return false
     }
+
+    // En navegador, el modo empleado es solo demostrativo y nunca acepta PIN vacío.
+    if (typeof pin !== 'string' || pin.trim() === '') return false
+    const candidate = team.find(user =>
+      user.role !== 'jefe' &&
+      user.email.toLowerCase() === cleanEmail &&
+      typeof user.pin === 'string' &&
+      user.pin.trim() !== '' &&
+      user.pin === pin
+    )
+    if (!candidate) return false
+    const { password: _password, pin: _pin, ...safeUser } = candidate
+    setCurrentUser(safeUser)
+    setIsHost(false)
+    if (safeUser.email) localStorage.setItem('maki_remembered_email', safeUser.email)
+    localStorage.removeItem('maki_saved_user')
+    localStorage.setItem('maki_session_user_id', safeUser.id)
+    return true
   }
 
   // ── Registro de Nuevo Jefe (Local) ──────────────────────────────────────────
