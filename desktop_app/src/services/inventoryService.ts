@@ -7,7 +7,7 @@ export interface InventoryStock { id:string; empresaId:number; productoId:string
 export interface InventoryMovement { id:string; empresaId:number; productoId:string; tipo:InventoryMovementType; cantidad:number; costoUnitario:number; costoTotal:number; bodegaOrigenId?:string; bodegaDestinoId?:string; referencia?:string; observacion?:string; creadoPor?:string; fechaDocumento?:string; creadoEn:string }
 export interface InventoryDocumentOperation { id:string; empresaId:number; documentoRef:string; idempotencyKey:string; tipo:'compra'|'venta'; fecha:string; payloadHash:string; movimientosIds:string[]; creadoEn:string }
 export interface InventoryDocumentLine { productoId:string; cantidad:number; bodegaId:string; costoUnitario?:number }
-export interface InventoryMovementInput { empresaId:number; productoId:string; tipo:InventoryMovementType; cantidad:number; costoUnitario?:number; bodegaOrigenId?:string; bodegaDestinoId?:string; referencia?:string; observacion?:string; creadoPor?:string; fechaDocumento?:string }
+export interface InventoryMovementInput { empresaId:number; productoId:string; tipo:InventoryMovementType; cantidad:number; costoUnitario?:number; bodegaOrigenId?:string; bodegaDestinoId?:string; referencia?:string; observacion?:string; creadoPor?:string; fechaDocumento?:string; allowLotManaged?:boolean }
 const now = () => new Date().toISOString()
 const id = (prefix:string) => prefix + '-' + (globalThis.crypto?.randomUUID?.() || Date.now().toString(36) + Math.random().toString(36).slice(2))
 const round2 = (n:number) => Math.round((n + Number.EPSILON) * 100) / 100
@@ -106,7 +106,7 @@ export async function registrarMovimiento(input:InventoryMovementInput) {
   if(input.tipo==='transferencia') {
     if(!input.bodegaOrigenId||!input.bodegaDestinoId||input.bodegaOrigenId===input.bodegaDestinoId) throw new Error('Selecciona bodegas de origen y destino diferentes.')
   } else if(!(input.tipo==='salida'?input.bodegaOrigenId:input.bodegaDestinoId)) throw new Error('Selecciona una bodega para el movimiento.')
-  return db.transaction('rw',db.inventarioProductos,db.inventarioBodegas,db.inventarioMovimientos,db.inventarioExistencias,async()=>{
+  return db.transaction('rw',db.inventarioProductos,db.inventarioBodegas,db.inventarioMovimientos,db.inventarioExistencias,db.inventarioLotes,async()=>{
     const product=await db.inventarioProductos.get(input.productoId)
     if(!product||product.empresaId!==input.empresaId||!product.activo) throw new Error('El producto no existe o no pertenece a esta empresa.')
     const quantity=roundQuantity(input.cantidad)
@@ -117,6 +117,9 @@ export async function registrarMovimiento(input:InventoryMovementInput) {
     if(Math.abs(warehouseTotal-current)>0.0001) throw new Error('El stock total no coincide con la suma de existencias por bodega. Ejecuta una revisión de inventario antes de continuar.')
     const sourceId=input.tipo==='salida'||input.tipo==='transferencia'?input.bodegaOrigenId:input.bodegaDestinoId
     const destinationId=input.tipo==='transferencia'?input.bodegaDestinoId:sourceId
+    const lotRows=sourceId?await db.inventarioLotes.where('[empresaId+productoId]').equals([input.empresaId,product.id]).filter(l=>l.bodegaId===sourceId).toArray():[]
+    if(lotRows.length&&!input.allowLotManaged&&['entrada','salida','ajuste','transferencia'].includes(input.tipo)) throw new Error('Este producto tiene trazabilidad por lotes en la bodega. Usa recepción con lote o despacho FEFO; los movimientos genéricos se bloquean para no des cuadrar lotes y existencias.')
+    if(input.tipo==='transferencia'&&lotRows.length) throw new Error('La transferencia de productos lotificados requiere trasladar sus lotes; no se permite una transferencia genérica.')
     const sourceWarehouse=sourceId?await db.inventarioBodegas.get(sourceId):undefined
     if(!sourceWarehouse||sourceWarehouse.empresaId!==input.empresaId||!sourceWarehouse.activo) throw new Error('La bodega de origen/destino no existe o no pertenece a esta empresa.')
     const destinationWarehouse=input.tipo==='transferencia'?await db.inventarioBodegas.get(destinationId!):sourceWarehouse
