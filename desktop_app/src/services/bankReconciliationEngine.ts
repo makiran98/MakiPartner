@@ -253,7 +253,7 @@ export function conciliarMovimientos(
 
     const candidatos = indicesEnVentana(indiceFechaBanco, libro.fechaTime)
       .map(indice => ({ banco: movimientosBanco[indice], indice }))
-      .filter(({ banco, indice }) => {
+      .filter(({ banco }) => {
         if (requiereCuentaExplicita && !mismaCuentaCompatible(banco, libro)) return false
         if (!Number.isFinite(banco.montoNum) || Math.sign(banco.montoNum) !== signo) return false
         if (!fechaDentroDeTolerancia(banco, libro)) return false
