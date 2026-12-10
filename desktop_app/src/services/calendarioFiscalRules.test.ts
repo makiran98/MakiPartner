@@ -19,7 +19,7 @@ describe('calendario fiscal Ecuador - reglas conservadoras', () => {
   });
 
   it('calcula fechas base según noveno dígito sin desbordar febrero', () => {
-    expect(obtenerFechaBaseRuc(2028, 2, '1790012345001')).toBe('2028-02-18');
+    expect(obtenerFechaBaseRuc(2028, 2, '1790012345001')).toBe('2028-02-16');
     expect(obtenerFechaBaseRuc(2027, 2, '1790012300001')).toBe('2027-02-28');
   });
 
