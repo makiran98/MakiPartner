@@ -7,7 +7,7 @@ export interface UserProfile {
   photoURL?: string;
 }
 
-export interface EmpresaMobile {
+export interface EmpresaMobile {\n  responsabilidadesTributarias?: import('../../shared/calendarioFiscalRules').ResponsabilidadesTributarias;
   id: string;
   ruc: string;
   razonSocial: string;
