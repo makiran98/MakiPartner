@@ -29,7 +29,7 @@ function deriveKey(password, salt) {
 }
 
 function buildPayload(input = {}) {
-  const { sqlite, dexie, appVersion = 'unknown', dexieSchemaVersion = 11 } = input
+  const { sqlite, dexie, appVersion = 'unknown', dexieSchemaVersion = 15 } = input
   if (sqlite == null || dexie == null) throw new Error('El respaldo debe incluir SQLite y Dexie')
 
   const sqliteBytes = asBuffer(sqlite, 'SQLite')
