@@ -338,7 +338,7 @@ export default function ConciliacionBancaria() {
           )
         }
       } else {
-        // Solo se leen asientos asentados de la empresa activa y de la cuenta real de Bancos (1.1.03).
+        // Solo se leen asientos asentados de la empresa activa y sus cuentas bancarias del plan contable.
         const asientosEmpresa = await db.asientosContables
           .where('empresaId')
           .equals(targetEmpresaId)
@@ -349,7 +349,7 @@ export default function ConciliacionBancaria() {
           .flatMap(a => (a.lineas || [])
             .filter(linea => {
               const codigoCuenta = String(linea.cuentaCodigo || '').trim()
-              return /^1\.1\.03(?:\.|$|\s|[-–])/.test(codigoCuenta)
+              return esCodigoCuentaBancaria(codigoCuenta)
             })
             .map(linea => {
               const debe = Number(linea.debe) || 0
