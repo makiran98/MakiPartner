@@ -14,13 +14,15 @@ import { getActiveModule } from './localAnalyzer'
 import { useConfig } from './context/ConfigContext'
 import { useT } from './context/i18nContext'
 import type { TaxEventType, TaxEvent } from './countries/types'
-import { parseSriCalendarFile, type SriCalendarImportPreview } from './services/sriTaxCalendar'
+import { buildSriTaxEvents, parseSriCalendarFile, type SriCalendarImportPreview, type SriCalendarRule } from './services/sriTaxCalendar'
 
 interface Client {
   id: string
   nombre: string
   ruc: string
   tipo: 'sociedad' | 'persona_natural'
+  categoriaNegocio?: string
+  regimen?: string
 }
 
 // TYPE_COLORS is generic; labels are overridden per-country below
@@ -59,7 +61,9 @@ export default function CalendarioFiscal() {
     id: String(e.id),
     nombre: e.nombre,
     ruc: e.ruc,
-    tipo: e.tipo === 'Persona Natural' ? 'persona_natural' : 'sociedad'
+    tipo: e.tipo === 'Persona Natural' ? 'persona_natural' : 'sociedad',
+    categoriaNegocio: e.categoriaNegocio,
+    regimen: e.regimen
   }))
 
   const activeModule = getActiveModule(config.pais)
@@ -179,6 +183,21 @@ export default function CalendarioFiscal() {
     [config.pais]
   ) ?? []
 
+  // Reglas estructuradas confirmadas del calendario oficial SRI.
+  const reglasSRIImportadas = useLiveQuery(async () => {
+    if (config.pais !== 'ecuador') return []
+    const normativa = await db.normativasFiscales.get(`ecuador-${currentYear}`)
+    if (!normativa?.reglas) return []
+    try {
+      const parsed = JSON.parse(normativa.reglas)
+      return parsed?.format === 'sri-calendar-v1' && Array.isArray(parsed.rules)
+        ? parsed.rules as SriCalendarRule[]
+        : []
+    } catch {
+      return []
+    }
+  }, [config.pais, currentYear]) ?? []
+
   const abrirPdf = (blob: Blob, nombre: string) => {
     if (pdfViewerUrl) URL.revokeObjectURL(pdfViewerUrl)
     const url = URL.createObjectURL(blob)
@@ -263,8 +282,10 @@ export default function CalendarioFiscal() {
   }
 
   const allEvents = useMemo(() => 
-    activeModule.generateEvents(realClients, currentDate, eventosDeclarados, customVencimientos, extraObligations), 
-  [realClients, currentDate, eventosDeclarados, customVencimientos, extraObligations, activeModule, empresas, refreshTick])
+    config.pais === 'ecuador'
+      ? buildSriTaxEvents(reglasSRIImportadas, realClients, currentDate, eventosDeclarados)
+      : activeModule.generateEvents(realClients, currentDate, eventosDeclarados, customVencimientos, extraObligations),
+  [config.pais, reglasSRIImportadas, realClients, currentDate, eventosDeclarados, customVencimientos, extraObligations, activeModule, empresas, refreshTick])
   
   const events = allEvents.filter(e => {
     if (filterType !== 'all' && e.type !== filterType) return false
