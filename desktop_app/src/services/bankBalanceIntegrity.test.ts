@@ -38,6 +38,25 @@ describe('verificarIntegridadSaldos', () => {
     expect(desc.saldoFinalCalculado).toBe(asc.saldoFinalCalculado)
   })
 
+  it('admite saldos iniciales y finales de cero sin tratarlos como ausentes', () => {
+    const result = verificarIntegridadSaldos(0, 0, [{ monto: 0 }])
+    expect(result.estado).toBe('correcto')
+    expect(result.saldoFinalCalculado).toBe(0)
+    expect(result.diferencia).toBe(0)
+  })
+
+  it('aplica la tolerancia configurada y rechaza tolerancias negativas', () => {
+    expect(verificarIntegridadSaldos(100, 145.03, [
+      { monto: 60 }, { monto: -15 }
+    ], 0.05).estado).toBe('correcto')
+    expect(verificarIntegridadSaldos(100, 145.03, [
+      { monto: 60 }, { monto: -15 }
+    ], 0.01).estado).toBe('requiere_revision')
+    expect(verificarIntegridadSaldos(100, 145, [
+      { monto: 45 }
+    ], -1).estado).toBe('requiere_revision')
+  })
+
   it('rechaza importes inválidos sin alterar movimientos', () => {
     const movimientos = [{ monto: 20 }, { monto: Number.NaN }]
     const result = verificarIntegridadSaldos(100, 120, movimientos)
