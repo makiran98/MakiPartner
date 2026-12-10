@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import 'fake-indexeddb/auto'
 import { db } from '../db/database'
-import { crearBodega, crearProducto, listarExistencias, listarMovimientos, productosBajoMinimo, registrarMovimiento, registrarOperacionDocumento } from './inventoryService'
+import { actualizarProducto, crearBodega, crearProducto, desactivarProducto, listarExistencias, listarMovimientos, productosBajoMinimo, registrarMovimiento, registrarOperacionDocumento } from './inventoryService'
 
 describe('inventoryService', () => {
   beforeEach(async () => {
@@ -13,6 +13,16 @@ describe('inventoryService', () => {
     expect(p.stock).toBe(0)
     await expect(crearProducto({ empresaId: 1, sku: 'SKU-1', nombre: 'Duplicado', categoria: '', unidad: 'u', precioVenta: 1, stockMinimo: 0 })).rejects.toThrow('SKU')
     await expect(crearProducto({ empresaId: 2, sku: 'SKU-1', nombre: 'Otro cliente', categoria: '', unidad: 'u', precioVenta: 1, stockMinimo: 0 })).resolves.toBeTruthy()
+  })
+  it('supports product maintenance and prevents archiving stock with balances', async () => {
+    const p = await crearProducto({ empresaId: 1, sku: 'EDIT-1', nombre: 'Inicial', categoria: '', unidad: 'u', precioVenta: 1, stockMinimo: 0 })
+    const warehouse = await crearBodega({ empresaId: 1, nombre: 'Edición' })
+    await registrarMovimiento({ empresaId: 1, productoId: p.id, tipo: 'entrada', cantidad: 1, bodegaDestinoId: warehouse.id, costoUnitario: 1 })
+    await expect(desactivarProducto(1, p.id)).rejects.toThrow('conserva existencias')
+    await actualizarProducto(1, p.id, { sku: 'EDIT-2', nombre: 'Actualizado' })
+    await registrarMovimiento({ empresaId: 1, productoId: p.id, tipo: 'salida', cantidad: 1, bodegaOrigenId: warehouse.id })
+    await desactivarProducto(1, p.id)
+    expect((await db.inventarioProductos.get(p.id))?.activo).toBe(false)
   })
   it('rejects duplicate warehouse names regardless of case', async () => {
     await crearBodega({ empresaId: 1, nombre: 'Bodega Central' })
