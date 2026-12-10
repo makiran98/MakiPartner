@@ -319,17 +319,21 @@ export default function CalendarioFiscal() {
   const handleToggleEvent = async (id: string) => {
     const existente = await db.eventosFiscales.get(id)
     if (existente) {
+      // Se elimina sólo la marca de declaración; la regla importada permanece intacta.
       await db.eventosFiscales.delete(id)
-    } else {
-      await db.eventosFiscales.add({
+    } else if (selectedEvent) {
+      await db.eventosFiscales.put({
         id,
-        fecha: new Date().toISOString().slice(0, 10),
-        titulo: id, // el id contiene info del evento
-        tipo: 'custom',
-        descripcion: 'Declarado',
-        clientesIds: ['all'],
-        declaradoPor: {}
-      })
+        fecha: selectedEvent.date.toISOString().slice(0, 10),
+        titulo: selectedEvent.title,
+        tipo: 'declaracion_estado',
+        descripcion: 'Marcado como declarado por el usuario.',
+        clientesIds: [selectedEvent.client.id],
+        declaradoPor: { [selectedEvent.client.id]: true },
+        empresaId: selectedEvent.client.id,
+        estado: 'declarado',
+        sriFuenteVerificada: config.pais === 'ecuador'
+      } as any)
     }
     setSelectedEvent(null)
   }
