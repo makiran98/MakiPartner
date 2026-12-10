@@ -30,7 +30,11 @@ describe('políticas P2P', () => {
     expect(isValidSyncMutation({ table: 'miembrosEquipo', action: 'put', key: 1, obj: { id: 1 } })).toBe(false);
     expect(isValidSyncMutation({ table: 'asientosContables', action: 'drop', key: 1 })).toBe(false);
     expect(isValidSyncMutation({ table: 'asientosContables', action: 'put', key: 1, obj: [] })).toBe(false);
-    expect(SYNCABLE_TABLES.size).toBe(10);
+    expect(SYNCABLE_TABLES.size).toBe(14);
+    expect(SYNCABLE_TABLES.has('inventarioProductos')).toBe(true);
+    expect(SYNCABLE_TABLES.has('inventarioBodegas')).toBe(true);
+    expect(SYNCABLE_TABLES.has('inventarioMovimientos')).toBe(true);
+    expect(SYNCABLE_TABLES.has('inventarioExistencias')).toBe(true);
   });
 
   it('solo acepta conexiones directas desde LAN, loopback o rangos privados VPN', () => {
