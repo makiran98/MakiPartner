@@ -8,7 +8,7 @@ import {
 
 describe('SRI tax calendar importer', () => {
   it('extracts the ninth digit only from a 13-digit RUC', () => {
-    expect(getSriNinthRucDigit('1790012345001')).toBe(5)
+    expect(getSriNinthRucDigit('1790012345001')).toBe(4)
     expect(getSriNinthRucDigit('1790012345')).toBeNull()
     expect(getSriNinthRucDigit('')).toBeNull()
   })
