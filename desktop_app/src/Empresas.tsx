@@ -359,8 +359,7 @@ export default function Empresas({ onNavigate }: { onNavigate?: (page: any) => v
         const file = files[fIdx]
         setEmpresasUploadProgress(`Analizando archivo ${fIdx + 1} de ${files.length}: «${file.name}»...`)
         const texto = await extraerTexto(file)
-        const lineas = texto.split('
-').map(l => l.trim()).filter(l => l.length > 3)
+        const lineas = texto.split('\\n').map(l => l.trim()).filter(l => l.length > 3)
 
         // 1. Intentar detectar múltiples filas (por ejemplo en un Excel o CSV con varias empresas)
         let multiRowMatches = 0
