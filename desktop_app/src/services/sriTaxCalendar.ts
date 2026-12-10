@@ -318,10 +318,9 @@ export function buildSriTaxEvents(
         title: rule.obligation,
         date: dueDate,
         status,
-        daysLeft
+        daysLeft,
+        description
       })
-      // Keep the expanded description attached for the detail panel when supported.
-      ;(events[events.length - 1] as TaxEvent & { description?: string }).description = description
     }
   }
 
