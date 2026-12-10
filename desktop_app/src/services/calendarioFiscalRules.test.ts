@@ -3,6 +3,7 @@ import {
   generarEventosEmpresa,
   obtenerNovenoDigito,
   obtenerFechaBaseRuc,
+  ajustarFechaVencimientoSRI,
   RESPONSABILIDADES_PENDIENTES
 } from '../../../shared/calendarioFiscalRules';
 
@@ -22,6 +23,16 @@ describe('calendario fiscal Ecuador - reglas conservadoras', () => {
   it('calcula fechas base según noveno dígito sin desbordar febrero', () => {
     expect(obtenerFechaBaseRuc(2028, 2, '1790012345001')).toBe('2028-02-16');
     expect(obtenerFechaBaseRuc(2027, 2, '1790012300001')).toBe('2027-02-28');
+  });
+
+  it('traslada vencimientos que caen en fin de semana al siguiente día hábil', () => {
+    expect(ajustarFechaVencimientoSRI('2026-03-18', ['2026-03-18'])).toBe('2026-03-19');
+    expect(ajustarFechaVencimientoSRI('2026-03-20', ['2026-03-20'])).toBe('2026-03-23');
+  });
+
+  it('si el traslado cruza de mes, usa el último día hábil del mes de vencimiento', () => {
+    // El 28 de febrero de 2027 es domingo; el traslado no debe caer en marzo.
+    expect(ajustarFechaVencimientoSRI('2027-02-28')).toBe('2027-02-26');
   });
 
   it('no asigna obligaciones si las responsabilidades no están confirmadas', () => {
