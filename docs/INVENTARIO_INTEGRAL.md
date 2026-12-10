@@ -36,7 +36,7 @@ El inventario operativo usa Dexie/IndexedDB y separa las operaciones por `empres
 
 ## Persistencia, cifrado y sincronización
 
-El esquema Dexie pasa a versión 15. Las tablas de lotes, configuración contable y bandeja OCR se incluyen en cifrado, respaldo y sincronización P2P. Los registros de OCR pueden contener datos comerciales; la sincronización debe hacerse solo entre dispositivos autorizados de la empresa. Los activos fijos nuevos quedan asociados a la empresa seleccionada; los heredados sin empresa no se muestran en vistas por empresa y requieren migración administrativa.
+El esquema Dexie pasa a versión 15 y el manifiesto del contenedor de respaldo se alinea a esa versión. Las tablas de lotes, configuración contable y bandeja OCR se incluyen en cifrado, respaldo y sincronización P2P. El contenedor actual incluye SQLite y Dexie, no adjuntos externos; la restauración Dexie permanece bloqueada porque el ciclo de importación raw todavía no supera la verificación de descifrado. Los registros de OCR pueden contener datos comerciales; la sincronización debe hacerse solo entre dispositivos autorizados de la empresa. Los activos fijos nuevos quedan asociados a la empresa seleccionada; los heredados sin empresa no se muestran en vistas por empresa y requieren migración administrativa.
 
 ## Límites que siguen abiertos
 
