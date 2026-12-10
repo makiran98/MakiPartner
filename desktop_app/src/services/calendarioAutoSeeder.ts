@@ -26,6 +26,23 @@ export async function sembrarCalendarioFiscal(
     responsabilidades
   }, anio);
 
+  // Retirar eventos automáticos obsoletos de este ejercicio cuando aún no
+  // fueron marcados como cumplidos. Los eventos ya declarados se conservan.
+  const generatedIds = new Set(generated.map(item => item.id));
+  const existingForCompany = await db.eventosFiscales
+    .filter(evento => (evento.clientesIds || []).includes(eid) &&
+      typeof evento.id === 'string' &&
+      (evento.id.startsWith(`fiscal-${eid}-`) || evento.id.startsWith(`fiscal-${eid}`)))
+    .toArray();
+  for (const oldEvent of existingForCompany) {
+    const sameExercise = oldEvent.periodo?.startsWith(String(anio)) ||
+      oldEvent.id?.includes(String(anio));
+    if (sameExercise && oldEvent.id && !generatedIds.has(oldEvent.id) &&
+        !Object.values(oldEvent.declaradoPor || {}).some(Boolean)) {
+      await db.eventosFiscales.delete(oldEvent.id);
+    }
+  }
+
   let creados = 0;
   let actualizados = 0;
   for (const item of generated) {
