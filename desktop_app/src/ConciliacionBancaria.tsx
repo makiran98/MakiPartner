@@ -246,7 +246,7 @@ export default function ConciliacionBancaria() {
         )
       }
       const esCodigoCuentaBancaria = (valor: string) => {
-        const codigo = String(valor || '').trim().match(/^\\d+(?:\\.\\d+)+/)?.[0] || ''
+        const codigo = String(valor || '').trim().match(/^\d+(?:\.\d+)+/)?.[0] || ''
         return codigosCuentaBancaria.some(base => codigo === base || codigo.startsWith(base + '.'))
       }
 
