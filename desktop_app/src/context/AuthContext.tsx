@@ -280,7 +280,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           localStorage.setItem('maki_remembered_email', fullUser.email)
         }
         localStorage.setItem('maki_session_user_id', fullUser.id)
-        localStorage.setItem('maki_saved_user', JSON.stringify(fullUser))
+        localStorage.removeItem('maki_saved_user')
 
         if (fullUser.role === 'jefe') {
           const chatApi = (window as any).makiElectron?.chat
@@ -523,17 +523,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if (user.email) {
       localStorage.setItem('maki_remembered_email', user.email)
     }
-    localStorage.setItem('maki_saved_user', JSON.stringify(user))
+    localStorage.removeItem('maki_saved_user')
     localStorage.setItem('maki_session_user_id', user.id)
     try {
       const { pin: _p, password: _pw, ...safeUser } = user as any
       localStorage.setItem('maki_p2p_session', JSON.stringify(safeUser))
     } catch { /* cuota excedida */ }
-    if (hostId && email && pin) {
-      try {
-        localStorage.setItem('maki_p2p_credentials', JSON.stringify({ hostId, email, pin }))
-      } catch { /* silencioso */ }
-    }
+    localStorage.removeItem('maki_p2p_credentials')
     if (electronDB && user.id) {
       electronDB.setConfig('session_user_id', user.id).catch(() => {})
       if (user.codigoDespacho) {
@@ -543,10 +539,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [])
 
   const getSavedP2PCredentials = (): { hostId: string; email: string; pin: string } | null => {
-    try {
-      const raw = localStorage.getItem('maki_p2p_credentials')
-      if (raw) return JSON.parse(raw)
-    } catch { /* silencioso */ }
+    // Las credenciales P2P no se persisten en almacenamiento accesible al renderer.
+    localStorage.removeItem('maki_p2p_credentials')
     return null
   }
 
@@ -566,6 +560,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     localStorage.removeItem('maki_session_user_id')
     localStorage.removeItem('maki_saved_user')
     localStorage.removeItem('maki_p2p_session')
+    localStorage.removeItem('maki_p2p_credentials')
     // Nota: conservamos maki_remembered_email para que el usuario no tenga que reescribir su correo al volver a iniciar sesión
     console.log('[Auth] Sesión cerrada — empresas y datos locales conservados.')
     setCurrentUser(null)
@@ -629,7 +624,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         try {
           const { pin: _p, password: _pw, ...safeUser } = updated as any
           localStorage.setItem('maki_p2p_session', JSON.stringify(safeUser))
-          localStorage.setItem('maki_saved_user', JSON.stringify(updated))
+          localStorage.removeItem('maki_saved_user')
           if (updated.email) localStorage.setItem('maki_remembered_email', updated.email)
           if (updated.codigoDespacho) {
             localStorage.setItem('maki_p2p_credentials', JSON.stringify({
