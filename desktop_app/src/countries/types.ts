@@ -15,11 +15,14 @@ export interface ResultadoAnalisis {
   textoExtraido?: string
 }
 
+import type { ResponsabilidadesTributarias } from '../../../shared/calendarioFiscalRules'
+
 export interface ClientData {
   id: string
   nombre: string
   ruc: string
   tipo: 'sociedad' | 'persona_natural'
+  responsabilidadesTributarias?: ResponsabilidadesTributarias
 }
 
 export type TaxEventType = 'principal' | 'social' | 'reporting' | 'income' | 'payroll' | 'custom'
