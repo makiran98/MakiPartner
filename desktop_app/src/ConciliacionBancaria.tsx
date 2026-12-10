@@ -590,14 +590,17 @@ export default function ConciliacionBancaria() {
     const codigosBanco = detectarCodigosCuentaBancaria(cuentas)
     const codigoMovimiento = String(item.cuentaCodigo || '').trim()
     const cuentaBanco = codigoMovimiento
-      ? cuentas.find(cuenta => String(cuenta.codigo) === codigoMovimiento && cuenta.tipo === 'activo')
+      ? (cuentas.find(cuenta => String(cuenta.codigo) === codigoMovimiento && cuenta.tipo === 'activo') ||
+          (codigosBanco.length === 1 && codigoMovimiento.startsWith(codigosBanco[0] + '.')
+            ? cuentas.find(cuenta => String(cuenta.codigo) === codigosBanco[0])
+            : undefined))
       : (codigosBanco.length === 1
           ? cuentas.find(cuenta => String(cuenta.codigo) === codigosBanco[0])
           : undefined)
-    const descripcionNorm = String(item.descripcion || '').normalize('NFD').replace(/[\\u0300-\\u036f]/g, '').toLowerCase()
+    const descripcionNorm = String(item.descripcion || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
     const cuentaGasto = cuentas.find(cuenta => {
       if (cuenta.tipo !== 'gasto') return false
-      const nombre = String(cuenta.nombre || '').normalize('NFD').replace(/[\\u0300-\\u036f]/g, '').toLowerCase()
+      const nombre = String(cuenta.nombre || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
       return descripcionNorm.includes('comision')
         ? nombre.includes('comision')
         : /(gasto bancario|servicio bancario|mantenimiento bancario)/.test(nombre)
