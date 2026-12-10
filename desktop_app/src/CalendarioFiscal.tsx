@@ -197,6 +197,17 @@ export default function CalendarioFiscal() {
     cerrarPdf()
   }
 
+  const descargarArchivoNormativa = (blob: Blob, nombre: string) => {
+    const url = URL.createObjectURL(blob)
+    const link = document.createElement('a')
+    link.href = url
+    link.download = nombre
+    document.body.appendChild(link)
+    link.click()
+    link.remove()
+    URL.revokeObjectURL(url)
+  }
+
 
 
   const handleSriFile = async (file: File) => {
@@ -612,7 +623,7 @@ export default function CalendarioFiscal() {
                           <FileText size={16} style={{ color: '#00aaff', flexShrink: 0 }} />
                           <div>
                             <div style={{ color: '#fff', fontSize: 12, fontWeight: 600, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: 220 }}>
-                              {norm.pdfNombre || `Normativa ${norm.pais} ${norm.anio}`}
+                              {norm.archivoNombre || norm.pdfNombre || `Normativa ${norm.pais} ${norm.anio}`}
                             </div>
                             <div style={{ color: '#6b7280', fontSize: 10 }}>
                               Importado: {new Date(norm.fechaImportacion).toLocaleDateString('es-EC')} · Año {norm.anio}
@@ -620,6 +631,14 @@ export default function CalendarioFiscal() {
                           </div>
                         </div>
                         <div style={{ display: 'flex', gap: 6, flexShrink: 0 }}>
+                          {norm.archivoBlob && (
+                            <button
+                              onClick={() => descargarArchivoNormativa(norm.archivoBlob!, norm.archivoNombre || norm.pdfNombre || `normativa-${norm.anio}`)}
+                              style={{ background: 'rgba(34,197,94,0.12)', border: '1px solid rgba(34,197,94,0.3)', color: '#22c55e', padding: '4px 10px', borderRadius: 6, fontSize: 11, fontWeight: 700, cursor: 'pointer' }}
+                            >
+                              Descargar
+                            </button>
+                          )}
                           {norm.pdfBlob && (
                             <button
                               onClick={() => abrirPdf(norm.pdfBlob!, norm.pdfNombre || 'documento.pdf')}
