@@ -36,6 +36,17 @@ export const EmpresaSchema = z.object({
   ultimaActividad: z.string().optional().default('Ahora'),
   regimen: z.string().optional().default('Régimen General'),
   obligadoContabilidad: z.boolean().optional().default(false),
+  responsabilidadesTributarias: z.object({
+    iva: z.object({
+      estado: z.enum(['pendiente', 'aplica', 'no_aplica']).default('pendiente'),
+      periodicidad: z.enum(['mensual', 'semestral', 'ninguna']).default('ninguna')
+    }).default({ estado: 'pendiente', periodicidad: 'ninguna' }),
+    retenciones: z.enum(['pendiente', 'aplica', 'no_aplica']).default('pendiente'),
+    impuestoRenta: z.enum(['pendiente', 'aplica', 'no_aplica']).default('pendiente'),
+    ats: z.enum(['pendiente', 'aplica', 'no_aplica']).default('pendiente'),
+    iessPatronal: z.enum(['pendiente', 'aplica', 'no_aplica']).default('pendiente'),
+    decimos: z.enum(['pendiente', 'aplica', 'no_aplica']).default('pendiente')
+  }).optional(),
   is_locked: z.number().optional().default(0)
 });
 
