@@ -245,36 +245,54 @@ function ModalCompartir({ documento, onClose }: { documento: DocumentoInventario
 }
 
 // ─── Algoritmo heurístico de parsing de inventario ──────────────────────────────
-function parsearTextoInventario(texto: string, empresaNombre: string): ItemInventario[] {
-  if (!texto.trim()) return getAiItemsSugeridos(empresaNombre)
-  const lineas = texto.split('\n').filter(l => l.trim().length > 2)
+function parseImportNumber(raw: string): number {
+  const value = raw.trim().replace(/[^\\d,.-]/g, '')
+  if (!value) return NaN
+  const comma = value.lastIndexOf(',')
+  const dot = value.lastIndexOf('.')
+  let normalized = value
+  if (comma >= 0 && dot >= 0) {
+    const decimal = comma > dot ? ',' : '.'
+    normalized = value.replace(decimal === ',' ? /\\./g : /,/g, '').replace(decimal, '.')
+  } else if (comma >= 0) {
+    normalized = /,\\d{1,2}$/.test(value) ? value.replace(/\\./g, '').replace(',', '.') : value.replace(/,/g, '')
+  } else if ((value.match(/\\./g) || []).length > 1) {
+    normalized = value.replace(/\\./g, '')
+  } else if (dot >= 0 && !/\\.\\d{1,2}$/.test(value)) {
+    normalized = value.replace(/\\./g, '')
+  }
+  return Number(normalized)
+}
+
+function parsearTextoInventario(texto: string, _empresaNombre: string): ItemInventario[] {
+  if (!texto.trim()) return []
+  const lineas = texto.split('\\n').filter(l => l.trim().length > 2)
   const items: ItemInventario[] = []
-  const precioRgx  = /\$?\s*([\d]{1,9}(?:[.,]\d{1,3})*(?:[.,]\d{2})?)/g
-  const cantRgx    = /\b(\d{1,5})\s*(?:x|unid(?:ades?)?|pcs?|u|piezas?|sacos?|frascos?|cajas?|fundas?|kit|kg|lt?s?|m\b)/i
-  const ivaRate    = 0.15
+  const cantidadRgx = /\\b(\\d{1,7})\\s*(?:x|unid(?:ades?)?|pcs?|u|piezas?|sacos?|frascos?|cajas?|fundas?|kit|kg|lt?s?|m\\b)/i
+  const currencyRgx = /(?:\\$|USD\\s*)\\s*(\\d[\\d.,]*)/i
+  const numberRgx = /\\d[\\d.,]*/g
 
   lineas.forEach((linea, idx) => {
-    const precios: number[] = []
-    let m
-    const tmp = linea
-    // reset regex lastIndex
-    precioRgx.lastIndex = 0
-    while ((m = precioRgx.exec(tmp)) !== null) {
-      const n = parseFloat(m[1].replace(/\./g, '').replace(',', '.'))
-      if (!isNaN(n) && n > 0 && n < 1_000_000) precios.push(n)
+    const cantidadMatch = cantidadRgx.exec(linea)
+    const cantidad = cantidadMatch ? Number(cantidadMatch[1]) : 1
+    const currencyMatch = currencyRgx.exec(linea)
+    let valorUnitario = currencyMatch ? parseImportNumber(currencyMatch[1]) : NaN
+    if (!Number.isFinite(valorUnitario)) {
+      const numeros = [...linea.matchAll(numberRgx)]
+      const precioToken = numeros.find(match => {
+        const index = match.index ?? -1
+        return !cantidadMatch || index !== cantidadMatch.index
+      })
+      valorUnitario = precioToken ? parseImportNumber(precioToken[0]) : NaN
     }
-    if (precios.length === 0) return
+    if (!Number.isSafeInteger(cantidad) || cantidad <= 0 || !Number.isFinite(valorUnitario) || valorUnitario < 0 || valorUnitario >= 1_000_000) return
 
-    const cantMatch = cantRgx.exec(linea)
-    const cantidad  = cantMatch ? parseInt(cantMatch[1]) : 1
-    const valorUnitario = precios[0]
-
-    // Extraer nombre: quitar cantidades y precios del texto
     let nombre = linea
-      .replace(/\$?\s*[\d.,]+/g, '')
-      .replace(/\b(x|unid(?:ades?)?|pcs?|piezas?|sacos?|frascos?|cajas?|fundas?|kit|kg|lt?s?|u)\b/gi, '')
-      .replace(/\s+/g, ' ').trim()
-    if (nombre.length < 3) nombre = `Artículo ${idx + 1}`
+      .replace(currencyRgx, '')
+      .replace(cantidadRgx, '')
+      .replace(/\\$?\\s*\\d[\\d.,]*/g, '')
+      .replace(/\\s+/g, ' ').trim().replace(/^[-:;,.]+|[-:;,.]+$/g, '')
+    if (nombre.length < 2) return
 
     const nombreLow = nombre.toLowerCase()
     let categoria = 'Otro'
@@ -288,18 +306,13 @@ function parsearTextoInventario(texto: string, empresaNombre: string): ItemInven
 
     items.push({
       id: `parse-${Date.now()}-${idx}`,
-      nombre: nombre.substring(0, 80),
-      categoria,
-      cantidad,
-      valorUnitario,
-      unidadMedida: cantMatch ? cantMatch[0].replace(/\d+\s*/,'').trim() : 'Unidades',
-      estado: 'Bueno',
-      ubicacion: 'Por asignar',
-      notas: `Subtotal: $${(cantidad * valorUnitario).toFixed(2)} | IVA(15%): $${(cantidad * valorUnitario * ivaRate).toFixed(2)}`
+      nombre: nombre.substring(0, 80), categoria, cantidad, valorUnitario,
+      unidadMedida: cantidadMatch ? cantidadMatch[0].replace(/\\d+\\s*/, '').trim() : 'Unidades',
+      estado: 'Bueno', ubicacion: 'Por asignar',
+      notas: 'Importado para revisión; verificar cantidad y costo antes de confirmar.'
     })
   })
-
-  return items.length > 0 ? items : getAiItemsSugeridos(empresaNombre)
+  return items
 }
 
 // ─── Modal Capturar (Heurístico) ───────────────────────────────────────────────
