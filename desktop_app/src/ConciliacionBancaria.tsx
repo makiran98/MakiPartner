@@ -499,6 +499,10 @@ export default function ConciliacionBancaria() {
         return
       }
 
+      // Refrescar advertencias después de la asociación manual para que
+      // el contador pueda ver qué subcuenta se asignó a cada extracto.
+      setAdvertenciasLectura([...advertenciasLecturaBanco, ...advertenciasLecturaContable])
+
       if (parsedBanco.length === 0) {
         setResultados([])
         const detalle = advertenciasLecturaBanco.length
