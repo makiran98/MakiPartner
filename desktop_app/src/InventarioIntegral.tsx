@@ -50,7 +50,7 @@ export default function InventarioIntegral() {
   const valorInventario = useMemo(() => activo.reduce((sum,p) => sum + p.stock * p.costoPromedio, 0), [activo])
   const ejecutar = async (fn: () => Promise<unknown>) => {
     setBusy(true); setError(''); setMensaje('')
-    try { await fn(); setMensaje('Operación guardada correctamente.'); }
+    try { const result = await fn(); setMensaje(typeof result === 'string' ? result : 'Operación guardada correctamente.'); }
     catch (e) { setError(e instanceof Error ? e.message : 'No se pudo completar la operación.'); }
     finally { setBusy(false); }
   }
@@ -74,8 +74,8 @@ export default function InventarioIntegral() {
     if (!documentoRef.trim()) throw new Error('Ingresa el número o referencia del documento.')
     if (!lineasDocumento.length) throw new Error('Agrega al menos una línea de producto.')
     const result = await registrarOperacionDocumento({ empresaId, documentoRef, idempotencyKey: empresaId + ':' + tipoDocumento + ':' + documentoRef.trim(), tipo: tipoDocumento, fecha: fechaDocumento, lineas: lineasDocumento })
-    setMensaje(result.duplicate ? 'Este documento ya había sido procesado; no se duplicó el stock.' : 'Documento registrado y movimientos de inventario aplicados.')
     setLineasDocumento([]); setDocumentoRef('')
+    return result.duplicate ? 'Este documento ya había sido procesado; no se duplicó el stock.' : 'Documento registrado y movimientos de inventario aplicados.'
   })
   const guardarBodega = () => ejecutar(async () => {
     await crearBodega({ empresaId, nombre: bodegaNombre })
