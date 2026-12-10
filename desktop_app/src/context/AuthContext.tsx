@@ -369,57 +369,47 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const loginAsHost = async (email: string, password: string): Promise<boolean> => {
     if (electronDB) {
       try {
-        const user = await electronDB.getUserByEmail(email) as User | null
-        if (user && user.role === 'jefe' && user.password === password) {
-          let codigo = await electronDB.getConfig('codigo_despacho')
-          if (!codigo) {
-            codigo = 'MAKI-' + Math.random().toString(36).substr(2, 4).toUpperCase()
-            await electronDB.setConfig('codigo_despacho', codigo)
-          }
-          const fullUser = { ...user, codigoDespacho: codigo }
-          setCurrentUser(fullUser)
-          setIsHost(true)
-          if (fullUser.email) localStorage.setItem('maki_remembered_email', fullUser.email)
-          localStorage.setItem('maki_saved_user', JSON.stringify(fullUser))
-          localStorage.setItem('maki_session_user_id', user.id)
-          await electronDB.setConfig('session_user_id', user.id)
-          const chatApi = (window as any).makiElectron?.chat
-          const p2pApi = (window as any).makiElectron?.p2p
-          if (chatApi) chatApi.startServer(user.id, user.nombre).catch(() => {})
-          if (p2pApi) p2pApi.startServer(codigo).catch(() => {})
-          electronDB.logAudit(user.id, user.nombre, 'login', 'Sistema', 'Inicio de sesión local exitoso')
-          return true
+        const result = await electronDB.authenticateLocal({ email, secret: password, mode: 'host' })
+        if (!result?.ok || !result.user) return false
+        const user = result.user as User
+        let codigo = await electronDB.getConfig('codigo_despacho')
+        if (!codigo) {
+          codigo = 'MAKI-' + Math.random().toString(36).substr(2, 4).toUpperCase()
+          await electronDB.setConfig('codigo_despacho', codigo)
         }
-        return false
-      } catch (e) {
-        console.error('[Auth] Error en loginAsHost:', e)
-        const u = team.find((u: User) => u.role === 'jefe' && u.email.toLowerCase() === email.toLowerCase() && u.password === password)
-        if (u) {
-          setCurrentUser(u)
-          setIsHost(true)
-          if (u.email) localStorage.setItem('maki_remembered_email', u.email)
-          localStorage.setItem('maki_saved_user', JSON.stringify(u))
-          localStorage.setItem('maki_session_user_id', u.id)
-          return true
-        }
-        return false
-      }
-    } else {
-      const u = team.find(u =>
-        u.role === 'jefe' &&
-        u.email.toLowerCase() === email.toLowerCase() &&
-        (u.password === password || (u as any).pin === password)
-      )
-      if (u) {
-        setCurrentUser(u)
+        const safeUser = { ...user, codigoDespacho: codigo }
+        setCurrentUser(safeUser)
         setIsHost(true)
-        if (u.email) localStorage.setItem('maki_remembered_email', u.email)
-        localStorage.setItem('maki_saved_user', JSON.stringify(u))
-        localStorage.setItem('maki_session_user_id', u.id)
+        if (safeUser.email) localStorage.setItem('maki_remembered_email', safeUser.email)
+        localStorage.removeItem('maki_saved_user')
+        localStorage.setItem('maki_session_user_id', safeUser.id)
+        await electronDB.setConfig('session_user_id', safeUser.id)
+        const chatApi = (window as any).makiElectron?.chat
+        const p2pApi = (window as any).makiElectron?.p2p
+        if (chatApi) chatApi.startServer(safeUser.id, safeUser.nombre).catch(() => {})
+        if (p2pApi) p2pApi.startServer(codigo).catch(() => {})
+        electronDB.logAudit(safeUser.id, safeUser.nombre, 'login', 'Sistema', 'Inicio de sesión local exitoso')
         return true
+      } catch (error) {
+        console.error('[Auth] Error en loginAsHost:', error)
+        return false
       }
-      return false
     }
+
+    // El acceso local de producción requiere Electron; el fallback web es solo demo.
+    const demo = team.find(user =>
+      user.role === 'jefe' &&
+      user.email.toLowerCase() === email.toLowerCase() &&
+      user.password === password
+    )
+    if (!demo) return false
+    const { password: _password, pin: _pin, ...safeUser } = demo
+    setCurrentUser(safeUser)
+    setIsHost(true)
+    if (safeUser.email) localStorage.setItem('maki_remembered_email', safeUser.email)
+    localStorage.removeItem('maki_saved_user')
+    localStorage.setItem('maki_session_user_id', safeUser.id)
+    return true
   }
 
   // ── Login Local como Empleado ──────────────────────────────────────────────
