@@ -67,6 +67,8 @@ on:
       - "desktop_app/electron/p2pPolicy.cjs"
       - "desktop_app/electron/p2pPolicy.test.ts"
       - "desktop_app/src/Inventario.tsx"
+      - "desktop_app/src/ActivosEstudio.tsx"
+      - "desktop_app/src/PreviewInventario.tsx"
       - "desktop_app/src/InventarioIntegral.tsx"
       - "desktop_app/src/services/inventoryService.ts"
       - "desktop_app/src/services/inventoryService.test.ts"
