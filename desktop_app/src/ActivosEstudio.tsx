@@ -17,6 +17,7 @@ type EstadoActivo = 'Óptimo' | 'En uso' | 'Mantenimiento' | 'Obsoleto'
 
 interface ActivoEstudio {
   id: string
+  empresaId?: number
   nombre: string
   categoria: CategoriaActivo
   marca: string
@@ -275,10 +276,12 @@ function ModalNuevoActivo({ onSave, onClose }: { onSave: (a: ActivoEstudio) => v
 }
 
 // ─── Componente principal ──────────────────────────────────────────────────
-export default function ActivosEstudio() {
+export default function ActivosEstudio({ empresaId }: { empresaId?: number } = {}) {
   const t = useT()
   const i = t.activos
-  const activos = useLiveQuery(() => db.activosEstudio.toArray()) || []
+  const activosTodos = useLiveQuery(() => db.activosEstudio.toArray()) || []
+  const activos = empresaId ? activosTodos.filter(a => a.empresaId === empresaId) : activosTodos
+  const activosSinAsignar = empresaId ? activosTodos.filter(a => !a.empresaId).length : 0
   const [busqueda, setBusqueda] = useState('')
   const [filtroEstado, setFiltroEstado] = useState<EstadoActivo | 'Todos'>('Todos')
   const [seleccionado, setSeleccionado] = useState<ActivoEstudio | null>(null)
@@ -291,7 +294,7 @@ export default function ActivosEstudio() {
     setSeleccionado(a)
   }
   const handleNuevo = async (a: ActivoEstudio) => {
-    await db.activosEstudio.add(a)
+    await db.activosEstudio.add({ ...a, empresaId: empresaId ?? a.empresaId })
     setShowNuevo(false)
   }
   const handleDelete = async (id: string) => {
@@ -319,6 +322,7 @@ export default function ActivosEstudio() {
       </AnimatePresence>
 
       <div style={{ background: 'rgba(26,29,45,0.9)', border: '1px solid rgba(0,85,255,0.2)', borderRadius: 12, overflow: 'hidden' }}>
+        {empresaId && activosSinAsignar > 0 && <div style={{ padding: 12, color: '#fbbf24', background: 'rgba(217,119,6,.12)', borderBottom: '1px solid rgba(217,119,6,.3)', fontSize: 12 }}>{activosSinAsignar} activos heredados no tienen empresa asignada y no se muestran en esta empresa. Requieren asignación manual para evitar mezclar datos entre clientes.</div>}
         {/* Header */}
         <div style={{ padding: '16px 20px', borderBottom: '1px solid rgba(0,85,255,0.1)', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12 }}>
           <div>
