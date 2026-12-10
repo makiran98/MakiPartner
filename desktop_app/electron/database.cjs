@@ -9,6 +9,7 @@ const crypto = require('crypto')
 const { loadEncryptedSqliteDriver } = require('./sqliteDriver.cjs')
 const { createSqliteSnapshot } = require('./sqliteSnapshot.cjs')
 const { createBackupContainer } = require('./backupContainer.cjs')
+const { hashSecret, isPasswordHash, verifyCredential, verifyEmployeePin, stripCredentials } = require('./authSecurity.cjs')
 
 const MAKI_PUBLIC_KEY = `-----BEGIN PUBLIC KEY-----
 MIICIjANBgkqhkiG9w0BAQEFAAOCAg8AMIICCgKCAgEAxgH7pY+tUVNzwHkt3uhV
@@ -304,7 +305,7 @@ function seedInitialData() {
 
 function getUsers() {
   try {
-    return db.prepare('SELECT id, nombre, email, role, pin, cargo, avatar, activo, codigoDespacho FROM usuarios WHERE activo = 1').all()
+    return db.prepare('SELECT id, nombre, email, role, cargo, avatar, activo, codigoDespacho FROM usuarios WHERE activo = 1').all()
   } catch (err) {
     if (err.message.includes('file is not a database') || err.message.includes('malformed') || err.message.includes('encrypted')) return { error: 'locked' }
     throw err
@@ -313,16 +314,44 @@ function getUsers() {
 
 function getUserByEmail(email) {
   try {
-    return db.prepare('SELECT * FROM usuarios WHERE email = ? AND activo = 1').get(email)
+    return stripCredentials(db.prepare('SELECT id, nombre, email, role, cargo, avatar, activo, codigoDespacho FROM usuarios WHERE LOWER(email) = LOWER(?) AND activo = 1').get(String(email || '').trim()))
   } catch (err) {
     if (err.message.includes('file is not a database') || err.message.includes('malformed') || err.message.includes('encrypted')) return { error: 'locked' }
     throw err
   }
 }
 
+function authenticateLocalUser(email, secret, mode) {
+  if (!db) return { ok: false, reason: 'DATABASE_LOCKED' }
+  const cleanEmail = String(email || '').trim().toLowerCase()
+  if (!cleanEmail || typeof secret !== 'string' || !secret) return { ok: false, reason: 'INVALID_CREDENTIALS' }
+  if (mode !== 'host' && mode !== 'employee') return { ok: false, reason: 'INVALID_LOGIN_MODE' }
+
+  const user = db.prepare('SELECT * FROM usuarios WHERE LOWER(email) = ? AND activo = 1').get(cleanEmail)
+  if (!user) return { ok: false, reason: 'INVALID_CREDENTIALS' }
+  if (mode === 'host' && user.role !== 'jefe') return { ok: false, reason: 'INVALID_CREDENTIALS' }
+  if (mode === 'employee' && user.role === 'jefe') return { ok: false, reason: 'INVALID_CREDENTIALS' }
+
+  const checked = mode === 'host'
+    ? verifyCredential(secret, user.password)
+    : verifyEmployeePin(secret, user.pin)
+  if (!checked.ok) return { ok: false, reason: checked.reason || 'INVALID_CREDENTIALS' }
+
+  const updates = []
+  if (checked.needsRehash) {
+    updates.push(mode === 'host' ? 'password = ?' : 'pin = ?')
+  }
+  if (updates.length) {
+    const replacement = hashSecret(mode === 'host' ? secret : secret.trim())
+    db.prepare(`UPDATE usuarios SET ${updates.join(', ')}, updated_at = datetime('now') WHERE id = ?`)
+      .run(replacement, user.id)
+  }
+  return { ok: true, user: stripCredentials({ ...user, password: undefined, pin: undefined }) }
+}
+
 function getUserById(id) {
   try {
-    return db.prepare('SELECT * FROM usuarios WHERE id = ? AND activo = 1').get(id)
+    return stripCredentials(db.prepare('SELECT id, nombre, email, role, cargo, avatar, activo, codigoDespacho FROM usuarios WHERE id = ? AND activo = 1').get(id))
   } catch (err) {
     if (err.message.includes('file is not a database') || err.message.includes('malformed') || err.message.includes('encrypted')) return { error: 'locked' }
     throw err
@@ -715,7 +744,7 @@ async function createFullBackup(dexieBytes, sqlitePassword, backupPassword, dial
 module.exports = {
   initDatabase: (app, password) => { _appRef = app; return initDatabase(app, password) },
   // Users
-  getUsers, getUserByEmail, getUserById, addUser, updateUser, deleteUser,
+  getUsers, getUserByEmail, getUserById, authenticateLocalUser, addUser, updateUser, deleteUser,
   // Messages
   getMessages, getMessagesBetween, saveMessage, markMessageRead,
   // Empresas
