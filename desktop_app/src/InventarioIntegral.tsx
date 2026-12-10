@@ -22,7 +22,9 @@ export default function InventarioIntegral() {
   const [cantidadLinea, setCantidadLinea] = useState('1')
   const [bodegaLinea, setBodegaLinea] = useState('')
   const [costoLinea, setCostoLinea] = useState('0')
-  const [lineasDocumento, setLineasDocumento] = useState<Array<{productoId:string;cantidad:number;bodegaId:string;costoUnitario?:number}>>([])
+  const [loteLinea, setLoteLinea] = useState('')
+  const [caducidadLinea, setCaducidadLinea] = useState('')
+  const [lineasDocumento, setLineasDocumento] = useState<Array<{productoId:string;cantidad:number;bodegaId:string;costoUnitario?:number;numeroLote?:string;fechaCaducidad?:string}>>([])
   const [categoria, setCategoria] = useState('')
   const [unidad, setUnidad] = useState('unidad')
   const [costo, setCosto] = useState('0')
@@ -69,8 +71,9 @@ export default function InventarioIntegral() {
   const agregarLineaDocumento = () => {
     if (!productoLinea || !bodegaLinea || !Number.isFinite(Number(cantidadLinea)) || Number(cantidadLinea) <= 0) { setError('Selecciona producto, bodega y una cantidad válida.'); return }
     setError('')
-    setLineasDocumento(rows => [...rows, { productoId: productoLinea, cantidad: Number(cantidadLinea), bodegaId: bodegaLinea, costoUnitario: tipoDocumento === 'compra' ? Number(costoLinea) : undefined }])
-    setProductoLinea(''); setCantidadLinea('1'); setBodegaLinea(''); setCostoLinea('0')
+    if(tipoDocumento==='compra'&&!!loteLinea.trim()!==!!caducidadLinea){setError('Si registras lote, también debes indicar su caducidad.');return}
+    setLineasDocumento(rows => [...rows, { productoId: productoLinea, cantidad: Number(cantidadLinea), bodegaId: bodegaLinea, costoUnitario: tipoDocumento === 'compra' ? Number(costoLinea) : undefined, numeroLote: tipoDocumento==='compra'?loteLinea.trim()||undefined:undefined, fechaCaducidad: tipoDocumento==='compra'?caducidadLinea||undefined:undefined }])
+    setProductoLinea(''); setCantidadLinea('1'); setBodegaLinea(''); setCostoLinea('0'); setLoteLinea(''); setCaducidadLinea('')
   }
   const guardarDocumentoInventario = () => ejecutar(async () => {
     if (!documentoRef.trim()) throw new Error('Ingresa el número o referencia del documento.')
@@ -134,9 +137,11 @@ export default function InventarioIntegral() {
         <Field label="Cantidad"><input style={field} type="number" min="0.01" step="0.01" value={cantidadLinea} onChange={e=>setCantidadLinea(e.target.value)}/></Field>
         <Field label="Bodega"><select style={field} value={bodegaLinea} onChange={e=>setBodegaLinea(e.target.value)}><option value="">Seleccionar bodega</option>{bodegas.filter(b=>b.activo).map(b=><option key={b.id} value={b.id}>{b.nombre}</option>)}</select></Field>
         {tipoDocumento==='compra' && <Field label="Costo unitario (USD)"><input style={field} type="number" min="0" step="0.01" value={costoLinea} onChange={e=>setCostoLinea(e.target.value)}/></Field>}
+        {tipoDocumento==='compra' && <Field label="Número de lote (si aplica)"><input style={field} value={loteLinea} onChange={e=>setLoteLinea(e.target.value)}/></Field>}
+        {tipoDocumento==='compra' && <Field label="Caducidad (si aplica)"><input style={field} type="date" value={caducidadLinea} onChange={e=>setCaducidadLinea(e.target.value)}/></Field>}
       </div>
       <button onClick={agregarLineaDocumento} style={primary}><Plus size={16}/> Agregar línea</button>
-      <div style={{marginTop:14,overflowX:'auto'}}><table style={table}><thead><tr>{['Producto','Bodega','Cantidad','Costo unitario','Acción'].map(x=><th key={x} style={cellHead}>{x}</th>)}</tr></thead><tbody>{lineasDocumento.map((line,index)=><tr key={index}><td style={cell}>{productos.find(p=>p.id===line.productoId)?.nombre||line.productoId}</td><td style={cell}>{bodegas.find(b=>b.id===line.bodegaId)?.nombre||line.bodegaId}</td><td style={cell}>{line.cantidad}</td><td style={cell}>{tipoDocumento==='compra'?Number(line.costoUnitario||0).toFixed(2):'Costo promedio'}</td><td style={cell}><button style={tab} onClick={()=>setLineasDocumento(rows=>rows.filter((_,i)=>i!==index))}>Quitar</button></td></tr>)}{!lineasDocumento.length&&<tr><td style={cell} colSpan={5}>Agrega los productos del documento antes de procesarlo.</td></tr>}</tbody></table></div>
+      <div style={{marginTop:14,overflowX:'auto'}}><table style={table}><thead><tr>{['Producto','Bodega','Cantidad','Costo unitario','Lote / caducidad','Acción'].map(x=><th key={x} style={cellHead}>{x}</th>)}</tr></thead><tbody>{lineasDocumento.map((line,index)=><tr key={index}><td style={cell}>{productos.find(p=>p.id===line.productoId)?.nombre||line.productoId}</td><td style={cell}>{bodegas.find(b=>b.id===line.bodegaId)?.nombre||line.bodegaId}</td><td style={cell}>{line.cantidad}</td><td style={cell}>{tipoDocumento==='compra'?Number(line.costoUnitario||0).toFixed(2):'Costo promedio'}</td><td style={cell}>{line.numeroLote?line.numeroLote+' · '+line.fechaCaducidad:'—'}</td><td style={cell}><button style={tab} onClick={()=>setLineasDocumento(rows=>rows.filter((_,i)=>i!==index))}>Quitar</button></td></tr>)}{!lineasDocumento.length&&<tr><td style={cell} colSpan={6}>Agrega los productos del documento antes de procesarlo.</td></tr>}</tbody></table></div>
       <button disabled={busy||!empresaId||!documentoRef.trim()||!lineasDocumento.length} onClick={guardarDocumentoInventario} style={{...primary,marginTop:14}}>{tipoDocumento==='compra'?'Confirmar recepción de compra':'Confirmar salida por venta'}</button>
     </section>}
     {vista==='avanzado' && <InventoryAdvanced empresaId={empresaId} />}
