@@ -73,6 +73,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [team, setTeam] = useState<User[]>([])
   const [firebaseUser, setFirebaseUser] = useState<FirebaseUser | null>(null)
 
+  // Los secretos locales se verifican exclusivamente en el proceso principal de Electron.
   // ── Cargar equipo desde Electron SQLite o Dexie ───────────────────────────
   const reloadTeam = async () => {
     if (electronDB) {
