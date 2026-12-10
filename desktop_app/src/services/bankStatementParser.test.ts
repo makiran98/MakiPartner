@@ -1079,3 +1079,91 @@ describe('compatibilidad entre planes contables históricos', () => {
     expect(codigos).toEqual(['1.1.03'])
   })
 })
+
+
+describe('control de saldo inicial y final por hoja', () => {
+  it('detecta saldos explícitos en el resumen previo a la tabla y cuadra por hoja', async () => {
+    const workbook = new ExcelJS.Workbook()
+    const hoja = workbook.addWorksheet('Julio')
+    hoja.addRows([
+      ['Estado de cuenta'],
+      ['Saldo inicial', 100],
+      ['Saldo final', 145],
+      [],
+      ['Fecha', 'Referencia', 'Descripción', 'Débito', 'Crédito', 'Saldo'],
+      ['01/07/2026', 'DEP-01', 'Depósito', 0, 60, 160],
+      ['02/07/2026', 'PAG-01', 'Pago', 15, 0, 145]
+    ])
+    const buffer = await workbook.xlsx.writeBuffer()
+    const file = new File([buffer], 'resumen-explicito.xlsx', {
+      type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+    })
+    const result = await parsearEstadoCuentaBancario(file)
+
+    expect(result.controlesSaldo).toHaveLength(1)
+    expect(result.controlesSaldo?.[0].hoja).toBe('Julio')
+    expect(result.controlesSaldo?.[0].saldoInicial).toBe(100)
+    expect(result.controlesSaldo?.[0].saldoFinal).toBe(145)
+    expect(result.controlesSaldo?.[0].resultado.estado).toBe('correcto')
+    expect(result.controlesSaldo?.[0].filaSaldoInicial).toBe(2)
+    expect(result.controlesSaldo?.[0].filaSaldoFinal).toBe(3)
+  })
+
+  it('no mezcla saldos ni movimientos de hojas distintas', async () => {
+    const workbook = new ExcelJS.Workbook()
+    workbook.addWorksheet('Cuenta A').addRows([
+      ['Saldo inicial', 100], ['Saldo final', 110],
+      ['Fecha', 'Referencia', 'Descripción', 'Débito', 'Crédito'],
+      ['01/07/2026', 'A-01', 'Abono', 0, 10]
+    ])
+    workbook.addWorksheet('Cuenta B').addRows([
+      ['Saldo inicial', 500], ['Saldo final', 480],
+      ['Fecha', 'Referencia', 'Descripción', 'Débito', 'Crédito'],
+      ['01/07/2026', 'B-01', 'Cargo', 20, 0]
+    ])
+    const buffer = await workbook.xlsx.writeBuffer()
+    const file = new File([buffer], 'dos-cuentas-resumen.xlsx', {
+      type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+    })
+    const result = await parsearEstadoCuentaBancario(file)
+
+    expect(result.controlesSaldo).toHaveLength(2)
+    expect(result.controlesSaldo?.map(x => x.resultado.estado)).toEqual(['correcto', 'correcto'])
+    expect(result.controlesSaldo?.map(x => x.saldoInicial)).toEqual([100, 500])
+  })
+
+  it('marca no verificable cuando no hay saldos explícitos', async () => {
+    const workbook = new ExcelJS.Workbook()
+    workbook.addWorksheet('Movimientos').addRows([
+      ['Fecha', 'Referencia', 'Descripción', 'Débito', 'Crédito', 'Saldo'],
+      ['01/07/2026', 'DEP-01', 'Depósito', 0, 50, 150]
+    ])
+    const buffer = await workbook.xlsx.writeBuffer()
+    const file = new File([buffer], 'sin-saldos-resumen.xlsx', {
+      type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+    })
+    const result = await parsearEstadoCuentaBancario(file)
+
+    expect(result.controlesSaldo?.[0].resultado.estado).toBe('no_verificable')
+    expect(result.controlesSaldo?.[0].saldoInicial).toBeUndefined()
+    expect(result.controlesSaldo?.[0].saldoFinal).toBeUndefined()
+  })
+
+  it('marca revisión cuando el resumen repite etiquetas con valores contradictorios', async () => {
+    const workbook = new ExcelJS.Workbook()
+    workbook.addWorksheet('Movimientos').addRows([
+      ['Saldo inicial', 100],
+      ['Saldo inicial', 200],
+      ['Saldo final', 150],
+      ['Fecha', 'Referencia', 'Descripción', 'Débito', 'Crédito'],
+      ['01/07/2026', 'DEP-01', 'Depósito', 0, 50]
+    ])
+    const buffer = await workbook.xlsx.writeBuffer()
+    const file = new File([buffer], 'resumen-ambiguo.xlsx', {
+      type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+    })
+    const result = await parsearEstadoCuentaBancario(file)
+
+    expect(result.controlesSaldo?.[0].resultado.estado).toBe('requiere_revision')
+  })
+})
