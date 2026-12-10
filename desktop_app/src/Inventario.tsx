@@ -305,7 +305,7 @@ function parsearTextoInventario(texto: string, _empresaNombre: string): ItemInve
     else if (/herramienta|martillo|taladro|sierra|llave/i.test(nombreLow)) categoria = 'Herramientas'
 
     items.push({
-      id: \`parse-\${Date.now()}-\${idx}\`,
+      id: 'parse-' + Date.now() + '-' + idx,
       nombre: nombre.substring(0, 80), categoria, cantidad, valorUnitario,
       unidadMedida: cantidadMatch ? cantidadMatch[0].replace(/\d+\s*/, '').trim() : 'Unidades',
       estado: 'Bueno', ubicacion: 'Por asignar',
