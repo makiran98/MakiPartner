@@ -206,6 +206,15 @@ describe('respaldo Dexie con IndexedDB y dexie-encrypted', () => {
     expect(Object.prototype.toString.call(encryptedPayload)).toBe('[object Uint8Array]')
     expect((encryptedPayload as Uint8Array).byteLength).toBeGreaterThan(24)
     expect(await source.empresas.count()).toBe(1)
+
+    await source.empresas.update(101, { nombre: 'Cambio posterior que debe revertirse' })
+    await source.inventarioLotes.clear()
+    await source.inventarioFacturasOCR.clear()
+    await restoreDexieBackup(source, backup)
+    expect((await source.empresas.get(101))?.nombre).toBe('Empresa de integración')
+    expect(await source.inventarioLotes.count()).toBe(1)
+    expect(await source.inventarioConfigContable.count()).toBe(1)
+    expect(await source.inventarioFacturasOCR.count()).toBe(1)
   })
 
   it('conserva el ciphertext al cerrar y reabrir IndexedDB sin middleware', async () => {
@@ -251,9 +260,11 @@ describe('respaldo Dexie con IndexedDB y dexie-encrypted', () => {
     expect((encryptedPayload as Uint8Array).byteLength).toBeGreaterThan(24)
   })
 
-  it('mantiene bloqueada la restauración hasta validar el ciclo de descifrado y recifrado', async () => {
+  it('rechaza un respaldo inválido sin alterar los datos actuales', async () => {
     const database = await openEncryptedDatabase()
+    await database.empresas.add({ id: 303, nombre: 'No debe borrarse', ruc: '1790000000001', tipo: 'sociedad', sector: 'servicios', categoriaNegocio: 'general', responsable: 'Prueba', email: 'no-borrar@example.invalid', telefono: '000', ciudad: 'Quito', fechaInicio: '2026-01-01', estado: 'activa', salud: 100, pendientes: 0, completados: 0, ultimaActividad: '2026-12-10', regimen: 'general', obligadoContabilidad: true })
     await expect(restoreDexieBackup(database, new Uint8Array([1, 2, 3])))
-      .rejects.toThrow(/todavía no está habilitada/)
+      .rejects.toThrow(/no es un respaldo Dexie compatible/)
+    expect((await database.empresas.get(303))?.nombre).toBe('No debe borrarse')
   })
 })
