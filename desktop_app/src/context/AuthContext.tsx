@@ -90,11 +90,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         setTeam(dexieTeam.length > 0 ? dexieTeam : [DEMO_JEFE])
       }
     } else {
+      await db.miembrosEquipo.toCollection().modify((member: any) => {
+        delete member.password
+        delete member.pin
+      })
       const dexieTeam = await db.miembrosEquipo.toArray() as any[]
-      const mapped: User[] = dexieTeam.map(u => ({
+      const mapped: User[] = dexieTeam.map(({ password: _password, pin: _pin, ...u }) => ({
         ...u,
-        password: u.password || '',
-        pin: u.pin || '',
         codigoDespacho: u.codigoDespacho || ''
       }))
       setTeam(mapped)
@@ -577,8 +579,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           nombre: newUser.nombre,
           email: newUser.email,
           role: newUser.role,
-          pin: newUser.pin || '',
-          password: newUser.password || '',
           codigoDespacho: newUser.codigoDespacho || ''
         } as any)
       } catch (e) {
@@ -593,8 +593,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       nombre: newUser.nombre,
       email: newUser.email,
       role: newUser.role,
-      pin: newUser.pin || '',
-      password: newUser.password || '',
       codigoDespacho: newUser.codigoDespacho || ''
     })
     await reloadTeam()
@@ -621,7 +619,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if (currentUser?.id === id) {
       setCurrentUser(prev => {
         if (!prev) return null
-        const updated = { ...prev, ...data }
+        const { password: _password, pin: _pin, ...safeData } = data as any
+        const updated = { ...prev, ...safeData }
         try {
           const { pin: _p, password: _pw, ...safeUser } = updated as any
           localStorage.setItem('maki_p2p_session', JSON.stringify(safeUser))
