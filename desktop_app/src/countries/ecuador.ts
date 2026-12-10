@@ -1,12 +1,5 @@
 import type { CountryModule, TaxEvent, TaxEventType } from './types'
 
-// ─── CONSTANTES SRI (Ecuador) ────────────────────────────────────────────────
-const VENCIMIENTOS_SRI: Record<number, number> = {
-  1: 10, 2: 12, 3: 14, 4: 16, 5: 18,
-  6: 20, 7: 22, 8: 24, 9: 26, 0: 28
-}
-const IESS_DIA = 15
-
 export const EcuadorModule: CountryModule = {
   getNombreImpuestoPrincipal: () => 'IVA',
   getEntidadTributaria: () => 'SRI',
