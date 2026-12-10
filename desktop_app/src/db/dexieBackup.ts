@@ -164,12 +164,11 @@ export async function restoreDexieBackup(
           overwriteValues: true,
           clearTablesBeforeImport: true,
         })
-        for (const table of database.tables) {
-          const rawCount = await rawDatabase.table(table.name).count()
-          let decryptedCount = 0
-          await table.each(() => { decryptedCount++ })
-          if (rawCount !== decryptedCount) {
-            throw new Error('La verificación del rollback falló en ' + table.name)
+        const rollbackMetadata = await peakImportFile(rollbackBlob)
+        for (const expected of rollbackMetadata.data?.tables || []) {
+          const rawCount = await rawDatabase.table(expected.name).count()
+          if (rawCount !== expected.rowCount) {
+            throw new Error('La verificación del rollback falló en ' + expected.name)
           }
         }
       } catch (rollbackError) {
