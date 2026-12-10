@@ -176,6 +176,10 @@ describe('respaldo Dexie con IndexedDB y dexie-encrypted', () => {
       estado: 'asentado',
     })
 
+    await source.inventarioLotes.add({ id: 'lot-backup-1', empresaId: 101, productoId: 'prd-1', bodegaId: 'bod-1', numeroLote: 'L-1', fechaCaducidad: '2027-12-31', cantidadInicial: 4, cantidadDisponible: 4, costoUnitario: 3, creadoEn: '2026-12-10T00:00:00.000Z' })
+    await source.inventarioConfigContable.add({ id: 'inv-account-101', empresaId: 101, cuentaInventarioId: '1.1.01', cuentaCostoVentasId: '5.1.01', cuentaComprasId: '2.1.01', activa: true, actualizadoEn: '2026-12-10T00:00:00.000Z' })
+    await source.inventarioFacturasOCR.add({ id: 'ocrinv-backup-1', empresaId: 101, numeroComprobante: '001-001-1', documentoRef: '1790000000001-001-001-1', tipo: 'compra', fecha: '2026-12-10', total: 12, estado: 'pendiente', creadoEn: '2026-12-10T00:00:00.000Z' })
+
     const backup = await exportDexieBackup(source)
     expect(backup).toBeInstanceOf(Uint8Array)
     expect(backup.byteLength).toBeGreaterThan(0)
@@ -185,6 +189,9 @@ describe('respaldo Dexie con IndexedDB y dexie-encrypted', () => {
     expect(metadata.data.tables.find(table => table.name === 'empresas')?.rowCount).toBe(1)
     expect(metadata.data.tables.find(table => table.name === 'cuentasContables')?.rowCount).toBe(1)
     expect(metadata.data.tables.find(table => table.name === 'asientosContables')?.rowCount).toBe(1)
+    expect(metadata.data.tables.find(table => table.name === 'inventarioLotes')?.rowCount).toBe(1)
+    expect(metadata.data.tables.find(table => table.name === 'inventarioConfigContable')?.rowCount).toBe(1)
+    expect(metadata.data.tables.find(table => table.name === 'inventarioFacturasOCR')?.rowCount).toBe(1)
 
     const nativeDb = source.backendDB()
     if (!nativeDb) throw new Error('No se pudo abrir el backend IndexedDB nativo')
