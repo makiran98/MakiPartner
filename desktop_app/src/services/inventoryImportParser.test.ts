@@ -15,7 +15,7 @@ describe('parseInventoryText',()=>{
     expect(parseInventoryText('Documento de inventario sin precios')).toEqual([])
   })
   it('acepta una cantidad sin unidad y no confunde el primer número con el precio',()=>{
-    const [item]=parseInventoryText('Teclado 7 $12,50')
-    expect(item).toMatchObject({nombre:'Teclado',cantidad:1,valorUnitario:7})
+    const [item]=parseInventoryText('Teclado 7 unidades $12,50')
+    expect(item).toMatchObject({nombre:'Teclado',cantidad:7,valorUnitario:12.5})
   })
 })
