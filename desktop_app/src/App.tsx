@@ -505,7 +505,7 @@ function App() {
       if (unsubEmp) unsubEmp()
       window.removeEventListener('calendario_fiscal_refresh', syncDeadlines)
     }
-  }, [currentUser?.codigoDespacho, empresas, addNotif])
+  }, [currentUser?.codigoDespacho, empresas, addNotif, config.pais]
 
 
   const [showMobilePairing, setShowMobilePairing] = useState(false)
