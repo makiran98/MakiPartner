@@ -603,7 +603,7 @@ export default function ConciliacionBancaria() {
       const nombre = String(cuenta.nombre || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
       return descripcionNorm.includes('comision')
         ? nombre.includes('comision')
-        : /(gasto bancario|servicio bancario|mantenimiento bancario)/.test(nombre)
+        : /(gastos? bancarios?|servicios? bancarios?|mantenimiento bancario)/.test(nombre)
     })
     if (!cuentaBanco || !cuentaGasto) {
       throw new Error(
