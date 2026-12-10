@@ -986,7 +986,7 @@ export function detectarCodigosCuentaBancaria(
     .filter(cuenta => {
       const nombre = normalizar(String(cuenta.nombre || ''))
       return cuenta.tipo === 'activo' &&
-        (nombre.includes('banco') || nombre.includes('bank') || /cuentas? bancarias?/.test(nombre))
+        (nombre.includes('banc') || nombre.includes('bank'))
     })
     .map(cuenta => String(cuenta.codigo || '').trim().match(/^\d+(?:\.\d+)+/)?.[0] || '')
     .filter(Boolean)
