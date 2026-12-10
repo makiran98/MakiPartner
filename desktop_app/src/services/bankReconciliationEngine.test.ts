@@ -513,7 +513,7 @@ describe('conciliarMovimientos', () => {
 
     expect(result).toHaveLength(3)
     expect(result[0].estado).toBe('no_registrado')
-    expect(result[0].detalles).toContain('Coincidencia ambigua')
+    expect(result[0].detalles).toContain('Movimiento presente solo en el banco')
     expect(result.filter(item => item.estado === 'perfecto' || item.estado === 'parcial')).toHaveLength(0)
   })
 
