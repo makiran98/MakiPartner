@@ -974,7 +974,7 @@ export default function ConciliacionBancaria() {
       { width: 16 }, { width: 16 }, { width: 16 }, { width: 58 }
     ]
     balanceSheet.views = [{ state: 'frozen', ySplit: 3 }]
-    balanceSheet.autoFilter = { from: 'A3', to: 'N${Math.max(3, balanceSheet.rowCount)}' }
+    balanceSheet.autoFilter = { from: 'A3', to: `N${Math.max(3, balanceSheet.rowCount)}` }
 
     const buffer = await workbook.xlsx.writeBuffer()
     saveAs(new Blob([buffer]), `Reporte_Conciliacion_MakiPartner_${new Date().toISOString().slice(0,10)}.xlsx`)
