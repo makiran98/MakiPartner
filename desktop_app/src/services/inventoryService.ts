@@ -118,8 +118,18 @@ export async function registrarMovimiento(input:InventoryMovementInput) {
     const sourceId=input.tipo==='salida'||input.tipo==='transferencia'?input.bodegaOrigenId:input.bodegaDestinoId
     const destinationId=input.tipo==='transferencia'?input.bodegaDestinoId:sourceId
     const lotRows=sourceId?await db.inventarioLotes.where('[empresaId+productoId]').equals([input.empresaId,product.id]).filter(l=>l.bodegaId===sourceId).toArray():[]
-    if(lotRows.length&&!input.allowLotManaged&&['entrada','salida','ajuste','transferencia'].includes(input.tipo)) throw new Error('Este producto tiene trazabilidad por lotes en la bodega. Usa recepción con lote o despacho FEFO; los movimientos genéricos se bloquean para no des cuadrar lotes y existencias.')
-    if(input.tipo==='transferencia'&&lotRows.length) throw new Error('La transferencia de productos lotificados requiere trasladar sus lotes; no se permite una transferencia genérica.')
+    if(input.tipo==='entrada'&&lotRows.length&&!input.allowLotManaged) throw new Error('Este producto tiene trazabilidad por lotes en la bodega. Registra la recepción con número de lote y caducidad.')
+    if(input.tipo==='ajuste'&&lotRows.length&&!input.allowLotManaged) throw new Error('Este producto está controlado por lotes. Los ajustes genéricos están bloqueados para conservar la trazabilidad.')
+    if(input.tipo==='transferencia'&&lotRows.length) throw new Error('La transferencia de productos lotificados requiere una operación específica de traslado de lotes; no se permite una transferencia genérica.')
+    const lotAllocations:{loteId:string;cantidad:number}[]=[]
+    if(input.tipo==='salida'&&lotRows.length){
+      const today=now().slice(0,10)
+      const eligible=lotRows.filter(l=>l.cantidadDisponible>0&&l.fechaCaducidad>=today).sort((a,b)=>a.fechaCaducidad.localeCompare(b.fechaCaducidad))
+      const available=eligible.reduce((sum,l)=>sum+l.cantidadDisponible,0)
+      if(available+0.0000001<quantity)throw new Error('Stock insuficiente en lotes vigentes para aplicar FEFO. Disponible: '+available)
+      let remaining=quantity
+      for(const lot of eligible){if(remaining<=0)break;const take=Math.min(remaining,lot.cantidadDisponible);await db.inventarioLotes.put({...lot,cantidadDisponible:roundQuantity(lot.cantidadDisponible-take)});lotAllocations.push({loteId:lot.id,cantidad:take});remaining=roundQuantity(remaining-take)}
+    }
     const sourceWarehouse=sourceId?await db.inventarioBodegas.get(sourceId):undefined
     if(!sourceWarehouse||sourceWarehouse.empresaId!==input.empresaId||!sourceWarehouse.activo) throw new Error('La bodega de origen/destino no existe o no pertenece a esta empresa.')
     const destinationWarehouse=input.tipo==='transferencia'?await db.inventarioBodegas.get(destinationId!):sourceWarehouse
@@ -145,7 +155,7 @@ export async function registrarMovimiento(input:InventoryMovementInput) {
     const movement:InventoryMovement={id:id('mov'),empresaId:input.empresaId,productoId:product.id,tipo:input.tipo,cantidad:quantity,costoUnitario:unitCost,costoTotal:round2(quantity*unitCost),bodegaOrigenId:input.tipo==='salida'||input.tipo==='transferencia'?input.bodegaOrigenId:undefined,bodegaDestinoId:input.tipo==='entrada'||input.tipo==='ajuste'||input.tipo==='transferencia'?input.bodegaDestinoId:undefined,fechaDocumento:input.fechaDocumento||timestamp.slice(0,10),referencia:input.referencia?.trim(),observacion:input.observacion?.trim(),creadoPor:input.creadoPor,creadoEn:timestamp}
     await db.inventarioProductos.put({...product,stock:roundQuantity(nextStock),costoPromedio:nextCost,actualizadoEn:timestamp})
     await db.inventarioMovimientos.add(movement)
-    return {product:{...product,stock:roundQuantity(nextStock),costoPromedio:nextCost},movement}
+    return {product:{...product,stock:roundQuantity(nextStock),costoPromedio:nextCost},movement,lotAllocations}
   })
 }
 export async function productosBajoMinimo(empresaId:number) { return (await listarProductos(empresaId)).filter(p=>p.activo&&p.stock<=p.stockMinimo) }
