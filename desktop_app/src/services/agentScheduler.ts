@@ -4,7 +4,6 @@
  * de todas las empresas y emite notificaciones sin que el contador las pida.
  */
 import { db } from '../db/database'
-import { getDiaVencimientoSRI } from './fiscalAdvisor'
 import { isPilotoAutomatico } from './autonomousBuzon'
 import { generarAsientoContableNomina } from './nominaAsientoGenerator'
 
