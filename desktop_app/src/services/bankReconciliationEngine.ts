@@ -121,7 +121,7 @@ export function conciliarMovimientos(
     const referencia = normalizarReferencia(banco.comprobante)
     if (!referencia || referencia === '---') return []
     return (indiceReferenciaContable.get(referencia) || [])
-      .filter(indice => dentroDeTolerancia(banco, movimientosContables[indice]))
+      .filter(indice => mismaCuentaCompatible(banco, movimientosContables[indice]) && dentroDeTolerancia(banco, movimientosContables[indice]))
   })
   const bancosQueApuntanAlLibro = new Map<number, number[]>()
   candidatosReferencia.forEach((candidatos, indiceBanco) => {
@@ -152,6 +152,7 @@ export function conciliarMovimientos(
     const candidatos = indicesEnVentana(indiceFechaContable, banco.fechaTime)
       .filter(indiceLibro =>
         !indicesContablesReservados.has(indiceLibro) &&
+        mismaCuentaCompatible(banco, movimientosContables[indiceLibro]) &&
         dentroDeTolerancia(banco, movimientosContables[indiceLibro])
       )
     if (candidatos.length !== 1) return
@@ -226,11 +227,12 @@ export function conciliarMovimientos(
       .map(indice => ({ libro: movimientosContables[indice], indice }))
       .filter(({ libro, indice }) => {
         if (indicesContablesConciliados.has(indice) || indicesContablesReservados.has(indice)) return false
+        if (!mismaCuentaCompatible(banco, libro)) return false
         if (!Number.isFinite(libro.montoNum) || Math.sign(libro.montoNum) !== signo) return false
         if (!fechaDentroDeTolerancia(banco, libro)) return false
         if (Math.round(Math.abs(libro.montoNum) * 100) >= objetivoCentavos + Math.round(toleranciaMonto * 100)) return false
         return !indicesEnVentana(indiceFechaBanco, libro.fechaTime).some(otroIndice =>
-          otroIndice !== indiceBanco && dentroDeTolerancia(movimientosBanco[otroIndice], libro)
+          otroIndice !== indiceBanco && mismaCuentaCompatible(movimientosBanco[otroIndice], libro) && dentroDeTolerancia(movimientosBanco[otroIndice], libro)
         )
       })
       .map(({ libro, indice }) => ({ indice, centavos: Math.round(Math.abs(libro.montoNum) * 100) }))
@@ -249,7 +251,7 @@ export function conciliarMovimientos(
     if (!Number.isSafeInteger(objetivo) || objetivo <= 0 || !signo) return
     // Una coincidencia individual válida del extracto tiene prioridad: no
     // generar además un grupo de cuotas para el mismo asiento.
-    if (indicesEnVentana(indiceFechaBanco, libro.fechaTime).some(indice => dentroDeTolerancia(movimientosBanco[indice], libro))) return
+    if (indicesEnVentana(indiceFechaBanco, libro.fechaTime).some(indice => mismaCuentaCompatible(movimientosBanco[indice], libro) && dentroDeTolerancia(movimientosBanco[indice], libro))) return
 
     const candidatos = indicesEnVentana(indiceFechaBanco, libro.fechaTime)
       .map(indice => ({ banco: movimientosBanco[indice], indice }))
