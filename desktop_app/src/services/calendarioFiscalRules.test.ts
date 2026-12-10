@@ -15,6 +15,7 @@ const empresa = {
 describe('calendario fiscal Ecuador - reglas conservadoras', () => {
   it('extrae el noveno dígito solo de un RUC de 13 dígitos', () => {
     expect(obtenerNovenoDigito(empresa.ruc)).toBe('5');
+    expect(obtenerNovenoDigito('179-001235-0001')).toBe('5');
     expect(obtenerNovenoDigito('12345678')).toBeNull();
   });
 
