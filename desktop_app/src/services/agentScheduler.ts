@@ -79,6 +79,7 @@ export async function ejecutarRevisionDiaria(
     if (empresas.length === 0) return
 
     const hoy = new Date()
+    const eventosFiscales = await db.eventosFiscales.toArray()
     const anio = hoy.getFullYear()
     const mes = hoy.getMonth() + 1
     const mesPad = String(mes).padStart(2, '0')
