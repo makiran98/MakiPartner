@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { db } from './db/database'
 import { listarMovimientos, registrarOperacionDocumento } from './services/inventoryService'
-import { buscarProductoPorCodigo, despacharLotesFefo, generarBorradorContableInventario, guardarConfiguracionContableInventario, importarProductosCsv, listarLotes, mapLegacyInventoryRows, parseInventoryCsv, recibirLote, type InventoryImportRow } from './services/inventoryAdvanced'
+import { ajustarExistenciaLote, buscarProductoPorCodigo, despacharLotesFefo, generarBorradorContableInventario, guardarConfiguracionContableInventario, importarProductosCsv, listarLotes, mapLegacyInventoryRows, parseInventoryCsv, recibirLote, type InventoryImportRow } from './services/inventoryAdvanced'
 type CameraBarcodeDetector = { detect(source:HTMLVideoElement):Promise<Array<{rawValue:string}>> }
 type CameraBarcodeDetectorConstructor = (new(options?:{formats:string[]})=>CameraBarcodeDetector) & { getSupportedFormats?:()=>Promise<string[]> }
 type WindowWithBarcodeDetector = Window & { BarcodeDetector?: CameraBarcodeDetectorConstructor }
@@ -28,6 +28,7 @@ export default function InventoryAdvanced({empresaId}:{empresaId:number}) {
  const scanActiveRef=useRef(false)
  const [productoId,setProductoId]=useState(''),[bodegaId,setBodegaId]=useState('')
  const [lote,setLote]=useState(''),[caducidad,setCaducidad]=useState(''),[cantidad,setCantidad]=useState('1'),[costo,setCosto]=useState('0')
+ const [selectedLotId,setSelectedLotId]=useState(''),[countedLotQty,setCountedLotQty]=useState('0')
  const [cuentaInventario,setCuentaInventario]=useState(''),[cuentaCosto,setCuentaCosto]=useState(''),[cuentaCompras,setCuentaCompras]=useState('')
  const [dispatchQty,setDispatchQty]=useState('1'),[dispatchRef,setDispatchRef]=useState('')
  const [ocrId,setOcrId]=useState(''),[ocrProduct,setOcrProduct]=useState(''),[ocrWarehouse,setOcrWarehouse]=useState(''),[ocrQty,setOcrQty]=useState('1'),[ocrCost,setOcrCost]=useState('0'),[ocrLot,setOcrLot]=useState(''),[ocrExpiry,setOcrExpiry]=useState(''),[ocrLines,setOcrLines]=useState<Array<{productoId:string;cantidad:number;bodegaId:string;costoUnitario?:number;numeroLote?:string;fechaCaducidad?:string}>>([])
@@ -44,6 +45,7 @@ export default function InventoryAdvanced({empresaId}:{empresaId:number}) {
  useEffect(()=>()=>{scanActiveRef.current=false;streamRef.current?.getTracks().forEach(track=>track.stop())},[])
  const receive=()=>void run(async()=>{await recibirLote({empresaId,productoId,bodegaId,numeroLote:lote,fechaCaducidad:caducidad,cantidad:Number(cantidad),costoUnitario:Number(costo)});setLote('');return 'Lote recibido y existencias actualizadas.'})
  const dispatch=()=>void run(async()=>{await despacharLotesFefo({empresaId,productoId,bodegaId,cantidad:Number(dispatchQty),referencia:dispatchRef});setDispatchRef('');return 'Salida registrada consumiendo primero los lotes con caducidad más próxima.'})
+ const adjustLot=()=>void run(async()=>{if(!selectedLotId)throw new Error('Selecciona el lote que se contó físicamente.');await ajustarExistenciaLote({empresaId,loteId:selectedLotId,cantidadContada:Number(countedLotQty),referencia:'CONTEO-FISICO'});setSelectedLotId('');setCountedLotQty('0');return 'Conteo físico aplicado al lote y registrado en el Kardex.'})
  const selectedOcr=ocrInvoices.find(x=>x.id===ocrId)
  const addOcrLine=()=>{if(!ocrProduct||!ocrWarehouse||Number(ocrQty)<=0){setError('Selecciona producto, bodega y cantidad válida.');return}setOcrLines(rows=>[...rows,{productoId:ocrProduct,bodegaId:ocrWarehouse,cantidad:Number(ocrQty),costoUnitario:selectedOcr?.tipo==='compra'?Number(ocrCost):undefined,numeroLote:selectedOcr?.tipo==='compra'?ocrLot.trim()||undefined:undefined,fechaCaducidad:selectedOcr?.tipo==='compra'?ocrExpiry||undefined:undefined}]);setOcrLot('');setOcrExpiry('');setError('')}
  const applyOcr=()=>void run(async()=>{if(!selectedOcr||!ocrLines.length)throw new Error('Selecciona una factura pendiente y agrega las líneas de productos verificadas.');const result=await registrarOperacionDocumento({empresaId,documentoRef:selectedOcr.documentoRef,idempotencyKey:'ocr-inventory:'+empresaId+':'+selectedOcr.tipo+':'+selectedOcr.documentoRef,tipo:selectedOcr.tipo,fecha:selectedOcr.fecha,lineas:ocrLines});await db.inventarioFacturasOCR.put({...selectedOcr,estado:'aplicada',operacionInventarioId:result.operation.id,aplicadaEn:new Date().toISOString()});setOcrLines([]);setOcrId('');return result.duplicate?'La operación ya existía; se actualizó el estado de la factura OCR.':'Líneas verificadas aplicadas al inventario.'})
@@ -72,6 +74,13 @@ export default function InventoryAdvanced({empresaId}:{empresaId:number}) {
    <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(140px,1fr))',gap:8}}><label style={label}>Cantidad a despachar<input style={input} type="number" min="0.0001" step="0.0001" value={dispatchQty} onChange={e=>setDispatchQty(e.target.value)}/></label><label style={label}>Referencia<input style={input} value={dispatchRef} onChange={e=>setDispatchRef(e.target.value)} placeholder="Factura / salida"/></label></div>
    <button style={button} disabled={busy||!productoId||!bodegaId} onClick={dispatch}>Despachar por FEFO</button>
    <div style={{overflowX:'auto'}}><table style={{width:'100%',fontSize:12,color:'#e2e8f0'}}><thead><tr>{['Lote','Caducidad','Disponible','Producto','Bodega','Estado'].map(x=><th key={x} style={{textAlign:'left',padding:6}}>{x}</th>)}</tr></thead><tbody>{lots.map(l=><tr key={l.id}><td style={{padding:6}}>{l.numeroLote}</td><td style={{padding:6}}>{l.fechaCaducidad}</td><td style={{padding:6}}>{l.cantidadDisponible}</td><td style={{padding:6}}>{products.find(p=>p.id===l.productoId)?.nombre||l.productoId}</td><td style={{padding:6}}>{warehouses.find(w=>w.id===l.bodegaId)?.nombre||l.bodegaId}</td><td style={{padding:6,color:l.fechaCaducidad<new Date().toISOString().slice(0,10)?'#f87171':'#86efac'}}>{l.fechaCaducidad<new Date().toISOString().slice(0,10)?'Vencido':'Vigente'}</td></tr>)}{!lots.length&&<tr><td colSpan={6} style={{padding:8,color:'#94a3b8'}}>Sin lotes registrados.</td></tr>}</tbody></table></div>
+   <div style={{borderTop:'1px solid #334155',paddingTop:10,display:'grid',gap:8}}>
+    <h4 style={{margin:0,color:'#e2e8f0',fontSize:13}}>Ajuste por conteo físico de lote</h4>
+    <p style={{margin:0,color:'#94a3b8',fontSize:12}}>Selecciona un lote y registra la cantidad realmente contada. El sistema actualiza existencias, stock global y Kardex en una sola transacción; bloquea el ajuste si los saldos previos no cuadran.</p>
+    <label style={label}>Lote a ajustar<select style={input} value={selectedLotId} onChange={e=>{setSelectedLotId(e.target.value);setCountedLotQty(String(lots.find(l=>l.id===e.target.value)?.cantidadDisponible??0))}}><option value="">Seleccionar lote</option>{lots.map(l=><option key={l.id} value={l.id}>{l.numeroLote} · {products.find(p=>p.id===l.productoId)?.nombre||l.productoId} · {warehouses.find(w=>w.id===l.bodegaId)?.nombre||l.bodegaId} · saldo {l.cantidadDisponible}</option>)}</select></label>
+    <label style={label}>Cantidad contada<input style={input} type="number" min="0" step="0.0001" value={countedLotQty} onChange={e=>setCountedLotQty(e.target.value)}/></label>
+    <button style={button} disabled={busy||!selectedLotId||countedLotQty.trim()===''} onClick={adjustLot}>Aplicar ajuste físico del lote</button>
+   </div>
   </section>
   <section style={{background:'#111827',border:'1px solid #334155',borderRadius:10,padding:14,display:'grid',gap:10}}>
    <h3 style={{margin:0,color:'#e2e8f0'}}>Facturas OCR pendientes de asociar a inventario</h3>
