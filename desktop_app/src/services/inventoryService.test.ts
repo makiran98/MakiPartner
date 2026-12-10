@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import 'fake-indexeddb/auto'
 import { db } from '../db/database'
-import { crearBodega, crearProducto, listarExistencias, listarMovimientos, productosBajoMinimo, registrarMovimiento } from './inventoryService'
+import { crearBodega, crearProducto, listarExistencias, listarMovimientos, productosBajoMinimo, registrarMovimiento, registrarOperacionDocumento } from './inventoryService'
 
 describe('inventoryService', () => {
   beforeEach(async () => {
@@ -44,6 +44,19 @@ describe('inventoryService', () => {
     await registrarMovimiento({ empresaId: 1, productoId: p.id, tipo: 'ajuste', cantidad: 0, bodegaDestinoId: warehouse.id })
     expect((await db.inventarioProductos.get(p.id))?.stock).toBe(0)
     expect((await listarExistencias(1, p.id))[0].cantidad).toBe(0)
+  })
+  it('posts purchase and sale documents once using an idempotency key', async () => {
+    const p = await crearProducto({ empresaId: 1, sku: 'E1', nombre: 'Producto', categoria: '', unidad: 'u', precioVenta: 8, stockMinimo: 0 })
+    const warehouse = await crearBodega({ empresaId: 1, nombre: 'Documentos' })
+    const input = { empresaId: 1, documentoRef: '001-001-123', idempotencyKey: 'invoice-001', tipo: 'compra' as const, fecha: '2026-12-10', lineas: [{ productoId: p.id, cantidad: 5, bodegaId: warehouse.id, costoUnitario: 3 }] }
+    const first = await registrarOperacionDocumento(input)
+    const replay = await registrarOperacionDocumento(input)
+    expect(first.duplicate).toBe(false)
+    expect(replay.duplicate).toBe(true)
+    expect((await db.inventarioProductos.get(p.id))?.stock).toBe(5)
+    await expect(registrarOperacionDocumento({ ...input, documentoRef: '001-001-124', idempotencyKey: 'sale-001', tipo: 'venta', lineas: [{ productoId: p.id, cantidad: 6, bodegaId: warehouse.id }] })).rejects.toThrow('Stock insuficiente')
+    expect(await db.inventarioOperaciones.count()).toBe(1)
+    expect((await db.inventarioProductos.get(p.id))?.stock).toBe(5)
   })
   it('flags low and zero stock', async () => {
     await crearProducto({ empresaId: 1, sku: 'C1', nombre: 'Producto', categoria: '', unidad: 'u', precioVenta: 0, stockMinimo: 0 })
