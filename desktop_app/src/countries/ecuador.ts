@@ -1,5 +1,5 @@
 import type { CountryModule, TaxEvent, TaxEventType } from './types'
-import { generarEventosEmpresa } from '../../../shared/calendarioFiscalRules'
+import { ajustarFechaVencimientoSRI, generarEventosEmpresa } from '../../../shared/calendarioFiscalRules'
 
 export const EcuadorModule: CountryModule = {
   getNombreImpuestoPrincipal: () => 'IVA',
@@ -29,8 +29,15 @@ export const EcuadorModule: CountryModule = {
         const [baseYear, baseMonth, baseDay] = item.fechaBase.split('-').map(Number)
         if (baseYear !== year || baseMonth - 1 !== month) return
         const importedDay = customRules?.[Number(item.novenoDigito)]
-        const dueDate = new Date(baseYear, baseMonth - 1,
-          typeof importedDay === 'number' && importedDay >= 1 && importedDay <= 28 ? importedDay : baseDay)
+        const selectedDay = typeof importedDay === 'number' && importedDay >= 1 && importedDay <= 28
+          ? importedDay : baseDay
+        // Las reglas personalizadas no deben deshacer el ajuste por fin de semana.
+        // Los feriados oficiales/locales se incorporarán al importar la tabla anual validada.
+        const fechaAjustada = ajustarFechaVencimientoSRI(
+          `${baseYear}-${String(baseMonth).padStart(2, '0')}-${String(selectedDay).padStart(2, '0')}`
+        )
+        const [dueYear, dueMonth, dueDay] = fechaAjustada.split('-').map(Number)
+        const dueDate = new Date(dueYear, dueMonth - 1, dueDay)
         const diffDays = Math.ceil((dueDate.getTime() - today.getTime()) / 86400000)
         const type: TaxEventType = item.obligacion === 'iva' ? 'principal'
           : item.obligacion === 'ats' ? 'reporting' : 'payroll'
