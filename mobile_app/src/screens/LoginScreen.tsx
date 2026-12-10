@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { signInWithPopup } from 'firebase/auth';
 import { doc, getDoc } from 'firebase/firestore';
-import { auth, googleProvider } from '../firebase/config';
+import { auth, db, googleProvider } from '../firebase/config';
 import { UserProfile } from '../types';
 import { Sparkles, KeyRound, Mail, Smartphone, ArrowRight, ShieldCheck, CheckCircle2 } from 'lucide-react';
 
