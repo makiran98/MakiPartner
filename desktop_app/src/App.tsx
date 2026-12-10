@@ -14,6 +14,7 @@ import Empresas from './Empresas'
 import Conciliacion from './Conciliacion'
 import ArchivosHub from './ArchivosHub'
 import Inventario from './Inventario'
+import InventarioIntegral from './InventarioIntegral'
 import CobrosPagos from './CobrosPagos'
 
 import { NotifProvider, useNotif } from './context/NotifContext'
@@ -555,7 +556,7 @@ function App() {
       case 'archivos':
       case 'archivero':
       case 'documentos':   return <ArchivosHub />
-      case 'inventario':   return <Inventario />
+      case 'inventario':   return <InventarioIntegral />
       case 'rrhh':         return <RecursosHumanos />
       case 'tributaria':   return <CalculadoraTributaria />
       case 'agente':       return <SeniorAgentPanel />
