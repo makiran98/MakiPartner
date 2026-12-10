@@ -328,25 +328,14 @@ function authenticateLocalUser(email, secret, mode) {
   if (mode !== 'host' && mode !== 'employee') return { ok: false, reason: 'INVALID_LOGIN_MODE' }
 
   const user = db.prepare('SELECT * FROM usuarios WHERE LOWER(email) = ? AND activo = 1').get(cleanEmail)
-  if (!user) return { ok: false, reason: 'INVALID_CREDENTIALS' }
-  if (mode === 'host' && user.role !== 'jefe') return { ok: false, reason: 'INVALID_CREDENTIALS' }
-  if (mode === 'employee' && user.role === 'jefe') return { ok: false, reason: 'INVALID_CREDENTIALS' }
+  const result = authenticateUserRecord(user, secret, mode)
+  if (!result.ok) return result
 
-  const checked = mode === 'host'
-    ? verifyCredential(secret, user.password)
-    : verifyEmployeePin(secret, user.pin)
-  if (!checked.ok) return { ok: false, reason: checked.reason || 'INVALID_CREDENTIALS' }
-
-  const updates = []
-  if (checked.needsRehash) {
-    updates.push(mode === 'host' ? 'password = ?' : 'pin = ?')
+  if (result.credentialField && result.replacement) {
+    db.prepare(`UPDATE usuarios SET ${result.credentialField} = ?, updated_at = datetime('now') WHERE id = ?`)
+      .run(result.replacement, user.id)
   }
-  if (updates.length) {
-    const replacement = hashSecret(mode === 'host' ? secret : secret.trim())
-    db.prepare(`UPDATE usuarios SET ${updates.join(', ')}, updated_at = datetime('now') WHERE id = ?`)
-      .run(replacement, user.id)
-  }
-  return { ok: true, user: stripCredentials({ ...user, password: undefined, pin: undefined }) }
+  return { ok: true, user: result.user }
 }
 
 function getUserById(id) {
