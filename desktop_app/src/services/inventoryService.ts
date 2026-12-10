@@ -2,7 +2,7 @@ import { db } from '../db/database'
 
 export type InventoryMovementType = 'entrada' | 'salida' | 'ajuste' | 'transferencia'
 export interface InventoryProduct { id:string; empresaId:number; sku:string; codigoBarras?:string; nombre:string; descripcion?:string; categoria:string; unidad:string; costoPromedio:number; precioVenta:number; stock:number; stockMinimo:number; activo:boolean; creadoEn:string; actualizadoEn:string }
-export interface InventoryWarehouse { id:string; empresaId:number; nombre:string; ubicacion?:string; activo:boolean; creadoEn:string }
+export interface InventoryWarehouse { id:string; empresaId:number; nombre:string; nombreClave:string; ubicacion?:string; activo:boolean; creadoEn:string }
 export interface InventoryStock { id:string; empresaId:number; productoId:string; bodegaId:string; cantidad:number; actualizadoEn:string }
 export interface InventoryMovement { id:string; empresaId:number; productoId:string; tipo:InventoryMovementType; cantidad:number; costoUnitario:number; costoTotal:number; bodegaOrigenId?:string; bodegaDestinoId?:string; referencia?:string; observacion?:string; creadoPor?:string; fechaDocumento?:string; creadoEn:string }
 export interface InventoryDocumentOperation { id:string; empresaId:number; documentoRef:string; idempotencyKey:string; tipo:'compra'|'venta'; fecha:string; payloadHash:string; movimientosIds:string[]; creadoEn:string }
