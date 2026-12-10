@@ -246,6 +246,18 @@ export default function OCRFacturas() {
     if (!activeEmpresaId || !empresaActiva?.ruc) return
 
     const datos = facturaActiva.datos
+    let fechaInventario: string
+    try { fechaInventario = fechaOCRISO(datos.fecha.valor) } catch (error) {
+      const mensaje = error instanceof Error ? error.message : String(error)
+      setCola(prev => prev.map((item, indice) => indice !== indiceActivo ? item : ({ ...item, error: mensaje })))
+      return
+    }
+    const ocrDocumentoRef = (datos.ruc.valor.trim() || empresaActiva.ruc) + '-' + datos.numero_factura.valor.trim()
+    const ocrExistente = await db.inventarioFacturasOCR.where('[empresaId+documentoRef]').equals([activeEmpresaId, ocrDocumentoRef]).first()
+    if (ocrExistente) {
+      setCola(prev => prev.map((item, indice) => indice !== indiceActivo ? item : ({ ...item, confirmado: true, asientoId: ocrExistente.asientoId, error: ocrExistente.estado === 'aplicada' ? 'Esta factura ya fue aplicada al inventario; no se duplicó.' : 'Esta factura ya está en la bandeja de inventario; no se creó otro borrador.' })))
+      return
+    }
     const scan: MobileScanItem = {
       id: facturaActiva.id,
       codigoDespacho: 'OCR_FACTURAS',
@@ -254,8 +266,8 @@ export default function OCRFacturas() {
       ruc: empresaActiva.ruc,
       tipoComprobante: datos.tipo === 'compra' ? 'Factura Compra' : 'Factura Venta',
       numeroComprobante: datos.numero_factura.valor,
-      fecha: datos.fecha.valor,
-      fechaEmision: datos.fecha.valor,
+      fecha: fechaInventario,
+      fechaEmision: fechaInventario,
       subtotal: parsearImporteOCR(datos.subtotal.valor),
       iva: parsearImporteOCR(datos.iva.valor),
       total: parsearImporteOCR(datos.total.valor),
@@ -280,22 +292,19 @@ export default function OCRFacturas() {
 
       // La cabecera OCR se envía a la bandeja de inventario, pero no genera stock.
       // El usuario deberá asociar manualmente cada línea a un producto y confirmar cantidades.
-      const ocrDocumentoRef = (datos.ruc.valor.trim() || empresaActiva.ruc) + '-' + datos.numero_factura.valor.trim()
-      const ocrExistente = await db.inventarioFacturasOCR.where('[empresaId+documentoRef]').equals([activeEmpresaId, ocrDocumentoRef]).first()
       await db.inventarioFacturasOCR.put({
-        ...ocrExistente,
-        id: ocrExistente?.id || 'ocrinv-' + facturaActiva.id,
+        id: 'ocrinv-' + facturaActiva.id,
         empresaId: activeEmpresaId,
         numeroComprobante: datos.numero_factura.valor.trim(),
         documentoRef: ocrDocumentoRef,
         tipo: datos.tipo,
-        fecha: fechaOCRISO(datos.fecha.valor),
+        fecha: fechaInventario,
         total: parsearImporteOCR(datos.total.valor),
         proveedorRuc: datos.ruc.valor.trim(),
         proveedorNombre: datos.proveedor.valor.trim(),
         asientoId: resultado.asientoId,
         archivoNombre: facturaActiva.archivo.name,
-        estado: ocrExistente?.estado || 'pendiente',
+        estado: 'pendiente',
         creadoEn: new Date().toISOString(),
       })
 
