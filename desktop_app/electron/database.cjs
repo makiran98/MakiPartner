@@ -9,6 +9,7 @@ const crypto = require('crypto')
 const { loadEncryptedSqliteDriver } = require('./sqliteDriver.cjs')
 const { createSqliteSnapshot } = require('./sqliteSnapshot.cjs')
 const { createBackupContainer } = require('./backupContainer.cjs')
+const { assertWalCheckpointComplete } = require('./sqliteBackupSafety.cjs')
 const { hashSecret, isPasswordHash, verifyCredential, verifyEmployeePin, authenticateUserRecord, stripCredentials } = require('./authSecurity.cjs')
 
 const MAKI_PUBLIC_KEY = `-----BEGIN PUBLIC KEY-----
@@ -603,8 +604,9 @@ function exportBackup(app, dialog) {
   if (!result) return { cancelled: true }
   
   try {
-    // Hacer checkpoint WAL para asegurar todos los datos estén en el archivo principal
-    db.pragma('wal_checkpoint(TRUNCATE)')
+    // No copiar el archivo principal si SQLite no confirmó el checkpoint WAL completo.
+    // De lo contrario, transacciones confirmadas aún presentes en -wal podrían omitirse.
+    assertWalCheckpointComplete(db)
     fs.copyFileSync(dbPath, result)
     console.log('[DB] Respaldo exportado a:', result)
     return { ok: true, path: result }
