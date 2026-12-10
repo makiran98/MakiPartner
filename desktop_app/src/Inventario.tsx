@@ -281,7 +281,7 @@ function ModalScanIA({ empresaNombre, onItemsDetectados, onClose }: { empresaNom
       setProgress(45)
       const texto = await extraerTexto(file)
       setProgress(80)
-      const items = parseInventoryText(texto, empresaNombre)
+      const items = parseInventoryText(texto)
       setProgress(100)
       setTimeout(() => {
         procesarYMostrar(items)
@@ -308,7 +308,7 @@ function ModalScanIA({ empresaNombre, onItemsDetectados, onClose }: { empresaNom
       p += Math.random() * 30
       if (p >= 100) {
         p = 100; clearInterval(iv)
-        setTimeout(() => procesarYMostrar(parseInventoryText(textoManual, empresaNombre)), 300)
+        setTimeout(() => procesarYMostrar(parseInventoryText(textoManual)), 300)
       }
       setProgress(Math.min(p, 100))
     }, 120)
@@ -776,7 +776,7 @@ function VistaDetalleEmpresa({
     try {
       const { extraerTexto } = await import('./localAnalyzer')
       const texto = await extraerTexto(file)
-      const items = parseInventoryText(texto, empresa.nombre)
+      const items = parseInventoryText(texto)
       if (items.length === 0) {
         setUploadError(`No se detectaron artículos en «${file.name}». Intenta con un archivo que contenga nombres, cantidades y precios.`)
       } else {
