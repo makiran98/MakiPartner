@@ -101,9 +101,40 @@ export async function despacharLotesFefo(input:{empresaId:number;productoId:stri
   return {movement:result.movement,allocations:result.lotAllocations}
 }
 
+export async function ajustarExistenciaLote(input:{empresaId:number;loteId:string;cantidadContada:number;referencia?:string}) {
+  if(!Number.isSafeInteger(input.empresaId)||input.empresaId<=0)throw new Error('Selecciona una empresa válida.')
+  if(!Number.isFinite(input.cantidadContada)||input.cantidadContada<0)throw new Error('La cantidad contada del lote debe ser un número no negativo.')
+  const target=Math.round((input.cantidadContada+Number.EPSILON)*10000)/10000
+  return db.transaction('rw',db.inventarioLotes,db.inventarioProductos,db.inventarioBodegas,db.inventarioMovimientos,db.inventarioExistencias,async()=>{
+    const lot=await db.inventarioLotes.get(input.loteId)
+    if(!lot||lot.empresaId!==input.empresaId)throw new Error('El lote no existe o no pertenece a esta empresa.')
+    const product=await db.inventarioProductos.get(lot.productoId)
+    const warehouse=await db.inventarioBodegas.get(lot.bodegaId)
+    if(!product||product.empresaId!==input.empresaId||!product.activo)throw new Error('El producto del lote no existe o está inactivo.')
+    if(!warehouse||warehouse.empresaId!==input.empresaId||!warehouse.activo)throw new Error('La bodega del lote no existe o está inactiva.')
+    const stock=await db.inventarioExistencias.where('[empresaId+productoId+bodegaId]').equals([input.empresaId,lot.productoId,lot.bodegaId]).first()
+    const warehouseBalance=stock?.cantidad||0
+    const productBalances=(await db.inventarioExistencias.where('productoId').equals(lot.productoId).toArray()).filter(row=>row.empresaId===input.empresaId)
+    const total= Math.round((productBalances.reduce((sum,row)=>sum+row.cantidad,0)+Number.EPSILON)*10000)/10000
+    if(Math.abs(total-product.stock)>0.0001)throw new Error('El stock total del producto no coincide con sus bodegas. Ejecuta una revisión antes de ajustar lotes.')
+    const warehouseLots=await db.inventarioLotes.where('[empresaId+productoId]').equals([input.empresaId,lot.productoId]).filter(row=>row.bodegaId===lot.bodegaId).toArray()
+    const lotTotal=Math.round((warehouseLots.reduce((sum,row)=>sum+row.cantidadDisponible,0)+Number.EPSILON)*10000)/10000
+    if(Math.abs(lotTotal-warehouseBalance)>0.0001)throw new Error('Las cantidades de los lotes no coinciden con las existencias de la bodega. No se aplicó el ajuste.')
+    const delta=Math.round((target-lot.cantidadDisponible+Number.EPSILON)*10000)/10000
+    if(delta===0)throw new Error('La cantidad contada coincide con el saldo del lote; no hay ajuste que registrar.')
+    const timestamp=new Date().toISOString()
+    const movement:InventoryMovement={id:'mov-'+makeId(),empresaId:input.empresaId,productoId:lot.productoId,tipo:'ajuste',cantidad:Math.abs(delta),costoUnitario:product.costoPromedio,costoTotal:Math.round(Math.abs(delta)*product.costoPromedio*100)/100,bodegaDestinoId:lot.bodegaId,referencia:input.referencia?.trim()||'AJUSTE-LOTE-'+lot.numeroLote,observacion:'Ajuste físico de lote '+lot.numeroLote+': '+lot.cantidadDisponible+' → '+target,fechaDocumento:timestamp.slice(0,10),creadoEn:timestamp}
+    await db.inventarioLotes.put({...lot,cantidadDisponible:target})
+    await db.inventarioExistencias.put({...stock!,cantidad:Math.round((warehouseBalance+delta+Number.EPSILON)*10000)/10000,actualizadoEn:timestamp})
+    await db.inventarioProductos.put({...product,stock:Math.round((product.stock+delta+Number.EPSILON)*10000)/10000,actualizadoEn:timestamp})
+    await db.inventarioMovimientos.add(movement)
+    return {lot:{...lot,cantidadDisponible:target},movement}
+  })
+}
+
 export async function listarLotes(empresaId:number,productoId?:string) {
   const rows=await db.inventarioLotes.where('empresaId').equals(empresaId).toArray()
-  return rows.filter(l=>(!productoId||l.productoId===productoId)&&l.cantidadDisponible>0).sort((a,b)=>a.fechaCaducidad.localeCompare(b.fechaCaducidad))
+  return rows.filter(l=>!productoId||l.productoId===productoId).sort((a,b)=>a.fechaCaducidad.localeCompare(b.fechaCaducidad))
 }
 
 export async function guardarConfiguracionContableInventario(input:{empresaId:number;cuentaInventarioId:string;cuentaCostoVentasId:string;cuentaComprasId:string}) {
