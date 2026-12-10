@@ -114,10 +114,11 @@ export function useDBSync(isHost: boolean, currentUser: any, wsClient: WebSocket
               }
             }));
           }
+          // "sent" solo significa que el WebSocket aceptó el envío local.
+          // No existe todavía un ACK de persistencia del equipo principal; por eso
+          // nunca borrar automáticamente estas mutaciones por tiempo transcurrido.
+          // Se conservan para auditoría/recuperación hasta implementar ACK durable.
           await db.syncQueue.where('status').equals('pending').and(mutation => syncableTableNames.has(mutation.table)).modify({ status: 'sent' });
-          setTimeout(async () => {
-            await db.syncQueue.where('status').equals('sent').delete();
-          }, 3000);
         } else {
           console.log('[DB Sync] Cambios offline conservados: falta conexión directa o permiso de escritura.');
         }
