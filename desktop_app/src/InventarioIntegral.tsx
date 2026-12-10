@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import InventarioReportes from './Inventario'
+import ActivosEstudio from './ActivosEstudio'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { AlertTriangle, ArrowDownToLine, ArrowUpFromLine, ArrowLeftRight, Boxes, Plus, RefreshCw, Warehouse } from 'lucide-react'
 import { useEmpresas } from './context/EmpresasContext'
@@ -28,7 +29,7 @@ export default function InventarioIntegral() {
   const [observacion, setObservacion] = useState('')
   const [mensaje, setMensaje] = useState('')
   const [error, setError] = useState('')
-  const [vista, setVista] = useState<'productos'|'movimientos'|'bodegas'|'reportes'>('productos')
+  const [vista, setVista] = useState<'productos'|'movimientos'|'bodegas'|'reportes'|'activos'>('productos')
   const [bodegaNombre, setBodegaNombre] = useState('')
   const [busy, setBusy] = useState(false)
   useEffect(() => { if (!empresaId && empresas[0]?.id) setEmpresaId(Number(activeEmpresaId || empresas[0].id)) }, [empresas, activeEmpresaId, empresaId])
@@ -72,7 +73,7 @@ export default function InventarioIntegral() {
       <Metric icon={<RefreshCw/>} label="Valor al costo promedio" value={valorInventario.toLocaleString('es-EC',{style:'currency',currency:'USD'})}/>
     </div>
     {alertas.length>0 && <div style={{padding:12,border:'1px solid #d97706',borderRadius:10,color:'#fbbf24'}}>Hay {alertas.length} productos en su mínimo o por debajo. Revisa las existencias antes de reponer.</div>}
-    <nav style={{display:'flex',gap:8,flexWrap:'wrap'}}>{(['productos','movimientos','bodegas','reportes'] as const).map(v=><button key={v} onClick={()=>setVista(v)} style={{...tab,background:vista===v?'#075985':'#1f2937'}}>{v==='productos'?'Productos':v==='movimientos'?'Movimientos / Kardex':v==='bodegas'?'Bodegas':'Reportes anteriores'}</button>)}</nav>
+    <nav style={{display:'flex',gap:8,flexWrap:'wrap'}}>{(['productos','movimientos','bodegas','reportes','activos'] as const).map(v=><button key={v} onClick={()=>setVista(v)} style={{...tab,background:vista===v?'#075985':'#1f2937'}}>{v==='productos'?'Productos':v==='movimientos'?'Movimientos / Kardex':v==='bodegas'?'Bodegas':v==='reportes'?'Reportes anteriores':'Activos fijos'}</button>)}</nav>
     {error && <p role="alert" style={{color:'#f87171'}}>{error}</p>}{mensaje && <p role="status" style={{color:'#4ade80'}}>{mensaje}</p>}
     {vista==='productos' && <section style={panel}>
       <h2 style={heading}>Registrar producto</h2><div style={formGrid}>
@@ -98,7 +99,8 @@ export default function InventarioIntegral() {
       <Field label="Observación"><input style={field} value={observacion} onChange={e=>setObservacion(e.target.value)}/></Field>
     </div><button disabled={busy || !empresaId} onClick={guardarMovimiento} style={primary}>{tipo==='entrada'?<ArrowDownToLine size={16}/>:tipo==='transferencia'?<ArrowLeftRight size={16}/>:<ArrowUpFromLine size={16}/>} Registrar movimiento</button>
     <h2 style={heading}>Kardex reciente</h2><div style={{overflowX:'auto'}}><table style={table}><thead><tr>{['Fecha','Tipo','Producto','Cantidad','Costo unitario','Costo total','Referencia'].map(x=><th style={cellHead} key={x}>{x}</th>)}</tr></thead><tbody>{movimientos.map(m=><tr key={m.id}><td style={cell}>{new Date(m.creadoEn).toLocaleString('es-EC')}</td><td style={cell}>{m.tipo}</td><td style={cell}>{productos.find(p=>p.id===m.productoId)?.nombre || m.productoId}</td><td style={cell}>{m.cantidad}</td><td style={cell}>{m.costoUnitario.toFixed(2)}</td><td style={cell}>{m.costoTotal.toFixed(2)}</td><td style={cell}>{m.referencia || '—'}</td></tr>)}{!movimientos.length&&<tr><td style={cell} colSpan={7}>No hay movimientos todavía.</td></tr>}</tbody></table></div></section>}
-    {vista==='reportes' && <section style={panel}><h2 style={heading}>Reportes y activos existentes</h2><InventarioReportes /></section>}
+    {vista==='reportes' && <section style={panel}><h2 style={heading}>Reportes de inventario anteriores</h2><InventarioReportes /></section>}
+    {vista==='activos' && <section style={panel}><h2 style={heading}>Activos fijos</h2><ActivosEstudio /></section>}
     {vista==='bodegas' && <section style={panel}><h2 style={heading}>Administrar bodegas</h2><div style={{display:'flex',gap:8,flexWrap:'wrap'}}><input aria-label="Nombre de bodega" style={field} value={bodegaNombre} onChange={e=>setBodegaNombre(e.target.value)} placeholder="Nombre de bodega"/><button disabled={busy || !empresaId} onClick={guardarBodega} style={primary}><Plus size={16}/> Crear bodega</button></div><ul>{bodegas.map(b=><li key={b.id} style={{padding:8}}>{b.nombre} · {b.activo?'Activa':'Inactiva'}</li>)}</ul><h2 style={heading}>Existencias por bodega</h2><div style={{overflowX:'auto'}}><table style={table}><thead><tr>{['Producto','Bodega','Existencia','Unidad'].map(x=><th style={cellHead} key={x}>{x}</th>)}</tr></thead><tbody>{existencias.map(x=><tr key={x.id}><td style={cell}>{productos.find(p=>p.id===x.productoId)?.nombre || x.productoId}</td><td style={cell}>{bodegas.find(b=>b.id===x.bodegaId)?.nombre || x.bodegaId}</td><td style={cell}>{x.cantidad}</td><td style={cell}>{productos.find(p=>p.id===x.productoId)?.unidad || '—'}</td></tr>)}{!existencias.length&&<tr><td style={cell} colSpan={4}>No hay existencias registradas.</td></tr>}</tbody></table></div></section>}
   </div>
 }
