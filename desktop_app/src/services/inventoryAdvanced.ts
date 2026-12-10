@@ -109,7 +109,7 @@ export async function guardarConfiguracionContableInventario(input:{empresaId:nu
   if(selected.some(x=>!x))throw new Error('Las cuentas deben existir y pertenecer a la empresa seleccionada.')
   if(selected[0]!.tipo!=='activo'||selected[1]!.tipo!=='costo'||selected[2]!.tipo!=='pasivo')throw new Error('Inventario debe ser activo, costo de ventas debe ser costo y contrapartida de compras debe ser pasivo.')
   if(new Set(ids).size!==3)throw new Error('Selecciona tres cuentas contables diferentes.')
-  const config:InventoryAccountingConfig={id:'inv-account-'+input.empresaId,empresaId:input.empresaId,...input,activa:true,actualizadoEn:new Date().toISOString()}
+  const config:InventoryAccountingConfig={...input,id:'inv-account-'+input.empresaId,activa:true,actualizadoEn:new Date().toISOString()}
   await db.inventarioConfigContable.put(config)
   return config
 }
