@@ -9,6 +9,7 @@ const crypto = require('crypto')
 const { loadEncryptedSqliteDriver } = require('./sqliteDriver.cjs')
 const { createSqliteSnapshot } = require('./sqliteSnapshot.cjs')
 const { createBackupContainer } = require('./backupContainer.cjs')
+const { hashSecret, isPasswordHash, verifyCredential, verifyEmployeePin, authenticateUserRecord, stripCredentials } = require('./authSecurity.cjs')
 
 const MAKI_PUBLIC_KEY = `-----BEGIN PUBLIC KEY-----
 MIICIjANBgkqhkiG9w0BAQEFAAOCAg8AMIICCgKCAgEAxgH7pY+tUVNzwHkt3uhV
@@ -304,7 +305,7 @@ function seedInitialData() {
 
 function getUsers() {
   try {
-    return db.prepare('SELECT id, nombre, email, role, pin, cargo, avatar, activo, codigoDespacho FROM usuarios WHERE activo = 1').all()
+    return db.prepare('SELECT id, nombre, email, role, cargo, avatar, activo, codigoDespacho FROM usuarios WHERE activo = 1').all()
   } catch (err) {
     if (err.message.includes('file is not a database') || err.message.includes('malformed') || err.message.includes('encrypted')) return { error: 'locked' }
     throw err
@@ -313,16 +314,33 @@ function getUsers() {
 
 function getUserByEmail(email) {
   try {
-    return db.prepare('SELECT * FROM usuarios WHERE email = ? AND activo = 1').get(email)
+    return stripCredentials(db.prepare('SELECT id, nombre, email, role, cargo, avatar, activo, codigoDespacho FROM usuarios WHERE LOWER(email) = LOWER(?) AND activo = 1').get(String(email || '').trim()))
   } catch (err) {
     if (err.message.includes('file is not a database') || err.message.includes('malformed') || err.message.includes('encrypted')) return { error: 'locked' }
     throw err
   }
 }
 
+function authenticateLocalUser(email, secret, mode) {
+  if (!db) return { ok: false, reason: 'DATABASE_LOCKED' }
+  const cleanEmail = String(email || '').trim().toLowerCase()
+  if (!cleanEmail || typeof secret !== 'string' || !secret) return { ok: false, reason: 'INVALID_CREDENTIALS' }
+  if (mode !== 'host' && mode !== 'employee') return { ok: false, reason: 'INVALID_LOGIN_MODE' }
+
+  const user = db.prepare('SELECT * FROM usuarios WHERE LOWER(email) = ? AND activo = 1').get(cleanEmail)
+  const result = authenticateUserRecord(user, secret, mode)
+  if (!result.ok) return result
+
+  if (result.credentialField && result.replacement) {
+    db.prepare(`UPDATE usuarios SET ${result.credentialField} = ?, updated_at = datetime('now') WHERE id = ?`)
+      .run(result.replacement, user.id)
+  }
+  return { ok: true, user: result.user }
+}
+
 function getUserById(id) {
   try {
-    return db.prepare('SELECT * FROM usuarios WHERE id = ? AND activo = 1').get(id)
+    return stripCredentials(db.prepare('SELECT id, nombre, email, role, cargo, avatar, activo, codigoDespacho FROM usuarios WHERE id = ? AND activo = 1').get(id))
   } catch (err) {
     if (err.message.includes('file is not a database') || err.message.includes('malformed') || err.message.includes('encrypted')) return { error: 'locked' }
     throw err
@@ -339,7 +357,7 @@ function addUser(user) {
       }
       const cleanNombre = (user.nombre || existing.nombre || '').trim()
       const cleanRole = user.role || existing.role || 'empleado_full'
-      const cleanPin = user.pin ? String(user.pin).trim() : (existing.pin || null)
+      const cleanPin = user.pin ? hashSecret(String(user.pin).trim()) : (existing.pin || null)
       const cleanCargo = user.cargo !== undefined ? user.cargo : (existing.cargo || '')
       const cleanAvatar = user.avatar !== undefined ? user.avatar : (existing.avatar || '')
 
@@ -350,17 +368,16 @@ function addUser(user) {
       `).run(cleanNombre, cleanRole, cleanPin, cleanCargo, cleanAvatar, existing.id)
 
       return { 
-        ...user, 
+        ...stripCredentials(user), 
         id: existing.id, 
         nombre: cleanNombre, 
         email: cleanEmail, 
         role: cleanRole, 
-        pin: cleanPin, 
         activo: 1 
       }
     } else {
       const id = user.id || ('u' + Date.now())
-      const cleanPin = user.pin ? String(user.pin).trim() : null
+      const cleanPin = user.pin ? hashSecret(String(user.pin).trim()) : null
       db.prepare(`
         INSERT INTO usuarios (id, nombre, email, role, password, pin, cargo, avatar, activo)
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1)
@@ -369,18 +386,12 @@ function addUser(user) {
         (user.nombre || '').trim(), 
         cleanEmail, 
         user.role || 'empleado_full', 
-        user.password || null, 
+        user.password ? hashSecret(String(user.password)) : null, 
         cleanPin, 
         user.cargo || '', 
         user.avatar || ''
       )
-      return { 
-        ...user, 
-        id, 
-        email: cleanEmail, 
-        pin: cleanPin, 
-        activo: 1 
-      }
+      return stripCredentials({ ...user, id, email: cleanEmail, activo: 1 })
     }
   } catch (err) {
     console.error('[DB] Error in addUser:', err.message)
@@ -400,7 +411,10 @@ function updateUser(id, data) {
         throw new Error('Ya existe otro usuario registrado con este correo electrónico.')
       }
     }
-    const { clause, values } = buildSafeSetClause(data, ALLOWED_USUARIO_COLS)
+    const safeData = { ...(data || {}) }
+    if (Object.prototype.hasOwnProperty.call(safeData, 'password')) safeData.password = safeData.password ? hashSecret(String(safeData.password)) : null
+    if (Object.prototype.hasOwnProperty.call(safeData, 'pin')) safeData.pin = safeData.pin ? hashSecret(String(safeData.pin).trim()) : null
+    const { clause, values } = buildSafeSetClause(safeData, ALLOWED_USUARIO_COLS)
     db.prepare(`UPDATE usuarios SET ${clause}, updated_at = datetime('now') WHERE id = ?`).run(...values, id)
   } catch (err) {
     console.error('[DB] Error in updateUser:', err.message)
@@ -715,7 +729,7 @@ async function createFullBackup(dexieBytes, sqlitePassword, backupPassword, dial
 module.exports = {
   initDatabase: (app, password) => { _appRef = app; return initDatabase(app, password) },
   // Users
-  getUsers, getUserByEmail, getUserById, addUser, updateUser, deleteUser,
+  getUsers, getUserByEmail, getUserById, authenticateLocalUser, addUser, updateUser, deleteUser,
   // Messages
   getMessages, getMessagesBetween, saveMessage, markMessageRead,
   // Empresas

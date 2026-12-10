@@ -147,7 +147,7 @@ export interface MiembroEquipoEntity {
   nombre: string;
   email: string;   // usado como username (sin @, sin dominio)
   role: string;
-  pin: string;      // empleados
+  pin?: string;     // PIN verificado en SQLite; no se persiste en Dexie
   password?: string; // jefe
   codigoDespacho?: string; // jefe
 }

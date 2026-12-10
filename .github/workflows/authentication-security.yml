@@ -1,0 +1,60 @@
+name: Local authentication security
+
+on:
+  push:
+    branches:
+      - security/authentication-hardening-v2
+    paths:
+      - "desktop_app/electron/authSecurity.cjs"
+      - "desktop_app/electron/authSecurity.test.ts"
+      - "desktop_app/electron/database.cjs"
+      - "desktop_app/electron/main.cjs"
+      - "desktop_app/electron/preload.cjs"
+      - "desktop_app/src/context/AuthContext.tsx"
+      - "desktop_app/src/context/P2PContext.tsx"
+      - "desktop_app/src/WelcomeScreen.tsx"
+      - "desktop_app/src/db/database.ts"
+      - "desktop_app/package.json"
+      - "desktop_app/package-lock.json"
+      - "mobile_app/**"
+      - "mobile_rn/**"
+      - ".github/workflows/authentication-security.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  authentication:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: desktop_app
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: desktop_app/package-lock.json
+      - name: Install dependencies
+        run: npm ci
+      - name: Check Electron authentication syntax
+        run: node --check electron/authSecurity.cjs && node --check electron/database.cjs && node --check electron/main.cjs && node --check electron/preload.cjs
+      - name: Run desktop tests
+        run: npm test
+      - name: Build desktop application
+        run: npm run build
+      - name: Install mobile web dependencies
+        working-directory: mobile_app
+        run: npm ci
+      - name: Build mobile web application
+        working-directory: mobile_app
+        run: npm run build
+      - name: Install React Native dependencies
+        working-directory: mobile_rn
+        run: npm ci
+      - name: Type-check React Native application
+        working-directory: mobile_rn
+        run: npx tsc --noEmit

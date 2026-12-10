@@ -47,7 +47,7 @@ const STUN_SERVERS = {
 }
 
 export const P2PProvider = ({ children }: { children: ReactNode }) => {
-  const { currentUser, isHost, team, loginFromP2P, getSavedP2PCredentials } = useAuth()
+  const { currentUser, isHost, loginFromP2P, getSavedP2PCredentials } = useAuth()
 
   const [peerId,          setPeerId]          = useState<string | null>(null)
   const [isHostOnline,    setIsHostOnline]    = useState(false)
@@ -157,14 +157,20 @@ export const P2PProvider = ({ children }: { children: ReactNode }) => {
               return
             }
 
-            const employee = team.find(u =>
-              u.role !== 'jefe' && u.email.toLowerCase() === key && u.pin === pin
-            )
+            let authenticatedUser: any = null
+            try {
+              const localDb = (window as any).makiElectron?.db
+              if (localDb?.authenticateLocal) {
+                const result = await localDb.authenticateLocal({ email: key, secret: typeof pin === 'string' ? pin : '', mode: 'employee' })
+                if (result?.ok && result.user) authenticatedUser = result.user
+              }
+            } catch (error) {
+              console.error('[P2P Host] Error verificando PIN en SQLite:', error)
+            }
 
-            if (employee) {
+            if (authenticatedUser) {
               failedAttempts.current.delete(key)
-              const { pin: _p, password: _pw, ...safeUser } = employee as any
-              conn.send({ type: 'auth_success', user: safeUser })
+              conn.send({ type: 'auth_success', user: authenticatedUser })
             } else {
               const newCount    = rec.count + 1
               const lockedUntil = newCount >= MAX_ATTEMPTS ? now + LOCKOUT_MS : 0
@@ -331,7 +337,7 @@ export const P2PProvider = ({ children }: { children: ReactNode }) => {
       }
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isHost, currentUser?.codigoDespacho, team])
+  }, [isHost, currentUser?.codigoDespacho])
 
   // CLIENT LOGIC
   const connectToHost = (hostId: string, email: string, pin: string): Promise<boolean> => {

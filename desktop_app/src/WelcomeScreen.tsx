@@ -25,8 +25,7 @@ export default function WelcomeScreen({ inModal, onConnect }: { inModal?: boolea
     sendPasswordReset,
     loginAsHost,
     loginAsClient,
-    registerHost,
-    loginFromP2P
+    registerHost
   } = useAuth()
 
   // Modo activo: login | registro_jefe | empleado | vault | ayuda_acceso
@@ -213,8 +212,7 @@ export default function WelcomeScreen({ inModal, onConnect }: { inModal?: boolea
     }
   }
 
-  // ─── 3. ENTRAR COMO EMPLEADO (solo con correo) ──────────────────────────────
-  // El código de despacho y PIN se configuran DENTRO de la app, en el perfil.
+  // ─── 3. ENTRAR COMO EMPLEADO (correo + PIN obligatorio) ────────────────────
   const handleClientLogin = async (e: React.FormEvent) => {
     e.preventDefault()
     setError('')
@@ -224,30 +222,22 @@ export default function WelcomeScreen({ inModal, onConnect }: { inModal?: boolea
       setError('Ingresa tu correo electrónico registrado')
       return
     }
+    if (!pin.trim()) {
+      setError('El PIN es obligatorio para ingresar como empleado')
+      return
+    }
 
     try { localStorage.setItem('maki_remembered_email', emailLimpio) } catch {}
 
     setSearching(true)
-
-    // Buscar empleado por correo en la DB local
-    const localOk = await loginAsClient(emailLimpio, '')
+    const localOk = await loginAsClient(emailLimpio, pin)
     setSearching(false)
     if (localOk) {
       if (onConnect) onConnect()
       return
     }
 
-    // Si no está en la DB local, crear sesión temporal de empleado
-    // El empleado configurará su despacho desde el perfil
-    const empleadoTemporal = {
-      id: 'emp_' + emailLimpio.replace('@', '_').replace('.', '_'),
-      nombre: emailLimpio.split('@')[0],
-      email: emailLimpio,
-      role: 'empleado_full' as const,
-      cargo: 'Empleado del Despacho'
-    }
-    loginFromP2P(empleadoTemporal, '', emailLimpio, '')
-    if (onConnect) onConnect()
+    setError('No se pudo autenticar al empleado. Verifica el correo y el PIN, o solicita al administrador que configure tu PIN.')
   }
 
   // ─── 4. RESTABLECER CONTRASEÑA ──────────────────────────────────────────────
@@ -663,7 +653,7 @@ export default function WelcomeScreen({ inModal, onConnect }: { inModal?: boolea
               </motion.div>
             )}
 
-            {/* ─── PESTAÑA 3: ENTRAR COMO EMPLEADO (solo correo) ─── */}
+            {/* ─── PESTAÑA 3: ENTRAR COMO EMPLEADO (correo + PIN) ─── */}
             {mode === 'empleado' && (
               <motion.div
                 key="empleado"
@@ -675,7 +665,7 @@ export default function WelcomeScreen({ inModal, onConnect }: { inModal?: boolea
                 <div style={{ marginBottom: 20, textAlign: 'center' }}>
                   <h2 style={{ color: '#fff', fontSize: 18, fontWeight: 800, margin: '0 0 6px' }}>Acceso de Empleado</h2>
                   <p style={{ color: '#6b7280', fontSize: 12, margin: 0, lineHeight: 1.5 }}>
-                    Ingresa tu correo. Configura tu despacho y PIN<br />desde tu perfil una vez dentro.
+                    Ingresa tu correo y el PIN asignado por el titular del despacho.
                   </p>
                 </div>
 
@@ -698,8 +688,16 @@ export default function WelcomeScreen({ inModal, onConnect }: { inModal?: boolea
                       />
                     </div>
                     <p style={{ color: '#4b5563', fontSize: 11, margin: '5px 0 0' }}>
-                      El titular del despacho registra tu correo en el sistema
+                      El titular del despacho registra tu correo y configura tu PIN de acceso.
                     </p>
+                  </div>
+
+                  <div>
+                    <label style={{ display: 'block', color: '#9ca3af', fontSize: 11, marginBottom: 5, textTransform: 'uppercase', letterSpacing: '0.08em' }}>PIN de acceso</label>
+                    <div style={{ position: 'relative' }}>
+                      <KeyRound size={14} style={{ position: 'absolute', left: 13, top: '50%', transform: 'translateY(-50%)', color: '#6b7280' }} />
+                      <input type={showPin ? 'text' : 'password'} inputMode="numeric" autoComplete="current-password" placeholder="Ingresa tu PIN" value={pin} onChange={e => setPin(e.target.value)} required style={baseInput} />
+                    </div>
                   </div>
 
                   {/* Info rápida */}
@@ -707,7 +705,7 @@ export default function WelcomeScreen({ inModal, onConnect }: { inModal?: boolea
                     <div style={{ color: '#9ca3af', fontSize: 11, lineHeight: 1.7 }}>
                       💡 <strong style={{ color: '#fff' }}>Dentro de la app podrás configurar:</strong><br />
                       • <strong style={{ color: '#00aaff' }}>Código de Despacho</strong> — para conectarte a tu equipo<br />
-                      • <strong style={{ color: '#00aaff' }}>PIN de acceso</strong> — para autenticarte
+                      • <strong style={{ color: '#00aaff' }}>PIN de acceso</strong> — obligatorio para ingresar
                     </div>
                   </div>
 

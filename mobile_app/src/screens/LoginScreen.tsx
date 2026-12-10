@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { signInWithPopup } from 'firebase/auth';
-import { auth, googleProvider } from '../firebase/config';
+import { doc, getDoc } from 'firebase/firestore';
+import { auth, db, googleProvider } from '../firebase/config';
 import { UserProfile } from '../types';
 import { Sparkles, KeyRound, Mail, Smartphone, ArrowRight, ShieldCheck, CheckCircle2 } from 'lucide-react';
 
@@ -11,9 +12,6 @@ interface LoginScreenProps {
 export const LoginScreen: React.FC<LoginScreenProps> = ({ onLoginSuccess }) => {
   const [despachoCode, setDespachoCode] = useState(localStorage.getItem('makipartner_despacho_code') || 'DESPACHO-PRINCIPAL');
   const [contadorName, setContadorName] = useState(localStorage.getItem('makipartner_user_name') || 'Contador Titular');
-  const [role, setRole] = useState<UserProfile['role']>(
-    (localStorage.getItem('makipartner_user_role') as UserProfile['role']) || 'contador_titular'
-  );
   const [email, setEmail] = useState('');
   const [pin, setPin] = useState('');
   const [loading, setLoading] = useState(false);
@@ -25,21 +23,33 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onLoginSuccess }) => {
       setError('');
       const result = await signInWithPopup(auth, googleProvider);
       const user = result.user;
-      
+      const profileSnapshot = await getDoc(doc(db, 'users', user.uid));
+      if (!profileSnapshot.exists()) {
+        await auth.signOut();
+        setError('Tu cuenta todavía no está habilitada. Solicita al administrador que registre tu usuario y rol.');
+        return;
+      }
+
+      const savedProfile = profileSnapshot.data();
+      const allowedRoles: UserProfile['role'][] = ['contador_titular', 'contador_asociado', 'auxiliar'];
+      if (!allowedRoles.includes(savedProfile.role) || typeof savedProfile.despachoCode !== 'string' || !savedProfile.despachoCode.trim()) {
+        await auth.signOut();
+        setError('El perfil del despacho no tiene un rol o código válido. Contacta al administrador.');
+        return;
+      }
+
       const profile: UserProfile = {
         uid: user.uid,
-        email: user.email || 'contador@despacho.com',
-        displayName: user.displayName || 'Contador Profesional',
-        despachoCode: (despachoCode || 'DESPACHO-PRINCIPAL').toUpperCase().trim(),
-        role,
+        email: user.email || '',
+        displayName: user.displayName || 'Usuario MakiPartner',
+        despachoCode: savedProfile.despachoCode.trim().toUpperCase(),
+        role: savedProfile.role,
         photoURL: user.photoURL || undefined
       };
 
       localStorage.setItem('makipartner_despacho_code', profile.despachoCode);
       localStorage.setItem('makipartner_user_name', profile.displayName);
-      localStorage.setItem('makipartner_user_role', profile.role);
       localStorage.setItem('makipartner_user_profile', JSON.stringify(profile));
-
       onLoginSuccess(profile);
     } catch (err: any) {
       console.error('Error en Google Sign-In:', err);
@@ -51,26 +61,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onLoginSuccess }) => {
 
   const handleQuickAccess = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!despachoCode.trim()) {
-      setError('Por favor ingresa el Código de Despacho MakiPartner.');
-      return;
-    }
-
-    const cleanCode = despachoCode.toUpperCase().trim();
-    const profile: UserProfile = {
-      uid: `local_${Date.now()}`,
-      email: email.trim() || 'contador@maki.ec',
-      displayName: contadorName.trim() || 'Contador Autorizado',
-      despachoCode: cleanCode,
-      role
-    };
-
-    localStorage.setItem('makipartner_despacho_code', cleanCode);
-    localStorage.setItem('makipartner_user_name', profile.displayName);
-    localStorage.setItem('makipartner_user_role', profile.role);
-    localStorage.setItem('makipartner_user_profile', JSON.stringify(profile));
-
-    onLoginSuccess(profile);
+    setError('El acceso local sin autenticación fue deshabilitado. Utiliza Google con una cuenta previamente autorizada por el administrador.');
   };
 
   return (
@@ -151,8 +142,8 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onLoginSuccess }) => {
             <label className="input-label">Rol en el Despacho</label>
             <select
               className="input-field"
-              value={role}
-              onChange={(e) => setRole(e.target.value as any)}
+              value="contador_titular"
+              disabled
               style={{ background: '#0e121d' }}
             >
               <option value="contador_titular">👑 Contador Titular / Administrador</option>

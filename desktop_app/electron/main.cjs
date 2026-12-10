@@ -144,6 +144,10 @@ function setupDatabaseIPC() {
   // ── Usuarios ──
   ipcMain.handle('db:getUsers', () => db.getUsers())
   ipcMain.handle('db:getUserByEmail', (_, email) => db.getUserByEmail(email))
+  ipcMain.handle('auth:loginLocal', (_, credentials) => {
+    if (!credentials || typeof credentials !== 'object') return { ok: false, reason: 'INVALID_CREDENTIALS' }
+    return db.authenticateLocalUser(credentials.email, credentials.secret, credentials.mode)
+  })
   ipcMain.handle('db:getUserById', (_, id) => db.getUserById(id))
   ipcMain.handle('db:addUser', (_, user) => db.addUser(user))
   ipcMain.handle('db:updateUser', (_, id, data) => db.updateUser(id, data))

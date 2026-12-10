@@ -110,50 +110,13 @@ export default function LoginScreen() {
     }
   }
 
-  // ── Login Empleado (Código de Despacho + PIN) ──────────────────────────────
+  // El acceso de empleado por PIN requiere validación del lado servidor.
+  // Se deshabilita el acceso directo a documentos Firestore desde el cliente.
   const loginEmpleado = async () => {
-    if (!codigoDespacho || !pin) {
-      Alert.alert('Campos requeridos', 'Ingresa el código de despacho y tu PIN.')
-      return
-    }
-    setLoading(true)
-    try {
-      const safeCode = codigoDespacho.toUpperCase().trim()
-      // Buscar empleado por código de despacho en Firestore
-      const res = await fetch(
-        `${FS_BASE}/maki_despachos/${safeCode}/miembros?pageSize=50`
-      )
-      if (!res.ok) {
-        Alert.alert('Error', 'Código de despacho no encontrado. Verifica el código.')
-        return
-      }
-      const data = await res.json()
-      const docs = data.documents || []
-      // Buscar empleado cuyo PIN coincide
-      const match = docs.find((doc: any) => {
-        const f = doc.fields || {}
-        return f.pin?.stringValue === pin || f.pin?.integerValue === pin
-      })
-      if (!match) {
-        Alert.alert('PIN incorrecto', 'El PIN ingresado no corresponde a ningún empleado de este despacho.')
-        return
-      }
-      const f = match.fields || {}
-      const user: MobileUser = {
-        id: f.id?.stringValue || match.name.split('/').pop(),
-        nombre: f.nombre?.stringValue || 'Empleado',
-        email: f.email?.stringValue || '',
-        role: 'empleado_full',
-        pin,
-        codigoDespacho: safeCode,
-        cargo: f.cargo?.stringValue || 'Colaborador',
-      }
-      await login(user)
-    } catch (err: any) {
-      Alert.alert('Error de conexión', err.message || 'No se pudo verificar las credenciales.')
-    } finally {
-      setLoading(false)
-    }
+    Alert.alert(
+      'Acceso de empleado no disponible',
+      'El acceso por PIN está temporalmente deshabilitado hasta habilitar una verificación segura en el servidor. No compartas tu PIN por este medio.'
+    )
   }
 
   // ── Pantalla de selección de rol ───────────────────────────────────────────
