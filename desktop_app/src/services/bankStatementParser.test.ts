@@ -988,7 +988,7 @@ describe('importación CSV con encabezados desconocidos', () => {
     const csv = [
       '01/07/2026;TRF-001;Depósito cliente;125,00',
       '02/07/2026;TRF-002;Pago proveedor;75,00'
-    ].join('\\n')
+    ].join('\n')
     const file = new File([csv], 'sin-encabezados.csv', { type: 'text/csv' })
     const result = await parsearEstadoCuentaBancario(file)
 
@@ -1002,7 +1002,7 @@ describe('importación CSV con encabezados desconocidos', () => {
     const csv = [
       'Fecha;Referencia;Descripción',
       '01/07/2026;TRF-001;Depósito cliente'
-    ].join('\\n')
+    ].join('\n')
     const file = new File([csv], 'sin-columna-importe.csv', { type: 'text/csv' })
     const result = await parsearEstadoCuentaBancario(file)
 
