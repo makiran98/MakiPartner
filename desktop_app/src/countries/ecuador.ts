@@ -1,4 +1,5 @@
-import type { CountryModule, TaxEvent, TaxEventType } from './types'\nimport { generarEventosEmpresa } from '../../../shared/calendarioFiscalRules'
+import type { CountryModule, TaxEvent, TaxEventType } from './types'
+import { generarEventosEmpresa } from '../../../shared/calendarioFiscalRules'
 
 // ─── CONSTANTES SRI (Ecuador) ────────────────────────────────────────────────
 const VENCIMIENTOS_SRI: Record<number, number> = {
