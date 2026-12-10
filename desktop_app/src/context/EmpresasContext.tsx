@@ -168,6 +168,7 @@ export function EmpresasProvider({ children }: { children: ReactNode }) {
               ultimaActividad: item.ultimaActividad || 'Ahora',
               regimen: item.regimen || 'Régimen General',
               obligadoContabilidad: Boolean(item.obligadoContabilidad),
+              responsabilidadesTributarias: item.responsabilidadesTributarias,
               is_locked: item.is_locked ? 1 : 0
             };
             await db.empresas.put(entity as any);
@@ -204,7 +205,8 @@ export function EmpresasProvider({ children }: { children: ReactNode }) {
             validated.ruc || '0000000001',
             validated.nombre,
             new Date().getFullYear(),
-            tieneEmpleados
+            tieneEmpleados,
+            validated.responsabilidadesTributarias
           )
           window.dispatchEvent(new CustomEvent('calendario_fiscal_refresh', { detail: { empresaId: id, ruc: validated.ruc } }))
         } catch (dexieErr) {
@@ -262,7 +264,8 @@ export function EmpresasProvider({ children }: { children: ReactNode }) {
               validated.ruc || '0000000001',
               validated.nombre,
               new Date().getFullYear(),
-              tieneEmpleados
+              tieneEmpleados,
+              validated.responsabilidadesTributarias
             )
             window.dispatchEvent(new CustomEvent('calendario_fiscal_refresh', { detail: { empresaId: e.id, ruc: validated.ruc } }))
           } catch (dexieErr) {
