@@ -11,6 +11,8 @@ on:
     paths:
       - "desktop_app/electron/p2pPolicy.cjs"
       - "desktop_app/electron/p2pPolicy.test.ts"
+      - "desktop_app/electron/backupContainer.cjs"
+      - "desktop_app/electron/backupContainer.test.ts"
       - "desktop_app/electron/database.cjs"
       - "desktop_app/electron/sqliteDriver.cjs"
       - "desktop_app/electron/sqliteDriver.test.ts"
