@@ -9,7 +9,7 @@ import {
 const empresa = {
   id: 'empresa-1',
   nombre: 'Empresa de prueba',
-  ruc: '1790012345001'
+  ruc: '1790012350001'
 };
 
 describe('calendario fiscal Ecuador - reglas conservadoras', () => {
@@ -20,7 +20,7 @@ describe('calendario fiscal Ecuador - reglas conservadoras', () => {
 
   it('calcula fechas base según noveno dígito sin desbordar febrero', () => {
     expect(obtenerFechaBaseRuc(2028, 2, '1790012345001')).toBe('2028-02-18');
-    expect(obtenerFechaBaseRuc(2027, 2, '1790012340001')).toBe('2027-02-28');
+    expect(obtenerFechaBaseRuc(2027, 2, '1790012300001')).toBe('2027-02-28');
   });
 
   it('no asigna obligaciones si las responsabilidades no están confirmadas', () => {
