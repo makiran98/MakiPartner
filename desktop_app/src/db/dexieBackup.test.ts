@@ -9,7 +9,7 @@ function fakeDatabase(overrides: Record<string, unknown> = {}) {
   return {
     isOpen: () => true,
     name: 'MakiPartnerDB',
-    verno: 12,
+    verno: 13,
     tables: [{ name: 'empresas' }, { name: 'cuentasContables' }, { name: '_encryptionSettings' }],
     ...overrides,
   } as never
@@ -20,7 +20,7 @@ const validMetadata = {
   formatVersion: 1,
   data: {
     databaseName: 'MakiPartnerDB',
-    databaseVersion: 12,
+    databaseVersion: 13,
     tables: [
       { name: 'empresas', rowCount: 2 },
       { name: 'cuentasContables', rowCount: 3 },
@@ -48,6 +48,7 @@ const encryptedTables = {
   inventarioBodegas: NON_INDEXED_FIELDS,
   inventarioMovimientos: NON_INDEXED_FIELDS,
   inventarioExistencias: NON_INDEXED_FIELDS,
+  inventarioOperaciones: NON_INDEXED_FIELDS,
 }
 
 let openedDatabases: MakiDatabase[] = []
