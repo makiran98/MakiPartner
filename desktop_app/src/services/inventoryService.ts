@@ -5,7 +5,7 @@ export interface InventoryProduct { id:string; empresaId:number; sku:string; cod
 export interface InventoryWarehouse { id:string; empresaId:number; nombre:string; ubicacion?:string; activo:boolean; creadoEn:string }
 export interface InventoryStock { id:string; empresaId:number; productoId:string; bodegaId:string; cantidad:number; actualizadoEn:string }
 export interface InventoryMovement { id:string; empresaId:number; productoId:string; tipo:InventoryMovementType; cantidad:number; costoUnitario:number; costoTotal:number; bodegaOrigenId?:string; bodegaDestinoId?:string; referencia?:string; observacion?:string; creadoPor?:string; creadoEn:string }
-export interface InventoryDocumentOperation { id:string; empresaId:number; documentoRef:string; idempotencyKey:string; tipo:'compra'|'venta'; fecha:string; movimientosIds:string[]; creadoEn:string }
+export interface InventoryDocumentOperation { id:string; empresaId:number; documentoRef:string; idempotencyKey:string; tipo:'compra'|'venta'; fecha:string; payloadHash:string; movimientosIds:string[]; creadoEn:string }
 export interface InventoryDocumentLine { productoId:string; cantidad:number; bodegaId:string; costoUnitario?:number }
 export interface InventoryMovementInput { empresaId:number; productoId:string; tipo:InventoryMovementType; cantidad:number; costoUnitario?:number; bodegaOrigenId?:string; bodegaDestinoId?:string; referencia?:string; observacion?:string; creadoPor?:string }
 const now = () => new Date().toISOString()
@@ -131,10 +131,11 @@ export async function registrarOperacionDocumento(input:{empresaId:number;docume
   if(!Array.isArray(input.lineas)||input.lineas.length===0) throw new Error('El documento debe contener al menos una línea de producto.')
   const documentoRef=input.documentoRef.trim()
   const idempotencyKey=input.idempotencyKey.trim()
+  const payloadHash=input.lineas.map(line=>[line.productoId,line.cantidad,line.bodegaId,line.costoUnitario??''].join('|')).join('||')
   return db.transaction('rw',db.inventarioOperaciones,db.inventarioProductos,db.inventarioBodegas,db.inventarioMovimientos,db.inventarioExistencias,async()=>{
     const previous=await db.inventarioOperaciones.where('[empresaId+idempotencyKey]').equals([input.empresaId,idempotencyKey]).first()
     if(previous) {
-      if(previous.documentoRef!==documentoRef||previous.tipo!==input.tipo||previous.fecha!==input.fecha) throw new Error('La clave idempotente ya fue usada para otro documento u operación.')
+      if(previous.documentoRef!==documentoRef||previous.tipo!==input.tipo||previous.fecha!==input.fecha||previous.payloadHash!==payloadHash) throw new Error('La clave idempotente ya fue usada para otro documento u operación.')
       return {operation:previous,duplicate:true,movements:await db.inventarioMovimientos.where('empresaId').equals(input.empresaId).filter(m=>previous.movimientosIds.includes(m.id)).toArray()}
     }
     const movements:InventoryMovement[]=[]
@@ -144,11 +145,11 @@ export async function registrarOperacionDocumento(input:{empresaId:number;docume
         empresaId:input.empresaId,productoId:line.productoId,tipo:input.tipo==='compra'?'entrada':'salida',
         cantidad:line.cantidad,costoUnitario:line.costoUnitario,bodegaDestinoId:input.tipo==='compra'?line.bodegaId:undefined,
         bodegaOrigenId:input.tipo==='venta'?line.bodegaId:undefined,
-        referencia:input.documentoRef + ' · línea ' + (index+1),observacion:'Movimiento generado desde documento ' + input.tipo,creadoPor:input.creadoPor
+        referencia:documentoRef + ' · línea ' + (index+1),observacion:'Movimiento generado desde documento ' + input.tipo,creadoPor:input.creadoPor
       })
       movements.push(result.movement)
     }
-    const operation:InventoryDocumentOperation={id:id('opinv'),empresaId:input.empresaId,documentoRef,idempotencyKey,tipo:input.tipo,fecha:input.fecha,movimientosIds:movements.map(m=>m.id),creadoEn:now()}
+    const operation:InventoryDocumentOperation={id:id('opinv'),empresaId:input.empresaId,documentoRef,idempotencyKey,tipo:input.tipo,fecha:input.fecha,payloadHash,movimientosIds:movements.map(m=>m.id),creadoEn:now()}
     await db.inventarioOperaciones.add(operation)
     return {operation,duplicate:false,movements}
   })
