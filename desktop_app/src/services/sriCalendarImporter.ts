@@ -25,7 +25,7 @@ const normalizar = (value: unknown) => String(value ?? '')
   .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
   .toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim()
 
-const ALIASES: Record<keyof Omit<SriCalendarRow, 'valoresOriginales'>, string[]> = {
+const ALIASES: Record<keyof Omit<SriCalendarRow, 'valoresOriginales' | 'sugerenciaResponsabilidad' | 'estadoAsociacion'>, string[]> = {
   obligacion: ['obligacion', 'obligacion tributaria', 'impuesto'],
   descripcion: ['descripcion', 'detalle', 'nombre obligacion'],
   formaPresentacion: ['forma de presentacion', 'forma presentacion', 'formulario'],
