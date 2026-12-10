@@ -5,6 +5,12 @@ const makeId=()=>globalThis.crypto?.randomUUID?.()||Date.now().toString(36)+Math
 const validIsoDate=(value:string)=>{if(!/^\d{4}-\d{2}-\d{2}$/.test(value))return false;const [year,month,day]=value.split('-').map(Number);const date=new Date(Date.UTC(year,month-1,day));return date.getUTCFullYear()===year&&date.getUTCMonth()===month-1&&date.getUTCDate()===day}
 
 export interface InventoryImportRow { sku:string; nombre:string; categoria:string; unidad:string; codigoBarras?:string; descripcion?:string; costoPromedio:number; precioVenta:number; stockMinimo:number; stockInicial?:number }
+export function mapLegacyInventoryRows(rows:Array<{id?:string|number;nombre?:string;categoria?:string;cantidad?:number|string;precio_unitario?:number|string;proveedor?:string;ubicacion?:string}>):InventoryImportRow[]{
+ if(!Array.isArray(rows)||!rows.length)throw new Error('No hay artículos activos en el inventario SQLite antiguo.')
+ const mapped=rows.map((row,index)=>{const quantity=Number(row.cantidad||0);if(!Number.isFinite(quantity)||quantity<0)throw new Error('El artículo heredado '+(row.nombre||index+1)+' tiene una cantidad inválida.');const details=[row.proveedor?'Proveedor antiguo: '+row.proveedor:'',row.ubicacion?'Ubicación antigua: '+row.ubicacion:'',row.precio_unitario!==undefined?'Precio unitario legado sin clasificar: '+row.precio_unitario:''].filter(Boolean).join(' · ');return {sku:'LEGACY-'+String(row.id||index+1).trim().toUpperCase(),nombre:String(row.nombre||'').trim(),categoria:String(row.categoria||'Sin categoría'),unidad:'unidad',descripcion:details,costoPromedio:0,precioVenta:0,stockMinimo:0,stockInicial:quantity}})
+ if(mapped.some(row=>!row.nombre))throw new Error('Hay artículos heredados sin nombre; corrígelos en el sistema anterior antes de migrar.')
+ return mapped
+}
 export interface InventoryLot { id:string; empresaId:number; productoId:string; bodegaId:string; numeroLote:string; fechaCaducidad:string; cantidadInicial:number; cantidadDisponible:number; costoUnitario:number; creadoEn:string }
 export interface InventoryAccountingConfig { id:string; empresaId:number; cuentaInventarioId:string; cuentaCostoVentasId:string; cuentaComprasId:string; activa:boolean; actualizadoEn:string }
 
