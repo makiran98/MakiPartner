@@ -322,7 +322,7 @@ export class MakiDatabase extends Dexie {
 
     // Esquema versión 15: bandeja de facturas OCR para asignación manual de productos.
     this.version(15).stores({
-      inventarioFacturasOCR: 'id, empresaId, numeroComprobante, fecha, tipo, estado, [empresaId+numeroComprobante]'
+      inventarioFacturasOCR: 'id, empresaId, numeroComprobante, documentoRef, fecha, tipo, estado, [empresaId+numeroComprobante], &[empresaId+documentoRef]'
     });
   }
 }
