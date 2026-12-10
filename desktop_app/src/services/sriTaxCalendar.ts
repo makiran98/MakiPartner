@@ -64,7 +64,7 @@ function findColumn(headers: string[], field: keyof typeof HEADER_ALIASES): numb
 function splitMonths(value: unknown): string[] {
   const raw = String(value ?? '').trim()
   if (!raw) return []
-  return [...new Set(raw.split(/[,;|/]+/).map(part => part.trim()).filter(Boolean))]
+  return [...new Set(raw.split(/[,;|\\/]+/).map(part => part.trim()).filter(Boolean))]
 }
 
 function stableId(parts: string[]): string {
