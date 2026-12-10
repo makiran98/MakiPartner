@@ -6,7 +6,8 @@ import {
   parsearItemsPDF,
   detectarDuplicadosEntreArchivos,
   filtrarMovimientosCuentaBancaria,
-  evaluarCuentaContableUnica
+  evaluarCuentaContableUnica,
+  detectarCuentaPadreYSubcuentas
 } from './bankStatementParser'
 
 const pdfItem = (str: string, x: number, y: number, width: number) => ({
@@ -587,6 +588,24 @@ describe('filtrarMovimientosCuentaBancaria', () => {
     expect(result.movimientos.map(item => item.id)).toEqual(['banco', 'subcuenta', 'cuenta-con-descripcion'])
     expect(result.excluidos).toBe(3)
     expect(result.sinCodigo).toBe(1)
+  })
+})
+
+describe('detectarCuentaPadreYSubcuentas', () => {
+  it('detecta movimientos en la cuenta padre y una subcuenta', () => {
+    expect(detectarCuentaPadreYSubcuentas(['1.1.03', '1.1.03.01'])).toBe(true)
+  })
+
+  it('no confunde dos subcuentas hermanas con una cuenta padre', () => {
+    expect(detectarCuentaPadreYSubcuentas(['1.1.03.01', '1.1.03.02'])).toBe(false)
+  })
+
+  it('acepta una cuenta única sin subcuentas', () => {
+    expect(detectarCuentaPadreYSubcuentas(['1.1.03'])).toBe(false)
+  })
+
+  it('normaliza espacios y descripciones anexas al código', () => {
+    expect(detectarCuentaPadreYSubcuentas(['1.1.03 - Banco principal', '1.1.03.01 Cuenta corriente'])).toBe(true)
   })
 })
 
