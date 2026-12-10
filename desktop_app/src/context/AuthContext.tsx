@@ -168,7 +168,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (mappedUser.email) {
         localStorage.setItem('maki_remembered_email', mappedUser.email)
       }
-      localStorage.setItem('maki_saved_user', JSON.stringify(mappedUser))
+      localStorage.removeItem('maki_saved_user')
       localStorage.setItem('maki_session_user_id', mappedUser.id)
 
       if (electronDB) {
@@ -189,7 +189,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setCurrentUser(fallbackUser)
       setIsHost(true)
       if (fallbackUser.email) localStorage.setItem('maki_remembered_email', fallbackUser.email)
-      localStorage.setItem('maki_saved_user', JSON.stringify(fallbackUser))
+      localStorage.removeItem('maki_saved_user')
       localStorage.setItem('maki_session_user_id', fallbackUser.id)
     }
   }
@@ -476,7 +476,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setCurrentUser(fullUser)
       setIsHost(true)
       if (fullUser.email) localStorage.setItem('maki_remembered_email', fullUser.email)
-      localStorage.setItem('maki_saved_user', JSON.stringify(fullUser))
+      localStorage.removeItem('maki_saved_user')
       localStorage.setItem('maki_session_user_id', user.id)
 
       if (electronDB) {
@@ -518,7 +518,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }
 
   const loginFromP2P = useCallback((user: User, hostId?: string, email?: string, pin?: string) => {
-    setCurrentUser(user)
+    const { pin: _pin, password: _password, ...safeP2PUser } = user as any
+    setCurrentUser(safeP2PUser)
     setIsHost(false)
     if (user.email) {
       localStorage.setItem('maki_remembered_email', user.email)
@@ -527,7 +528,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     localStorage.setItem('maki_session_user_id', user.id)
     try {
       const { pin: _p, password: _pw, ...safeUser } = user as any
-      localStorage.setItem('maki_p2p_session', JSON.stringify(safeUser))
+      localStorage.setItem('maki_p2p_session', JSON.stringify(safeP2PUser))
     } catch { /* cuota excedida */ }
     localStorage.removeItem('maki_p2p_credentials')
     if (electronDB && user.id) {
@@ -627,11 +628,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           localStorage.removeItem('maki_saved_user')
           if (updated.email) localStorage.setItem('maki_remembered_email', updated.email)
           if (updated.codigoDespacho) {
-            localStorage.setItem('maki_p2p_credentials', JSON.stringify({
-              hostId: updated.codigoDespacho,
-              email: updated.email,
-              pin: updated.pin || ''
-            }))
+            localStorage.removeItem('maki_p2p_credentials')
           }
         } catch {}
         return updated
