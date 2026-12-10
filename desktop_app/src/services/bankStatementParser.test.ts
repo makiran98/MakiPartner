@@ -1011,3 +1011,19 @@ describe('importación CSV con encabezados desconocidos', () => {
     expect(result.movimientos).toHaveLength(0)
   })
 })
+
+
+describe('encabezados ampliados de importe', () => {
+  it('reconoce Monto de transacción sin confundir la columna Saldo', async () => {
+    const csv = [
+      'Fecha;Referencia;Descripción;Monto de transacción;Saldo',
+      '01/07/2026;TRF-010;Depósito cliente;125,00;1.125,00'
+    ].join('\\n')
+    const file = new File([csv], 'monto-transaccion.csv', { type: 'text/csv' })
+    const result = await parsearEstadoCuentaBancario(file)
+
+    expect(result.totalMovimientos).toBe(1)
+    expect(result.movimientos[0].monto).toBe(125)
+    expect(result.totalCreditos).toBe(125)
+  })
+})
