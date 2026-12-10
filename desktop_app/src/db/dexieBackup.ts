@@ -1,5 +1,5 @@
 import Dexie from 'dexie'
-import { exportDB, importInto, peakImportFile } from 'dexie-export-import'
+import { exportDB, peakImportFile } from 'dexie-export-import'
 
 export const DEXIE_BACKUP_FORMAT_VERSION = 1
 export const DEXIE_BACKUP_SCHEMA_VERSION = 15
@@ -97,114 +97,13 @@ export async function exportDexieBackup(database: Dexie): Promise<Uint8Array> {
 }
 
 /**
- * Restaura un dump de ciphertext mediante una conexión Dexie paralela SIN
- * middleware. Antes conserva un snapshot de rollback; después comprueba conteos
- * físicos y recorre las tablas con la conexión cifrada activa para verificar
- * que cada registro puede descifrarse. Si falla cualquier fase, repone el
- * snapshot anterior y deja intacta la conexión activa.
+ * La restauración sigue bloqueada: la importación raw de ciphertext no ha
+ * superado la verificación de descifrado en CI. No se habilita hasta resolver
+ * el ciclo de importación/recifrado y probarlo en un navegador real.
  */
 export async function restoreDexieBackup(
-  database: Dexie,
-  bytes: Uint8Array
+  _database: Dexie,
+  _bytes: Uint8Array
 ): Promise<void> {
-  assertOpenDatabase(database)
-  if (!(bytes instanceof Uint8Array) || bytes.byteLength === 0 || bytes.byteLength > DEXIE_BACKUP_MAX_BYTES) {
-    throw new Error('El archivo de respaldo está vacío o supera el límite de 512 MiB')
-  }
-
-  const backupBlob = new Blob([bytes.slice().buffer])
-  const metadata = await peakImportFile(backupBlob)
-  validateDexieBackupMetadata(metadata, database)
-
-  const stores = Object.fromEntries(database.tables.map(table => {
-    const indexes = table.schema.indexes.map(index => index.src)
-    return [table.name, [table.schema.primKey.src, ...indexes].join(', ')]
-  }))
-  const rawDatabase = new Dexie(database.name)
-  rawDatabase.version(database.verno).stores(stores)
-  let rawOpen = false
-  let rollbackBlob: Blob | null = null
-
-  const normalizeCiphertextBytes = async () => {
-    for (const table of rawDatabase.tables) {
-      const rows = await table.toArray()
-      const normalized = rows.map((row: any) => {
-        const payload = row?.__encryptedData
-        if (payload && Object.prototype.toString.call(payload) === '[object Uint8Array]' && !(payload instanceof Uint8Array)) {
-          return { ...row, __encryptedData: new Uint8Array(payload) }
-        }
-        if (payload && Object.prototype.toString.call(payload) === '[object ArrayBuffer]') {
-          return { ...row, __encryptedData: new Uint8Array(payload) }
-        }
-        if (Array.isArray(payload) && payload.every((value: unknown) => Number.isInteger(value) && Number(value) >= 0 && Number(value) <= 255)) {
-          return { ...row, __encryptedData: new Uint8Array(payload) }
-        }
-        return row
-      })
-      if (normalized.some((row: any, index: number) => row !== rows[index])) {
-        await table.bulkPut(normalized)
-      }
-    }
-  }
-
-  const verifyRawCounts = async () => {
-    for (const expected of metadata.data!.tables!) {
-      const actual = await rawDatabase.table(expected.name).count()
-      if (actual !== expected.rowCount) {
-        throw new Error('El respaldo restaurado no coincide con el conteo esperado en la tabla ' + expected.name)
-      }
-    }
-  }
-  const verifyDecryption = async () => {
-    for (const expected of metadata.data!.tables!) {
-      let count = 0
-      try {
-        await database.table(expected.name).each(() => { count++ })
-      } catch (error) {
-        throw new Error('No se pudo descifrar la tabla ' + expected.name + ': ' + String(error))
-      }
-      if (count !== expected.rowCount) {
-        throw new Error('No se pudo verificar el descifrado de la tabla ' + expected.name)
-      }
-    }
-  }
-
-  try {
-    await rawDatabase.open()
-    rawOpen = true
-    rollbackBlob = await exportDB(rawDatabase, { prettyJson: false })
-    if (rollbackBlob.size === 0 || rollbackBlob.size > DEXIE_BACKUP_MAX_BYTES) {
-      throw new Error('No se pudo crear el punto de retorno antes de restaurar')
-    }
-
-    await importInto(rawDatabase, backupBlob, {
-      overwriteValues: true,
-      clearTablesBeforeImport: true,
-    })
-    await normalizeCiphertextBytes()
-    await verifyRawCounts()
-    await verifyDecryption()
-  } catch (restoreError) {
-    if (rawOpen && rollbackBlob) {
-      try {
-        await importInto(rawDatabase, rollbackBlob, {
-          overwriteValues: true,
-          clearTablesBeforeImport: true,
-        })
-        await normalizeCiphertextBytes()
-        const rollbackMetadata = await peakImportFile(rollbackBlob)
-        for (const expected of rollbackMetadata.data?.tables || []) {
-          const rawCount = await rawDatabase.table(expected.name).count()
-          if (rawCount !== expected.rowCount) {
-            throw new Error('La verificación del rollback falló en ' + expected.name)
-          }
-        }
-      } catch (rollbackError) {
-        throw new Error('Falló la restauración y también el rollback. No cierres la aplicación; conserva el archivo de respaldo y solicita asistencia. Detalle: ' + String(rollbackError))
-      }
-    }
-    throw restoreError
-  } finally {
-    if (rawOpen) rawDatabase.close()
-  }
+  throw new Error('La restauración Dexie todavía no está habilitada; el respaldo se conserva sin modificar la base activa')
 }
