@@ -60,7 +60,7 @@ describe('inventoryAdvanced',()=>{
   const warehouse=await crearBodega({empresaId:1,nombre:'Bodega'})
   await recibirLote({empresaId:1,productoId:product.id,bodegaId:warehouse.id,numeroLote:'LATE',fechaCaducidad:'2027-12-31',cantidad:5,costoUnitario:1})
   await recibirLote({empresaId:1,productoId:product.id,bodegaId:warehouse.id,numeroLote:'EARLY',fechaCaducidad:'2027-01-31',cantidad:3,costoUnitario:1.2})
-  await expect(despacharLotesFefo({empresaId:1,productoId:product.id,bodegaId:warehouse.id,cantidad:9})).rejects.toThrow('No hay cantidad suficiente en lotes')
+  await expect(despacharLotesFefo({empresaId:1,productoId:product.id,bodegaId:warehouse.id,cantidad:9})).rejects.toThrow('Stock insuficiente en lotes vigentes')
   const result=await despacharLotesFefo({empresaId:1,productoId:product.id,bodegaId:warehouse.id,cantidad:4})
   expect(result.allocations[0].cantidad).toBe(3)
   expect((await db.inventarioLotes.get(result.allocations[0].loteId))?.cantidadDisponible).toBe(0)
