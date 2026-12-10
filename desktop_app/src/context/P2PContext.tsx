@@ -337,7 +337,7 @@ export const P2PProvider = ({ children }: { children: ReactNode }) => {
       }
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isHost, currentUser?.codigoDespacho, team])
+  }, [isHost, currentUser?.codigoDespacho])
 
   // CLIENT LOGIC
   const connectToHost = (hostId: string, email: string, pin: string): Promise<boolean> => {
