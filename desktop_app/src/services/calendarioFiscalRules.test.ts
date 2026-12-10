@@ -1,0 +1,61 @@
+import { describe, expect, it } from 'vitest';
+import {
+  generarEventosEmpresa,
+  obtenerNovenoDigito,
+  obtenerFechaBaseRuc,
+  RESPONSABILIDADES_PENDIENTES
+} from '../../../shared/calendarioFiscalRules';
+
+const empresa = {
+  id: 'empresa-1',
+  nombre: 'Empresa de prueba',
+  ruc: '1790012345001'
+};
+
+describe('calendario fiscal Ecuador - reglas conservadoras', () => {
+  it('extrae el noveno dígito solo de un RUC de 13 dígitos', () => {
+    expect(obtenerNovenoDigito(empresa.ruc)).toBe('5');
+    expect(obtenerNovenoDigito('12345678')).toBeNull();
+  });
+
+  it('calcula fechas base según noveno dígito sin desbordar febrero', () => {
+    expect(obtenerFechaBaseRuc(2028, 2, '1790012345001')).toBe('2028-02-18');
+    expect(obtenerFechaBaseRuc(2027, 2, '1790012340001')).toBe('2027-02-28');
+  });
+
+  it('no asigna obligaciones si las responsabilidades no están confirmadas', () => {
+    expect(generarEventosEmpresa({ ...empresa, responsabilidades: RESPONSABILIDADES_PENDIENTES }, 2026)).toEqual([]);
+  });
+
+  it('genera doce periodos IVA mensual solo cuando está confirmado', () => {
+    const eventos = generarEventosEmpresa({
+      ...empresa,
+      responsabilidades: {
+        ...RESPONSABILIDADES_PENDIENTES,
+        iva: { estado: 'aplica', periodicidad: 'mensual' }
+      }
+    }, 2026);
+    expect(eventos).toHaveLength(12);
+    expect(new Set(eventos.map(e => e.id)).size).toBe(12);
+    expect(eventos.every(e => e.obligacion === 'iva')).toBe(true);
+  });
+
+  it('genera dos periodos IVA semestral y no los mezcla con mensual', () => {
+    const eventos = generarEventosEmpresa({
+      ...empresa,
+      responsabilidades: {
+        ...RESPONSABILIDADES_PENDIENTES,
+        iva: { estado: 'aplica', periodicidad: 'semestral' }
+      }
+    }, 2026);
+    expect(eventos.map(e => e.periodo)).toEqual(['2026-S1', '2026-S2']);
+  });
+
+  it('no genera retenciones si constan como no aplicables', () => {
+    const eventos = generarEventosEmpresa({
+      ...empresa,
+      responsabilidades: { ...RESPONSABILIDADES_PENDIENTES, retenciones: 'no_aplica' }
+    }, 2026);
+    expect(eventos.some(e => e.obligacion === 'retenciones')).toBe(false);
+  });
+});
