@@ -345,6 +345,7 @@ export default function CalendarioFiscal() {
       } as any)
     }
     setSelectedEvent(null)
+    window.dispatchEvent(new CustomEvent('calendario_fiscal_refresh'))
   }
 
   // ─── Sincronización con Google Calendar ────────────────────────────────────
