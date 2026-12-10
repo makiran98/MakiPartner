@@ -73,7 +73,15 @@ function extraerDatosDeTexto(texto: string): Partial<Record<string, string>> {
   return resultado
 }
 
-const fmt = (valor: number) => `$${valor.toLocaleString('es-EC', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+const fmt = (valor: number) => `${valor.toLocaleString('es-EC', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+
+function fechaOCRISO(value:string):string {
+  const raw=value.trim()
+  if(/^\d{4}-\d{2}-\d{2}$/.test(raw)) return raw
+  const match=raw.match(/^(\d{1,2})[/-](\d{1,2})[/-](\d{4})$/)
+  if(match){const day=Number(match[1]),month=Number(match[2]),year=Number(match[3]);const date=new Date(Date.UTC(year,month-1,day));if(date.getUTCFullYear()!==year||date.getUTCMonth()!==month-1||date.getUTCDate()!==day)throw new Error('La fecha OCR no es válida.');return year+'-'+String(month).padStart(2,'0')+'-'+String(day).padStart(2,'0')}
+  throw new Error('La fecha OCR debe revisarse antes de enviarla al inventario.')
+}
 
 export default function OCRFacturas() {
   const t = useT()
@@ -278,7 +286,7 @@ export default function OCRFacturas() {
         numeroComprobante: datos.numero_factura.valor.trim(),
         documentoRef: (datos.ruc.valor.trim() || empresaActiva.ruc) + '-' + datos.numero_factura.valor.trim(),
         tipo: datos.tipo,
-        fecha: datos.fecha.valor,
+        fecha: fechaOCRISO(datos.fecha.valor),
         total: parsearImporteOCR(datos.total.valor),
         proveedorRuc: datos.ruc.valor.trim(),
         proveedorNombre: datos.proveedor.valor.trim(),
