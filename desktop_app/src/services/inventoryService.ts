@@ -64,7 +64,7 @@ export async function registrarMovimiento(input:InventoryMovementInput) {
     if(!destinationWarehouse||destinationWarehouse.empresaId!==input.empresaId||!destinationWarehouse.activo) throw new Error('La bodega de destino no existe o no pertenece a esta empresa.')
     const source=await db.inventarioExistencias.where('[empresaId+productoId+bodegaId]').equals([input.empresaId,product.id,sourceId!]).first()
     if((input.tipo==='salida'||input.tipo==='transferencia')&&(!source||source.cantidad<quantity)) throw new Error('Stock insuficiente en la bodega seleccionada.')
-    const unitCost=round2(input.tipo==='salida'||input.tipo==='transferencia'?product.costoPromedio:(input.costoUnitario??product.costoPromedio))
+    const unitCost=round2(input.tipo==='entrada'?(input.costoUnitario??product.costoPromedio):product.costoPromedio)
     let nextStock=current, nextCost=product.costoPromedio
     if(input.tipo==='entrada') { nextStock=current+quantity; nextCost=nextStock>0?round2((current*product.costoPromedio+quantity*unitCost)/nextStock):unitCost }
     if(input.tipo==='salida') nextStock=current-quantity
