@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import 'fake-indexeddb/auto'
 import { db } from '../db/database'
-import { actualizarProducto, crearBodega, crearProducto, desactivarProducto, listarExistencias, listarMovimientos, productosBajoMinimo, registrarMovimiento, registrarOperacionDocumento } from './inventoryService'
+import { actualizarBodega, actualizarProducto, crearBodega, crearProducto, desactivarBodega, desactivarProducto, listarExistencias, listarMovimientos, productosBajoMinimo, registrarMovimiento, registrarOperacionDocumento } from './inventoryService'
 
 describe('inventoryService', () => {
   beforeEach(async () => {
@@ -23,6 +23,17 @@ describe('inventoryService', () => {
     await registrarMovimiento({ empresaId: 1, productoId: p.id, tipo: 'salida', cantidad: 1, bodegaOrigenId: warehouse.id })
     await desactivarProducto(1, p.id)
     expect((await db.inventarioProductos.get(p.id))?.activo).toBe(false)
+  })
+  it('supports warehouse rename and archive only when empty', async () => {
+    const p = await crearProducto({ empresaId: 1, sku: 'WH1', nombre: 'Producto', categoria: '', unidad: 'u', precioVenta: 1, stockMinimo: 0 })
+    const warehouse = await crearBodega({ empresaId: 1, nombre: 'Bodega Uno' })
+    await registrarMovimiento({ empresaId: 1, productoId: p.id, tipo: 'entrada', cantidad: 2, bodegaDestinoId: warehouse.id, costoUnitario: 1 })
+    await expect(desactivarBodega(1, warehouse.id)).rejects.toThrow('conserva existencias')
+    await registrarMovimiento({ empresaId: 1, productoId: p.id, tipo: 'salida', cantidad: 2, bodegaOrigenId: warehouse.id })
+    const renamed = await actualizarBodega(1, warehouse.id, { nombre: 'Bodega Nueva' })
+    expect(renamed.nombre).toBe('Bodega Nueva')
+    await desactivarBodega(1, warehouse.id)
+    expect((await db.inventarioBodegas.get(warehouse.id))?.activo).toBe(false)
   })
   it('rejects duplicate warehouse names regardless of case', async () => {
     await crearBodega({ empresaId: 1, nombre: 'Bodega Central' })
