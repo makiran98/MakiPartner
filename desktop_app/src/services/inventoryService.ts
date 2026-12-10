@@ -12,6 +12,7 @@ const now = () => new Date().toISOString()
 const id = (prefix:string) => prefix + '-' + (globalThis.crypto?.randomUUID?.() || Date.now().toString(36) + Math.random().toString(36).slice(2))
 const round2 = (n:number) => Math.round((n + Number.EPSILON) * 100) / 100
 const roundQuantity = (n:number) => Math.round((n + Number.EPSILON) * 10000) / 10000
+const validIsoDate=(value:string)=>{if(!/^\\d{4}-\\d{2}-\\d{2}$/.test(value))return false;const [year,month,day]=value.split('-').map(Number);const date=new Date(Date.UTC(year,month-1,day));return date.getUTCFullYear()===year&&date.getUTCMonth()===month-1&&date.getUTCDate()===day}
 function assertEmpresa(id:number) { if (!Number.isSafeInteger(id) || id <= 0) throw new Error('Selecciona una empresa válida.') }
 function assertText(value:string,label:string) { if (!value.trim()) throw new Error(label + ' es obligatorio.') }
 
@@ -192,7 +193,7 @@ export async function registrarOperacionDocumento(input:{empresaId:number;docume
     for(let index=0;index<input.lineas.length;index++) {
       const line=input.lineas[index]
       if(input.tipo==='compra'&&line.numeroLote&&line.fechaCaducidad){
-        if(line.fechaCaducidad<now().slice(0,10))throw new Error('No se puede recibir un lote vencido.')
+        if(!validIsoDate(line.fechaCaducidad)||line.fechaCaducidad<now().slice(0,10))throw new Error('La fecha de caducidad no es válida o está vencida.')
         const duplicateLot=await db.inventarioLotes.where('[empresaId+productoId]').equals([input.empresaId,line.productoId]).filter(l=>l.bodegaId===line.bodegaId&&l.numeroLote===line.numeroLote!.trim()).first()
         if(duplicateLot)throw new Error('El lote '+line.numeroLote+' ya existe para este producto y bodega.')
       }
