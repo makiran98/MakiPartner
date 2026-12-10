@@ -981,3 +981,33 @@ describe('fechas no normalizadas', () => {
   })
 
 })
+
+
+describe('importación CSV con encabezados desconocidos', () => {
+  it('rechaza archivos sin cabecera reconocible en vez de adivinar que la cuarta columna es el importe', async () => {
+    const csv = [
+      '01/07/2026;TRF-001;Depósito cliente;125,00',
+      '02/07/2026;TRF-002;Pago proveedor;75,00'
+    ].join('\\n')
+    const file = new File([csv], 'sin-encabezados.csv', { type: 'text/csv' })
+    const result = await parsearEstadoCuentaBancario(file)
+
+    expect(result.ok).toBe(false)
+    expect(result.totalMovimientos).toBe(0)
+    expect(result.movimientos).toHaveLength(0)
+    expect(result.advertencias.join(' ')).toContain('no se encontró una cabecera')
+  })
+
+  it('no acepta una cabecera que tenga fecha y descripción pero ninguna columna de importe', async () => {
+    const csv = [
+      'Fecha;Referencia;Descripción',
+      '01/07/2026;TRF-001;Depósito cliente'
+    ].join('\\n')
+    const file = new File([csv], 'sin-columna-importe.csv', { type: 'text/csv' })
+    const result = await parsearEstadoCuentaBancario(file)
+
+    expect(result.ok).toBe(false)
+    expect(result.totalMovimientos).toBe(0)
+    expect(result.movimientos).toHaveLength(0)
+  })
+})
