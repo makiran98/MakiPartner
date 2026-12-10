@@ -300,15 +300,15 @@ export class MakiDatabase extends Dexie {
 
     // Esquema versión 12: catálogo operativo, bodegas y kardex inmutable.
     this.version(12).stores({
-      inventarioProductos: 'id, empresaId, sku, codigoBarras, nombre, categoria, activo, [empresaId+sku], [empresaId+codigoBarras]',
-      inventarioBodegas: 'id, empresaId, nombre, activo, [empresaId+nombre]',
+      inventarioProductos: 'id, empresaId, sku, codigoBarras, nombre, categoria, activo, &[empresaId+sku], &[empresaId+codigoBarras]',
+      inventarioBodegas: 'id, empresaId, nombre, nombreClave, activo, &[empresaId+nombreClave]',
       inventarioMovimientos: 'id, empresaId, productoId, tipo, creadoEn, [empresaId+productoId]',
       inventarioExistencias: 'id, empresaId, productoId, bodegaId, [empresaId+productoId+bodegaId]'
     });
 
     // Esquema versión 13: idempotencia para operaciones de compra/venta.
     this.version(13).stores({
-      inventarioOperaciones: 'id, empresaId, documentoRef, tipo, fecha, [empresaId+idempotencyKey]'
+      inventarioOperaciones: 'id, empresaId, documentoRef, tipo, fecha, &[empresaId+idempotencyKey]'
     });
   }
 }
