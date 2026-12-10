@@ -27,7 +27,7 @@ export function parseInventoryCsv(source:string):InventoryImportRow[] {
   const index=(...names:string[])=>headers.findIndex(h=>names.includes(h))
   const required={sku:index('sku','codigo','codigointerno'),nombre:index('nombre','producto','descripcion'),categoria:index('categoria','familia'),unidad:index('unidad','um')}
   if(Object.values(required).some(i=>i<0)) throw new Error('Faltan columnas obligatorias: SKU, nombre, categoría y unidad.')
-  const number=(raw:string,label:string)=>{const normalized=raw.includes(',')&&!raw.includes('.')?raw.replace(',','.'):raw;const n=Number(normalized||0);if(!Number.isFinite(n)||n<0)throw new Error(label+' debe ser un número no negativo.');return Math.round(n*100)/100}
+  const number=(raw:string,label:string)=>{let normalized=raw.trim().replace(/\\s/g,'');if(normalized.includes(',')&&normalized.includes('.'))normalized=normalized.lastIndexOf(',')>normalized.lastIndexOf('.')?normalized.replace(/\\./g,'').replace(',','.'):normalized.replace(/,/g,'');else if(normalized.includes(','))normalized=normalized.replace(',','.');const n=Number(normalized||0);if(!Number.isFinite(n)||n<0)throw new Error(label+' debe ser un número no negativo.');return Math.round(n*100)/100}
   return records.slice(1).map((r,i)=>{
     const get=(n:number)=>n<0?'':r[n]||''
     const sku=get(required.sku).trim().toUpperCase(),nombre=get(required.nombre).trim(),categoria=get(required.categoria).trim(),unidad=get(required.unidad).trim()
