@@ -134,10 +134,10 @@ function detectarSaldosExplicitosEnFilas(
         : etiquetasFinales.has(etiqueta) ? finales : undefined
       if (!destino) continue
       const candidatos: number[] = []
-      // El valor debe estar en otra celda de la misma fila; no se extraen
-      // números incrustados en textos ni valores de filas de movimientos.
-      for (let j = 0; j < fila.length; j++) {
-        if (j === c || fila[j] === null || fila[j] === undefined || String(fila[j]).trim() === '') continue
+      // El valor debe estar inmediatamente junto a la etiqueta. No se buscan
+      // números en toda la fila porque podría haber otro total no relacionado.
+      for (const j of [c + 1, c - 1]) {
+        if (j < 0 || j >= fila.length || fila[j] === null || fila[j] === undefined || String(fila[j]).trim() === '') continue
         const valor = parseMonto(fila[j])
         if (Number.isFinite(valor)) candidatos.push(valor)
       }
