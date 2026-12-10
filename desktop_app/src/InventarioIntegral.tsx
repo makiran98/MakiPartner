@@ -5,7 +5,7 @@ import { useLiveQuery } from 'dexie-react-hooks'
 import { AlertTriangle, ArrowDownToLine, ArrowUpFromLine, ArrowLeftRight, Boxes, Plus, RefreshCw, Warehouse } from 'lucide-react'
 import { useEmpresas } from './context/EmpresasContext'
 import { db } from './db/database'
-import { actualizarProducto, crearBodega, crearProducto, desactivarProducto, listarExistencias, listarMovimientos, productosBajoMinimo, registrarMovimiento, registrarOperacionDocumento, type InventoryMovement, type InventoryProduct, type InventoryStock, type InventoryWarehouse } from './services/inventoryService'
+import { actualizarBodega, actualizarProducto, crearBodega, crearProducto, desactivarBodega, desactivarProducto, listarExistencias, listarMovimientos, productosBajoMinimo, registrarMovimiento, registrarOperacionDocumento, type InventoryMovement, type InventoryProduct, type InventoryStock, type InventoryWarehouse } from './services/inventoryService'
 
 export default function InventarioIntegral() {
   const { empresas, activeEmpresaId } = useEmpresas()
@@ -39,6 +39,7 @@ export default function InventarioIntegral() {
   const [error, setError] = useState('')
   const [vista, setVista] = useState<'productos'|'movimientos'|'bodegas'|'reportes'|'activos'|'documentos'>('productos')
   const [bodegaNombre, setBodegaNombre] = useState('')
+  const [bodegaEditando, setBodegaEditando] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   useEffect(() => { if (!empresaId && empresas[0]?.id) setEmpresaId(Number(activeEmpresaId || empresas[0].id)) }, [empresas, activeEmpresaId, empresaId])
   const productos = useLiveQuery<InventoryProduct[]>(() => empresaId ? db.inventarioProductos.where('empresaId').equals(empresaId).toArray() : Promise.resolve([] as InventoryProduct[]), [empresaId]) || []
@@ -78,8 +79,9 @@ export default function InventarioIntegral() {
     return result.duplicate ? 'Este documento ya había sido procesado; no se duplicó el stock.' : 'Documento registrado y movimientos de inventario aplicados.'
   })
   const guardarBodega = () => ejecutar(async () => {
-    await crearBodega({ empresaId, nombre: bodegaNombre })
-    setBodegaNombre('')
+    if (bodegaEditando) await actualizarBodega(empresaId, bodegaEditando, { nombre: bodegaNombre })
+    else await crearBodega({ empresaId, nombre: bodegaNombre })
+    setBodegaNombre(''); setBodegaEditando(null)
   })
   if (!empresas.length) return <div style={{padding:24,color:'white'}}>Primero registra una empresa para administrar su inventario.</div>
   return <div style={{padding:24,color:'var(--text-primary,#fff)',display:'flex',flexDirection:'column',gap:18,overflowY:'auto',height:'100%'}}>
@@ -138,7 +140,7 @@ export default function InventarioIntegral() {
     </section>}
     {vista==='reportes' && <section style={panel}><h2 style={heading}>Reportes de inventario anteriores</h2><InventarioReportes /></section>}
     {vista==='activos' && <section style={panel}><h2 style={heading}>Activos fijos</h2><ActivosEstudio /></section>}
-    {vista==='bodegas' && <section style={panel}><h2 style={heading}>Administrar bodegas</h2><div style={{display:'flex',gap:8,flexWrap:'wrap'}}><input aria-label="Nombre de bodega" style={field} value={bodegaNombre} onChange={e=>setBodegaNombre(e.target.value)} placeholder="Nombre de bodega"/><button disabled={busy || !empresaId} onClick={guardarBodega} style={primary}><Plus size={16}/> Crear bodega</button></div><ul>{bodegas.map(b=><li key={b.id} style={{padding:8}}>{b.nombre} · {b.activo?'Activa':'Inactiva'}</li>)}</ul><h2 style={heading}>Existencias por bodega</h2><div style={{overflowX:'auto'}}><table style={table}><thead><tr>{['Producto','Bodega','Existencia','Unidad'].map(x=><th style={cellHead} key={x}>{x}</th>)}</tr></thead><tbody>{existencias.map(x=><tr key={x.id}><td style={cell}>{productos.find(p=>p.id===x.productoId)?.nombre || x.productoId}</td><td style={cell}>{bodegas.find(b=>b.id===x.bodegaId)?.nombre || x.bodegaId}</td><td style={cell}>{x.cantidad}</td><td style={cell}>{productos.find(p=>p.id===x.productoId)?.unidad || '—'}</td></tr>)}{!existencias.length&&<tr><td style={cell} colSpan={4}>No hay existencias registradas.</td></tr>}</tbody></table></div></section>}
+    {vista==='bodegas' && <section style={panel}><h2 style={heading}>Administrar bodegas</h2><div style={{display:'flex',gap:8,flexWrap:'wrap'}}><input aria-label="Nombre de bodega" style={field} value={bodegaNombre} onChange={e=>setBodegaNombre(e.target.value)} placeholder="Nombre de bodega"/><button disabled={busy || !empresaId || !bodegaNombre.trim()} onClick={guardarBodega} style={primary}><Plus size={16}/> {bodegaEditando?'Guardar bodega':'Crear bodega'}</button>{bodegaEditando&&<button style={tab} onClick={()=>{setBodegaEditando(null);setBodegaNombre('')}}>Cancelar</button>}</div><ul>{bodegas.map(b=><li key={b.id} style={{padding:8,display:'flex',gap:8,alignItems:'center',flexWrap:'wrap'}}><span style={{flex:1}}>{b.nombre} · {b.activo?'Activa':'Inactiva'}</span><button style={tab} disabled={!b.activo} onClick={()=>{setBodegaEditando(b.id);setBodegaNombre(b.nombre)}}>Editar</button><button style={tab} disabled={busy||!b.activo} onClick={()=>void ejecutar(()=>desactivarBodega(empresaId,b.id))}>Archivar</button></li>)}</ul><h2 style={heading}>Existencias por bodega</h2><div style={{overflowX:'auto'}}><table style={table}><thead><tr>{['Producto','Bodega','Existencia','Unidad'].map(x=><th style={cellHead} key={x}>{x}</th>)}</tr></thead><tbody>{existencias.map(x=><tr key={x.id}><td style={cell}>{productos.find(p=>p.id===x.productoId)?.nombre || x.productoId}</td><td style={cell}>{bodegas.find(b=>b.id===x.bodegaId)?.nombre || x.bodegaId}</td><td style={cell}>{x.cantidad}</td><td style={cell}>{productos.find(p=>p.id===x.productoId)?.unidad || '—'}</td></tr>)}{!existencias.length&&<tr><td style={cell} colSpan={4}>No hay existencias registradas.</td></tr>}</tbody></table></div></section>}
   </div>
 }
 function Metric({icon,label,value}:{icon:React.ReactNode;label:string;value:string}) { return <div style={{...panel,display:'flex',alignItems:'center',gap:12}}>{icon}<div><div style={{fontSize:12,opacity:.65}}>{label}</div><strong>{value}</strong></div></div> }
