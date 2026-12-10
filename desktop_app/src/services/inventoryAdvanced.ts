@@ -125,7 +125,7 @@ export async function ajustarExistenciaLote(input:{empresaId:number;loteId:strin
     const timestamp=new Date().toISOString()
     const movement:InventoryMovement={id:'mov-'+makeId(),empresaId:input.empresaId,productoId:lot.productoId,tipo:'ajuste',cantidad:Math.abs(delta),costoUnitario:product.costoPromedio,costoTotal:Math.round(Math.abs(delta)*product.costoPromedio*100)/100,bodegaDestinoId:lot.bodegaId,referencia:input.referencia?.trim()||'AJUSTE-LOTE-'+lot.numeroLote,observacion:'Ajuste físico de lote '+lot.numeroLote+': '+lot.cantidadDisponible+' → '+target,fechaDocumento:timestamp.slice(0,10),creadoEn:timestamp}
     await db.inventarioLotes.put({...lot,cantidadDisponible:target})
-    await db.inventarioExistencias.put({...stock!,cantidad:Math.round((warehouseBalance+delta+Number.EPSILON)*10000)/10000,actualizadoEn:timestamp})
+    await db.inventarioExistencias.put({id:stock?.id||'stk-'+makeId(),empresaId:input.empresaId,productoId:lot.productoId,bodegaId:lot.bodegaId,cantidad:Math.round((warehouseBalance+delta+Number.EPSILON)*10000)/10000,actualizadoEn:timestamp})
     await db.inventarioProductos.put({...product,stock:Math.round((product.stock+delta+Number.EPSILON)*10000)/10000,actualizadoEn:timestamp})
     await db.inventarioMovimientos.add(movement)
     return {lot:{...lot,cantidadDisponible:target},movement}
