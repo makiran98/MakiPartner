@@ -14,6 +14,17 @@ describe('inventoryService', () => {
     await expect(crearProducto({ empresaId: 1, sku: 'SKU-1', nombre: 'Duplicado', categoria: '', unidad: 'u', precioVenta: 1, stockMinimo: 0 })).rejects.toThrow('SKU')
     await expect(crearProducto({ empresaId: 2, sku: 'SKU-1', nombre: 'Otro cliente', categoria: '', unidad: 'u', precioVenta: 1, stockMinimo: 0 })).resolves.toBeTruthy()
   })
+  it('rejects duplicate warehouse names regardless of case', async () => {
+    await crearBodega({ empresaId: 1, nombre: 'Bodega Central' })
+    await expect(crearBodega({ empresaId: 1, nombre: 'bodega central' })).rejects.toThrow('Ya existe una bodega')
+  })
+  it('preserves fractional quantities to four decimal places', async () => {
+    const p = await crearProducto({ empresaId: 1, sku: 'F1', nombre: 'Granel', categoria: '', unidad: 'kg', precioVenta: 1, stockMinimo: 0 })
+    const warehouse = await crearBodega({ empresaId: 1, nombre: 'Granel' })
+    await registrarMovimiento({ empresaId: 1, productoId: p.id, tipo: 'entrada', cantidad: 1.2345, costoUnitario: 1, bodegaDestinoId: warehouse.id })
+    await registrarMovimiento({ empresaId: 1, productoId: p.id, tipo: 'salida', cantidad: 0.2345, bodegaOrigenId: warehouse.id })
+    expect((await db.inventarioProductos.get(p.id))?.stock).toBe(1)
+  })
   it('records entries, calculates weighted average cost and rejects negative stock atomically', async () => {
     const p = await crearProducto({ empresaId: 1, sku: 'A1', nombre: 'Producto', categoria: '', unidad: 'u', precioVenta: 10, stockMinimo: 2 })
     const warehouse = await crearBodega({ empresaId: 1, nombre: 'Principal' })
