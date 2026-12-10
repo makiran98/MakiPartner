@@ -118,7 +118,9 @@ function parseFecha(val: any): string {
 
   if (val instanceof Date) {
     if (!Number.isFinite(val.getTime())) return ''
-    return formatear(val.getDate(), val.getMonth() + 1, val.getFullYear())
+    // ExcelJS y SheetJS representan las fechas seriales de Excel como instantes UTC.
+    // Usar getters locales puede desplazar el día en equipos con zona horaria negativa.
+    return formatear(val.getUTCDate(), val.getUTCMonth() + 1, val.getUTCFullYear())
   }
 
   if (typeof val === 'number' && Number.isFinite(val) && val > 0 && val < 100000) {
