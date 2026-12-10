@@ -118,7 +118,9 @@ function parseFecha(val: any): string {
 
   if (val instanceof Date) {
     if (!Number.isFinite(val.getTime())) return ''
-    return formatear(val.getDate(), val.getMonth() + 1, val.getFullYear())
+    // ExcelJS y SheetJS representan las fechas seriales de Excel como instantes UTC.
+    // Usar getters locales puede desplazar el día en equipos con zona horaria negativa.
+    return formatear(val.getUTCDate(), val.getUTCMonth() + 1, val.getUTCFullYear())
   }
 
   if (typeof val === 'number' && Number.isFinite(val) && val > 0 && val < 100000) {
@@ -694,7 +696,10 @@ export async function parsearEstadoCuentaBancario(
       }
       if (colDebeMayor === -1 && cell === 'debe') colDebeMayor = c
       if (colHaberMayor === -1 && cell === 'haber') colHaberMayor = c
-      if (colMonto === -1 && (cell === 'monto' || cell === 'valor' || cell === 'importe' || cell === 'amount')) {
+      // Aceptar encabezados habituales ampliados, sin confundir saldos con importes.
+      const esColumnaMonto = /^(monto|valor|importe|amount)(?:\s|$)/.test(cell) &&
+        !/(saldo|balance|anterior|disponible)/.test(cell)
+      if (colMonto === -1 && esColumnaMonto) {
         colMonto = c
       }
       if (colSaldo === -1 && (cell.includes('saldo') || cell.includes('balance'))) {
@@ -711,20 +716,31 @@ export async function parsearEstadoCuentaBancario(
       )) colCuentaCodigo = c
     }
 
-    if (colFecha !== -1 && (colDesc !== -1 || colMonto !== -1 || colDebito !== -1 || colCredito !== -1 || colDebeMayor !== -1 || colHaberMayor !== -1)) {
+    const tieneColumnaImporte = modo === 'libro'
+      ? (colDebeMayor !== -1 || colHaberMayor !== -1 || colDebito !== -1 || colCredito !== -1 || colMonto !== -1)
+      : (colDebito !== -1 || colCredito !== -1 || colMonto !== -1)
+    if (colFecha !== -1 && tieneColumnaImporte) {
       headerIndex = r
       break
     }
   }
 
-  // Si no se encontró fila de cabecera formal, inferir columnas por posición
+  // No adivinar posiciones de columnas en extractos contables: una inferencia
+  // silenciosa puede convertir una referencia o un saldo en importe y contaminar
+  // la conciliación. Exigir encabezados reconocibles y pedir revisión del archivo.
   if (headerIndex === -1) {
-    headerIndex = 0
-    colFecha = 0
-    colRef = 1
-    colDesc = 2
-    colMonto = 3
-    advertencias.push('No se detectaron cabeceras explícitas; se usó la distribución estándar.')
+    return {
+      ok: false,
+      banco: bancoDetectado,
+      totalMovimientos: 0,
+      totalDebitos: 0,
+      totalCreditos: 0,
+      movimientos: [],
+      advertencias: [
+        'Importación detenida por seguridad: no se encontró una cabecera con fecha y una columna de importe reconocible (Débito/Crédito o Monto/Valor).',
+        'Revisa los encabezados del archivo y vuelve a importarlo; no se inferirán columnas por posición.'
+      ]
+    }
   }
 
   const movimientos: MovimientoBancarioParsed[] = []
