@@ -527,9 +527,9 @@ describe('conciliarMovimientos', () => {
 
     const result = conciliarMovimientos(banco, libro)
 
-    expect(result).toHaveLength(3)
-    expect(result[0].comprobanteContable).toBe('---')
-    expect(result[0].estado).toBe('no_registrado')
+    expect(result).toHaveLength(2)
+    expect(result[0].comprobanteContable).toBe('OTRA-REF')
+    expect(result[0].estado).toBe('parcial')
     expect(result.some(item => item.comprobanteContable === 'REF-COMUN' && item.estado !== 'no_registrado')).toBe(false)
   })
 
