@@ -39,6 +39,28 @@ describe('seguridad de credenciales locales', () => {
     expect(verifyEmployeePin('9999', pinHash).ok).toBe(false)
   })
 
+  it('autentica jefe y empleado, rechaza roles cruzados y cuentas inactivas', () => {
+    const host = { id: 'h1', role: 'jefe', activo: 1, password: 'legacy-pass' }
+    const employee = { id: 'e1', role: 'empleado_full', activo: 1, pin: hashSecret('2468') }
+
+    const hostResult = authenticateUserRecord(host, 'legacy-pass', 'host')
+    expect(hostResult.ok).toBe(true)
+    expect(hostResult.credentialField).toBe('password')
+    expect(hostResult.replacement).not.toBe('legacy-pass')
+    expect(hostResult.user).not.toHaveProperty('password')
+    expect(authenticateUserRecord(host, 'legacy-pass', 'employee').ok).toBe(false)
+    expect(authenticateUserRecord(employee, '2468', 'employee').ok).toBe(true)
+    expect(authenticateUserRecord(employee, '2468', 'host').ok).toBe(false)
+    expect(authenticateUserRecord({ ...employee, activo: 0 }, '2468', 'employee').ok).toBe(false)
+  })
+
+  it('no permite empleado sin PIN configurado aunque el PIN introducido esté vacío', () => {
+    const employee = { id: 'e2', role: 'empleado_full', activo: 1, pin: null }
+    expect(authenticateUserRecord(employee, '1234', 'employee')).toEqual({
+      ok: false, reason: 'PIN_NOT_CONFIGURED'
+    })
+  })
+
   it('elimina contraseña y PIN de objetos de sesión', () => {
     expect(stripCredentials({ id: 'u1', password: 'secret', pin: '1234', nombre: 'Ana' }))
       .toEqual({ id: 'u1', nombre: 'Ana' })
