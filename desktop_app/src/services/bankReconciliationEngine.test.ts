@@ -518,4 +518,37 @@ describe('conciliarMovimientos', () => {
   })
 
 
+  it('no reserva por referencia un asiento que pertenece a otra subcuenta', () => {
+    const banco = [movimiento('2026-07-10', -100, 'REF-COMUN', 'Pago cuenta A', false, '1.1.03.01')]
+    const libro = [
+      movimiento('2026-07-10', -100, 'REF-COMUN', 'Asiento cuenta B', false, '1.1.03.02'),
+      movimiento('2026-07-10', -100, 'OTRA-REF', 'Asiento cuenta A', false, '1.1.03.01')
+    ]
+
+    const result = conciliarMovimientos(banco, libro)
+
+    expect(result).toHaveLength(3)
+    expect(result[0].comprobanteContable).toBe('---')
+    expect(result[0].estado).toBe('no_registrado')
+    expect(result.some(item => item.comprobanteContable === 'REF-COMUN' && item.estado !== 'no_registrado')).toBe(false)
+  })
+
+  it('no agrupa cuotas de un extracto sin subcuenta entre varias cuentas contables', () => {
+    const banco = [
+      movimiento('2026-07-10', -40, 'CUOTA-1', 'Primera cuota'),
+      movimiento('2026-07-11', -60, 'CUOTA-2', 'Segunda cuota')
+    ]
+    const libro = [
+      movimiento('2026-07-10', -100, 'AS-A', 'Factura cuenta A', false, '1.1.03.01'),
+      movimiento('2026-07-10', -100, 'AS-B', 'Factura cuenta B', false, '1.1.03.02')
+    ]
+
+    const result = conciliarMovimientos(banco, libro)
+
+    expect(result).toHaveLength(4)
+    expect(result.every(item => item.estado === 'no_registrado')).toBe(true)
+    expect(result.some(item => item.detalles.includes('Pagos bancarios agrupados'))).toBe(false)
+  })
+
+
 })
