@@ -93,7 +93,6 @@ export function notificarVencimientosDelCalendario(
     showLocalNotification(`⏰ ${item.tipoObligacion} — ${when}`, {
       body: `${item.empresaNombre || 'Empresa'} · fecha límite: ${item.fechaLimite}`,
       tag: `fiscal-${item.id}`,
-      renotify: false
     });
   }
 }
