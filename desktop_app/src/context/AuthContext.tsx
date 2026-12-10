@@ -218,157 +218,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   // ── Restaurar sesión local (Electron SQLite o Dexie) ───────────────────────
   const restoreLocalSession = async () => {
-    // Si ya hay un usuario en sesión (por ejemplo, empleado acaba de ingresar), no sobrescribir
-    if (currentUser) {
-      console.log('[Auth] Sesión ya activa para:', currentUser.email, '— omitiendo restoreLocalSession')
-      setIsLoading(false)
-      return
+    // Las sesiones locales/P2P no se restauran solo por un ID guardado en el renderer.
+    // Se exige autenticación nuevamente al iniciar la aplicación.
+    localStorage.removeItem('maki_session_user_id')
+    localStorage.removeItem('maki_saved_user')
+    localStorage.removeItem('maki_p2p_session')
+    localStorage.removeItem('maki_p2p_credentials')
+    if (electronDB) {
+      try { await electronDB.setConfig('session_user_id', '') } catch {}
     }
-
     await reloadTeam()
-    try {
-      let savedId: string | null = null
-      if (electronDB) {
-        savedId = await electronDB.getConfig('session_user_id')
-      }
-      if (!savedId) {
-        savedId = localStorage.getItem('maki_session_user_id')
-      }
-
-      let user: User | null = null
-
-      if (savedId && electronDB) {
-        const users = await electronDB.getUsers() as User[]
-        user = users.find(u => u.id === savedId) || null
-      }
-
-      if (!user && savedId) {
-        const all = await db.miembrosEquipo.toArray() as any[]
-        user = all.find((u: any) => u.id === savedId) as User | undefined || null
-      }
-
-      // Si no se encontró por ID directo, revisar maki_saved_user (por ejemplo, cuenta Firebase en reinicio offline)
-      if (!user) {
-        const savedUserStr = localStorage.getItem('maki_saved_user')
-        if (savedUserStr) {
-          try {
-            const parsed = JSON.parse(savedUserStr) as User
-            if (parsed && parsed.id) {
-              user = parsed
-            }
-          } catch {}
-        }
-      }
-
-      // Si aún no hay usuario, revisar sesión P2P
-      if (!user) {
-        const p2pSession = localStorage.getItem('maki_p2p_session')
-        if (p2pSession) {
-          try {
-            const parsed = JSON.parse(p2pSession) as User
-            if (parsed && parsed.id) {
-              user = parsed
-            }
-          } catch { localStorage.removeItem('maki_p2p_session') }
-        }
-      }
-
-      if (user) {
-        let codigo = user.codigoDespacho || ''
-        if (!codigo && electronDB) {
-          codigo = await electronDB.getConfig('codigo_despacho') || ''
-        }
-        const fullUser = { ...user, codigoDespacho: codigo }
-        setCurrentUser(fullUser)
-        setIsHost(fullUser.role === 'jefe')
-
-        if (fullUser.email) {
-          localStorage.setItem('maki_remembered_email', fullUser.email)
-        }
-        localStorage.setItem('maki_session_user_id', fullUser.id)
-        localStorage.removeItem('maki_saved_user')
-
-        if (fullUser.role === 'jefe') {
-          const chatApi = (window as any).makiElectron?.chat
-          const p2pApi = (window as any).makiElectron?.p2p
-          if (chatApi) chatApi.startServer(fullUser.id, fullUser.nombre).catch(() => {})
-          if (p2pApi && codigo) {
-            p2pApi.startServer(codigo).catch(() => {})
-          }
-        }
-        setIsLoading(false)
-        return
-      }
-    } catch (e) {
-      console.warn('[Auth] No se pudo restaurar sesión local:', e)
-    }
+    setCurrentUser(null)
+    setIsHost(false)
     setIsLoading(false)
-  }
-
-  // Escuchar el evento db_synced para recargar el equipo en modo empleado
-  useEffect(() => {
-    const handleDbSynced = () => {
-      console.log('[Auth] db_synced recibido — recargando equipo...')
-      reloadTeam()
-    }
-    window.addEventListener('db_synced', handleDbSynced)
-    return () => window.removeEventListener('db_synced', handleDbSynced)
-  }, [])
-
-  // ── Métodos de Firebase ────────────────────────────────────────────────────
-  const loginWithGoogle = async (customCodigoDespacho?: string): Promise<boolean> => {
-    try {
-      const user = await fbLoginWithGoogle()
-      await syncFirebaseUser(user, customCodigoDespacho)
-      return true
-    } catch (err: any) {
-      console.error('[Auth] Error en loginWithGoogle:', err)
-      throw err
-    }
-  }
-
-  const loginWithEmail = async (email: string, pass: string): Promise<boolean> => {
-    try {
-      const user = await fbLoginWithEmail(email, pass)
-      await syncFirebaseUser(user)
-      return true
-    } catch (err: any) {
-      console.error('[Auth] Error en loginWithEmail:', err)
-      throw err
-    }
-  }
-
-  const registerWithEmail = async (
-    nombre: string,
-    email: string,
-    pass: string,
-    role: RoleType = 'jefe',
-    codigoDespacho?: string
-  ): Promise<boolean> => {
-    try {
-      const user = await fbRegisterWithEmail(email, pass, nombre)
-      const code = codigoDespacho?.trim().toUpperCase() || ('MAKI-' + user.uid.substring(0, 5).toUpperCase())
-      const userDocRef = doc(firestore, 'usuarios', user.uid)
-      await setDoc(userDocRef, {
-        uid: user.uid,
-        nombre,
-        email,
-        role,
-        codigoDespacho: code,
-        cargo: role === 'jefe' ? 'Director de Despacho' : 'Asistente Contable',
-        createdAt: serverTimestamp()
-      })
-      await syncFirebaseUser(user, code)
-      enviarCorreoBienvenida(email, nombre, code)
-      return true
-    } catch (err: any) {
-      console.error('[Auth] Error en registerWithEmail:', err)
-      throw err
-    }
-  }
-
-  const sendPasswordReset = async (email: string): Promise<void> => {
-    await fbSendPasswordReset(email)
   }
 
   // ── Login Local como Jefe ──────────────────────────────────────────────────
@@ -402,20 +264,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       }
     }
 
-    // El acceso local de producción requiere Electron; el fallback web es solo demo.
-    const demo = team.find(user =>
-      user.role === 'jefe' &&
-      user.email.toLowerCase() === email.toLowerCase() &&
-      user.password === password
-    )
-    if (!demo) return false
-    const { password: _password, pin: _pin, ...safeUser } = demo
-    setCurrentUser(safeUser)
-    setIsHost(true)
-    if (safeUser.email) localStorage.setItem('maki_remembered_email', safeUser.email)
-    localStorage.removeItem('maki_saved_user')
-    localStorage.setItem('maki_session_user_id', safeUser.id)
-    return true
+    // Sin Electron no se autentican credenciales locales en el renderer.
+    return false
   }
 
   // ── Login Local como Empleado ──────────────────────────────────────────────
@@ -442,23 +292,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       }
     }
 
-    // En navegador, el modo empleado es solo demostrativo y nunca acepta PIN vacío.
-    if (typeof pin !== 'string' || pin.trim() === '') return false
-    const candidate = team.find(user =>
-      user.role !== 'jefe' &&
-      user.email.toLowerCase() === cleanEmail &&
-      typeof user.pin === 'string' &&
-      user.pin.trim() !== '' &&
-      user.pin === pin
-    )
-    if (!candidate) return false
-    const { password: _password, pin: _pin, ...safeUser } = candidate
-    setCurrentUser(safeUser)
-    setIsHost(false)
-    if (safeUser.email) localStorage.setItem('maki_remembered_email', safeUser.email)
-    localStorage.removeItem('maki_saved_user')
-    localStorage.setItem('maki_session_user_id', safeUser.id)
-    return true
+    // Sin Electron no se autentican PIN locales en el renderer.
+    return false
   }
 
   // ── Registro de Nuevo Jefe (Local) ──────────────────────────────────────────
