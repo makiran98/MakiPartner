@@ -22,7 +22,7 @@ describe('inventoryService', () => {
     const [updated] = await db.inventarioProductos.where('id').equals(p.id).toArray()
     expect(updated.stock).toBe(20)
     expect(updated.costoPromedio).toBe(3)
-    await expect(registrarMovimiento({ empresaId: 1, productoId: p.id, tipo: 'salida', cantidad: 21 })).rejects.toThrow('Stock insuficiente')
+    await expect(registrarMovimiento({ empresaId: 1, productoId: p.id, tipo: 'salida', cantidad: 21, bodegaOrigenId: warehouse.id })).rejects.toThrow('Stock insuficiente')
     expect((await db.inventarioMovimientos.where('productoId').equals(p.id).count())).toBe(2)
   })
   it('validates transfers and keeps movement history immutable', async () => {
