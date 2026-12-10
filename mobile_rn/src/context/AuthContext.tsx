@@ -8,7 +8,6 @@ export interface MobileUser {
   nombre: string
   email: string
   role: RoleType
-  pin?: string
   codigoDespacho?: string
   cargo?: string
 }
@@ -42,8 +41,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [])
 
   const login = async (user: MobileUser) => {
-    setCurrentUser(user)
-    await SecureStore.setItemAsync(STORAGE_KEY, JSON.stringify(user))
+    const { pin: _pin, ...safeUser } = user as MobileUser & { pin?: string }
+    setCurrentUser(safeUser)
+    await SecureStore.setItemAsync(STORAGE_KEY, JSON.stringify(safeUser))
   }
 
   const logout = async () => {
