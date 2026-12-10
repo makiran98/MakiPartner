@@ -256,13 +256,13 @@ export function conciliarMovimientos(
     const candidatos = indicesEnVentana(indiceFechaBanco, libro.fechaTime)
       .map(indice => ({ banco: movimientosBanco[indice], indice }))
       .filter(({ banco }) => {
-        if (requiereCuentaExplicita && !mismaCuentaCompatible(banco, libro)) return false
+        if (!mismaCuentaCompatible(banco, libro)) return false
         if (!Number.isFinite(banco.montoNum) || Math.sign(banco.montoNum) !== signo) return false
         if (!fechaDentroDeTolerancia(banco, libro)) return false
         if (Math.round(Math.abs(banco.montoNum) * 100) >= objetivo + toleranciaCentavosInversa) return false
         // No dividir un movimiento que ya tiene una coincidencia individual posible.
         return !indicesEnVentana(indiceFechaContable, banco.fechaTime).some(otroIndice =>
-          otroIndice !== indiceLibro && dentroDeTolerancia(banco, movimientosContables[otroIndice])
+          otroIndice !== indiceLibro && mismaCuentaCompatible(banco, movimientosContables[otroIndice]) && dentroDeTolerancia(banco, movimientosContables[otroIndice])
         )
       })
       .sort((a, b) => Math.abs(b.banco.montoNum) - Math.abs(a.banco.montoNum))
@@ -352,6 +352,7 @@ export function conciliarMovimientos(
         if (indicesContablesConciliados.has(indiceLibro) || indicesContablesReservados.has(indiceLibro)) continue
 
         const libro = movimientosContables[indiceLibro]
+        if (!mismaCuentaCompatible(banco, libro)) continue
         if (!dentroDeTolerancia(banco, libro)) continue
         const diferenciaMonto = Math.abs(Number(libro.montoNum) - Number(banco.montoNum))
         const fechaBanco = Number(banco.fechaTime)
