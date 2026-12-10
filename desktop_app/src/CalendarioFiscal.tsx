@@ -149,7 +149,8 @@ export default function CalendarioFiscal() {
     const norm = await db.normativasFiscales.get(`${config.pais}-${currentYear}`);
     if (norm && norm.reglas) {
       try {
-        const parsed = JSON.parse(norm.reglas);\n        setCustomVencimientos(parsed && typeof parsed === 'object' && !Array.isArray(parsed) && !('format' in parsed) ? parsed : null);
+        const parsed = JSON.parse(norm.reglas);
+        setCustomVencimientos(parsed && typeof parsed === 'object' && !Array.isArray(parsed) && !('format' in parsed) ? parsed : null);
       } catch (e) {
         setCustomVencimientos(null);
       }
