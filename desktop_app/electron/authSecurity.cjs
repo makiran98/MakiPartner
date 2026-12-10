@@ -44,6 +44,29 @@ function verifyEmployeePin(pin, storedPin) {
   return verifyCredential(pin.trim(), storedPin.trim())
 }
 
+function authenticateUserRecord(user, secret, mode) {
+  if (!user || user.activo !== 1) return { ok: false, reason: 'INVALID_CREDENTIALS' }
+  if (mode !== 'host' && mode !== 'employee') return { ok: false, reason: 'INVALID_LOGIN_MODE' }
+  if (mode === 'host' && user.role !== 'jefe') return { ok: false, reason: 'INVALID_CREDENTIALS' }
+  if (mode === 'employee' && user.role === 'jefe') return { ok: false, reason: 'INVALID_CREDENTIALS' }
+
+  const checked = mode === 'host'
+    ? verifyCredential(secret, user.password)
+    : verifyEmployeePin(secret, user.pin)
+  if (!checked.ok) return { ok: false, reason: checked.reason || 'INVALID_CREDENTIALS' }
+
+  const credentialField = mode === 'host' ? 'password' : 'pin'
+  const replacement = checked.needsRehash
+    ? hashSecret(mode === 'host' ? secret : secret.trim())
+    : null
+  return {
+    ok: true,
+    user: stripCredentials(user),
+    credentialField: replacement ? credentialField : null,
+    replacement
+  }
+}
+
 function stripCredentials(user) {
   if (!user || typeof user !== 'object') return user
   const { password, pin, ...safeUser } = user
