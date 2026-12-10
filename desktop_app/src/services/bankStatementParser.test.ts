@@ -1187,3 +1187,26 @@ describe('control de saldos explícitos en CSV', () => {
     expect(result.controlesSaldo?.[0].resultado.estado).toBe('correcto')
   })
 })
+
+
+describe('control de saldos explícitos en XLS heredado', () => {
+  it('detecta resumen de apertura y cierre en XLS sin mezclarlo con los movimientos', async () => {
+    const workbook = XLSX.utils.book_new()
+    const hoja = XLSX.utils.aoa_to_sheet([
+      ['Estado de cuenta'],
+      ['Saldo inicial', 250],
+      ['Saldo final', 275],
+      ['Fecha', 'Referencia', 'Descripción', 'Débito', 'Crédito'],
+      ['01/07/2026', 'DEP-XLS', 'Depósito', 0, 30],
+      ['02/07/2026', 'PAG-XLS', 'Pago', 5, 0]
+    ])
+    XLSX.utils.book_append_sheet(workbook, hoja, 'Julio')
+    const buffer = XLSX.write(workbook, { type: 'array', bookType: 'xls' })
+    const file = new File([buffer], 'resumen-xls.xls', { type: 'application/vnd.ms-excel' })
+    const result = await parsearEstadoCuentaBancario(file)
+
+    expect(result.controlesSaldo?.[0].saldoInicial).toBe(250)
+    expect(result.controlesSaldo?.[0].saldoFinal).toBe(275)
+    expect(result.controlesSaldo?.[0].resultado.estado).toBe('correcto')
+  })
+})
