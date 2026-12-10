@@ -280,11 +280,14 @@ export default function OCRFacturas() {
 
       // La cabecera OCR se envía a la bandeja de inventario, pero no genera stock.
       // El usuario deberá asociar manualmente cada línea a un producto y confirmar cantidades.
+      const ocrDocumentoRef = (datos.ruc.valor.trim() || empresaActiva.ruc) + '-' + datos.numero_factura.valor.trim()
+      const ocrExistente = await db.inventarioFacturasOCR.where('[empresaId+numeroComprobante]').equals([activeEmpresaId, datos.numero_factura.valor.trim()]).filter(row => row.documentoRef === ocrDocumentoRef).first()
       await db.inventarioFacturasOCR.put({
-        id: 'ocrinv-' + facturaActiva.id,
+        ...ocrExistente,
+        id: ocrExistente?.id || 'ocrinv-' + facturaActiva.id,
         empresaId: activeEmpresaId,
         numeroComprobante: datos.numero_factura.valor.trim(),
-        documentoRef: (datos.ruc.valor.trim() || empresaActiva.ruc) + '-' + datos.numero_factura.valor.trim(),
+        documentoRef: ocrDocumentoRef,
         tipo: datos.tipo,
         fecha: fechaOCRISO(datos.fecha.valor),
         total: parsearImporteOCR(datos.total.valor),
@@ -292,7 +295,7 @@ export default function OCRFacturas() {
         proveedorNombre: datos.proveedor.valor.trim(),
         asientoId: resultado.asientoId,
         archivoNombre: facturaActiva.archivo.name,
-        estado: 'pendiente',
+        estado: ocrExistente?.estado || 'pendiente',
         creadoEn: new Date().toISOString(),
       })
 
