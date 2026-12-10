@@ -88,15 +88,8 @@ export async function recibirLote(input:{empresaId:number;productoId:string;bode
 
 export async function despacharLotesFefo(input:{empresaId:number;productoId:string;bodegaId:string;cantidad:number;referencia?:string;creadoPor?:string}) {
   if(!Number.isFinite(input.cantidad)||input.cantidad<=0)throw new Error('La cantidad debe ser mayor que cero.')
-  return db.transaction('rw',db.inventarioLotes,db.inventarioProductos,db.inventarioBodegas,db.inventarioMovimientos,db.inventarioExistencias,async()=>{
-    const lots=(await db.inventarioLotes.where('[empresaId+productoId]').equals([input.empresaId,input.productoId]).toArray()).filter(l=>l.bodegaId===input.bodegaId&&l.cantidadDisponible>0&&l.fechaCaducidad>=new Date().toISOString().slice(0,10)).sort((a,b)=>a.fechaCaducidad.localeCompare(b.fechaCaducidad))
-    const available=lots.reduce((s,l)=>s+l.cantidadDisponible,0)
-    if(available+0.0000001<input.cantidad)throw new Error('No hay cantidad suficiente en lotes para despachar; disponible: '+available)
-    let remaining=input.cantidad;const allocations:{loteId:string;cantidad:number}[]=[]
-    for(const lot of lots){if(remaining<=0)break;const take=Math.min(remaining,lot.cantidadDisponible);await db.inventarioLotes.put({...lot,cantidadDisponible:Math.round((lot.cantidadDisponible-take)*10000)/10000});allocations.push({loteId:lot.id,cantidad:take});remaining=Math.round((remaining-take)*10000)/10000}
-    const result=await registrarMovimiento({empresaId:input.empresaId,productoId:input.productoId,tipo:'salida',cantidad:input.cantidad,bodegaOrigenId:input.bodegaId,referencia:input.referencia,observacion:'Despacho FEFO: '+allocations.map(x=>x.loteId+':'+x.cantidad).join(', '),creadoPor:input.creadoPor,allowLotManaged:true})
-    return {movement:result.movement,allocations}
-  })
+  const result=await registrarMovimiento({empresaId:input.empresaId,productoId:input.productoId,tipo:'salida',cantidad:input.cantidad,bodegaOrigenId:input.bodegaId,referencia:input.referencia,observacion:'Despacho FEFO automático desde lotes vigentes.',creadoPor:input.creadoPor})
+  return {movement:result.movement,allocations:result.lotAllocations}
 }
 
 export async function listarLotes(empresaId:number,productoId?:string) {
