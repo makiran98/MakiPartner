@@ -25,7 +25,7 @@ describe('inventoryAdvanced',()=>{
  })
  it('requires explicit warehouse assignment for imported opening balances',async()=>{
   const warehouse=await crearBodega({empresaId:1,nombre:'Migración'})
-  const rows=parseInventoryCsv('SKU,Nombre,Categoría,Unidad,Costo,Precio venta,Stock inicial\\nM-1,Producto,General,u,2.5,4,2.125')
+  const rows=parseInventoryCsv('SKU,Nombre,Categoría,Unidad,Costo,Precio venta,Stock inicial\nM-1,Producto,General,u,2.5,4,2.125')
   await expect(importarProductosCsv(1,rows)).rejects.toThrow('Selecciona la bodega')
   expect(await db.inventarioProductos.count()).toBe(0)
   await importarProductosCsv(1,rows,warehouse.id)
