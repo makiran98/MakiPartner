@@ -16,6 +16,13 @@ describe('inventoryAdvanced',()=>{
   expect(localized[0].costoPromedio).toBe(1234.56)
   expect(localized[0].precioVenta).toBe(1500)
  })
+ it('enforces unique OCR invoice identity within each company',async()=>{
+  const record={id:'ocr-1',empresaId:1,numeroComprobante:'001-001-1',documentoRef:'1790000000001-001-001-1',tipo:'compra',fecha:'2026-12-10',total:10,estado:'pendiente'}
+  await db.inventarioFacturasOCR.add(record)
+  await expect(db.inventarioFacturasOCR.add({...record,id:'ocr-2'})).rejects.toThrow()
+  await db.inventarioFacturasOCR.add({...record,id:'ocr-3',empresaId:2})
+  expect(await db.inventarioFacturasOCR.count()).toBe(2)
+ })
  it('maps legacy SQLite rows without guessing cost or assigning company/bodega',()=>{
   const rows=mapLegacyInventoryRows([{id:'old-1',nombre:'Papel',categoria:'Oficina',cantidad:7,precio_unitario:4.5,proveedor:'Proveedor X',ubicacion:'Estante A'}])
   expect(rows[0].sku).toBe('LEGACY-OLD-1')
