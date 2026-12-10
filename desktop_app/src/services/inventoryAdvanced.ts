@@ -73,9 +73,12 @@ export async function buscarProductoPorCodigo(empresaId:number,codigo:string) {
 
 export async function recibirLote(input:{empresaId:number;productoId:string;bodegaId:string;numeroLote:string;fechaCaducidad:string;cantidad:number;costoUnitario:number;referencia?:string}) {
   if(!input.numeroLote.trim())throw new Error('El número de lote es obligatorio.')
+  if(input.fechaCaducidad<new Date().toISOString().slice(0,10))throw new Error('No se puede recibir un lote con fecha de caducidad vencida.')
   if(!/^\d{4}-\d{2}-\d{2}$/.test(input.fechaCaducidad)||!Number.isFinite(Date.parse(input.fechaCaducidad)))throw new Error('La fecha de caducidad no es válida.')
   if(!Number.isFinite(input.cantidad)||input.cantidad<=0||!Number.isFinite(input.costoUnitario)||input.costoUnitario<0)throw new Error('Cantidad o costo inválido.')
   return db.transaction('rw',db.inventarioLotes,db.inventarioProductos,db.inventarioBodegas,db.inventarioMovimientos,db.inventarioExistencias,async()=>{
+    const duplicate=await db.inventarioLotes.where('[empresaId+productoId]').equals([input.empresaId,input.productoId]).filter(l=>l.bodegaId===input.bodegaId&&l.numeroLote===input.numeroLote.trim()).first()
+    if(duplicate)throw new Error('Ese número de lote ya existe para el producto en esta bodega.')
     const movement=await registrarMovimiento({empresaId:input.empresaId,productoId:input.productoId,tipo:'entrada',cantidad:input.cantidad,costoUnitario:input.costoUnitario,bodegaDestinoId:input.bodegaId,referencia:input.referencia||input.numeroLote,observacion:'Recepción de lote '+input.numeroLote})
     const lot:InventoryLot={id:'lot-'+crypto.randomUUID(),empresaId:input.empresaId,productoId:input.productoId,bodegaId:input.bodegaId,numeroLote:input.numeroLote.trim(),fechaCaducidad:input.fechaCaducidad,cantidadInicial:input.cantidad,cantidadDisponible:input.cantidad,costoUnitario:input.costoUnitario,creadoEn:new Date().toISOString()}
     await db.inventarioLotes.add(lot)
@@ -107,7 +110,8 @@ export async function guardarConfiguracionContableInventario(input:{empresaId:nu
   const accounts=await db.cuentasContables.toArray()
   const selected=ids.map(id=>accounts.find(a=>a.id===id&&String(a.empresaId)===String(input.empresaId)))
   if(selected.some(x=>!x))throw new Error('Las cuentas deben existir y pertenecer a la empresa seleccionada.')
-  if(selected[0]!.tipo!=='activo'||selected[1]!.tipo!=='costo')throw new Error('La cuenta de inventario debe ser activo y la de costo de ventas debe ser costo.')
+  if(selected[0]!.tipo!=='activo'||selected[1]!.tipo!=='costo'||selected[2]!.tipo!=='pasivo')throw new Error('Inventario debe ser activo, costo de ventas debe ser costo y contrapartida de compras debe ser pasivo.')
+  if(new Set(ids).size!==3)throw new Error('Selecciona tres cuentas contables diferentes.')
   const config:InventoryAccountingConfig={id:'inv-account-'+input.empresaId,empresaId:input.empresaId,...input,activa:true,actualizadoEn:new Date().toISOString()}
   await db.inventarioConfigContable.put(config)
   return config
