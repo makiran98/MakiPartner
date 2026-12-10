@@ -83,7 +83,7 @@ export function parseSriCalendarWorkbook(buffer: ArrayBuffer): SriCalendarImport
     if (filas.length > 10000) throw new Error('El calendario contiene más de 10.000 filas; revisa el archivo.')
     return {
       hoja: sheetName,
-      encabezados,
+      encabezados: headers,
       filas,
       advertencias: ['Importación estructurada guardada para revisión. No activa vencimientos hasta asociar las obligaciones con las responsabilidades de cada empresa y validar las reglas de fecha.']
     }
