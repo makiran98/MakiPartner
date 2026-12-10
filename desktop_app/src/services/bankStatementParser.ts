@@ -10,17 +10,25 @@ export interface MovimientoBancarioParsed {
   id: string
   fecha: string
   referencia: string
+  cuentaCodigo?: string
   descripcion: string
   monto: number // Positivo = Abono/Depósito, Negativo = Débito/Egreso
   saldo?: number
   esGastoBancario: boolean
   bancoDetectado: string
+  archivoOrigen?: string
+  hojaOrigen?: string
+  filaOrigen?: number
 }
 
 export interface ParseBankStatementResult {
   ok: boolean
   banco: string
   totalMovimientos: number
+  filasLeidas?: number
+  filasProcesadas?: number
+  filasOmitidas?: number
+  filasPendientes?: number
   filasConFechaInvalida?: number
   filasConFechaNoNormalizada?: number
   filasConImporteInvalido?: number
@@ -64,9 +72,12 @@ function parseMonto(val: any): number {
   if (typeof val === 'number') return Number.isFinite(val) ? Math.round(val * 100) / 100 : Number.NaN
   if (val === null || val === undefined || String(val).trim() === '') return 0
 
-  let str = String(val).trim()
+  let str = String(val).trim().replace(/[−–]/g, '-')
   const negativo = /^\s*-/.test(str) || /-$/.test(str) || /^\(.*\)$/.test(str)
-  str = str.replace(/[()$€£\s+]/g, '').replace(/-$/g, '').replace(/^-/, '')
+  // Algunos bancos exportan el código ISO de moneda junto al importe.
+  // Retirarlo antes de normalizar separadores evita descartar filas válidas.
+  str = str.replace(/\b(?:USD|EUR|GBP|CAD|AUD)\b/gi, '')
+    .replace(/[()$€£\s+]/g, '').replace(/-$/g, '').replace(/^-/, '')
   if (!str) return Number.NaN
 
   const lastComma = str.lastIndexOf(',')
@@ -161,7 +172,16 @@ interface PdfTextRow {
   items: PdfTextItem[]
 }
 
+interface PdfParseDiagnostics {
+  filasLeidas: number
+  filasProcesadas: number
+  filasOmitidas: number
+  filasConFechaInvalida: number
+  filasConImporteInvalido: number
+}
+
 interface PdfColumnAnchors {
+  accountCodeX?: number
   debitX?: number
   creditX?: number
   amountX?: number
@@ -203,6 +223,10 @@ function esImportePDF(item: PdfTextItem): boolean {
   return /^(?:[$€£])?(?:\([-+]?(?:[$€£])?\d[\d.,]*\)|[-+]?\d[\d.,]*-?)$/.test(token)
 }
 
+function esCodigoCuentaPDF(item: PdfTextItem): boolean {
+  return /^\d{1,2}(?:\.\d{1,3}){2,5}$/.test(item.str.replace(/\s+/g, ''))
+}
+
 function posicionColumnaPDF(row: PdfTextRow, pattern: RegExp): number | undefined {
   const item = row.items.find(part => pattern.test(normalizar(part.str)))
   return item ? item.x + item.width : undefined
@@ -212,7 +236,8 @@ export function parsearItemsPDF(
   items: any[],
   pageNo = 1,
   sharedAnchors: PdfColumnAnchors = {},
-  modo: 'banco' | 'libro' = 'banco'
+  modo: 'banco' | 'libro' = 'banco',
+  diagnostics?: PdfParseDiagnostics
 ): MovimientoBancarioParsed[] {
   const filas = agruparFilasPDF(items)
   const movimientos: MovimientoBancarioParsed[] = []
@@ -225,6 +250,9 @@ export function parsearItemsPDF(
   if (headerIndex >= 0) {
     const header = filas[headerIndex]
     const headerText = normalizar(header.items.map(item => item.str).join(' '))
+    sharedAnchors.accountCodeX = modo === 'libro'
+      ? posicionColumnaPDF(header, /(codigo\s+de\s+cuenta|codigo\s+cuenta|cuenta\s+contable|cuenta|account\s+code|account)/)
+      : undefined
     sharedAnchors.libroDebeHaber = modo === 'libro' && /\bdebe\b/.test(headerText) && /\bhaber\b/.test(headerText)
     sharedAnchors.debitX = posicionColumnaPDF(header, modo === 'libro' && sharedAnchors.libroDebeHaber
       ? /^debe\b/
@@ -235,19 +263,30 @@ export function parsearItemsPDF(
     sharedAnchors.amountX = posicionColumnaPDF(header, /^(monto|importe|valor|amount)$/)
     sharedAnchors.balanceX = posicionColumnaPDF(header, /(saldo|balance)/)
   }
-  const { debitX, creditX, amountX, balanceX } = sharedAnchors
+  const { accountCodeX, debitX, creditX, amountX, balanceX } = sharedAnchors
 
   const firstDataRow = headerIndex >= 0 ? headerIndex + 1 : 0
   for (let rowIndex = firstDataRow; rowIndex < filas.length; rowIndex++) {
     const row = filas[rowIndex]
     const textoFila = row.items.map(item => item.str).join(' ').replace(/\s+/g, ' ').trim()
     const matchFecha = textoFila.match(/\b(?:\d{1,2}[/-]\d{1,2}[/-]\d{2,4}|\d{4}[/-]\d{1,2}[/-]\d{1,2})\b/)
-    if (!matchFecha) continue
+    const candidatos = row.items.filter(item => esImportePDF(item) && !esCodigoCuentaPDF(item))
+    // Solo contar filas que parecen movimientos: tienen una fecha o un importe.
+    if (!matchFecha && candidatos.length === 0) continue
+    if (diagnostics) diagnostics.filasLeidas++
+    if (!matchFecha) {
+      if (diagnostics) { diagnostics.filasOmitidas++; diagnostics.filasConFechaInvalida++ }
+      continue
+    }
     const fechaMovimiento = parseFecha(matchFecha[0])
-    if (!fechaMovimiento) continue
-
-    const candidatos = row.items.filter(esImportePDF)
-    if (candidatos.length === 0) continue
+    if (!fechaMovimiento) {
+      if (diagnostics) { diagnostics.filasOmitidas++; diagnostics.filasConFechaInvalida++ }
+      continue
+    }
+    if (candidatos.length === 0) {
+      if (diagnostics) { diagnostics.filasOmitidas++; diagnostics.filasConImporteInvalido++ }
+      continue
+    }
 
     const anclasMovimiento = [debitX, creditX, amountX].filter((x): x is number => x !== undefined)
     let elegido: PdfTextItem
@@ -266,7 +305,10 @@ export function parsearItemsPDF(
     }
 
     let monto = parseMonto(elegido.str)
-    if (!Number.isFinite(monto) || monto === 0) continue
+    if (!Number.isFinite(monto) || monto === 0) {
+      if (diagnostics) { diagnostics.filasOmitidas++; diagnostics.filasConImporteInvalido++ }
+      continue
+    }
 
     const columnasDetectadas = debitX !== undefined || creditX !== undefined
     if (columnasDetectadas) {
@@ -289,9 +331,17 @@ export function parsearItemsPDF(
       else if (esCredito) monto = Math.abs(monto)
     }
 
+    const codigoCuentaCandidatos = row.items.filter(esCodigoCuentaPDF)
+    const codigoCuentaItem = accountCodeX !== undefined
+      ? [...codigoCuentaCandidatos].sort((a, b) => Math.abs((a.x + a.width) - accountCodeX) - Math.abs((b.x + b.width) - accountCodeX))[0]
+      : (codigoCuentaCandidatos.length === 1 ? codigoCuentaCandidatos[0] : undefined)
+    const cuentaCodigo = codigoCuentaItem && (accountCodeX === undefined || Math.abs((codigoCuentaItem.x + codigoCuentaItem.width) - accountCodeX) <= 100)
+      ? codigoCuentaItem.str.trim()
+      : undefined
+
     const sinFecha = textoFila.replace(matchFecha[0], ' ')
     const partesDescripcion = row.items
-      .filter(item => !esImportePDF(item) && !/^[\s$€£]+$/.test(item.str) && !item.str.includes(matchFecha[0]))
+      .filter(item => (!esImportePDF(item) || (modo === 'banco' && esCodigoCuentaPDF(item))) && !(modo === 'libro' && esCodigoCuentaPDF(item)) && !/^[\s$€£]+$/.test(item.str) && !item.str.includes(matchFecha[0]))
       .map(item => item.str)
     const descripcion = partesDescripcion.join(' ').replace(/\s+/g, ' ').trim() || sinFecha.trim() || 'Movimiento bancario'
     const referenciaMatch = descripcion.match(/\b[A-Z]{2,8}[-/][A-Z0-9][A-Z0-9-]*\b/i)
@@ -303,16 +353,18 @@ export function parsearItemsPDF(
       id: 'pdf-p' + pageNo + '-r' + rowIndex,
       fecha: fechaMovimiento,
       referencia,
+      ...(modo === 'libro' && cuentaCodigo ? { cuentaCodigo } : {}),
       descripcion,
       monto: Math.round(monto * 100) / 100,
       esGastoBancario,
       bancoDetectado: 'Extracto Bancario General'
     })
+    if (diagnostics) diagnostics.filasProcesadas++
   }
   return movimientos
 }
 
-async function parsearMovimientosPDF(file: File, advertencias: string[], modo: 'banco' | 'libro'): Promise<MovimientoBancarioParsed[]> {
+async function parsearMovimientosPDF(file: File, advertencias: string[], modo: 'banco' | 'libro', diagnostics: PdfParseDiagnostics): Promise<MovimientoBancarioParsed[]> {
   const pdfjs = await import('pdfjs-dist')
   pdfjs.GlobalWorkerOptions.workerSrc = new URL(
     'pdfjs-dist/build/pdf.worker.min.mjs',
@@ -329,7 +381,8 @@ async function parsearMovimientosPDF(file: File, advertencias: string[], modo: '
     const textContent = await page.getTextContent()
     const filas = agruparFilasPDF(textContent.items as any[])
     bancoTexto += ' ' + filas.map(row => row.items.map(item => item.str).join(' ')).join(' ')
-    movimientos.push(...parsearItemsPDF(textContent.items as any[], pageNo, anclasColumnas, modo))
+    const movimientosPagina = parsearItemsPDF(textContent.items as any[], pageNo, anclasColumnas, modo, diagnostics)
+    movimientosPagina.forEach(movimiento => movimientos.push(movimiento))
   }
 
   if (movimientos.length === 0) {
@@ -352,11 +405,17 @@ export async function parsearEstadoCuentaBancario(
   const advertencias: string[] = []
 
   let rawRows: any[][] = []
+  const origenesFilas: Array<{ hoja?: string; fila: number }> = []
+  const rangosHojas: Array<{ nombre: string; inicio: number; fin: number }> = []
   let fullTextHeader = file.name
 
   if (extension === 'pdf') {
     try {
-      const movimientos = await parsearMovimientosPDF(file, advertencias, modo)
+      const pdfDiagnostics: PdfParseDiagnostics = { filasLeidas: 0, filasProcesadas: 0, filasOmitidas: 0, filasConFechaInvalida: 0, filasConImporteInvalido: 0 }
+      const movimientos = await parsearMovimientosPDF(file, advertencias, modo, pdfDiagnostics)
+      if (pdfDiagnostics.filasOmitidas > 0) {
+        advertencias.push(`Auditoría PDF: ${pdfDiagnostics.filasOmitidas} fila(s) de movimiento omitida(s): ${pdfDiagnostics.filasConFechaInvalida} por fecha ausente/imposible y ${pdfDiagnostics.filasConImporteInvalido} por importe ausente/ilegible.`)
+      }
       const banco = movimientos[0]?.bancoDetectado || detectarBanco(file.name)
       const totalDebitos = movimientos.filter(m => m.monto < 0).reduce((sum, m) => sum + Math.abs(m.monto), 0)
       const totalCreditos = movimientos.filter(m => m.monto > 0).reduce((sum, m) => sum + m.monto, 0)
@@ -364,6 +423,11 @@ export async function parsearEstadoCuentaBancario(
         ok: movimientos.length > 0,
         banco,
         totalMovimientos: movimientos.length,
+        filasLeidas: pdfDiagnostics.filasLeidas,
+        filasProcesadas: pdfDiagnostics.filasProcesadas,
+        filasOmitidas: pdfDiagnostics.filasOmitidas,
+        filasConFechaInvalida: pdfDiagnostics.filasConFechaInvalida,
+        filasConImporteInvalido: pdfDiagnostics.filasConImporteInvalido,
         totalDebitos: Math.round(totalDebitos * 100) / 100,
         totalCreditos: Math.round(totalCreditos * 100) / 100,
         movimientos,
@@ -388,34 +452,63 @@ export async function parsearEstadoCuentaBancario(
     const xlsx = await import('xlsx')
     const buffer = await file.arrayBuffer()
     const workbook = xlsx.read(buffer, { type: 'array', cellDates: true })
-    const sheetName = workbook.SheetNames[0]
-    const worksheet = sheetName ? workbook.Sheets[sheetName] : undefined
-    if (!worksheet) {
+    if (workbook.SheetNames.length === 0) {
       return { ok: false, banco: 'Desconocido', totalMovimientos: 0, totalDebitos: 0, totalCreditos: 0, movimientos: [], advertencias: ['El archivo XLS está vacío.'] }
     }
-    rawRows = xlsx.utils.sheet_to_json(worksheet, { header: 1, raw: true, defval: '' }) as any[][]
+    for (const sheetName of workbook.SheetNames) {
+      const worksheet = workbook.Sheets[sheetName]
+      if (!worksheet) continue
+      const rows = xlsx.utils.sheet_to_json(worksheet, { header: 1, raw: true, defval: '', blankrows: true }) as any[][]
+      // SheetJS devuelve las filas relativas al inicio de !ref; si la hoja
+      // empieza, por ejemplo, en A5, el índice 0 corresponde a la fila física 5.
+      const rangoUsado = worksheet['!ref'] ? xlsx.utils.decode_range(worksheet['!ref']) : undefined
+      const primeraFilaFisica = rangoUsado?.s.r ?? 0
+      if (rows.length > 0) {
+        const inicio = rawRows.length
+        fullTextHeader += ' ' + sheetName
+        rows.forEach(row => rawRows.push(row))
+        rangosHojas.push({ nombre: sheetName, inicio, fin: rawRows.length })
+        rows.forEach((_, index) => origenesFilas.push({ hoja: sheetName, fila: primeraFilaFisica + index + 1 }))
+      }
+    }
   } else if (extension === 'xlsx') {
     // Parser XLSX con ExcelJS
     const buffer = await file.arrayBuffer()
     const workbook = new ExcelJS.Workbook()
     await workbook.xlsx.load(buffer)
-    const worksheet = workbook.worksheets[0]
-    if (!worksheet) {
+    if (workbook.worksheets.length === 0) {
       return { ok: false, banco: 'Desconocido', totalMovimientos: 0, totalDebitos: 0, totalCreditos: 0, movimientos: [], advertencias: ['El archivo Excel está vacío.'] }
     }
 
-    worksheet.eachRow({ includeEmpty: false }, (row) => {
-      const values = (row.values as any[]) || []
-      // values[0] suele ser undefined en ExcelJS (1-indexed)
-      rawRows.push(values.slice(1))
-    })
+    // Consolidar todas las hojas: algunos bancos separan movimientos por mes,
+    // cuenta o tipo de operación. No limitar silenciosamente la importación a la primera.
+    for (const worksheet of workbook.worksheets) {
+      const filasHoja: any[][] = []
+      const numerosFilaHoja: number[] = []
+      worksheet.eachRow({ includeEmpty: false }, (row) => {
+        const values = (row.values as any[]) || []
+        // values[0] suele ser undefined en ExcelJS (1-indexed)
+        filasHoja.push(values.slice(1))
+        numerosFilaHoja.push(row.number)
+      })
+      if (filasHoja.length > 0) {
+        const inicio = rawRows.length
+        fullTextHeader += ' ' + worksheet.name
+        filasHoja.forEach(fila => rawRows.push(fila))
+        rangosHojas.push({ nombre: worksheet.name, inicio, fin: rawRows.length })
+        numerosFilaHoja.forEach(fila => origenesFilas.push({ hoja: worksheet.name, fila }))
+      }
+    }
   } else {
     // Parser CSV / TXT
     const text = (await file.text()).replace(/^\uFEFF/, '')
     fullTextHeader += ' ' + text.substring(0, 1000)
 
     // Detectar delimitador (, ; \t |)
-    const lineas = text.split(/\r?\n/).filter(l => l.trim().length > 0)
+    const lineasConNumero = text.split(/\r?\n/)
+      .map((linea, indice) => ({ linea, numero: indice + 1 }))
+      .filter(item => item.linea.trim().length > 0)
+    const lineas = lineasConNumero.map(item => item.linea)
     if (lineas.length === 0) {
       return { ok: false, banco: 'Desconocido', totalMovimientos: 0, totalDebitos: 0, totalCreditos: 0, movimientos: [], advertencias: ['El archivo de texto está vacío.'] }
     }
@@ -467,6 +560,101 @@ export async function parsearEstadoCuentaBancario(
       cols.push(cur.trim())
       return cols
     })
+    lineasConNumero.forEach(item => origenesFilas.push({ fila: item.numero }))
+  }
+
+  // Normalizar cada hoja Excel de forma independiente antes de unirlas.
+  // Así cada hoja conserva su propio mapa de columnas, aunque cambien el orden
+  // o los nombres equivalentes de encabezado entre meses/cuentas.
+  if (rangosHojas.length > 0) {
+    const clasificarCabecera = (valor: any): string => {
+      const cell = normalizar(String(valor ?? ''))
+      if (!cell) return ''
+      if (cell.includes('fecha') || cell.includes('date') || cell === 'fec') return 'fecha'
+      if (cell.includes('referencia') || cell.includes('comprobante') || cell.includes('documento') || cell.includes('transaccion') || cell.includes('secuencial') || cell === 'ref' || cell === 'num') return 'referencia'
+      if (cell.includes('concepto') || cell.includes('descripcion') || cell.includes('detalle') || cell.includes('movimiento') || cell.includes('beneficiario') || cell.includes('motivo')) return 'descripcion'
+      if (cell === 'debe') return 'debe'
+      if (cell === 'haber') return 'haber'
+      if (cell.includes('debito') || cell.includes('cargo') || cell.includes('egreso') || cell.includes('retiro')) return 'debito'
+      if (cell.includes('credito') || cell.includes('abono') || cell.includes('ingreso') || cell.includes('deposito')) return 'credito'
+      if (cell === 'monto' || cell === 'valor' || cell === 'importe' || cell === 'amount') return 'monto'
+      if (cell.includes('saldo') || cell.includes('balance')) return 'saldo'
+      if (
+        cell === 'cuenta' || cell === 'cuenta codigo' || cell === 'codigo cuenta' ||
+        cell === 'codigo de cuenta' || cell === 'cod cuenta' || cell === 'cod. cuenta' ||
+        cell === 'cuenta contable' || cell === 'codigo contable' || cell === 'account code' ||
+        cell === 'account' || cell === 'codcuenta'
+      ) return 'cuentaCodigo'
+      if (cell === 'tipo' || cell.includes('tipo movimiento') || cell.includes('naturaleza') || cell === 'operacion') return 'tipo'
+      return ''
+    }
+    const columnasCanonicas = ['Fecha', 'Referencia', 'Código cuenta', 'Descripción', 'Débito', 'Crédito', 'Monto', 'Saldo', 'Tipo']
+    const categoriasCanonicas = ['fecha', 'referencia', 'cuentaCodigo', 'descripcion', 'debito', 'credito', 'monto', 'saldo', 'tipo']
+    const filasNormalizadas: any[][] = []
+    const origenesNormalizados: Array<{ hoja?: string; fila: number }> = []
+    const hojasSinCabecera: string[] = []
+
+    for (const rango of rangosHojas) {
+      let indiceCabecera = -1
+      let mapa: Record<string, number> = {}
+      for (let i = rango.inicio; i < Math.min(rango.fin, rango.inicio + 30); i++) {
+        const fila = rawRows[i] || []
+        const candidato: Record<string, number> = {}
+        fila.forEach((valor, indice) => {
+          const categoria = clasificarCabecera(valor)
+          if (categoria && candidato[categoria] === undefined) candidato[categoria] = indice
+        })
+        const tieneFecha = candidato.fecha !== undefined
+        const tieneImporte = ['debito', 'credito', 'monto', 'debe', 'haber'].some(key => candidato[key] !== undefined)
+        if (tieneFecha && tieneImporte) {
+          indiceCabecera = i
+          mapa = candidato
+          break
+        }
+      }
+
+      if (indiceCabecera < 0) {
+        hojasSinCabecera.push(rango.nombre)
+        continue
+      }
+
+      filasNormalizadas.push(columnasCanonicas)
+      origenesNormalizados.push(origenesFilas[indiceCabecera] || { hoja: rango.nombre, fila: indiceCabecera - rango.inicio + 1 })
+      for (let i = indiceCabecera + 1; i < rango.fin; i++) {
+        const fila = rawRows[i] || []
+        // En modo Libro Mayor, Debe aumenta la cuenta bancaria y Haber la reduce.
+        // El parser común espera Crédito (+) y Débito (-), respectivamente.
+        const mapaEfectivo = { ...mapa }
+        if (modo === 'libro' && (mapa.debe !== undefined || mapa.haber !== undefined)) {
+          if (mapa.haber !== undefined) mapaEfectivo.debito = mapa.haber
+          if (mapa.debe !== undefined) mapaEfectivo.credito = mapa.debe
+        }
+        const normalizada = categoriasCanonicas.map(categoria =>
+          mapaEfectivo[categoria] === undefined ? '' : (fila[mapaEfectivo[categoria]] ?? '')
+        )
+        filasNormalizadas.push(normalizada)
+        origenesNormalizados.push(origenesFilas[i] || { hoja: rango.nombre, fila: i - rango.inicio + 1 })
+      }
+    }
+
+    if (hojasSinCabecera.length > 0) {
+      return {
+        ok: false,
+        banco: detectarBanco(fullTextHeader),
+        totalMovimientos: 0,
+        totalDebitos: 0,
+        totalCreditos: 0,
+        movimientos: [],
+        advertencias: [
+          'Importación detenida por seguridad: no se encontró en cada hoja una fila de encabezados reconocible con fecha e importe.',
+          'Hojas que requieren revisión: ' + hojasSinCabecera.join(', ')
+        ]
+      }
+    }
+
+    rawRows = filasNormalizadas
+    origenesFilas.length = 0
+    origenesNormalizados.forEach(origen => origenesFilas.push(origen))
   }
 
   const bancoDetectado = detectarBanco(fullTextHeader)
@@ -481,6 +669,7 @@ export async function parsearEstadoCuentaBancario(
   let colMonto = -1
   let colSaldo = -1
   let colTipo = -1
+  let colCuentaCodigo = -1
   let colDebeMayor = -1
   let colHaberMayor = -1
 
@@ -514,6 +703,12 @@ export async function parsearEstadoCuentaBancario(
       if (colTipo === -1 && (cell === 'tipo' || cell.includes('tipo movimiento') || cell.includes('naturaleza') || cell === 'operacion' || cell === 'operación')) {
         colTipo = c
       }
+      if (colCuentaCodigo === -1 && (
+        cell === 'cuenta' || cell === 'cuenta codigo' || cell === 'codigo cuenta' ||
+        cell === 'codigo de cuenta' || cell === 'cod cuenta' || cell === 'cod. cuenta' ||
+        cell === 'cuenta contable' || cell === 'codigo contable' || cell === 'account code' ||
+        cell === 'account' || cell === 'codcuenta'
+      )) colCuentaCodigo = c
     }
 
     if (colFecha !== -1 && (colDesc !== -1 || colMonto !== -1 || colDebito !== -1 || colCredito !== -1 || colDebeMayor !== -1 || colHaberMayor !== -1)) {
@@ -537,28 +732,62 @@ export async function parsearEstadoCuentaBancario(
   let duplicadosDetectados = 0
   let totalDebitos = 0
   let totalCreditos = 0
+  let filasLeidas = 0
+  let filasProcesadas = 0
+  let filasOmitidas = 0
+  let filasPendientes = 0
   let filasConFechaInvalida = 0
   let filasConFechaNoNormalizada = 0
   let filasConImporteInvalido = 0
   let filasAmbiguas = 0
-  const saldosConsecutivos: Array<{ fila: number; saldo: number; monto: number }> = []
+  const saldosConsecutivos: Array<{ hoja?: string; fila: number; saldo: number; monto: number }> = []
 
   for (let r = headerIndex + 1; r < rawRows.length; r++) {
     const row = rawRows[r]
-    if (!row || row.length === 0) continue
+    if (!row || row.length === 0 || row.every(value => String(value ?? '').trim() === '')) continue
+
+    // Omitir encabezados repetidos de hojas posteriores sin contarlos como
+    // movimientos con fecha/importe inválidos.
+    const celdasNormalizadas = row.map(value => normalizar(String(value ?? '')))
+    const tieneFechaEnEncabezado = celdasNormalizadas.some(value => /^(fecha|date|fec)$/.test(value))
+    const tieneColumnaImporteEnEncabezado = celdasNormalizadas.some(value =>
+      /^(debito|credito|debe|haber|monto|valor|importe|amount|retiro|deposito|abono|cargo)$/.test(value)
+    )
+    if (tieneFechaEnEncabezado && tieneColumnaImporteEnEncabezado) continue
+    filasLeidas++
 
     const rawFecha = row[colFecha]
-    if (!rawFecha) continue
+    if (!rawFecha) {
+      const columnasImporte = modo === 'libro' && (colDebeMayor !== -1 || colHaberMayor !== -1)
+        ? [colDebeMayor, colHaberMayor]
+        : (colDebito !== -1 || colCredito !== -1)
+          ? [colDebito, colCredito]
+          : [colMonto]
+      const tieneImporte = columnasImporte.some(columna =>
+        columna !== -1 && columna !== undefined &&
+        row[columna] !== null && row[columna] !== undefined &&
+        String(row[columna]).trim() !== ''
+      )
+      filasOmitidas++
+      if (tieneImporte) {
+        filasConFechaInvalida++
+        advertencias.push(`Fila ${origenesFilas[r]?.fila ?? r + 1}: contiene un importe, pero no tiene fecha; se omitió y requiere revisión.`)
+      }
+      continue
+    }
     const fecha = parseFecha(rawFecha)
     if (!fecha || fecha.length < 5) {
+      filasOmitidas++
       filasConFechaInvalida++
+      advertencias.push(`Fila ${origenesFilas[r]?.fila ?? r + 1}: fecha imposible; se omitió el movimiento.`)
       continue
     }
     // Fechas de texto desconocidas se conservan para auditoría, pero no son
     // aptas para cruces automáticos hasta que el usuario las corrija.
     if (!/^\d{2}\/\d{2}\/\d{4}$/.test(fecha)) {
+      filasPendientes++
       filasConFechaNoNormalizada++
-      advertencias.push(`Fila ${r + 1}: fecha no reconocida ("${String(rawFecha)}"); el movimiento se conserva, pero no se conciliará automáticamente.`)
+      advertencias.push(`Fila ${origenesFilas[r]?.fila ?? r + 1}: fecha no reconocida ("${String(rawFecha)}"); el movimiento se conserva, pero no se conciliará automáticamente.`)
     }
 
     const referencia = colRef !== -1 && row[colRef] ? String(row[colRef]).trim() : `BCO-${r}`
@@ -570,13 +799,15 @@ export async function parsearEstadoCuentaBancario(
       const debe = colDebeMayor !== -1 ? parseMonto(row[colDebeMayor]) : 0
       const haber = colHaberMayor !== -1 ? parseMonto(row[colHaberMayor]) : 0
       if (!Number.isFinite(debe) || !Number.isFinite(haber)) {
+        filasOmitidas++
         filasConImporteInvalido++
-        advertencias.push(`Fila ${r + 1}: importe inválido en Debe/Haber; se omitió para evitar alterar los totales.`)
+        advertencias.push(`Fila ${origenesFilas[r]?.fila ?? r + 1}: importe inválido en Debe/Haber; se omitió para evitar alterar los totales.`)
         continue
       }
       if (debe !== 0 && haber !== 0) {
+        filasOmitidas++
         filasAmbiguas++
-        advertencias.push(`Fila ${r + 1}: contiene valores simultáneos en Debe y Haber; se omitió por ambigüedad.`)
+        advertencias.push(`Fila ${origenesFilas[r]?.fila ?? r + 1}: contiene valores simultáneos en Debe y Haber; se omitió por ambigüedad.`)
         continue
       }
       if (debe !== 0) {
@@ -584,19 +815,22 @@ export async function parsearEstadoCuentaBancario(
       } else if (haber !== 0) {
         monto = -Math.abs(haber)
       } else {
+        filasOmitidas++
         continue
       }
     } else if (colDebito !== -1 || colCredito !== -1) {
       const d = colDebito !== -1 ? parseMonto(row[colDebito]) : 0
       const c = colCredito !== -1 ? parseMonto(row[colCredito]) : 0
       if (!Number.isFinite(d) || !Number.isFinite(c)) {
+        filasOmitidas++
         filasConImporteInvalido++
-        advertencias.push(`Fila ${r + 1}: importe inválido en Débito/Crédito; se omitió para evitar alterar los totales.`)
+        advertencias.push(`Fila ${origenesFilas[r]?.fila ?? r + 1}: importe inválido en Débito/Crédito; se omitió para evitar alterar los totales.`)
         continue
       }
       if (d !== 0 && c !== 0) {
+        filasOmitidas++
         filasAmbiguas++
-        advertencias.push(`Fila ${r + 1}: contiene valores simultáneos en Débito y Crédito; se omitió por ambigüedad.`)
+        advertencias.push(`Fila ${origenesFilas[r]?.fila ?? r + 1}: contiene valores simultáneos en Débito y Crédito; se omitió por ambigüedad.`)
         continue
       }
       if (d !== 0) {
@@ -604,16 +838,18 @@ export async function parsearEstadoCuentaBancario(
       } else if (c !== 0) {
         monto = Math.abs(c)
       } else {
+        filasOmitidas++
         continue
       }
     } else if (colMonto !== -1) {
       monto = parseMonto(row[colMonto])
       if (!Number.isFinite(monto)) {
+        filasOmitidas++
         filasConImporteInvalido++
-        advertencias.push(`Fila ${r + 1}: importe inválido en la columna Monto/Valor; se omitió para evitar alterar los totales.`)
+        advertencias.push(`Fila ${origenesFilas[r]?.fila ?? r + 1}: importe inválido en la columna Monto/Valor; se omitió para evitar alterar los totales.`)
         continue
       }
-      if (monto === 0) continue
+      if (monto === 0) { filasOmitidas++; continue }
 
       const textoOperacion = normalizar([
         colTipo !== -1 ? String(row[colTipo] || '') : '',
@@ -624,6 +860,7 @@ export async function parsearEstadoCuentaBancario(
       if (monto > 0 && esDebito && !esCredito) monto = -Math.abs(monto)
       else if (esCredito) monto = Math.abs(monto)
     } else {
+      filasOmitidas++
       continue
     }
 
@@ -631,9 +868,9 @@ export async function parsearEstadoCuentaBancario(
     const saldoParseado = valorSaldo === undefined || String(valorSaldo).trim() === '' ? undefined : parseMonto(valorSaldo)
     const saldo = saldoParseado === undefined || Number.isFinite(saldoParseado) ? saldoParseado : undefined
     if (saldoParseado !== undefined && !Number.isFinite(saldoParseado)) {
-      advertencias.push(`Fila ${r + 1}: saldo inválido; el movimiento se conserva, pero no se usará ese saldo.`)
+      advertencias.push(`Fila ${origenesFilas[r]?.fila ?? r + 1}: saldo inválido; el movimiento se conserva, pero no se usará ese saldo.`)
     } else if (saldo !== undefined) {
-      saldosConsecutivos.push({ fila: r + 1, saldo, monto })
+      saldosConsecutivos.push({ hoja: origenesFilas[r]?.hoja, fila: origenesFilas[r]?.fila ?? r + 1, saldo, monto })
     }
 
     // Avisar sobre referencias repetidas con misma fecha e importe, sin borrar
@@ -651,15 +888,23 @@ export async function parsearEstadoCuentaBancario(
     const descNorm = normalizar(descripcion)
     const esGastoBancario = monto < 0 && PATRONES_GASTO_BANCARIO.some(p => descNorm.includes(p))
 
+    const origenFila = origenesFilas[r]
+    filasProcesadas++
     movimientos.push({
       id: `mov-${r}-${Date.now()}`,
       fecha,
       referencia,
+      ...(colCuentaCodigo !== -1 && row[colCuentaCodigo] !== undefined && String(row[colCuentaCodigo]).trim()
+        ? { cuentaCodigo: String(row[colCuentaCodigo]).trim() }
+        : {}),
       descripcion,
       monto,
       saldo,
       esGastoBancario,
-      bancoDetectado
+      bancoDetectado,
+      archivoOrigen: file.name,
+      ...(origenFila?.hoja ? { hojaOrigen: origenFila.hoja } : {}),
+      ...(origenFila ? { filaOrigen: origenFila.fila } : {})
     })
   }
 
@@ -671,7 +916,7 @@ export async function parsearEstadoCuentaBancario(
     const anterior = saldosConsecutivos[i - 1]
     const actual = saldosConsecutivos[i]
     // No comparar a través de filas omitidas o saldos inválidos: no son adyacentes.
-    if (actual.fila !== anterior.fila + 1) continue
+    if (actual.hoja !== anterior.hoja || actual.fila !== anterior.fila + 1) continue
     const diferencia = Math.round((actual.saldo - anterior.saldo) * 100) / 100
     const errorOrdenAscendente = Math.abs(diferencia - actual.monto)
     const errorOrdenDescendente = Math.abs(-diferencia - anterior.monto)
@@ -698,6 +943,10 @@ export async function parsearEstadoCuentaBancario(
     ok: movimientos.length > 0,
     banco: bancoDetectado,
     totalMovimientos: movimientos.length,
+    filasLeidas,
+    filasProcesadas,
+    filasOmitidas,
+    filasPendientes,
     filasConFechaInvalida,
     filasConFechaNoNormalizada,
     filasConImporteInvalido,
@@ -709,6 +958,90 @@ export async function parsearEstadoCuentaBancario(
   }
 }
 
+
+/**
+ * Limita un Libro Mayor general a la cuenta de Bancos y sus subcuentas.
+ * Las filas sin código no se asumen bancarias: se excluyen y se contabilizan.
+ */
+export function filtrarMovimientosCuentaBancaria<T extends { cuentaCodigo?: string; monto?: number }>(
+  movimientos: T[]
+): {
+  movimientos: T[]
+  excluidos: number
+  sinCodigo: number
+  cuentas: string[]
+  totalDebitos: number
+  totalCreditos: number
+} {
+  const seleccionados: T[] = []
+  let sinCodigo = 0
+  let excluidos = 0
+  for (const movimiento of movimientos) {
+    const codigo = String(movimiento.cuentaCodigo || '').trim()
+    if (!codigo) {
+      sinCodigo++
+      excluidos++
+      continue
+    }
+    if (/^1\.1\.03(?:\.|$|\s|[-–])/.test(codigo)) {
+      seleccionados.push(movimiento)
+    } else {
+      excluidos++
+    }
+  }
+  const totalDebitos = seleccionados.reduce((suma, item) => {
+    const monto = Number(item.monto)
+    return suma + (Number.isFinite(monto) && monto < 0 ? Math.abs(monto) : 0)
+  }, 0)
+  const totalCreditos = seleccionados.reduce((suma, item) => {
+    const monto = Number(item.monto)
+    return suma + (Number.isFinite(monto) && monto > 0 ? monto : 0)
+  }, 0)
+  const cuentas = [...new Set(seleccionados.map(item => String(item.cuentaCodigo || '').trim()).filter(Boolean))]
+  return {
+    movimientos: seleccionados,
+    excluidos,
+    sinCodigo,
+    cuentas,
+    totalDebitos: Math.round(totalDebitos * 100) / 100,
+    totalCreditos: Math.round(totalCreditos * 100) / 100
+  }
+}
+
+/**
+ * Detecta si el Libro Mayor mezcla movimientos de una cuenta bancaria padre
+ * con los de una o más subcuentas. Se compara el código, no su descripción.
+ */
+export function detectarCuentaPadreYSubcuentas(cuentas: string[]): boolean {
+  const codigos = [...new Set(cuentas.map(cuenta => {
+    const coincidencia = String(cuenta || '').replace(/\s+/g, '').match(/^(\d+(?:\.\d+)+)/)
+    return coincidencia?.[1] || ''
+  }).filter(Boolean))]
+  const conjunto = new Set(codigos)
+  return codigos.some(cuenta => {
+    const prefijo = cuenta + '.'
+    for (const otra of conjunto) {
+      if (otra !== cuenta && otra.startsWith(prefijo)) return true
+    }
+    return false
+  })
+}
+
+/**
+ * Verifica que un lote contable corresponda como máximo a una subcuenta bancaria.
+ * No intenta adivinar la relación entre extractos y cuentas: si hay más de una,
+ * el llamador debe detener la conciliación y solicitar separación/asociación.
+ */
+export function evaluarCuentaContableUnica<T extends { cuentaCodigo?: string }>(
+  movimientos: T[]
+): { esUnica: boolean; cuentas: string[] } {
+  const cuentas = [...new Set(
+    movimientos
+      .map(item => String(item.cuentaCodigo || '').trim())
+      .filter(Boolean)
+  )]
+  return { esUnica: cuentas.length <= 1, cuentas }
+}
 
 /**
  * Detecta movimientos posiblemente repetidos entre archivos del mismo origen.

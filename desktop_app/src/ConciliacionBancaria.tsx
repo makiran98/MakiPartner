@@ -10,7 +10,7 @@ import { useFiles } from './context/FilesContext'
 import ExcelJS from 'exceljs'
 import { db } from './db/database'
 import { useEmpresas } from './context/EmpresasContext'
-import { parsearEstadoCuentaBancario, detectarDuplicadosEntreArchivos } from './services/bankStatementParser'
+import { parsearEstadoCuentaBancario, detectarDuplicadosEntreArchivos, filtrarMovimientosCuentaBancaria, evaluarCuentaContableUnica, detectarCuentaPadreYSubcuentas } from './services/bankStatementParser'
 import { conciliarMovimientos } from './services/bankReconciliationEngine'
 
 // ─── Tipos y Datos ────────────────────────────────────────────────────────────
@@ -19,6 +19,15 @@ interface ResumenLecturaArchivo {
   archivo: string
   banco: string
   totalMovimientos: number
+  filasLeidas?: number
+  filasProcesadas?: number
+  filasOmitidas?: number
+  filasPendientes?: number
+  filasAmbiguas?: number
+  movimientosCuentaBanco?: number
+  totalDebitosCuentaBanco?: number
+  totalCreditosCuentaBanco?: number
+  cuentasContablesBanco?: string[]
   totalDebitos: number
   totalCreditos: number
   advertencias: string[]
@@ -201,6 +210,7 @@ export default function ConciliacionBancaria() {
       return
     }
     setStep(2)
+    setResultados([])
     setProgress(0)
     setAdvertenciasLectura([])
     setResumenLecturaArchivos([])
@@ -228,6 +238,11 @@ export default function ConciliacionBancaria() {
               archivo: file.name,
               banco: resultadoLibro.banco,
               totalMovimientos: resultadoLibro.totalMovimientos,
+              filasLeidas: resultadoLibro.filasLeidas,
+              filasProcesadas: resultadoLibro.filasProcesadas,
+              filasOmitidas: resultadoLibro.filasOmitidas,
+              filasPendientes: resultadoLibro.filasPendientes,
+              filasAmbiguas: resultadoLibro.filasAmbiguas,
               totalDebitos: resultadoLibro.totalDebitos,
               totalCreditos: resultadoLibro.totalCreditos,
               advertencias: resultadoLibro.advertencias || [],
@@ -237,15 +252,49 @@ export default function ConciliacionBancaria() {
               advertenciasLecturaContable.push(file.name + ': ' + detalle)
               continue
             }
-            movimientosContablesArchivo.push(...resultadoLibro.movimientos.map(movimiento => ({
-              archivoOrigen: `${file.name} (#${fileIndex + 1})`,
-              linea: movimiento.fecha + ' ' + movimiento.referencia + ' ' + movimiento.descripcion + ' ' + movimiento.monto,
-              fechaRaw: movimiento.fecha,
-              fechaTime: parseDateToTime(movimiento.fecha),
-              montoNum: movimiento.monto,
-              desc: movimiento.descripcion,
-              comprobante: movimiento.referencia
-            })))
+
+            // Un Libro Mayor completo contiene muchas cuentas. Solo se concilian
+            // movimientos de Bancos (1.1.03 y subcuentas); nunca se mezclan
+            // cuentas por cobrar, proveedores, ingresos, gastos u otras.
+            const filtradoCuenta = filtrarMovimientosCuentaBancaria(resultadoLibro.movimientos)
+            if (filtradoCuenta.sinCodigo === resultadoLibro.movimientos.length) {
+              advertenciasLecturaContable.push(
+                file.name + ': no se detectó una columna Código de cuenta/Cuenta contable. ' +
+                'No se importó para evitar mezclar cuentas ajenas a Bancos. ' +
+                'Incluye el código de cuenta en el Libro Mayor.'
+              )
+              continue
+            }
+            const movimientosBancoLibro = filtradoCuenta.movimientos
+            resumenLecturaNuevos[resumenLecturaNuevos.length - 1].movimientosCuentaBanco = movimientosBancoLibro.length
+            resumenLecturaNuevos[resumenLecturaNuevos.length - 1].totalDebitosCuentaBanco = filtradoCuenta.totalDebitos
+            resumenLecturaNuevos[resumenLecturaNuevos.length - 1].totalCreditosCuentaBanco = filtradoCuenta.totalCreditos
+            resumenLecturaNuevos[resumenLecturaNuevos.length - 1].cuentasContablesBanco = filtradoCuenta.cuentas
+            if (filtradoCuenta.excluidos > 0) {
+              advertenciasLecturaContable.push(
+                file.name + ': se excluyeron ' + filtradoCuenta.excluidos +
+                ' filas que no pertenecen a Bancos 1.1.03 y sus subcuentas; ' +
+                filtradoCuenta.sinCodigo + ' no tenían código de cuenta.'
+              )
+            }
+            if (movimientosBancoLibro.length === 0) {
+              advertenciasLecturaContable.push(
+                file.name + ': se detectó el código de cuenta, pero no contiene movimientos de Bancos 1.1.03 ni subcuentas.'
+              )
+              continue
+            }
+            movimientosBancoLibro.forEach(movimiento => {
+              movimientosContablesArchivo!.push({
+                archivoOrigen: `${file.name} (#${fileIndex + 1})`,
+                linea: movimiento.fecha + ' ' + movimiento.referencia + ' ' + movimiento.descripcion + ' ' + movimiento.monto,
+                fechaRaw: movimiento.fecha,
+                fechaTime: parseDateToTime(movimiento.fecha),
+                montoNum: movimiento.monto,
+                desc: movimiento.descripcion,
+                comprobante: movimiento.referencia,
+                cuentaCodigo: movimiento.cuentaCodigo
+              })
+            })
           } catch (error: any) {
             const mensaje = error?.message || 'No se pudo leer el archivo.'
             advertenciasLecturaContable.push(file.name + ': ' + mensaje)
@@ -280,9 +329,9 @@ export default function ConciliacionBancaria() {
           .flatMap(a => (a.lineas || [])
             .filter(linea => {
               const codigoCuenta = String(linea.cuentaCodigo || '').trim()
-              return codigoCuenta === '1.1.03' || codigoCuenta.startsWith('1.1.03.')
+              return /^1\.1\.03(?:\.|$|\s|[-–])/.test(codigoCuenta)
             })
-            .map((linea, index) => {
+            .map(linea => {
               const debe = Number(linea.debe) || 0
               const haber = Number(linea.haber) || 0
               const montoNum = Math.round((debe - haber) * 100) / 100
@@ -293,7 +342,10 @@ export default function ConciliacionBancaria() {
                 fechaTime: parseDateToTime(String(a.fecha || '')),
                 montoNum,
                 desc: String(a.descripcion || 'Movimiento contable').slice(0, 100),
-                comprobante: String(a.documentoRef || a.id || 'ASIENTO') + (index ? '-' + index : '')
+                // Mantener la referencia real del comprobante. No añadir sufijos
+                // por posición: eso impide cruzarla con la referencia del banco.
+                comprobante: String(a.documentoRef || a.id || 'ASIENTO'),
+                cuentaCodigo: String(linea.cuentaCodigo || '').trim()
               }
             })
             .filter(Boolean))
@@ -304,6 +356,7 @@ export default function ConciliacionBancaria() {
           archivo: 'Base de datos · cuenta 1.1.03 y subcuentas',
           banco: 'Plan contable de la empresa',
           totalMovimientos: movimientosLibroLocal.length,
+          movimientosCuentaBanco: movimientosLibroLocal.length,
           totalDebitos: Math.round(movimientosLibroLocal.filter(item => item.montoNum < 0).reduce((suma, item) => suma + Math.abs(item.montoNum), 0) * 100) / 100,
           totalCreditos: Math.round(movimientosLibroLocal.filter(item => item.montoNum > 0).reduce((suma, item) => suma + item.montoNum, 0) * 100) / 100,
           advertencias: movimientosLibroLocal.length === 0
@@ -329,6 +382,11 @@ export default function ConciliacionBancaria() {
             archivo: file.name,
             banco: res.banco,
             totalMovimientos: res.totalMovimientos,
+            filasLeidas: res.filasLeidas,
+            filasProcesadas: res.filasProcesadas,
+            filasOmitidas: res.filasOmitidas,
+            filasPendientes: res.filasPendientes,
+            filasAmbiguas: res.filasAmbiguas,
             totalDebitos: res.totalDebitos,
             totalCreditos: res.totalCreditos,
             advertencias: res.advertencias || [],
@@ -337,16 +395,18 @@ export default function ConciliacionBancaria() {
             advertenciasLecturaBanco.push(file.name + ': ' + res.advertencias.join(' '))
           }
           if (res.ok && res.movimientos.length > 0) {
-            parsedBanco.push(...res.movimientos.map(movimiento => ({
-              archivoOrigen: `${file.name} (#${fileIndex + 1})`,
-              linea: `${movimiento.fecha} ${movimiento.referencia} ${movimiento.descripcion} ${movimiento.monto}`,
-              fechaRaw: movimiento.fecha,
-              fechaTime: parseDateToTime(movimiento.fecha),
-              montoNum: movimiento.monto,
-              desc: movimiento.descripcion,
-              comprobante: movimiento.referencia,
-              esGastoBancario: movimiento.esGastoBancario
-            })))
+            res.movimientos.forEach(movimiento => {
+              parsedBanco.push({
+                archivoOrigen: `${file.name} (#${fileIndex + 1})`,
+                linea: `${movimiento.fecha} ${movimiento.referencia} ${movimiento.descripcion} ${movimiento.monto}`,
+                fechaRaw: movimiento.fecha,
+                fechaTime: parseDateToTime(movimiento.fecha),
+                montoNum: movimiento.monto,
+                desc: movimiento.descripcion,
+                comprobante: movimiento.referencia,
+                esGastoBancario: movimiento.esGastoBancario
+              })
+            })
           } else if (!res.advertencias?.length) {
             advertenciasLecturaBanco.push(file.name + ': no se detectaron movimientos legibles.')
           }
@@ -365,6 +425,25 @@ export default function ConciliacionBancaria() {
         }
       }
 
+      // No mezclar extractos de bancos distintos en una sola conciliación:
+      // el Libro Mayor solo identifica cuentas contables, no permite inferir
+      // de forma segura qué banco corresponde a cada subcuenta.
+      const bancosIdentificados = [...new Set(
+        resumenLecturaNuevos
+          .filter(item => item.origen === 'Banco')
+          .map(item => String(item.banco || '').trim())
+          .filter(banco => banco && banco !== 'Extracto Bancario General' && banco !== 'No detectado')
+      )]
+      if (bancosIdentificados.length > 1) {
+        const advertencia = 'Se detectaron varios bancos (' + bancosIdentificados.join(', ') + '). La conciliación conjunta se detuvo para evitar cruzar movimientos de bancos distintos. Procesa cada banco por separado hasta asociar explícitamente cada cuenta bancaria con su subcuenta del Libro Mayor.'
+        setAdvertenciasLectura([...advertenciasLecturaBanco, ...advertenciasLecturaContable, advertencia])
+        setResumenLecturaArchivos(resumenLecturaNuevos)
+        setResultados([])
+        alert(advertencia)
+        setStep(1)
+        return
+      }
+
       advertenciasLecturaBanco.push(...detectarDuplicadosEntreArchivos(parsedBanco, 'Estados de cuenta bancarios'))
       advertenciasLecturaContable.push(...detectarDuplicadosEntreArchivos(movimientosContablesArchivo || [], 'Archivos del Libro Mayor'))
       setAdvertenciasLectura([...advertenciasLecturaBanco, ...advertenciasLecturaContable])
@@ -374,12 +453,70 @@ export default function ConciliacionBancaria() {
         ? movimientosContablesBD
         : (movimientosContablesArchivo || [])
 
+      // Cada extracto debe quedar asociado explícitamente a una subcuenta
+      // cuando el Libro Mayor contiene más de una. Nunca inferir la cuenta
+      // bancaria a partir del nombre del banco, del importe o de la referencia.
+      const validacionCuentaContable = evaluarCuentaContableUnica(parsedContable)
+      const existeCuentaPadreYSubcuentas = detectarCuentaPadreYSubcuentas(validacionCuentaContable.cuentas)
+      if (existeCuentaPadreYSubcuentas) {
+        throw new Error(
+          'El Libro Mayor contiene movimientos tanto en una cuenta bancaria padre como en sus subcuentas. ' +
+          'No se puede saber si la cuenta padre es un resumen o contiene asientos propios; separa o depura el Libro Mayor antes de conciliar para evitar duplicar movimientos.'
+        )
+      }
+      if (validacionCuentaContable.cuentas.length > 1) {
+        const cuentasDisponibles = [...validacionCuentaContable.cuentas].sort()
+        const archivosExtracto = [...new Set(parsedBanco.map(item => item.archivoOrigen).filter(Boolean))]
+        const asignaciones = new Map<string, string>()
+        for (const archivo of archivosExtracto) {
+          const opciones = cuentasDisponibles.map((codigo, indice) => (indice + 1) + '. ' + codigo).join('\n')
+          const respuesta = window.prompt(
+            'ASOCIAR EXTRACTO A SUBCUENTA\n\nArchivo: ' + archivo +
+            '\n\nSelecciona la subcuenta del Libro Mayor para este extracto.\n' + opciones +
+            '\n\nEscribe únicamente el número. Si no conoces la cuenta, pulsa Cancelar; no se ejecutará la conciliación.'
+          )
+          if (respuesta === null) {
+            throw new Error('Asociación de subcuentas cancelada. No se ejecutó ninguna conciliación.')
+          }
+          const indice = Number(respuesta.trim()) - 1
+          if (!Number.isInteger(indice) || indice < 0 || indice >= cuentasDisponibles.length) {
+            throw new Error('Selección inválida para el archivo ' + archivo + '. No se ejecutó la conciliación.')
+          }
+          asignaciones.set(archivo, cuentasDisponibles[indice])
+        }
+        if (asignaciones.size !== archivosExtracto.length || archivosExtracto.length === 0) {
+          throw new Error('No se pudo asociar cada extracto a una subcuenta. No se ejecutó la conciliación.')
+        }
+        parsedBanco.forEach(movimiento => {
+          const cuentaAsignada = asignaciones.get(movimiento.archivoOrigen)
+          if (!cuentaAsignada) throw new Error('Falta la subcuenta del extracto ' + movimiento.archivoOrigen + '.')
+          movimiento.cuentaCodigo = cuentaAsignada
+        })
+        advertenciasLecturaBanco.push(
+          'Asociación manual aplicada por archivo: ' +
+          [...asignaciones.entries()].map(([archivo, cuenta]) => archivo + ' → ' + cuenta).join('; ') +
+          '. Verifica esta relación con el contador antes de aprobar la conciliación.'
+        )
+      } else if (!validacionCuentaContable.esUnica) {
+        const advertencia = 'No se pudo identificar una subcuenta bancaria contable válida. No se ejecutó la conciliación.'
+        setAdvertenciasLectura([...advertenciasLecturaBanco, ...advertenciasLecturaContable, advertencia])
+        setResumenLecturaArchivos(resumenLecturaNuevos)
+        setResultados([])
+        alert(advertencia)
+        setStep(1)
+        return
+      }
+
+      // Refrescar advertencias después de la asociación manual para que
+      // el contador pueda ver qué subcuenta se asignó a cada extracto.
+      setAdvertenciasLectura([...advertenciasLecturaBanco, ...advertenciasLecturaContable])
+
       if (parsedBanco.length === 0) {
         setResultados([])
         const detalle = advertenciasLecturaBanco.length
-          ? '\\n' + advertenciasLecturaBanco.join('\\n')
+          ? '\n' + advertenciasLecturaBanco.join('\n')
           : ''
-        alert('No se pudo extraer ningún movimiento del estado de cuenta. No se generó una conciliación para evitar resultados incorrectos.' + detalle + '\\nSi el PDF es una imagen escaneada, todavía requiere OCR.')
+        alert('No se pudo extraer ningún movimiento del estado de cuenta. No se generó una conciliación para evitar resultados incorrectos.' + detalle + '\nSi el PDF es una imagen escaneada, todavía requiere OCR.')
         setStep(1)
         return
       }
@@ -401,6 +538,7 @@ export default function ConciliacionBancaria() {
       setTimeout(() => setStep(3), 400)
     } catch (err: any) {
       clearInterval(tick)
+      setResultados([])
       alert(`${c.alertaErrorAnalisis} ${err.message}`)
       setStep(1)
     }
@@ -511,9 +649,9 @@ export default function ConciliacionBancaria() {
       await db.asientosContables.add(datos)
       setResultados(prev => prev.map(r => r.id === item.id ? {
         ...r,
-        estado: 'perfecto',
+        estado: 'parcial',
         comprobanteContable: datos.documentoRef,
-        detalles: 'Auto-contabilizado en Diario'
+        detalles: 'Asiento creado en Diario; pendiente de volver a ejecutar la conciliación para confirmar el cruce bancario.'
       } : r))
 
       window.dispatchEvent(new CustomEvent('maki_db_reload', { detail: { source: 'conciliacion_bancaria_item' } }))
@@ -542,8 +680,8 @@ export default function ConciliacionBancaria() {
       const empresaId = String(activeEmpresaId)
       let creados = 0
       let duplicados = 0
-      const idsCreados: string[] = []
-      const idsDuplicados: string[] = []
+      const referenciasContables = new Map<string, string>()
+      const idsCreados = new Set<string>()
 
       await db.transaction('rw', db.asientosContables, db.cuentasContables, async () => {
         for (const item of gastosFaltantes) {
@@ -551,29 +689,28 @@ export default function ConciliacionBancaria() {
           const duplicado = await asientoBancarioYaExiste(empresaId, datos.fecha, datos.documentoRef, datos.total)
           if (duplicado) {
             duplicados++
-            idsDuplicados.push(item.id)
+            referenciasContables.set(item.id, duplicado.documentoRef || datos.documentoRef)
             continue
           }
           await db.asientosContables.add(datos)
           creados++
-          idsCreados.push(item.id)
+          idsCreados.add(item.id)
+          referenciasContables.set(item.id, datos.documentoRef)
         }
       })
 
       setResultados(prev => prev.map(r => {
-        if (idsCreados.includes(r.id)) return {
-          ...r,
-          estado: 'perfecto',
-          comprobanteContable: r.comprobanteBanco,
-          detalles: 'Auto-contabilizado en Diario'
-        }
-        if (idsDuplicados.includes(r.id)) return {
+        const referenciaContable = referenciasContables.get(r.id)
+        if (!referenciaContable) return r
+        const yaExistia = !idsCreados.has(r.id)
+        return {
           ...r,
           estado: 'parcial',
-          comprobanteContable: r.comprobanteBanco,
-          detalles: 'El asiento automático ya existía con fecha, referencia e importe idénticos; no se duplicó.'
+          comprobanteContable: referenciaContable,
+          detalles: yaExistia
+            ? 'El asiento automático ya existía con fecha, referencia e importe idénticos; no se duplicó.'
+             : 'Asiento creado en Diario; pendiente de volver a ejecutar la conciliación para confirmar el cruce bancario.'
         }
-        return r
       }))
 
       window.dispatchEvent(new CustomEvent('maki_db_reload', { detail: { source: 'conciliacion_bancaria' } }))
@@ -815,9 +952,18 @@ export default function ConciliacionBancaria() {
                         <div style={{ color: '#64748b', fontSize: 10 }}>{item.banco}</div>
                         {item.advertencias.length > 0 && <div style={{ color: '#fbbf24', fontSize: 10 }}>{item.advertencias.join(' ')}</div>}
                       </div>
-                      <div><div style={{ color: '#64748b', fontSize: 9 }}>MOVIMIENTOS</div><div style={{ color: '#fff', fontSize: 14, fontWeight: 800 }}>{item.totalMovimientos}</div></div>
-                      <div><div style={{ color: '#64748b', fontSize: 9 }}>DÉBITOS</div><div style={{ color: '#fca5a5', fontSize: 12, fontWeight: 700 }}>{fmtMonto(-item.totalDebitos)}</div></div>
-                      <div><div style={{ color: '#64748b', fontSize: 9 }}>CRÉDITOS</div><div style={{ color: '#86efac', fontSize: 12, fontWeight: 700 }}>{fmtMonto(item.totalCreditos)}</div></div>
+                      <div>
+                        <div><div style={{ color: '#64748b', fontSize: 9 }}>MOVIMIENTOS EXTRAÍDOS</div><div style={{ color: '#fff', fontSize: 14, fontWeight: 800 }}>{item.totalMovimientos}</div></div>
+                        {item.origen === 'Libro Mayor' && <>
+                          <div style={{ color: '#86efac', fontSize: 9 }}>En cuenta(s) Bancos 1.1.03: {item.movimientosCuentaBanco ?? 0}</div>
+                          <div style={{ color: '#86efac', fontSize: 9 }}>Solo Bancos — Débitos: {item.totalDebitosCuentaBanco === undefined ? '—' : fmtMonto(-item.totalDebitosCuentaBanco)} · Créditos: {item.totalCreditosCuentaBanco === undefined ? '—' : fmtMonto(item.totalCreditosCuentaBanco)}</div>
+                          {item.cuentasContablesBanco?.length ? <div style={{ color: '#94a3b8', fontSize: 9 }}>Códigos: {item.cuentasContablesBanco.join(', ')}</div> : null}
+                        </>}
+                        <div style={{ color: '#94a3b8', fontSize: 9, marginTop: 3 }}>Leídas: {item.filasLeidas ?? '—'} · Procesadas: {item.filasProcesadas ?? '—'}</div>
+                        <div style={{ color: (item.filasOmitidas || item.filasPendientes || item.filasAmbiguas) ? '#fbbf24' : '#64748b', fontSize: 9 }}>Omitidas: {item.filasOmitidas ?? '—'} · Pendientes: {item.filasPendientes ?? '—'} · Ambiguas: {item.filasAmbiguas ?? '—'}</div>
+                      </div>
+                      <div><div style={{ color: '#64748b', fontSize: 9 }}>DÉBITOS IMPORTADOS</div><div style={{ color: '#fca5a5', fontSize: 12, fontWeight: 700 }}>{fmtMonto(-item.totalDebitos)}</div></div>
+                      <div><div style={{ color: '#64748b', fontSize: 9 }}>CRÉDITOS IMPORTADOS</div><div style={{ color: '#86efac', fontSize: 12, fontWeight: 700 }}>{fmtMonto(item.totalCreditos)}</div></div>
                     </div>
                   ))}
                 </div>

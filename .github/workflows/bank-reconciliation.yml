@@ -209,3 +209,31 @@ jobs:
         run: npm ci
       - name: Build mobile application
         run: npm run build
+
+  package-accountant-preview:
+    name: Build Windows installer for accountant preview
+    runs-on: windows-latest
+    needs: validate
+    if: github.event_name == 'pull_request'
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: desktop_app/package-lock.json
+      - name: Install dependencies
+        working-directory: desktop_app
+        run: npm ci
+      - name: Build unsigned Windows installer
+        working-directory: desktop_app
+        run: npm run electron:build:win
+      - name: Upload accountant preview installer
+        uses: actions/upload-artifact@v4
+        with:
+          name: tecont-windows-accountant-preview
+          path: desktop_app/dist-electron/*.exe
+          if-no-files-found: error
+          retention-days: 14

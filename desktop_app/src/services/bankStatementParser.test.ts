@@ -1,8 +1,13 @@
 import { describe, expect, it } from 'vitest'
+import ExcelJS from 'exceljs'
+import * as XLSX from 'xlsx'
 import {
   parsearEstadoCuentaBancario,
   parsearItemsPDF,
-  detectarDuplicadosEntreArchivos
+  detectarDuplicadosEntreArchivos,
+  filtrarMovimientosCuentaBancaria,
+  evaluarCuentaContableUnica,
+  detectarCuentaPadreYSubcuentas
 } from './bankStatementParser'
 
 const pdfItem = (str: string, x: number, y: number, width: number) => ({
@@ -12,6 +17,267 @@ const pdfItem = (str: string, x: number, y: number, width: number) => ({
 })
 
 describe('parsearEstadoCuentaBancario', () => {
+  it('consolida movimientos de todas las hojas XLSX y no cuenta encabezados repetidos', async () => {
+    const workbook = new ExcelJS.Workbook()
+    const enero = workbook.addWorksheet('Enero')
+    enero.addRows([
+      ['Fecha', 'Referencia', 'Descripción', 'Débito', 'Crédito'],
+      ['01/07/2026', 'DEP-ENE-01', 'Depósito enero', 0, 125.5]
+    ])
+    const febrero = workbook.addWorksheet('Febrero')
+    febrero.addRows([
+      ['Fecha', 'Referencia', 'Descripción', 'Débito', 'Crédito'],
+      ['02/08/2026', 'PAG-FEB-01', 'Pago febrero', 25.5, 0]
+    ])
+
+    const buffer = await workbook.xlsx.writeBuffer()
+    const file = new File([buffer], 'extractos-mensuales.xlsx', {
+      type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+    })
+    const result = await parsearEstadoCuentaBancario(file)
+
+    expect(result.ok).toBe(true)
+    expect(result.totalMovimientos).toBe(2)
+    expect(result.movimientos.map(item => item.referencia)).toEqual(['DEP-ENE-01', 'PAG-FEB-01'])
+    expect(result.movimientos.map(item => item.monto)).toEqual([125.5, -25.5])
+    expect(result.totalCreditos).toBe(125.5)
+    expect(result.totalDebitos).toBe(25.5)
+    expect(result.filasConFechaInvalida).toBe(0)
+    expect(result.movimientos.map(item => item.archivoOrigen)).toEqual([
+      'extractos-mensuales.xlsx',
+      'extractos-mensuales.xlsx'
+    ])
+    expect(result.movimientos.map(item => item.hojaOrigen)).toEqual(['Enero', 'Febrero'])
+    expect(result.movimientos.map(item => item.filaOrigen)).toEqual([2, 2])
+  })
+
+  it('procesa hojas XLSX con columnas reordenadas usando el mapa independiente de cada hoja', async () => {
+    const workbook = new ExcelJS.Workbook()
+    const enero = workbook.addWorksheet('Enero')
+    enero.addRows([
+      ['Fecha', 'Referencia', 'Descripción', 'Débito', 'Crédito'],
+      ['01/07/2026', 'DEP-ENE-01', 'Depósito enero', 0, 125.5]
+    ])
+    const febrero = workbook.addWorksheet('Febrero')
+    febrero.addRows([
+      ['Referencia', 'Fecha', 'Descripción', 'Crédito', 'Débito'],
+      ['PAG-FEB-01', '02/08/2026', 'Pago febrero', 0, 25.5]
+    ])
+
+    const buffer = await workbook.xlsx.writeBuffer()
+    const file = new File([buffer], 'columnas-incompatibles.xlsx', {
+      type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+    })
+    const result = await parsearEstadoCuentaBancario(file)
+
+    expect(result.ok).toBe(true)
+    expect(result.totalMovimientos).toBe(2)
+    expect(result.movimientos.map(item => item.monto)).toEqual([125.5, -25.5])
+    expect(result.totalCreditos).toBe(125.5)
+    expect(result.totalDebitos).toBe(25.5)
+    expect(result.filasLeidas).toBe(2)
+    expect(result.filasProcesadas).toBe(2)
+    expect(result.filasOmitidas).toBe(0)
+    expect(result.filasPendientes).toBe(0)
+    expect(result.movimientos.map(item => item.hojaOrigen)).toEqual(['Enero', 'Febrero'])
+    expect(result.movimientos.map(item => item.filaOrigen)).toEqual([2, 2])
+  })
+
+  it('conserva el código de cuenta al importar un Libro Mayor con varias cuentas', async () => {
+    const workbook = new ExcelJS.Workbook()
+    const hoja = workbook.addWorksheet('Mayor')
+    hoja.addRows([
+      ['Fecha', 'Código de cuenta', 'Referencia', 'Concepto', 'Debe', 'Haber'],
+      ['01/07/2026', '1.1.03', 'DEP-01', 'Depósito banco', 100, 0],
+      ['01/07/2026', '2.1.01', 'PROV-01', 'Proveedor', 0, 100],
+      ['02/07/2026', '1.1.03.01', 'PAG-02', 'Pago banco', 0, 25]
+    ])
+    const buffer = await workbook.xlsx.writeBuffer()
+    const file = new File([buffer], 'libro-mayor-cuentas.xlsx', {
+      type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+    })
+
+    const result = await parsearEstadoCuentaBancario(file, 'libro')
+
+    expect(result.ok).toBe(true)
+    expect(result.movimientos.map(m => m.cuentaCodigo)).toEqual(['1.1.03', '2.1.01', '1.1.03.01'])
+  })
+
+  it('conserva códigos de cuenta aunque cada hoja tenga columnas en distinto orden', async () => {
+    const workbook = new ExcelJS.Workbook()
+    workbook.addWorksheet('Enero').addRows([
+      ['Fecha', 'Código de cuenta', 'Referencia', 'Concepto', 'Debe', 'Haber'],
+      ['01/07/2026', '1.1.03', 'ENE-01', 'Depósito', 100, 0]
+    ])
+    workbook.addWorksheet('Febrero').addRows([
+      ['Haber', 'Concepto', 'Código de cuenta', 'Fecha', 'Referencia', 'Debe'],
+      [25, 'Pago', '1.1.03.02', '02/07/2026', 'FEB-01', 0]
+    ])
+    const buffer = await workbook.xlsx.writeBuffer()
+    const file = new File([buffer], 'mayor-multihoja-cuentas.xlsx', {
+      type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+    })
+
+    const result = await parsearEstadoCuentaBancario(file, 'libro')
+
+    expect(result.ok).toBe(true)
+    expect(result.movimientos.map(m => m.cuentaCodigo)).toEqual(['1.1.03', '1.1.03.02'])
+    expect(result.movimientos.map(m => m.monto)).toEqual([100, -25])
+  })
+
+  it('normaliza Debe/Haber por hoja en un Libro Mayor XLSX con columnas reordenadas', async () => {
+    const workbook = new ExcelJS.Workbook()
+    const enero = workbook.addWorksheet('Enero')
+    enero.addRows([
+      ['Fecha', 'Referencia', 'Concepto', 'Debe', 'Haber'],
+      ['01/07/2026', 'DEP-ENE-01', 'Cobro enero', 125.5, 0]
+    ])
+    const febrero = workbook.addWorksheet('Febrero')
+    febrero.addRows([
+      ['Referencia', 'Haber', 'Concepto', 'Fecha', 'Debe'],
+      ['PAG-FEB-01', 25.5, 'Pago febrero', '02/08/2026', 0]
+    ])
+
+    const buffer = await workbook.xlsx.writeBuffer()
+    const file = new File([buffer], 'libro-mayor-multisheet.xlsx', {
+      type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+    })
+    const result = await parsearEstadoCuentaBancario(file, 'libro')
+
+    expect(result.totalMovimientos).toBe(2)
+    expect(result.movimientos.map(item => item.monto)).toEqual([125.5, -25.5])
+    expect(result.movimientos.map(item => item.hojaOrigen)).toEqual(['Enero', 'Febrero'])
+    expect(result.totalCreditos).toBe(125.5)
+    expect(result.totalDebitos).toBe(25.5)
+  })
+
+  it('no compara saldos consecutivos entre hojas distintas', async () => {
+    const workbook = new ExcelJS.Workbook()
+    const enero = workbook.addWorksheet('Enero')
+    enero.addRows([
+      ['Fecha', 'Referencia', 'Descripción', 'Débito', 'Crédito', 'Saldo'],
+      ['01/07/2026', 'DEP-ENE', 'Depósito enero', 0, 100, 100]
+    ])
+    const febrero = workbook.addWorksheet('Febrero')
+    febrero.addRows([
+      ['Fecha', 'Referencia', 'Descripción', 'Débito', 'Crédito', 'Saldo'],
+      ['01/08/2026', 'DEP-FEB', 'Depósito febrero', 0, 50, 50]
+    ])
+
+    const buffer = await workbook.xlsx.writeBuffer()
+    const file = new File([buffer], 'saldos-por-hoja.xlsx', {
+      type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+    })
+    const result = await parsearEstadoCuentaBancario(file)
+
+    expect(result.totalMovimientos).toBe(2)
+    expect(result.advertencias.some(texto => texto.includes('Control de integridad'))).toBe(false)
+  })
+
+  it('usa el número físico de fila de Excel en las advertencias', async () => {
+    const workbook = new ExcelJS.Workbook()
+    const hoja = workbook.addWorksheet('Movimientos')
+    hoja.addRow(['Fecha', 'Referencia', 'Descripción', 'Débito', 'Crédito'])
+    hoja.getRow(2).values = []
+    hoja.addRow(['01/07/2026', 'BAD-01', 'Importe ilegible', 'NO-DISPONIBLE', 0])
+
+    const buffer = await workbook.xlsx.writeBuffer()
+    const file = new File([buffer], 'fila-fisica.xlsx', {
+      type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+    })
+    const result = await parsearEstadoCuentaBancario(file)
+
+    expect(result.totalMovimientos).toBe(0)
+    expect(result.advertencias).toContain(
+      'Fila 3: importe inválido en Débito/Crédito; se omitió para evitar alterar los totales.'
+    )
+  })
+
+  it('importa todas las hojas de un XLS binario con encabezados independientes', async () => {
+    const workbook = XLSX.utils.book_new()
+    XLSX.utils.book_append_sheet(workbook, XLSX.utils.aoa_to_sheet([
+      ['Fecha', 'Referencia', 'Descripción', 'Débito', 'Crédito'],
+      ['01/07/2026', 'XLS-ENE', 'Depósito', 0, 80]
+    ]), 'Enero')
+    XLSX.utils.book_append_sheet(workbook, XLSX.utils.aoa_to_sheet([
+      ['Referencia', 'Fecha', 'Concepto', 'Crédito', 'Débito'],
+      ['XLS-FEB', '02/08/2026', 'Pago', 0, 20]
+    ]), 'Febrero')
+    const buffer = XLSX.write(workbook, { type: 'array', bookType: 'xls' })
+    const file = new File([buffer], 'extractos-mensuales.xls', { type: 'application/vnd.ms-excel' })
+    const result = await parsearEstadoCuentaBancario(file)
+
+    expect(result.totalMovimientos).toBe(2)
+    expect(result.movimientos.map(item => item.monto)).toEqual([80, -20])
+    expect(result.movimientos.map(item => item.hojaOrigen)).toEqual(['Enero', 'Febrero'])
+    expect(result.movimientos.map(item => item.filaOrigen)).toEqual([2, 2])
+  })
+
+  it('conserva la fila física cuando el rango usado de una hoja XLS empieza después de A1', async () => {
+    const workbook = XLSX.utils.book_new()
+    const hoja = XLSX.utils.aoa_to_sheet([
+      ['Fecha', 'Referencia', 'Descripción', 'Débito', 'Crédito'],
+      ['01/07/2026', 'XLS-OFFSET', 'Importe ilegible', 'NO-DISPONIBLE', 0]
+    ])
+    // SheetJS no aplica origin en aoa_to_sheet; desplaza explícitamente las celdas a las filas 5 y 6.
+    for (const address of Object.keys(hoja).filter(key => !key.startsWith('!'))) {
+      const cell = XLSX.utils.decode_cell(address)
+      cell.r += 4
+      hoja[XLSX.utils.encode_cell(cell)] = hoja[address]
+      delete hoja[address]
+    }
+    hoja['!ref'] = 'A5:E6'
+    // Asegura que el fixture realmente empieza en la fila física 5; evita una prueba falsa positiva.
+    expect(XLSX.utils.decode_range(hoja['!ref']).s.r).toBe(4)
+    XLSX.utils.book_append_sheet(workbook, hoja, 'Movimientos')
+    const buffer = XLSX.write(workbook, { type: 'array', bookType: 'xls' })
+    const file = new File([buffer], 'rango-desplazado.xls', { type: 'application/vnd.ms-excel' })
+    const result = await parsearEstadoCuentaBancario(file)
+
+    expect(result.totalMovimientos).toBe(0)
+    expect(result.advertencias).toContain(
+      'Fila 6: importe inválido en Débito/Crédito; se omitió para evitar alterar los totales.'
+    )
+  })
+
+  it('encuentra encabezados desplazados por títulos y conserva la fila física XLSX', async () => {
+    const workbook = new ExcelJS.Workbook()
+    const hoja = workbook.addWorksheet('Estado')
+    hoja.addRows([
+      ['Estado de cuenta - julio'],
+      ['Cuenta corriente'],
+      [],
+      ['Fecha', 'Referencia', 'Detalle', 'Débito', 'Crédito'],
+      ['01/07/2026', 'HDR-01', 'Depósito', 0, 45]
+    ])
+    const buffer = await workbook.xlsx.writeBuffer()
+    const file = new File([buffer], 'encabezado-desplazado.xlsx', { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' })
+    const result = await parsearEstadoCuentaBancario(file)
+
+    expect(result.totalMovimientos).toBe(1)
+    expect(result.movimientos[0].hojaOrigen).toBe('Estado')
+    expect(result.movimientos[0].filaOrigen).toBe(5)
+  })
+
+  it('detiene de forma segura la importación si una hoja no tiene encabezados reconocibles', async () => {
+    const workbook = new ExcelJS.Workbook()
+    workbook.addWorksheet('Valida').addRows([
+      ['Fecha', 'Referencia', 'Descripción', 'Débito', 'Crédito'],
+      ['01/07/2026', 'OK-01', 'Depósito', 0, 45]
+    ])
+    workbook.addWorksheet('Sin formato').addRows([
+      ['Reporte auxiliar'],
+      ['Totales del mes', 100]
+    ])
+    const buffer = await workbook.xlsx.writeBuffer()
+    const file = new File([buffer], 'hoja-no-reconocida.xlsx', { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' })
+    const result = await parsearEstadoCuentaBancario(file)
+
+    expect(result.ok).toBe(false)
+    expect(result.totalMovimientos).toBe(0)
+    expect(result.advertencias.some(texto => texto.includes('Sin formato'))).toBe(true)
+  })
+
   it('detecta punto y coma aunque los importes tengan comas decimales y pocas columnas', async () => {
     const csv = [
       'Fecha;Descripción;Valor',
@@ -21,6 +287,23 @@ describe('parsearEstadoCuentaBancario', () => {
     ].join('\n')
 
     const file = new File([csv], 'extracto-simple.csv', { type: 'text/csv' })
+    const result = await parsearEstadoCuentaBancario(file)
+
+    expect(result.totalMovimientos).toBe(3)
+    expect(result.movimientos.map(item => item.monto)).toEqual([1234.56, -25.5, -10])
+    expect(result.totalCreditos).toBe(1234.56)
+    expect(result.totalDebitos).toBe(35.5)
+  })
+
+  it('interpreta importes con código ISO de moneda y signo menos Unicode', async () => {
+    const csv = [
+      'Fecha;Descripción;Valor',
+      '01/07/2026;Depósito;USD 1.234,56',
+      '02/07/2026;Pago; (USD 25,50)',
+      '03/07/2026;Ajuste;−10,00'
+    ].join('\n')
+
+    const file = new File([csv], 'importes-con-moneda.csv', { type: 'text/csv' })
     const result = await parsearEstadoCuentaBancario(file)
 
     expect(result.totalMovimientos).toBe(3)
@@ -49,6 +332,20 @@ describe('parsearEstadoCuentaBancario', () => {
     expect(result.totalCreditos).toBe(4700)
   })
 
+  it('conserva el número físico de fila CSV cuando existen líneas vacías', async () => {
+    const csv = [
+      'Fecha;Referencia;Descripción;Débito;Crédito',
+      '',
+      '01/07/2026;DEP-01;Depósito;0;100,00'
+    ].join('\n')
+    const file = new File([csv], 'extracto-con-linea-vacia.csv', { type: 'text/csv' })
+
+    const result = await parsearEstadoCuentaBancario(file)
+
+    expect(result.totalMovimientos).toBe(1)
+    expect(result.movimientos[0].filaOrigen).toBe(3)
+  })
+
   it('advierte saltos de saldo que no cuadran sin perder los movimientos', async () => {
     const csv = [
       'Fecha;Referencia;Descripción;Débito;Crédito;Saldo',
@@ -64,6 +361,36 @@ describe('parsearEstadoCuentaBancario', () => {
     expect(result.movimientos.map(item => item.monto)).toEqual([100, -25, -10, 50])
     expect(result.advertencias.some(texto => texto.includes('Control de integridad'))).toBe(true)
     expect(result.advertencias.some(texto => texto.includes('Filas 3-4'))).toBe(true)
+  })
+
+  it('importa miles de filas XLSX conservando el total y la trazabilidad', async () => {
+    const workbook = new ExcelJS.Workbook()
+    const hoja = workbook.addWorksheet('Movimientos')
+    hoja.addRow(['Fecha', 'Referencia', 'Descripción', 'Débito', 'Crédito'])
+    for (let indice = 0; indice < 2500; indice++) {
+      hoja.addRow([
+        '01/07/2026',
+        'XLSX-' + indice,
+        'Movimiento ' + indice,
+        0,
+        indice + 1
+      ])
+    }
+    const buffer = await workbook.xlsx.writeBuffer()
+    const file = new File([buffer], 'extracto-xlsx-2500.xlsx', {
+      type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+    })
+
+    const result = await parsearEstadoCuentaBancario(file)
+
+    expect(result.ok).toBe(true)
+    expect(result.totalMovimientos).toBe(2500)
+    expect(result.filasLeidas).toBe(2500)
+    expect(result.filasProcesadas).toBe(2500)
+    expect(result.filasOmitidas).toBe(0)
+    expect(result.movimientos[0].referencia).toBe('XLSX-0')
+    expect(result.movimientos[2499].referencia).toBe('XLSX-2499')
+    expect(result.movimientos[2499].filaOrigen).toBe(2501)
   })
 
   it('procesa miles de líneas y verifica la continuidad de saldos sin omitir registros', async () => {
@@ -132,6 +459,24 @@ describe('parsearEstadoCuentaBancario', () => {
     )
   })
 
+  it('advierte y contabiliza filas con importe pero sin fecha', async () => {
+    const csv = [
+      'Fecha;Referencia;Descripción;Débito;Crédito',
+      ';SIN-FECHA;Pago sin fecha;25,00;0',
+      '01/03/2026;OK-01;Movimiento válido;0;50,00'
+    ].join('\n')
+    const file = new File([csv], 'movimiento-sin-fecha.csv', { type: 'text/csv' })
+    const result = await parsearEstadoCuentaBancario(file)
+
+    expect(result.totalMovimientos).toBe(1)
+    expect(result.filasConFechaInvalida).toBe(1)
+    expect(result.filasOmitidas).toBe(1)
+    expect(result.movimientos[0].referencia).toBe('OK-01')
+    expect(result.advertencias).toContain(
+      'Fila 2: contiene un importe, pero no tiene fecha; se omitió y requiere revisión.'
+    )
+  })
+
   it('descarta fechas imposibles y advierte cuántas filas omitió', async () => {
     const csv = [
       'Fecha;Referencia;Descripción;Débito;Crédito;Saldo',
@@ -159,6 +504,10 @@ describe('parsearEstadoCuentaBancario', () => {
     const result = await parsearEstadoCuentaBancario(file)
 
     expect(result.totalMovimientos).toBe(1)
+    expect(result.filasLeidas).toBe(4)
+    expect(result.filasProcesadas).toBe(1)
+    expect(result.filasOmitidas).toBe(3)
+    expect(result.filasPendientes).toBe(0)
     expect(result.filasConFechaInvalida).toBe(1)
     expect(result.filasConImporteInvalido).toBe(1)
     expect(result.filasAmbiguas).toBe(1)
@@ -205,6 +554,58 @@ describe('parsearEstadoCuentaBancario', () => {
     expect(result.totalMovimientos).toBe(2)
     expect(result.movimientos[0].fecha).toBe('08/07/2026')
     expect(result.movimientos.map(item => item.monto)).toEqual([-500, -125.75])
+  })
+})
+
+describe('filtrarMovimientosCuentaBancaria', () => {
+  it('calcula débitos y créditos únicamente de las cuentas bancarias filtradas', () => {
+    const result = filtrarMovimientosCuentaBancaria([
+      { cuentaCodigo: '1.1.03.01', monto: 1500 },
+      { cuentaCodigo: '1.1.03.01', monto: -500 },
+      { cuentaCodigo: '1.1.03.02', monto: 3200 },
+      { cuentaCodigo: '2.1.01', monto: -800 },
+      { cuentaCodigo: '', monto: 999 }
+    ])
+
+    expect(result.movimientos).toHaveLength(3)
+    expect(result.totalDebitos).toBe(500)
+    expect(result.totalCreditos).toBe(4700)
+    expect(result.cuentas).toEqual(['1.1.03.01', '1.1.03.02'])
+    expect(result.excluidos).toBe(2)
+    expect(result.sinCodigo).toBe(1)
+  })
+
+  it('conserva únicamente Bancos 1.1.03 y subcuentas, contando las filas excluidas', () => {
+    const result = filtrarMovimientosCuentaBancaria([
+      { cuentaCodigo: '1.1.03', id: 'banco' },
+      { cuentaCodigo: '1.1.03.01', id: 'subcuenta' },
+      { cuentaCodigo: '1.1.03 - Banco Pichincha', id: 'cuenta-con-descripcion' },
+      { cuentaCodigo: '2.1.01', id: 'proveedor' },
+      { cuentaCodigo: '1.1.02', id: 'clientes' },
+      { cuentaCodigo: '', id: 'sin-codigo' }
+    ])
+
+    expect(result.movimientos.map(item => item.id)).toEqual(['banco', 'subcuenta', 'cuenta-con-descripcion'])
+    expect(result.excluidos).toBe(3)
+    expect(result.sinCodigo).toBe(1)
+  })
+})
+
+describe('detectarCuentaPadreYSubcuentas', () => {
+  it('detecta movimientos en la cuenta padre y una subcuenta', () => {
+    expect(detectarCuentaPadreYSubcuentas(['1.1.03', '1.1.03.01'])).toBe(true)
+  })
+
+  it('no confunde dos subcuentas hermanas con una cuenta padre', () => {
+    expect(detectarCuentaPadreYSubcuentas(['1.1.03.01', '1.1.03.02'])).toBe(false)
+  })
+
+  it('acepta una cuenta única sin subcuentas', () => {
+    expect(detectarCuentaPadreYSubcuentas(['1.1.03'])).toBe(false)
+  })
+
+  it('normaliza espacios y descripciones anexas al código', () => {
+    expect(detectarCuentaPadreYSubcuentas(['1.1.03 - Banco principal', '1.1.03.01 Cuenta corriente'])).toBe(true)
   })
 })
 
@@ -353,6 +754,50 @@ describe('parsearItemsPDF', () => {
     expect(result.map(item => item.monto)).toEqual([1500, -500])
   })
 
+  it('extrae el código de cuenta del Libro Mayor PDF y no lo confunde con un importe', () => {
+    const items = [
+      pdfItem('FECHA', 10, 700, 40),
+      pdfItem('CÓDIGO DE CUENTA', 90, 700, 115),
+      pdfItem('CONCEPTO', 230, 700, 80),
+      pdfItem('DEBE', 390, 700, 40),
+      pdfItem('HABER', 490, 700, 45),
+      pdfItem('01/07/2026', 10, 675, 55),
+      pdfItem('1.1.03.01', 90, 675, 65),
+      pdfItem('DEPÓSITO CLIENTE DEP-100', 230, 675, 145),
+      pdfItem('1.500,00', 390, 675, 55),
+      pdfItem('02/07/2026', 10, 655, 55),
+      pdfItem('2.1.01', 90, 655, 45),
+      pdfItem('PAGO PROVEEDOR PROV-01', 230, 655, 145),
+      pdfItem('500,00', 490, 655, 55)
+    ]
+
+    const result = parsearItemsPDF(items, 1, {}, 'libro')
+
+    expect(result).toHaveLength(2)
+    expect(result.map(item => item.cuentaCodigo)).toEqual(['1.1.03.01', '2.1.01'])
+    expect(result.map(item => item.monto)).toEqual([1500, -500])
+    expect(result.map(item => item.descripcion)).toEqual(['DEPÓSITO CLIENTE DEP-100', 'PAGO PROVEEDOR PROV-01'])
+  })
+
+  it('conserva códigos numéricos con puntos como referencia/descripción en extractos bancarios PDF', () => {
+    const items = [
+      pdfItem('FECHA', 10, 700, 40),
+      pdfItem('DESCRIPCIÓN', 100, 700, 100),
+      pdfItem('RETIROS (-)', 300, 700, 60),
+      pdfItem('DEPÓSITOS (+)', 430, 700, 80),
+      pdfItem('09/07/2026', 10, 675, 55),
+      pdfItem('1.1.03.01', 100, 675, 65),
+      pdfItem('DEPÓSITO CLIENTE', 180, 675, 130),
+      pdfItem('$50.00', 455, 675, 50)
+    ]
+
+    const result = parsearItemsPDF(items, 1, {}, 'banco')
+
+    expect(result).toHaveLength(1)
+    expect(result[0].monto).toBe(50)
+    expect(result[0].descripcion).toContain('1.1.03.01')
+  })
+
   it('reconoce un débito PDF con importe encerrado entre paréntesis', () => {
     const items = [
       pdfItem('FECHA', 10, 700, 40),
@@ -371,6 +816,47 @@ describe('parsearItemsPDF', () => {
     expect(result[0].esGastoBancario).toBe(true)
   })
 
+})
+
+
+describe('auditoría de filas omitidas en PDF', () => {
+  it('cuenta filas con importe sin fecha y filas con fecha sin importe, sin perder la fila válida', () => {
+    const diagnostics = {
+      filasLeidas: 0,
+      filasProcesadas: 0,
+      filasOmitidas: 0,
+      filasConFechaInvalida: 0,
+      filasConImporteInvalido: 0
+    }
+    const items = [
+      pdfItem('FECHA', 10, 700, 40),
+      pdfItem('DESCRIPCIÓN', 100, 700, 100),
+      pdfItem('RETIROS (-)', 300, 700, 60),
+      pdfItem('DEPÓSITOS (+)', 430, 700, 80),
+
+      pdfItem('PAGO SIN FECHA', 100, 675, 130),
+      pdfItem('$25.00', 310, 675, 50),
+
+      pdfItem('08/12/2026', 10, 655, 55),
+      pdfItem('DEPÓSITO SIN IMPORTE', 100, 655, 150),
+
+      pdfItem('09/12/2026', 10, 635, 55),
+      pdfItem('DEPÓSITO VÁLIDO DEP-09', 100, 635, 160),
+      pdfItem('$50.00', 455, 635, 50)
+    ]
+
+    const result = parsearItemsPDF(items, 1, {}, 'banco', diagnostics)
+
+    expect(result).toHaveLength(1)
+    expect(result[0].referencia).toBe('DEP-09')
+    expect(diagnostics).toEqual({
+      filasLeidas: 3,
+      filasProcesadas: 1,
+      filasOmitidas: 2,
+      filasConFechaInvalida: 1,
+      filasConImporteInvalido: 1
+    })
+  })
 })
 
 describe('controles de ambigüedad y duplicados del parser', () => {
@@ -470,4 +956,28 @@ describe('fechas no normalizadas', () => {
     expect(result.movimientos[0].fecha).toBe('fecha pendiente')
     expect(result.advertencias.some(texto => texto.includes('no se conciliará automáticamente'))).toBe(true)
   })
+
+  it('permite una sola subcuenta bancaria y bloquea lotes con varias', () => {
+    const unaCuenta = evaluarCuentaContableUnica([
+      { cuentaCodigo: '1.1.03.01' },
+      { cuentaCodigo: '1.1.03.01' },
+      { cuentaCodigo: '' }
+    ])
+    expect(unaCuenta).toEqual({ esUnica: true, cuentas: ['1.1.03.01'] })
+
+    const variasCuentas = evaluarCuentaContableUnica([
+      { cuentaCodigo: '1.1.03.01' },
+      { cuentaCodigo: '1.1.03.02' }
+    ])
+    expect(variasCuentas.esUnica).toBe(false)
+    expect(variasCuentas.cuentas).toEqual(['1.1.03.01', '1.1.03.02'])
+  })
+
+  it('no inventa una cuenta cuando los movimientos no traen código contable', () => {
+    expect(evaluarCuentaContableUnica([
+      { cuentaCodigo: '' },
+      {}
+    ])).toEqual({ esUnica: true, cuentas: [] })
+  })
+
 })
