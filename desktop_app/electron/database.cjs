@@ -40,8 +40,7 @@ const ALLOWED_EMPRESA_COLS = new Set([
   'completados', 'ultimaActividad', 'regimen', 'obligadoContabilidad', 'is_locked'
 ])
 const ALLOWED_INVENTARIO_COLS = new Set([
-  'nombre', 'descripcion', 'categoria', 'cantidad', 'precioCompra',
-  'precioVenta', 'unidad', 'codigoBarras', 'proveedor', 'estado'
+  'nombre', 'categoria', 'cantidad', 'precio_unitario', 'proveedor', 'ubicacion', 'estado'
 ])
 
 function buildSafeSetClause(data, allowed) {
