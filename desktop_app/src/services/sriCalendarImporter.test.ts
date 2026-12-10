@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import * as XLSX from 'xlsx'
-import { parseSriCalendarWorkbook } from './sriCalendarImporter'
+import { parseSriCalendarWorkbook, sugerirResponsabilidadSRI } from './sriCalendarImporter'
 
 function workbookBuffer(rows: unknown[][]): ArrayBuffer {
   const workbook = XLSX.utils.book_new()
@@ -19,7 +19,16 @@ describe('importador estructurado del calendario SRI', () => {
     expect(result.filas).toHaveLength(1)
     expect(result.filas[0].obligacion).toBe('IVA')
     expect(result.filas[0].baseLegal).toContain('Ley')
+    expect(result.filas[0].sugerenciaResponsabilidad).toBe('iva')
+    expect(result.filas[0].estadoAsociacion).toBe('pendiente_revision')
     expect(result.advertencias.length).toBeGreaterThan(0)
+  })
+
+  it('sugiere asociaciones explícitas sin convertirlas en obligaciones confirmadas', () => {
+    expect(sugerirResponsabilidadSRI('Anexo Transaccional Simplificado')).toBe('ats')
+    expect(sugerirResponsabilidadSRI('Retenciones en la fuente')).toBe('retenciones')
+    expect(sugerirResponsabilidadSRI('Impuesto a la Renta')).toBe('impuestoRenta')
+    expect(sugerirResponsabilidadSRI('Obligación no identificada')).toBe('sin_asociacion')
   })
 
   it('rechaza hojas que no tienen los campos mínimos para identificar vencimientos', () => {
