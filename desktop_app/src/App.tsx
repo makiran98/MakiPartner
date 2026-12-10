@@ -13,7 +13,6 @@ import { useT } from './context/i18nContext'
 import Empresas from './Empresas'
 import Conciliacion from './Conciliacion'
 import ArchivosHub from './ArchivosHub'
-import Inventario from './Inventario'
 import InventarioIntegral from './InventarioIntegral'
 import CobrosPagos from './CobrosPagos'
 
