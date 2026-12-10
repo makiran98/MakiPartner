@@ -12,6 +12,7 @@ export default function InventarioIntegral() {
   const [nombre, setNombre] = useState('')
   const [sku, setSku] = useState('')
   const [codigoBarras, setCodigoBarras] = useState('')
+  const [productoEditando, setProductoEditando] = useState<string | null>(null)
   const [categoria, setCategoria] = useState('')
   const [unidad, setUnidad] = useState('unidad')
   const [costo, setCosto] = useState('0')
@@ -45,8 +46,9 @@ export default function InventarioIntegral() {
     finally { setBusy(false); }
   }
   const guardarProducto = () => ejecutar(async () => {
-    await crearProducto({ empresaId, sku, codigoBarras, nombre, categoria, unidad, costoPromedio: Number(costo), precioVenta: Number(precio), stockMinimo: Number(minimo) })
-    setNombre(''); setSku(''); setCodigoBarras(''); setCategoria(''); setCosto('0'); setPrecio('0'); setMinimo('0')
+    if (productoEditando) await actualizarProducto(empresaId, productoEditando, { sku, codigoBarras, nombre, categoria, unidad, precioVenta: Number(precio), stockMinimo: Number(minimo) })
+    else await crearProducto({ empresaId, sku, codigoBarras, nombre, categoria, unidad, costoPromedio: Number(costo), precioVenta: Number(precio), stockMinimo: Number(minimo) })
+    setProductoEditando(null); setNombre(''); setSku(''); setCodigoBarras(''); setCategoria(''); setCosto('0'); setPrecio('0'); setMinimo('0')
   })
   const guardarMovimiento = () => ejecutar(async () => {
     if (!productoId) throw new Error('Selecciona un producto.')
@@ -82,8 +84,8 @@ export default function InventarioIntegral() {
         <Field label="Costo inicial"><input style={field} type="number" min="0" step="0.01" value={costo} onChange={e=>setCosto(e.target.value)} /></Field>
         <Field label="Precio de venta"><input style={field} type="number" min="0" step="0.01" value={precio} onChange={e=>setPrecio(e.target.value)} /></Field>
         <Field label="Stock mínimo"><input style={field} type="number" min="0" step="0.01" value={minimo} onChange={e=>setMinimo(e.target.value)} /></Field>
-      </div><button disabled={busy || !empresaId} onClick={guardarProducto} style={primary}><Plus size={16}/> Guardar producto</button>
-      <h2 style={heading}>Catálogo</h2><div style={{overflowX:'auto'}}><table style={table}><thead><tr>{['SKU','Producto','Categoría','Stock','Mínimo','Costo promedio','Precio venta','Estado'].map(x=><th style={cellHead} key={x}>{x}</th>)}</tr></thead><tbody>{activo.map(p=><tr key={p.id}><td style={cell}>{p.sku}</td><td style={cell}>{p.nombre}</td><td style={cell}>{p.categoria}</td><td style={cell}>{p.stock} {p.unidad}</td><td style={cell}>{p.stockMinimo}</td><td style={cell}>{p.costoPromedio.toFixed(2)}</td><td style={cell}>{p.precioVenta.toFixed(2)}</td><td style={cell}>{p.stock<=p.stockMinimo?'Reponer':'Disponible'}</td></tr>)}{!activo.length&&<tr><td style={cell} colSpan={8}>Todavía no hay productos registrados.</td></tr>}</tbody></table></div>
+      </div><button disabled={busy || !empresaId} onClick={guardarProducto} style={primary}><Plus size={16}/> {productoEditando ? 'Guardar cambios' : 'Guardar producto'}</button>{productoEditando && <button onClick={()=>{setProductoEditando(null);setNombre('');setSku('');setCodigoBarras('');setCategoria('');setUnidad('unidad');setPrecio('0');setMinimo('0')}} style={tab}>Cancelar edición</button>}
+      <h2 style={heading}>Catálogo</h2><div style={{overflowX:'auto'}}><table style={table}><thead><tr>{['SKU','Producto','Categoría','Stock','Mínimo','Costo promedio','Precio venta','Estado','Acciones'].map(x=><th style={cellHead} key={x}>{x}</th>)}</tr></thead><tbody>{activo.map(p=><tr key={p.id}><td style={cell}>{p.sku}</td><td style={cell}>{p.nombre}</td><td style={cell}>{p.categoria}</td><td style={cell}>{p.stock} {p.unidad}</td><td style={cell}>{p.stockMinimo}</td><td style={cell}>{p.costoPromedio.toFixed(2)}</td><td style={cell}>{p.precioVenta.toFixed(2)}</td><td style={cell}>{p.stock<=p.stockMinimo?'Reponer':'Disponible'}</td><td style={cell}><button style={tab} onClick={()=>{setProductoEditando(p.id);setNombre(p.nombre);setSku(p.sku);setCodigoBarras(p.codigoBarras||'');setCategoria(p.categoria);setUnidad(p.unidad);setCosto(String(p.costoPromedio));setPrecio(String(p.precioVenta));setMinimo(String(p.stockMinimo))}}>Editar</button> <button style={tab} disabled={busy || p.stock!==0} onClick={()=>void ejecutar(()=>desactivarProducto(empresaId,p.id))}>Archivar</button></td></tr>)}{!activo.length&&<tr><td style={cell} colSpan={9}>Todavía no hay productos registrados.</td></tr>}</tbody></table></div>
     </section>}
     {vista==='movimientos' && <section style={panel}><h2 style={heading}>Registrar movimiento</h2><div style={formGrid}>
       <Field label="Tipo"><select style={field} value={tipo} onChange={e=>setTipo(e.target.value as typeof tipo)}><option value="entrada">Entrada</option><option value="salida">Salida</option><option value="ajuste">Ajuste de existencia</option><option value="transferencia">Transferencia entre bodegas</option></select></Field>
