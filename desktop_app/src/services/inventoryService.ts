@@ -120,7 +120,6 @@ export async function registrarMovimiento(input:InventoryMovementInput) {
     const lotRows=sourceId?await db.inventarioLotes.where('[empresaId+productoId]').equals([input.empresaId,product.id]).filter(l=>l.bodegaId===sourceId).toArray():[]
     if(input.tipo==='entrada'&&lotRows.length&&!input.allowLotManaged) throw new Error('Este producto tiene trazabilidad por lotes en la bodega. Registra la recepción con número de lote y caducidad.')
     if(input.tipo==='ajuste'&&lotRows.length&&!input.allowLotManaged) throw new Error('Este producto está controlado por lotes. Los ajustes genéricos están bloqueados para conservar la trazabilidad.')
-    if(input.tipo==='transferencia'&&lotRows.length) throw new Error('La transferencia de productos lotificados requiere una operación específica de traslado de lotes; no se permite una transferencia genérica.')
     const lotAllocations:{loteId:string;cantidad:number}[]=[]
     if(input.tipo==='salida'&&lotRows.length){
       const today=now().slice(0,10)
@@ -136,6 +135,14 @@ export async function registrarMovimiento(input:InventoryMovementInput) {
     if(!destinationWarehouse||destinationWarehouse.empresaId!==input.empresaId||!destinationWarehouse.activo) throw new Error('La bodega de destino no existe o no pertenece a esta empresa.')
     const source=await db.inventarioExistencias.where('[empresaId+productoId+bodegaId]').equals([input.empresaId,product.id,sourceId!]).first()
     if((input.tipo==='salida'||input.tipo==='transferencia')&&(!source||source.cantidad<quantity)) throw new Error('Stock insuficiente en la bodega seleccionada.')
+    if(input.tipo==='transferencia'&&lotRows.length){
+      const today=now().slice(0,10)
+      const eligible=lotRows.filter(l=>l.cantidadDisponible>0&&l.fechaCaducidad>=today).sort((a,b)=>a.fechaCaducidad.localeCompare(b.fechaCaducidad))
+      const available=eligible.reduce((sum,l)=>sum+l.cantidadDisponible,0)
+      if(available+0.0000001<quantity)throw new Error('No hay suficiente cantidad en lotes vigentes para transferir. Disponible: '+available)
+      let remaining=quantity
+      for(const lot of eligible){if(remaining<=0)break;const take=Math.min(remaining,lot.cantidadDisponible);await db.inventarioLotes.put({...lot,cantidadDisponible:roundQuantity(lot.cantidadDisponible-take)});const targetLot=await db.inventarioLotes.where('[empresaId+productoId]').equals([input.empresaId,product.id]).filter(l=>l.bodegaId===destinationId&&l.numeroLote===lot.numeroLote).first();await db.inventarioLotes.put({...lot,id:targetLot?.id||id('lot'),bodegaId:destinationId!,cantidadInicial:roundQuantity((targetLot?.cantidadInicial||0)+take),cantidadDisponible:roundQuantity((targetLot?.cantidadDisponible||0)+take),creadoEn:targetLot?.creadoEn||now()});lotAllocations.push({loteId:lot.id,cantidad:take});remaining=roundQuantity(remaining-take)}
+    }
     const unitCost=round2(input.tipo==='entrada'?(input.costoUnitario??product.costoPromedio):product.costoPromedio)
     let nextStock=current, nextCost=product.costoPromedio
     if(input.tipo==='entrada') { nextStock=current+quantity; nextCost=nextStock>0?round2((current*product.costoPromedio+quantity*unitCost)/nextStock):unitCost }
