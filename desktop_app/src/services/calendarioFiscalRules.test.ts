@@ -52,6 +52,21 @@ describe('calendario fiscal Ecuador - reglas conservadoras', () => {
     expect(eventos.map(e => e.periodo)).toEqual(['2026-S1', '2026-S2']);
   });
 
+  it('genera ATS mensual en el mes subsiguiente al período', () => {
+    const eventos = generarEventosEmpresa({
+      ...empresa,
+      responsabilidades: {
+        ...RESPONSABILIDADES_PENDIENTES,
+        ats: 'aplica'
+      }
+    }, 2026);
+    expect(eventos).toHaveLength(12);
+    expect(eventos[0].periodo).toBe('2026-01');
+    expect(eventos[0].fechaBase).toBe('2026-03-18');
+    expect(eventos[11].periodo).toBe('2026-12');
+    expect(eventos[11].fechaBase).toBe('2027-02-18');
+  });
+
   it('no genera retenciones si constan como no aplicables', () => {
     const eventos = generarEventosEmpresa({
       ...empresa,
