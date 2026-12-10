@@ -21,6 +21,7 @@ export interface ResultadoConciliacion {
   detalles: string
   esGastoBancario?: boolean
   comprobantesContables?: string[]
+  cuentaCodigo?: string
   archivosBanco?: string[]
   archivosContables?: string[]
 }
@@ -303,6 +304,7 @@ export function conciliarMovimientos(
         fechaContable: '---',
         descripcion: banco.desc,
         monto: banco.montoNum,
+        cuentaCodigo: banco.cuentaCodigo,
         estado: 'no_registrado',
         detalles: 'Coincidencia ambigua: varios movimientos bancarios tienen como única opción el mismo asiento contable. Requiere revisión manual.'
       })
@@ -330,6 +332,7 @@ export function conciliarMovimientos(
         fechaContable: libro.fechaRaw,
         descripcion: lineasBanco.map(linea => linea.desc).filter(Boolean).join(' / '),
         monto: sumaBanco,
+        cuentaCodigo: lineasBanco[0]?.cuentaCodigo,
         estado: 'parcial',
         detalles: 'Pagos bancarios agrupados: ' + lineasBanco.length +
           ' movimientos suman ' + Math.abs(sumaBanco).toFixed(2) +
@@ -403,6 +406,7 @@ export function conciliarMovimientos(
           fechaContable: '---',
           descripcion: banco.desc,
           monto: banco.montoNum,
+          cuentaCodigo: banco.cuentaCodigo,
           estado: 'no_registrado',
           detalles: 'Coincidencia agrupada ambigua o no verificable: puede haber varias combinaciones o haberse alcanzado el límite seguro de búsqueda. Requiere revisión manual.'
         })
@@ -448,6 +452,7 @@ export function conciliarMovimientos(
           fechaContable: '---',
           descripcion: banco.desc,
           monto: banco.montoNum,
+          cuentaCodigo: banco.cuentaCodigo,
           estado: 'no_registrado',
           detalles: observacion,
           esGastoBancario: banco.esGastoBancario === true
@@ -485,6 +490,7 @@ export function conciliarMovimientos(
         fechaContable: libro.fechaRaw,
         descripcion: banco.desc,
         monto: banco.montoNum,
+        cuentaCodigo: banco.cuentaCodigo,
         estado: coincidenciaExacta ? 'perfecto' : 'parcial',
         detalles: coincidenciaExacta
           ? 'Coincidencia exacta de fecha, importe y referencia'
@@ -535,6 +541,7 @@ export function conciliarMovimientos(
       fechaContable: libro.fechaRaw,
       descripcion: libro.desc,
       monto: libro.montoNum,
+      cuentaCodigo: libro.cuentaCodigo,
       estado: 'no_registrado',
       detalles: 'Solo en contabilidad (Tránsito/Cheque no cobrado)'
     })
