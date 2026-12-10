@@ -173,7 +173,7 @@ export async function registrarOperacionDocumento(input:{empresaId:number;docume
   const documentoRef=input.documentoRef.trim()
   const idempotencyKey=input.idempotencyKey.trim()
   const payloadHash=input.lineas.map(line=>[line.productoId,line.cantidad,line.bodegaId,line.costoUnitario??''].join('|')).join('||')
-  return db.transaction('rw',db.inventarioOperaciones,db.inventarioProductos,db.inventarioBodegas,db.inventarioMovimientos,db.inventarioExistencias,async()=>{
+  return db.transaction('rw',db.inventarioOperaciones,db.inventarioProductos,db.inventarioBodegas,db.inventarioMovimientos,db.inventarioExistencias,db.inventarioLotes,async()=>{
     const previous=await db.inventarioOperaciones.where('[empresaId+idempotencyKey]').equals([input.empresaId,idempotencyKey]).first()
     if(previous) {
       if(previous.documentoRef!==documentoRef||previous.tipo!==input.tipo||previous.fecha!==input.fecha||previous.payloadHash!==payloadHash) throw new Error('La clave idempotente ya fue usada para otro documento u operación.')
