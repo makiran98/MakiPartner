@@ -23,6 +23,16 @@ describe('inventoryAdvanced',()=>{
   await expect(importarProductosCsv(1,rows)).rejects.toThrow('Ya existe el SKU')
   expect(await db.inventarioProductos.count()).toBe(1)
  })
+ it('requires explicit warehouse assignment for imported opening balances',async()=>{
+  const warehouse=await crearBodega({empresaId:1,nombre:'Migración'})
+  const rows=parseInventoryCsv('SKU,Nombre,Categoría,Unidad,Costo,Precio venta,Stock inicial\\nM-1,Producto,General,u,2.5,4,2.125')
+  await expect(importarProductosCsv(1,rows)).rejects.toThrow('Selecciona la bodega')
+  expect(await db.inventarioProductos.count()).toBe(0)
+  await importarProductosCsv(1,rows,warehouse.id)
+  const product=(await db.inventarioProductos.toArray())[0]
+  expect(product.stock).toBe(2.125)
+  expect((await db.inventarioExistencias.toArray())[0].bodegaId).toBe(warehouse.id)
+ })
  it('receives lots and dispatches FEFO without exceeding lot balance',async()=>{
   const product=await crearProducto({empresaId:1,sku:'LOT-1',nombre:'Producto',categoria:'',unidad:'u',precioVenta:2,stockMinimo:0})
   const warehouse=await crearBodega({empresaId:1,nombre:'Bodega'})
