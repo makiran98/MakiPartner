@@ -5,7 +5,7 @@ import { useLiveQuery } from 'dexie-react-hooks'
 import { AlertTriangle, ArrowDownToLine, ArrowUpFromLine, ArrowLeftRight, Boxes, Plus, RefreshCw, Warehouse } from 'lucide-react'
 import { useEmpresas } from './context/EmpresasContext'
 import { db } from './db/database'
-import { actualizarProducto, crearBodega, crearProducto, desactivarProducto, listarExistencias, listarMovimientos, productosBajoMinimo, registrarMovimiento, registrarOperacionDocumento } from './services/inventoryService'
+import { actualizarProducto, crearBodega, crearProducto, desactivarProducto, listarExistencias, listarMovimientos, productosBajoMinimo, registrarMovimiento, registrarOperacionDocumento, type InventoryMovement, type InventoryProduct, type InventoryStock, type InventoryWarehouse } from './services/inventoryService'
 
 export default function InventarioIntegral() {
   const { empresas, activeEmpresaId } = useEmpresas()
@@ -41,11 +41,11 @@ export default function InventarioIntegral() {
   const [bodegaNombre, setBodegaNombre] = useState('')
   const [busy, setBusy] = useState(false)
   useEffect(() => { if (!empresaId && empresas[0]?.id) setEmpresaId(Number(activeEmpresaId || empresas[0].id)) }, [empresas, activeEmpresaId, empresaId])
-  const productos = useLiveQuery(() => empresaId ? db.inventarioProductos.where('empresaId').equals(empresaId).toArray() : Promise.resolve([]), [empresaId]) || []
-  const bodegas = useLiveQuery(() => empresaId ? db.inventarioBodegas.where('empresaId').equals(empresaId).toArray() : Promise.resolve([]), [empresaId]) || []
-  const movimientos = useLiveQuery(() => empresaId ? listarMovimientos(empresaId) : Promise.resolve([]), [empresaId]) || []
-  const existencias = useLiveQuery(() => empresaId ? listarExistencias(empresaId) : Promise.resolve([]), [empresaId]) || []
-  const alertas = useLiveQuery(() => empresaId ? productosBajoMinimo(empresaId) : Promise.resolve([]), [empresaId]) || []
+  const productos = useLiveQuery<InventoryProduct[]>(() => empresaId ? db.inventarioProductos.where('empresaId').equals(empresaId).toArray() : Promise.resolve([] as InventoryProduct[]), [empresaId]) || []
+  const bodegas = useLiveQuery<InventoryWarehouse[]>(() => empresaId ? db.inventarioBodegas.where('empresaId').equals(empresaId).toArray() : Promise.resolve([] as InventoryWarehouse[]), [empresaId]) || []
+  const movimientos = useLiveQuery<InventoryMovement[]>(() => empresaId ? listarMovimientos(empresaId) : Promise.resolve([] as InventoryMovement[]), [empresaId]) || []
+  const existencias = useLiveQuery<InventoryStock[]>(() => empresaId ? listarExistencias(empresaId) : Promise.resolve([] as InventoryStock[]), [empresaId]) || []
+  const alertas = useLiveQuery<InventoryProduct[]>(() => empresaId ? productosBajoMinimo(empresaId) : Promise.resolve([] as InventoryProduct[]), [empresaId]) || []
   const activo = productos.filter(p => p.activo)
   const valorInventario = useMemo(() => activo.reduce((sum,p) => sum + p.stock * p.costoPromedio, 0), [activo])
   const ejecutar = async (fn: () => Promise<unknown>) => {
