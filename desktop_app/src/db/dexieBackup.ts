@@ -125,6 +125,25 @@ export async function restoreDexieBackup(
   let rawOpen = false
   let rollbackBlob: Blob | null = null
 
+  const normalizeCiphertextBytes = async () => {
+    for (const table of rawDatabase.tables) {
+      const rows = await table.toArray()
+      const normalized = rows.map((row: any) => {
+        const payload = row?.__encryptedData
+        if (payload && Object.prototype.toString.call(payload) === '[object Uint8Array]' && !(payload instanceof Uint8Array)) {
+          return { ...row, __encryptedData: new Uint8Array(payload) }
+        }
+        if (payload && Object.prototype.toString.call(payload) === '[object ArrayBuffer]') {
+          return { ...row, __encryptedData: new Uint8Array(payload) }
+        }
+        return row
+      })
+      if (normalized.some((row: any, index: number) => row !== rows[index])) {
+        await table.bulkPut(normalized)
+      }
+    }
+  }
+
   const verifyRawCounts = async () => {
     for (const expected of metadata.data!.tables!) {
       const actual = await rawDatabase.table(expected.name).count()
@@ -155,6 +174,7 @@ export async function restoreDexieBackup(
       overwriteValues: true,
       clearTablesBeforeImport: true,
     })
+    await normalizeCiphertextBytes()
     await verifyRawCounts()
     await verifyDecryption()
   } catch (restoreError) {
@@ -164,6 +184,7 @@ export async function restoreDexieBackup(
           overwriteValues: true,
           clearTablesBeforeImport: true,
         })
+        await normalizeCiphertextBytes()
         const rollbackMetadata = await peakImportFile(rollbackBlob)
         for (const expected of rollbackMetadata.data?.tables || []) {
           const rawCount = await rawDatabase.table(expected.name).count()
