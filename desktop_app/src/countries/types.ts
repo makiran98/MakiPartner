@@ -32,6 +32,7 @@ export interface TaxEvent {
   date: Date
   status: 'pending' | 'due_soon' | 'overdue' | 'done'
   daysLeft: number
+  description?: string
 }
 
 export interface CountryModule {
