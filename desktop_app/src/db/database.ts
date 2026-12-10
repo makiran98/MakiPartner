@@ -214,6 +214,7 @@ export class MakiDatabase extends Dexie {
   inventarioProductos!: Table<any, string>;
   inventarioBodegas!: Table<any, string>;
   inventarioMovimientos!: Table<any, string>;
+  inventarioExistencias!: Table<any, string>;
 
   constructor() {
     super('MakiPartnerDB');
@@ -300,7 +301,8 @@ export class MakiDatabase extends Dexie {
     this.version(12).stores({
       inventarioProductos: 'id, empresaId, sku, codigoBarras, nombre, categoria, activo, [empresaId+sku], [empresaId+codigoBarras]',
       inventarioBodegas: 'id, empresaId, nombre, activo, [empresaId+nombre]',
-      inventarioMovimientos: 'id, empresaId, productoId, tipo, creadoEn, [empresaId+productoId]'
+      inventarioMovimientos: 'id, empresaId, productoId, tipo, creadoEn, [empresaId+productoId]',
+      inventarioExistencias: 'id, empresaId, productoId, bodegaId, [empresaId+productoId+bodegaId]'
     });
   }
 }
