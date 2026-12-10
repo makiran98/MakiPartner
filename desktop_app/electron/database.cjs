@@ -388,7 +388,7 @@ function addUser(user) {
       }
     } else {
       const id = user.id || ('u' + Date.now())
-      const cleanPin = user.pin ? String(user.pin).trim() : null
+      const cleanPin = user.pin ? hashSecret(String(user.pin).trim()) : null
       db.prepare(`
         INSERT INTO usuarios (id, nombre, email, role, password, pin, cargo, avatar, activo)
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1)
