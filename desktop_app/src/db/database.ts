@@ -181,6 +181,8 @@ export interface NormativaFiscalEntity {
   fechaImportacion: string;
   pdfBlob?: Blob;   // Archivo original guardado para visualización
   pdfNombre?: string; // Nombre original del archivo
+  archivoBlob?: Blob; // Archivo fuente original (XLS/XLSX/CSV/PDF)
+  archivoNombre?: string; // Nombre original de la fuente
 }
 
 // Registro de mutaciones hechas en modo offline para sincronizar al reconectar
