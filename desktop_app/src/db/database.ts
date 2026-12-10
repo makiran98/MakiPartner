@@ -22,7 +22,7 @@ export interface EmpresaEntity {
   regimen: string;
   obligadoContabilidad: boolean;
   /** Responsabilidades fiscales confirmadas; ausente = pendiente de confirmar. */
-  responsabilidadesTributarias?: import('../services/calendarioFiscalRules').ResponsabilidadesTributarias;
+  responsabilidadesTributarias?: import('../../../shared/calendarioFiscalRules').ResponsabilidadesTributarias;
   is_locked?: number; // 0 = no, 1 = yes
 }
 
