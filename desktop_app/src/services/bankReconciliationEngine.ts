@@ -387,6 +387,7 @@ export function conciliarMovimientos(
         fechaContable: '---',
         descripcion: banco.desc,
         monto: banco.montoNum,
+        cuentaCodigo: banco.cuentaCodigo,
         estado: 'no_registrado',
         detalles: 'Coincidencia ambigua: ' + mejoresIndices.length +
           ' movimientos contables tienen la misma fecha, importe y prioridad. Requiere revisión manual.'
@@ -426,6 +427,7 @@ export function conciliarMovimientos(
           fechaContable: lineas.map(linea => linea.fechaRaw).join(', '),
           descripcion: banco.desc,
           monto: banco.montoNum,
+          cuentaCodigo: banco.cuentaCodigo,
           estado: 'parcial',
           detalles: 'Coincidencia agrupada única: ' + referencias.length +
             ' asientos suman ' + Math.abs(montoGrupo).toFixed(2) +
@@ -525,6 +527,7 @@ export function conciliarMovimientos(
       fechaContable: '---',
       descripcion: banco.desc,
       monto: banco.montoNum,
+      cuentaCodigo: banco.cuentaCodigo,
       estado: 'no_registrado',
       detalles: observacion,
       esGastoBancario: banco.esGastoBancario === true
