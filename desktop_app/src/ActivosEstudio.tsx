@@ -2,10 +2,11 @@
 import { useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { db } from './db/database'
+import PreviewInventario from './PreviewInventario'
 import {
   Monitor, Plus, Search, AlertCircle, Laptop, Printer, Package,
   X, ChevronRight, AlertTriangle, Edit3, Trash2, Check,
-  DollarSign, Wrench, Tag
+  DollarSign, Wrench, Tag, FileSpreadsheet
 } from 'lucide-react'
 import { motion, AnimatePresence } from 'framer-motion'
 import { useT } from './context/i18nContext'
@@ -282,6 +283,7 @@ export default function ActivosEstudio() {
   const [filtroEstado, setFiltroEstado] = useState<EstadoActivo | 'Todos'>('Todos')
   const [seleccionado, setSeleccionado] = useState<ActivoEstudio | null>(null)
   const [showNuevo, setShowNuevo] = useState(false)
+  const [showPreview, setShowPreview] = useState(false)
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null)
 
   const handleSave = async (a: ActivoEstudio) => {
@@ -313,6 +315,7 @@ export default function ActivosEstudio() {
       <AnimatePresence>
         {seleccionado && <ModalDetalle key="detalle" activo={seleccionado} onSave={handleSave} onClose={() => setSeleccionado(null)} />}
         {showNuevo && <ModalNuevoActivo key="nuevo" onSave={handleNuevo} onClose={() => setShowNuevo(false)} />}
+        {showPreview && <PreviewInventario activos={activos} onClose={() => setShowPreview(false)} />}
       </AnimatePresence>
 
       <div style={{ background: 'rgba(26,29,45,0.9)', border: '1px solid rgba(0,85,255,0.2)', borderRadius: 12, overflow: 'hidden' }}>
@@ -326,6 +329,7 @@ export default function ActivosEstudio() {
             {alertasMant > 0 && <span style={{ fontSize: 10, color: '#f59e0b', background: 'rgba(245,158,11,0.12)', border: '1px solid rgba(245,158,11,0.3)', padding: '3px 8px', borderRadius: 12, fontWeight: 700, display: 'flex', alignItems: 'center', gap: 4 }}><AlertTriangle size={10} />{i.alertasMant.replace('{num}', alertasMant.toString())}</span>}
             {alertasVida > 0 && <span style={{ fontSize: 10, color: '#ff003c', background: 'rgba(255,0,60,0.1)', border: '1px solid rgba(255,0,60,0.25)', padding: '3px 8px', borderRadius: 12, fontWeight: 700, display: 'flex', alignItems: 'center', gap: 4 }}><AlertCircle size={10} />{i.alertasVida.replace('{num}', alertasVida.toString())}</span>}
             <span style={{ fontSize: 10, color: '#22c55e', background: 'rgba(34,197,94,0.08)', border: '1px solid rgba(34,197,94,0.2)', padding: '3px 8px', borderRadius: 12, fontWeight: 700 }}>{i.valorTotal.replace('{num}', totalValor.toLocaleString())}</span>
+            <button onClick={() => setShowPreview(true)} disabled={activos.length===0} style={{ display: 'flex', alignItems: 'center', gap: 6, background: 'rgba(34,197,94,.12)', color: '#22c55e', border: '1px solid rgba(34,197,94,.3)', borderRadius: 7, padding: '7px 14px', cursor: activos.length ? 'pointer' : 'not-allowed', fontSize: 12, fontWeight: 700, flexShrink: 0 }}><FileSpreadsheet size={14}/> Vista previa</button>
             <button onClick={() => setShowNuevo(true)} style={{ display: 'flex', alignItems: 'center', gap: 6, background: 'linear-gradient(90deg, #00aaff, #0055ff)', color: '#000', border: 'none', borderRadius: 7, padding: '7px 14px', cursor: 'pointer', fontSize: 12, fontWeight: 700, flexShrink: 0 }}>
               <Plus size={14} /> {i.registrarActivo}
             </button>
