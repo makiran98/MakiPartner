@@ -2,7 +2,7 @@ import Dexie from 'dexie'
 import { exportDB, peakImportFile } from 'dexie-export-import'
 
 export const DEXIE_BACKUP_FORMAT_VERSION = 1
-export const DEXIE_BACKUP_SCHEMA_VERSION = 12
+export const DEXIE_BACKUP_SCHEMA_VERSION = 13
 export const DEXIE_BACKUP_MAX_BYTES = 512 * 1024 * 1024
 
 type DexieBackupMetadata = {
