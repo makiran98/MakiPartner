@@ -7,6 +7,7 @@
  * números sueltos ni activa reglas sin revisión.
  */
 import * as XLSX from 'xlsx'
+import type { ClientData, TaxEvent, TaxEventType } from '../countries/types'
 
 export const SRI_CALENDAR_SOURCE =
   'https://www.sri.gob.ec/calendario-responsabilidades-tributarias'
@@ -194,13 +195,24 @@ export function sriRuleMatchesCompany(
 ): boolean {
   const companyType = normalize(company.categoriaNegocio || company.tipo)
   const ruleType = normalize(rule.taxpayerType)
-  if (!companyType || !ruleType || companyType !== ruleType) return false
+  if (!companyType || !ruleType) return false
+
+  const singular = (value: string) => value.replace(/\\bpersonas\\b/g, 'persona').replace(/\\bsociedades\\b/g, 'sociedad').replace(/s$/, '')
+  const companyKind = singular(companyType)
+  const ruleKind = singular(ruleType)
+  const typeMatches = companyKind === ruleKind ||
+    (ruleKind.includes('sociedad') && companyKind.includes('sociedad')) ||
+    (ruleKind.includes('persona natural') && companyKind.includes('persona natural')) ||
+    (ruleKind.includes('contribuyente especial') && companyKind.includes('contribuyente especial')) ||
+    (ruleKind.includes('rimpe') && normalize(company.regimen).includes('rimpe'))
+  if (!typeMatches) return false
 
   const ruleRegime = normalize(rule.regime)
   if (!ruleRegime) return true
 
   const companyRegime = normalize(company.regimen)
-  return Boolean(companyRegime && companyRegime === ruleRegime)
+  return Boolean(companyRegime && (companyRegime === ruleRegime ||
+    companyRegime.includes(ruleRegime) || ruleRegime.includes(companyRegime)))
 }
 
 /** Devuelve el noveno dígito sólo si el RUC tiene 13 dígitos numéricos. */
@@ -208,4 +220,110 @@ export function getSriNinthRucDigit(ruc: string): number | null {
   const clean = String(ruc ?? '').replace(/\D/g, '')
   if (!/^\d{13}$/.test(clean)) return null
   return Number(clean.charAt(8))
+}
+
+
+const MONTHS = [
+  'enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio',
+  'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'
+]
+const DUE_DAYS_BY_NINTH_DIGIT: Record<number, number> = {
+  1: 10, 2: 12, 3: 14, 4: 16, 5: 18,
+  6: 20, 7: 22, 8: 24, 9: 26, 0: 28
+}
+
+function monthsInRule(rule: SriCalendarRule): number[] {
+  const raw = normalize(rule.complianceMonths.join(' '))
+  return MONTHS.flatMap((month, index) => raw.includes(month) ? [index] : [])
+}
+
+function nextBusinessDay(date: Date): Date {
+  const adjusted = new Date(date)
+  while (adjusted.getDay() === 0 || adjusted.getDay() === 6) {
+    adjusted.setDate(adjusted.getDate() + 1)
+  }
+  return adjusted
+}
+
+function eventTypeForRule(rule: SriCalendarRule): TaxEventType {
+  const text = normalize(`${rule.obligation} ${rule.description}`)
+  if (text.includes('iess') || text.includes('seguridad social')) return 'social'
+  if (text.includes('nomina') || text.includes('decimo')) return 'payroll'
+  if (text.includes('ats') || text.includes('anexo') || text.includes('reporte')) return 'reporting'
+  if (text.includes('renta') || text.includes('impuesto a la renta')) return 'income'
+  return 'principal'
+}
+
+/**
+ * Construye los vencimientos del mes visible usando exclusivamente reglas
+ * importadas. No infiere obligaciones para empresas cuyo tipo/régimen no
+ * coincide. El ajuste de fines de semana sigue la regla general del SRI;
+ * feriados locales y prórrogas extraordinarias requieren calendario oficial
+ * específico o revisión del contador.
+ */
+export function buildSriTaxEvents(
+  rules: SriCalendarRule[],
+  companies: Array<ClientData & { categoriaNegocio?: string; regimen?: string }>,
+  currentMonth: Date,
+  doneEvents: string[] = []
+): TaxEvent[] {
+  const year = currentMonth.getFullYear()
+  const month = currentMonth.getMonth()
+  const today = new Date()
+  today.setHours(0, 0, 0, 0)
+  const events: TaxEvent[] = []
+
+  for (const company of companies) {
+    const ninthDigit = getSriNinthRucDigit(company.ruc)
+    if (ninthDigit === null) continue
+
+    for (const rule of rules) {
+      if (!sriRuleMatchesCompany(rule, company)) continue
+
+      const frequency = normalize(rule.frequency)
+      const rawMonths = normalize(rule.complianceMonths.join(' '))
+      const isMonthlyFollowingMonth = frequency.includes('mensual') && rawMonths.includes('mes siguiente')
+      const ruleMonths = monthsInRule(rule)
+      const appliesThisMonth = isMonthlyFollowingMonth || ruleMonths.includes(month)
+      if (!appliesThisMonth) continue
+
+      const day = DUE_DAYS_BY_NINTH_DIGIT[ninthDigit]
+      const dueDate = nextBusinessDay(new Date(year, month, day))
+      const daysLeft = Math.ceil((dueDate.getTime() - today.getTime()) / 86400000)
+      const id = `sri-${company.id}-${rule.id}-${year}-${String(month + 1).padStart(2, '0')}`
+      const status: TaxEvent['status'] = doneEvents.includes(id)
+        ? 'done'
+        : daysLeft < 0 ? 'overdue' : daysLeft <= 7 ? 'due_soon' : 'pending'
+
+      const period = isMonthlyFollowingMonth
+        ? `Período anterior: ${MONTHS[(month + 11) % 12]} ${month === 0 ? year - 1 : year}`
+        : `Cumplimiento: ${MONTHS[month]} ${year}`
+      const specialNote = dueDate.getDate() !== day
+        ? ' Fecha ajustada por fin de semana; verificar también feriados locales y resoluciones de prórroga.'
+        : ' Verificar feriados locales y resoluciones de prórroga antes de presentar.'
+      const description = [
+        rule.description,
+        `Periodicidad: ${rule.frequency}.`,
+        `Forma de presentación: ${rule.filingMethod || 'No especificada'}.`,
+        `Base legal: ${rule.legalBasis || 'No especificada'}.`,
+        period + '.',
+        `Vencimiento calculado con noveno dígito ${ninthDigit} del RUC.`,
+        specialNote
+      ].filter(Boolean).join(' ')
+
+      events.push({
+        id,
+        client: company,
+        type: eventTypeForRule(rule),
+        title: rule.obligation,
+        date: dueDate,
+        status,
+        daysLeft
+      })
+      // Keep the expanded description attached for the detail panel when supported.
+      ;(events[events.length - 1] as TaxEvent & { description?: string }).description = description
+    }
+  }
+
+  return events.sort((a, b) => a.date.getTime() - b.date.getTime())
 }
