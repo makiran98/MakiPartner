@@ -215,6 +215,7 @@ export class MakiDatabase extends Dexie {
   inventarioBodegas!: Table<any, string>;
   inventarioMovimientos!: Table<any, string>;
   inventarioExistencias!: Table<any, string>;
+  inventarioOperaciones!: Table<any, string>;
 
   constructor() {
     super('MakiPartnerDB');
@@ -304,6 +305,11 @@ export class MakiDatabase extends Dexie {
       inventarioMovimientos: 'id, empresaId, productoId, tipo, creadoEn, [empresaId+productoId]',
       inventarioExistencias: 'id, empresaId, productoId, bodegaId, [empresaId+productoId+bodegaId]'
     });
+
+    // Esquema versión 13: idempotencia para operaciones de compra/venta.
+    this.version(13).stores({
+      inventarioOperaciones: 'id, empresaId, documentoRef, tipo, fecha, [empresaId+idempotencyKey]'
+    });
   }
 }
 
@@ -336,6 +342,7 @@ export async function unlockDatabase(password: string) {
     inventarioBodegas: NON_INDEXED_FIELDS,
     inventarioMovimientos: NON_INDEXED_FIELDS,
     inventarioExistencias: NON_INDEXED_FIELDS,
+    inventarioOperaciones: NON_INDEXED_FIELDS,
   }, async () => {});
 
   await db.open();
