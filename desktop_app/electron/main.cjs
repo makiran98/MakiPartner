@@ -80,58 +80,13 @@ const stopPowerBlocker = () => {
 // ─── Protección Anti-Hibernación (Windows) ──────────────────────────────────────
 // Garantiza que la PC del Jefe NUNCA entre en hibernación ni en suspensión profunda
 // mientras MakiPartner esté instalado. La pantalla sí puede apagarse (ahorra energía).
-const disableHibernation = () => {
-  if (process.platform !== 'win32') return // Solo aplica en Windows
-  
-  const commands = [
-    'powercfg /h off',                       // Desactiva la hibernación completamente
-    'powercfg /change standby-timeout-ac 0', // Nunca suspender cuando está enchufado
-    'powercfg /change standby-timeout-dc 0', // Nunca suspender con batería
-    'powercfg /setacvalueindex SCHEME_CURRENT SUB_BUTTONS LIDACTION 0', // Cierre de tapa con CA: No hacer nada (mantiene laptop viva)
-    'powercfg /setacvalueindex SCHEME_CURRENT 4f971e89-eebd-4455-a8de-9e59040e7347 5ca83367-6e45-459f-a27b-476b1d01c936 0', // GUID estándar de LIDACTION
-    'powercfg /setactive SCHEME_CURRENT',   // Aplicar esquema activo
-  ]
-
-  commands.forEach(cmd => {
-    exec(cmd, (error, stdout, stderr) => {
-      if (error) {
-        // Puede fallar si no hay permisos de administrador (no es crítico, el powerSaveBlocker ya protege)
-        console.warn(`[Power] Advertencia (${cmd}): ${error.message}`)
-      } else {
-        console.log(`[Power] OK: ${cmd}`)
-      }
-    })
-  })
-}
-
-// IPC para re-ejecutar manualmente desde la UI de Configuración
+// La aplicación no cambia la configuración global de energía de Windows.
+// El bloqueo prevent-app-suspension se activa solo mientras MakiPartner está ejecutándose.
 const disableHibernationIPC = () => {
-  ipcMain.handle('power:disableHibernation', () => {
-    return new Promise((resolve) => {
-      if (process.platform !== 'win32') return resolve({ ok: true, msg: 'No aplica en este SO' })
-      
-      let done = 0
-      let errors = []
-      const commands = [
-        'powercfg /h off',
-        'powercfg /change standby-timeout-ac 0',
-        'powercfg /change standby-timeout-dc 0',
-        'powercfg /setacvalueindex SCHEME_CURRENT SUB_BUTTONS LIDACTION 0',
-        'powercfg /setacvalueindex SCHEME_CURRENT 4f971e89-eebd-4455-a8de-9e59040e7347 5ca83367-6e45-459f-a27b-476b1d01c936 0',
-        'powercfg /setactive SCHEME_CURRENT',
-      ]
-
-      commands.forEach(cmd => {
-        exec(cmd, (error) => {
-          if (error) errors.push(cmd)
-          done++
-          if (done === commands.length) {
-            resolve({ ok: errors.length === 0, errors })
-          }
-        })
-      })
-    })
-  })
+  ipcMain.handle('power:disableHibernation', () => ({
+    ok: true,
+    msg: 'MakiPartner protege la sesión mientras está abierto sin modificar la suspensión, hibernación ni la configuración de energía de Windows.'
+  }))
 }
 
 // Registrar esquema 'maki' como estándar y seguro para permitir ES modules
@@ -1646,11 +1601,10 @@ app.whenReady().then(() => {
     }
   }
 
-  // ─── Activar protección de energía al iniciar ────────────────────────────────
-  // 1. Bloqueador de suspensión de Electron (software)
+  // ─── Protección de energía no invasiva ──────────────────────────────────────
+  // Solo evita la suspensión mientras la aplicación está abierta; no cambia
+  // la configuración global de energía, hibernación o tapa de Windows.
   startPowerBlocker()
-  // 2. powerSaveBlocker protege la suspensión de forma no-invasiva durante la ejecución.
-  // disableHibernation se mantiene como opción manual en Configuración si el usuario lo decide.
   disableHibernationIPC()
 
   // ─── Monitorear eventos de energía del sistema ───────────────────────────────
