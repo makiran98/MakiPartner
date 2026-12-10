@@ -1,41 +1,47 @@
 # Inventario integral de MakiPartner
 
-## Alcance implementado
+## Alcance de la implementación
 
-El inventario operativo utiliza Dexie/IndexedDB como fuente de datos del módulo y separa los datos por `empresaId`.
+El inventario operativo usa Dexie/IndexedDB y separa las operaciones por `empresaId`. La pantalla integral incluye catálogo, bodegas, existencias, Kardex, documentos, activos fijos y herramientas avanzadas.
 
-- `inventarioProductos`: catálogo con SKU, código de barras, unidad, costo promedio, precio de venta y stock mínimo.
-- `inventarioBodegas`: bodegas de cada empresa.
+### Modelo de datos
+
+- `inventarioProductos`: SKU, código de barras, categoría, unidad, costo promedio, precio de venta, stock mínimo y estado.
+- `inventarioBodegas`: bodegas de la empresa.
 - `inventarioExistencias`: saldo por producto y bodega.
-- `inventarioMovimientos`: kardex append-only con entradas, salidas, ajustes y transferencias.
-- `inventarioOperaciones`: registro de compras/ventas con clave idempotente y lista de movimientos generados.
+- `inventarioMovimientos`: Kardex de entradas, salidas, ajustes y transferencias.
+- `inventarioOperaciones`: compras/ventas con clave idempotente y lista de movimientos.
+- `inventarioLotes`: lote, fecha de caducidad, bodega y saldo disponible.
+- `inventarioConfigContable`: cuentas contables configuradas por empresa.
+- `inventarioFacturasOCR`: cabeceras OCR confirmadas pendientes de asignación de productos o ya aplicadas.
+
+## Los siete frentes solicitados
+
+1. **OCR y facturas.** Al guardar un borrador OCR confirmado se envía su cabecera a la bandeja de inventario. No se infieren artículos ni cantidades desde el concepto o total. El usuario debe revisar el documento y asociar manualmente cada línea a producto, bodega, cantidad y costo (en compras). La aplicación de las líneas usa una clave idempotente y evita duplicar stock. El OCR actual no extrae líneas de artículos estructuradas; la asignación sigue siendo manual.
+2. **Integración contable.** Configuración por empresa de cuenta de inventario (activo), costo de ventas (costo) y contrapartida de proveedores (pasivo). Se pueden generar propuestas de asientos en estado borrador desde movimientos de entrada/salida. Nunca se asientan automáticamente; el contador debe validar la cuenta puente, impuestos, descuentos, devoluciones y tratamiento de cada operación.
+3. **Importación masiva.** Importador CSV con vista previa, validación de encabezados, SKU y código de barras duplicados, comillas y separadores decimales locales. El catálogo se importa sin inventar existencias. Si el archivo contiene stock inicial, la operación exige seleccionar una bodega de la empresa y crea movimientos de apertura trazables.
+4. **Códigos de barras.** La pantalla acepta lectores USB/Bluetooth que emulan teclado y finalizan con Enter, además de búsqueda manual. No se implementó lectura por cámara; depende de hardware/permiso y validación en equipos reales.
+5. **Lotes y caducidad.** Las recepciones con lote actualizan stock y guardan fecha de caducidad. El despacho FEFO consume primero los lotes vigentes que vencen antes y bloquea cantidades superiores a la existencia en lotes o lotes vencidos. No se deben mezclar saldos no lotificados con despacho FEFO.
+6. **Migración heredada.** No se asigna automáticamente el inventario SQLite global a una empresa o bodega. Se puede preparar un CSV con SKU, nombre, categoría, unidad, costo, precio, mínimo y stock inicial; al importarlo se exige seleccionar la empresa activa y la bodega destino. La migración debe conciliarse contra un conteo físico y respaldo previo. La extracción directa desde SQLite antiguo todavía requiere un procedimiento administrativo/exportación controlada.
+7. **Pruebas y despliegue.** Se agregaron pruebas de servicio para CSV, importación atómica, apertura con bodega explícita y FEFO, además de CI para build y sincronización. Aún se deben ejecutar E2E de interfaz, prueba de migración con copias reales, restauración de respaldo y sincronización entre dos dispositivos. La restauración Dexie sigue bloqueada en el servicio de respaldo hasta validar el ciclo seguro de descifrado/recifrado. CI no sustituye estas pruebas físicas.
 
 ## Reglas de movimientos
 
-- Las entradas aumentan el stock de una bodega y recalculan costo promedio ponderado.
-- Las salidas disminuyen el saldo de la bodega y el stock total; valorizan al costo promedio vigente.
-- Los ajustes fijan la existencia contada en la bodega y actualizan el total por diferencia. Se permite ajustar a cero.
-- Las transferencias disminuyen origen y aumentan destino sin cambiar el stock total.
+- Entradas recalculan costo promedio ponderado; salidas valorizan al costo promedio vigente.
+- Ajustes fijan la existencia contada en la bodega; se permite ajustar a cero.
+- Transferencias disminuyen origen y aumentan destino sin cambiar el stock total.
 - No se permite saldo negativo ni operar con producto/bodega de otra empresa.
-- Las operaciones de documento se ejecutan en una transacción y se protegen con `[empresaId+idempotencyKey]`.
+- Los documentos de compra/venta se procesan en transacción y con clave idempotente.
+- Las cantidades operativas admiten hasta cuatro decimales y los valores monetarios se redondean a centavos.
 
-## Integración con compras y ventas
+## Persistencia, cifrado y sincronización
 
-`registrarOperacionDocumento` es la interfaz de servicio para que el flujo de facturas/compras/ventas envíe líneas de producto confirmadas por el usuario. No debe inferirse el detalle de artículos desde el concepto general ni desde los totales de una factura. La pantalla actual de OCR no entrega líneas de producto estructuradas; hasta que ese flujo capture SKU, cantidad, bodega y costo/precio por línea, no se debe descontar stock automáticamente al guardar una factura.
+El esquema Dexie pasa a versión 15. Las tablas de lotes, configuración contable y bandeja OCR se incluyen en cifrado, respaldo y sincronización P2P. Los registros de OCR pueden contener datos comerciales; la sincronización debe hacerse solo entre dispositivos autorizados de la empresa. Los activos fijos nuevos quedan asociados a la empresa seleccionada; los heredados sin empresa no se muestran en vistas por empresa y requieren migración administrativa.
 
-## Integración contable
+## Límites que siguen abiertos
 
-El servicio conserva costo promedio y valor de movimiento para permitir generar costo de ventas y variaciones de inventario. No crea asientos automáticos todavía: cada empresa debe mapear cuentas de inventario y costo de ventas, y el contador debe aprobar las reglas. No se deben asumir códigos de cuenta por categoría sin configuración explícita.
-
-## Persistencia, cifrado, respaldo y sincronización
-
-El esquema Dexie pasa a versión 13. Las cinco tablas operativas de inventario se agregan a la configuración de cifrado, al manifiesto de respaldo y a las listas de sincronización P2P. Los activos fijos nuevos quedan asociados a la empresa seleccionada. Los activos heredados sin empresa se excluyen de la vista por empresa y solo se muestra un contador, sin revelar sus nombres ni números de serie; requieren una migración administrativa controlada. La vista previa PDF/Excel se conecta directamente con los activos filtrados de esa empresa. La migración conserva las tablas antiguas de reportes y activos; no convierte automáticamente los reportes patrimoniales históricos en saldos de stock porque no contienen un historial fiable de movimientos ni bodega. La tabla SQLite `inventario` existente es un almacén legado global sin empresa ni bodega; su API de actualización se corrigió para usar columnas reales, pero esos registros requieren una migración asistida y asignación explícita de empresa/bodega antes de entrar al nuevo catálogo.
-
-## Validación pendiente
-
-- Ejecutar CI completo para la rama.
-- Pruebas E2E de interfaz y migración desde bases existentes.
-- Validar cifrado, respaldo y sincronización en dos dispositivos.
-- Completar edición/archivo de productos, administración de bodegas y carga masiva con previsualización.
-- Conectar el OCR/facturas a líneas de artículos y mapear cuentas contables por empresa.
-- Validación funcional con usuario/contador antes de producción.
+- No se ha probado la migración desde una base SQLite real del cliente.
+- No se ha realizado prueba física con lector de códigos, impresora o escáner.
+- No se ha validado el circuito contable con el contador ni configurado cuentas reales.
+- No se ha probado la restauración completa ni el intercambio P2P en dos dispositivos.
+- No se debe declarar el módulo listo para producción hasta aprobar esos puntos y las pruebas E2E.
