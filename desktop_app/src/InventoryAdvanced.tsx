@@ -1,8 +1,8 @@
-import { useMemo, useState } from 'react'
+import { useMemo, useState, type CSSProperties } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { db } from './db/database'
 import { buscarProductoPorCodigo, despacharLotesFefo, guardarConfiguracionContableInventario, importarProductosCsv, listarLotes, parseInventoryCsv, recibirLote, type InventoryImportRow } from './services/inventoryAdvanced'
-const input:React.CSSProperties={background:'#0f172a',border:'1px solid #334155',borderRadius:7,padding:9,color:'#f8fafc',width:'100%',boxSizing:'border-box'}
+const input:CSSProperties={background:'#0f172a',border:'1px solid #334155',borderRadius:7,padding:9,color:'#f8fafc',width:'100%',boxSizing:'border-box'}
 const button:React.CSSProperties={background:'#075985',border:0,borderRadius:7,padding:'9px 12px',color:'#fff',fontWeight:700,cursor:'pointer'}
 const label:React.CSSProperties={display:'grid',gap:5,fontSize:12,color:'#cbd5e1'}
 export default function InventoryAdvanced({empresaId}:{empresaId:number}) {
