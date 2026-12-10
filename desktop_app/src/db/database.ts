@@ -21,6 +21,8 @@ export interface EmpresaEntity {
   ultimaActividad: string;
   regimen: string;
   obligadoContabilidad: boolean;
+  /** Responsabilidades fiscales confirmadas; ausente = pendiente de confirmar. */
+  responsabilidadesTributarias?: import('../services/calendarioFiscalRules').ResponsabilidadesTributarias;
   is_locked?: number; // 0 = no, 1 = yes
 }
 
