@@ -16,62 +16,35 @@ export const EcuadorModule: CountryModule = {
   getRegimenesTributarios: () => ['Régimen General', 'RIMPE Emprendedor', 'RIMPE Negocio Popular'],
   getTiposContribuyente: () => ['Contribuyente Especial', 'Sociedad', 'Persona Natural Obligada', 'Persona Natural No Obligada'],
 
-  generateEvents: (clients, currentMonth, doneEvents, customRules, extraObligations) => {
+  generateEvents: (clients, currentMonth, doneEvents, _customRules, extraObligations) => {
+    // No se publican obligaciones estándar inferidas sólo por RUC.
+    // Hasta que una regla del calendario oficial sea importada y validada,
+    // únicamente se muestran obligaciones especiales añadidas explícitamente.
     const events: TaxEvent[] = []
     const year = currentMonth.getFullYear()
     const month = currentMonth.getMonth()
     const today = new Date()
-    today.setHours(0,0,0,0)
-    
-    const vencimientos = customRules || VENCIMIENTOS_SRI
+    today.setHours(0, 0, 0, 0)
 
-    clients.forEach(c => {
-      // Regla de Ecuador: Noveno dígito del RUC o Cédula (limpiar guiones, puntos y espacios)
-      const cleanRuc = (c.ruc || '').replace(/\D/g, '')
-      let novenoDigito = 0
-      if (cleanRuc.length >= 9) {
-        novenoDigito = parseInt(cleanRuc.charAt(8), 10)
-      } else if (cleanRuc.length > 0) {
-        novenoDigito = parseInt(cleanRuc.charAt(cleanRuc.length - 1), 10)
-      }
-      if (isNaN(novenoDigito)) novenoDigito = 0
-      const diaSRI = vencimientos[novenoDigito] || 28
-
-      const createEvent = (type: TaxEventType, title: string, d: Date): TaxEvent => {
-        const diffTime = d.getTime() - today.getTime()
-        const diffDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24))
-        
-        const eventId = `${c.id}-${type}-${d.getTime()}`
-        let status: TaxEvent['status'] = 'pending'
-        
-        if (doneEvents.includes(eventId)) {
-          status = 'done'
-        } else {
-          if (diffDays < 0) status = 'overdue'
-          else if (diffDays <= 7) status = 'due_soon'
-        }
-
-        return { id: eventId, client: c, type, title, date: d, status, daysLeft: diffDays }
-      }
-
-      events.push(createEvent('principal', `IVA y Retenciones (${c.ruc})`, new Date(year, month, diaSRI)))
-      events.push(createEvent('social', `Planilla IESS (${c.ruc})`, new Date(year, month, IESS_DIA)))
-      events.push(createEvent('reporting', `Anexo ATS (${c.ruc})`, new Date(year, month, diaSRI)))
-
-      if (month === 1) { // Febrero
-        events.push(createEvent('payroll', `Anexo RDEP (${c.ruc})`, new Date(year, month, diaSRI)))
-      }
-      if (month === 2 && c.tipo === 'persona_natural') { // Marzo
-        events.push(createEvent('income', `IR Persona Natural (${c.ruc})`, new Date(year, month, diaSRI)))
-      }
-      if (month === 3 && c.tipo === 'sociedad') { // Abril
-        events.push(createEvent('income', `IR Sociedad (${c.ruc})`, new Date(year, month, diaSRI)))
-      }
-
+    clients.forEach(client => {
       extraObligations.forEach(extra => {
-        if (extra.date.getMonth() === month && extra.date.getFullYear() === year) {
-          events.push(createEvent('custom', `${extra.title} (${c.ruc})`, extra.date))
-        }
+        if (extra.date.getMonth() !== month || extra.date.getFullYear() !== year) return
+        const date = new Date(extra.date)
+        date.setHours(0, 0, 0, 0)
+        const diffDays = Math.ceil((date.getTime() - today.getTime()) / 86400000)
+        const id = `${client.id}-custom-${date.getTime()}-${extra.title}`
+        const status: TaxEvent['status'] = doneEvents.includes(id)
+          ? 'done'
+          : diffDays < 0 ? 'overdue' : diffDays <= 7 ? 'due_soon' : 'pending'
+        events.push({
+          id,
+          client,
+          type: 'custom',
+          title: extra.title,
+          date,
+          status,
+          daysLeft: diffDays
+        })
       })
     })
 
