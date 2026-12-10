@@ -53,6 +53,7 @@ describe('inventoryService', () => {
     const replay = await registrarOperacionDocumento(input)
     expect(first.duplicate).toBe(false)
     expect(replay.duplicate).toBe(true)
+    await expect(registrarOperacionDocumento({ ...input, lineas: [{ productoId: p.id, cantidad: 4, bodegaId: warehouse.id, costoUnitario: 3 }] })).rejects.toThrow('clave idempotente')
     expect((await db.inventarioProductos.get(p.id))?.stock).toBe(5)
     await expect(registrarOperacionDocumento({ ...input, documentoRef: '001-001-124', idempotencyKey: 'sale-001', tipo: 'venta', lineas: [{ productoId: p.id, cantidad: 6, bodegaId: warehouse.id }] })).rejects.toThrow('Stock insuficiente')
     expect(await db.inventarioOperaciones.count()).toBe(1)
