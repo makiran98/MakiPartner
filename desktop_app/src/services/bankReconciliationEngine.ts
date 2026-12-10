@@ -6,6 +6,7 @@ export interface MovimientoParaConciliar {
   comprobante: string
   esGastoBancario?: boolean
   archivoOrigen?: string
+  cuentaCodigo?: string
 }
 
 export interface ResultadoConciliacion {
@@ -36,6 +37,14 @@ export function conciliarMovimientos(
 ): ResultadoConciliacion[] {
   const toleranciaDias = Math.max(0, opciones.toleranciaDias ?? 3)
   const toleranciaMonto = Math.max(0, opciones.toleranciaMonto ?? 0.01)
+  const cuentasContables = new Set(movimientosContables.map(item => String(item.cuentaCodigo || '').trim()).filter(Boolean))
+  const requiereCuentaExplicita = cuentasContables.size > 1
+  const mismaCuentaCompatible = (banco: MovimientoParaConciliar, libro: MovimientoParaConciliar) => {
+    const cuentaBanco = String(banco.cuentaCodigo || '').trim()
+    const cuentaLibro = String(libro.cuentaCodigo || '').trim()
+    if (cuentasContables.size <= 1) return !cuentaBanco || !cuentaLibro || cuentaBanco === cuentaLibro
+    return Boolean(cuentaBanco && cuentaLibro && cuentaBanco === cuentaLibro)
+  }
   const resultados: ResultadoConciliacion[] = []
   const indicesContablesConciliados = new Set<number>()
 
@@ -92,6 +101,7 @@ export function conciliarMovimientos(
       Math.abs(fechaLibro - fechaBanco) <= toleranciaDias * MILISEGUNDOS_DIA
   }
   const dentroDeTolerancia = (banco: MovimientoParaConciliar, libro: MovimientoParaConciliar) => {
+    if (!mismaCuentaCompatible(banco, libro)) return false
     const montoBanco = Number(banco.montoNum)
     const montoLibro = Number(libro.montoNum)
     const diferenciaMonto = Math.abs(montoLibro - montoBanco)
@@ -243,7 +253,8 @@ export function conciliarMovimientos(
 
     const candidatos = indicesEnVentana(indiceFechaBanco, libro.fechaTime)
       .map(indice => ({ banco: movimientosBanco[indice], indice }))
-      .filter(({ banco }) => {
+      .filter(({ banco, indice }) => {
+        if (requiereCuentaExplicita && !mismaCuentaCompatible(banco, libro)) return false
         if (!Number.isFinite(banco.montoNum) || Math.sign(banco.montoNum) !== signo) return false
         if (!fechaDentroDeTolerancia(banco, libro)) return false
         if (Math.round(Math.abs(banco.montoNum) * 100) >= objetivo + toleranciaCentavosInversa) return false
