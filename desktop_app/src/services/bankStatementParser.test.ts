@@ -565,10 +565,11 @@ describe('detectarCodigosCuentaBancaria', () => {
       { codigo: '1.1.02', nombre: 'Bancos', tipo: 'activo' },
       { codigo: '1.1.03', nombre: 'Cuentas por Cobrar Clientes', tipo: 'activo' },
       { codigo: '1.1.04', nombre: 'Banco Pichincha', tipo: 'activo' },
+      { codigo: '1.1.06', nombre: 'Cuenta corriente bancaria', tipo: 'activo' },
       { codigo: '2.1.01', nombre: 'Banco por Pagar', tipo: 'pasivo' }
     ])
 
-    expect(codigos).toEqual(['1.1.02', '1.1.04'])
+    expect(codigos).toEqual(['1.1.02', '1.1.04', '1.1.06'])
   })
 })
 
