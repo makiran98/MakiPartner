@@ -246,7 +246,17 @@ export default function CalendarioFiscal() {
         })
         setSriResult({
           msg: `Se importaron ${imported.filas.length} filas estructuradas desde la hoja "${imported.hoja}". Se guardaron obligación, periodicidad, mes, tipo de contribuyente y base legal. No se activaron vencimientos automáticamente: falta asociar cada fila a las responsabilidades de cada empresa y validar fechas oficiales.`,
-          events: imported.filas.map(row => row.obligacion)
+          events: imported.filas.map(row => {
+            const sugerencias: Record<string, string> = {
+              iva: 'IVA',
+              retenciones: 'Retenciones',
+              ats: 'ATS',
+              impuestoRenta: 'Impuesto a la Renta',
+              iessPatronal: 'IESS patronal',
+              sin_asociacion: 'Sin asociación automática'
+            }
+            return `${row.obligacion} → ${sugerencias[row.sugerenciaResponsabilidad] || 'Sin asociación'} · pendiente de revisión`
+          })
         })
         return
       }
