@@ -248,7 +248,8 @@ export default function CalendarioFiscal() {
         id, pais: 'ecuador', anio: currentYear,
         reglas: JSON.stringify({ format: 'sri-calendar-v1', rules: sriPreview.rules }),
         fechaImportacion: new Date().toISOString(),
-        ...(sriFile.name.toLowerCase().endsWith('.pdf') ? { pdfBlob: sriFile, pdfNombre: sriFile.name } : {}),\n        archivoBlob: sriFile, archivoNombre: sriFile.name
+        ...(sriFile.name.toLowerCase().endsWith('.pdf') ? { pdfBlob: sriFile, pdfNombre: sriFile.name } : {}),
+        archivoBlob: sriFile, archivoNombre: sriFile.name
       })
       setSriResult({
         msg: `Fuente SRI guardada: ${sriPreview.rules.length} reglas. La fuente y su base legal quedan registradas; la asignación automática por empresa requiere validar el régimen y tipo de contribuyente.`,
