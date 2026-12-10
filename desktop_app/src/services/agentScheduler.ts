@@ -108,7 +108,7 @@ export async function ejecutarRevisionDiaria(
         const verified = (event as any).sriFuenteVerificada === true
         const eventEmpresaId = String((event as any).empresaId ?? '')
         if (!verified || eventEmpresaId !== eid || (event as any).estado === 'declarado') continue
-        if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(event.fecha || '')) continue
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(event.fecha || '')) continue
 
         const [yearEvent, monthEvent, dayEvent] = event.fecha.split('-').map(Number)
         const eventDate = new Date(yearEvent, monthEvent - 1, dayEvent)
