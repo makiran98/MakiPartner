@@ -25,8 +25,7 @@ export default function WelcomeScreen({ inModal, onConnect }: { inModal?: boolea
     sendPasswordReset,
     loginAsHost,
     loginAsClient,
-    registerHost,
-    loginFromP2P
+    registerHost
   } = useAuth()
 
   // Modo activo: login | registro_jefe | empleado | vault | ayuda_acceso
@@ -213,8 +212,7 @@ export default function WelcomeScreen({ inModal, onConnect }: { inModal?: boolea
     }
   }
 
-  // ─── 3. ENTRAR COMO EMPLEADO (solo con correo) ──────────────────────────────
-  // El código de despacho y PIN se configuran DENTRO de la app, en el perfil.
+  // ─── 3. ENTRAR COMO EMPLEADO (correo + PIN obligatorio) ────────────────────
   const handleClientLogin = async (e: React.FormEvent) => {
     e.preventDefault()
     setError('')
@@ -224,30 +222,22 @@ export default function WelcomeScreen({ inModal, onConnect }: { inModal?: boolea
       setError('Ingresa tu correo electrónico registrado')
       return
     }
+    if (!pin.trim()) {
+      setError('El PIN es obligatorio para ingresar como empleado')
+      return
+    }
 
     try { localStorage.setItem('maki_remembered_email', emailLimpio) } catch {}
 
     setSearching(true)
-
-    // Buscar empleado por correo en la DB local
-    const localOk = await loginAsClient(emailLimpio, '')
+    const localOk = await loginAsClient(emailLimpio, pin)
     setSearching(false)
     if (localOk) {
       if (onConnect) onConnect()
       return
     }
 
-    // Si no está en la DB local, crear sesión temporal de empleado
-    // El empleado configurará su despacho desde el perfil
-    const empleadoTemporal = {
-      id: 'emp_' + emailLimpio.replace('@', '_').replace('.', '_'),
-      nombre: emailLimpio.split('@')[0],
-      email: emailLimpio,
-      role: 'empleado_full' as const,
-      cargo: 'Empleado del Despacho'
-    }
-    loginFromP2P(empleadoTemporal, '', emailLimpio, '')
-    if (onConnect) onConnect()
+    setError('No se pudo autenticar al empleado. Verifica el correo y el PIN, o solicita al administrador que configure tu PIN.')
   }
 
   // ─── 4. RESTABLECER CONTRASEÑA ──────────────────────────────────────────────
