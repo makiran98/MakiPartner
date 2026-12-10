@@ -102,42 +102,41 @@ export async function ejecutarRevisionDiaria(
         totalBorrador += borradores.length
       }
 
-      // 2. Verificar vencimiento SRI / Tributario
-      const diaVenc = getDiaVencimientoSRI(empresa.ruc || '0000000001')
-      const fechaVenc = new Date(anio, mes - 1, diaVenc)
-      const diffDias = Math.ceil((fechaVenc.getTime() - hoy.getTime()) / (1000 * 60 * 60 * 24))
+      // 2. Alertas tributarias: sólo vencimientos vinculados a una regla SRI
+      // importada y confirmada. Los eventos heredados/inferidos no disparan avisos.
+      const fiscalEvents = await db.eventosFiscales.toArray()
+      const todayIso = new Date(hoy.getFullYear(), hoy.getMonth(), hoy.getDate()).toISOString().slice(0, 10)
+      for (const event of fiscalEvents) {
+        const verified = (event as any).sriFuenteVerificada === true
+        const eventEmpresaId = String((event as any).empresaId ?? '')
+        if (!verified || eventEmpresaId !== eid || (event as any).estado === 'declarado') continue
+        if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(event.fecha || '')) continue
 
-      if (diffDias < 0 && diffDias >= -15) {
-        empresasEnRiesgo.push(empresa.nombre)
+        const [yearEvent, monthEvent, dayEvent] = event.fecha.split('-').map(Number)
+        const eventDate = new Date(yearEvent, monthEvent - 1, dayEvent)
+        const diffDias = Math.round((eventDate.getTime() - new Date(hoy.getFullYear(), hoy.getMonth(), hoy.getDate()).getTime()) / 86400000)
+        const threshold = diffDias < 0 ? 'overdue' : diffDias === 0 ? 'today' : diffDias <= 3 ? '3d' : diffDias <= 7 ? '7d' : ''
+        if (!threshold || diffDias < -15) continue
+
+        const alertKey = `maki_sri_alert_${event.id}_${threshold}_${event.fecha}`
+        if (localStorage.getItem(alertKey)) continue
+        localStorage.setItem(alertKey, new Date().toISOString())
+
+        const title = diffDias < 0
+          ? `Declaración vencida — ${empresa.nombre}`
+          : diffDias === 0
+            ? `Vence hoy — ${empresa.nombre}`
+            : `Vence en ${diffDias} días — ${empresa.nombre}`
+        const message = `${event.titulo}. RUC ${empresa.ruc}. Fecha límite: ${event.fecha}. ${event.descripcion || ''}`
         addNotif({
           type: 'alerta',
-          title: `⚠️ Declaración VENCIDA (${Math.abs(diffDias)}d) — ${empresa.nombre}`,
-          message: `El plazo para el RUC ${empresa.ruc} venció el día ${diaVenc}. Presenta la declaración para evitar multas.`,
-          icon: '🚨',
+          title,
+          message,
+          icon: diffDias < 0 ? '🚨' : '🔔',
           empresaId: eid,
           empresaNombre: empresa.nombre,
         })
-        await dispararNotificacionOS(
-          `⚠️ VENCIDA: Declaración fiscal — ${empresa.nombre}`,
-          `RUC ${empresa.ruc} venció el día ${diaVenc}. Requiere presentación urgente en Tecont.`,
-          'alta'
-        )
-      } else if (diffDias >= 0 && diffDias <= 7) {
-        empresasEnRiesgo.push(empresa.nombre)
-        addNotif({
-          type: 'alerta',
-          title: `⏰ SRI vence en ${diffDias === 0 ? 'HOY' : `${diffDias} días`} — ${empresa.nombre}`,
-          message: `La declaración del RUC ${empresa.ruc} vence el día ${diaVenc}. Cierra los libros y presenta el formulario 104/103.`,
-          icon: '🔔',
-          empresaId: eid,
-          empresaNombre: empresa.nombre,
-        })
-        // 🔔 OS Notification — alta urgencia si vence en ≤ 3 días
-        await dispararNotificacionOS(
-          `SRI vence en ${diffDias === 0 ? 'HOY' : `${diffDias} día(s)`} — ${empresa.nombre}`,
-          `RUC ${empresa.ruc}: presentar Formulario 104/103 antes del día ${diaVenc}. Abre Tecont para cerrar los libros.`,
-          diffDias <= 3 ? 'alta' : 'normal'
-        )
+        await dispararNotificacionOS(title, message, diffDias <= 3 ? 'alta' : 'normal')
       }
 
       // 3. Verificar si hay asientos del mes actual
