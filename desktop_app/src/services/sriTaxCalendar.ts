@@ -239,8 +239,18 @@ function monthsInRule(rule: SriCalendarRule): number[] {
 
 function nextBusinessDay(date: Date): Date {
   const adjusted = new Date(date)
+  const dueMonth = adjusted.getMonth()
   while (adjusted.getDay() === 0 || adjusted.getDay() === 6) {
     adjusted.setDate(adjusted.getDate() + 1)
+    // El SRI establece que, si el traslado cae en el mes siguiente,
+    // el vencimiento pasa al último día hábil del mes de cumplimiento.
+    if (adjusted.getMonth() !== dueMonth) {
+      adjusted.setDate(0)
+      while (adjusted.getDay() === 0 || adjusted.getDay() === 6) {
+        adjusted.setDate(adjusted.getDate() - 1)
+      }
+      break
+    }
   }
   return adjusted
 }
@@ -290,7 +300,9 @@ export function buildSriTaxEvents(
 
       const frequency = normalize(rule.frequency)
       const rawMonths = normalize(rule.complianceMonths.join(' '))
-      const isMonthlyFollowingMonth = frequency.includes('mensual') && rawMonths.includes('mes siguiente')
+      const isUnambiguousMonthly = frequency.includes('mensual') &&
+        !frequency.includes('semestral') && !frequency.includes('trimestral')
+      const isMonthlyFollowingMonth = isUnambiguousMonthly && rawMonths.includes('mes siguiente')
       const ruleMonths = monthsInRule(rule)
       const appliesThisMonth = isMonthlyFollowingMonth || ruleMonths.includes(month)
       if (!appliesThisMonth) continue
