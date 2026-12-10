@@ -54,39 +54,6 @@ interface HistorialInventariosEmpresa {
 
 // ─── Mock data eliminada (inicializada en database.ts o vacía por defecto) ─────
 
-// ─── AI Scan suggestions by category ──────────────────────────────────────────
-const getAiItemsSugeridos = (empresaNombre: string) => {
-  const nom = empresaNombre.toLowerCase()
-  if (nom.includes('camaronera') || nom.includes('agro')) {
-    return [
-      { nombre: 'Balanceado Premium 40%', categoria: 'Insumos', cantidad: 150, unidadMedida: 'Sacos', valorUnitario: 35, estado: 'Bueno' as const, ubicacion: 'Bodega Principal' },
-      { nombre: 'Larvas PL10', categoria: 'Materia Prima', cantidad: 500, unidadMedida: 'Millares', valorUnitario: 2, estado: 'Bueno' as const, ubicacion: 'Piscina 1' },
-      { nombre: 'Bomba de Agua 15HP', categoria: 'Maquinaria', cantidad: 4, unidadMedida: 'Unidades', valorUnitario: 1200, estado: 'Regular' as const, ubicacion: 'Estación de Bombeo' }
-    ]
-  } else if (nom.includes('ropa') || nom.includes('boutique') || nom.includes('moda')) {
-    return [
-      { nombre: 'Camiseta Algodón Talla M', categoria: 'Mercadería', cantidad: 200, unidadMedida: 'Unidades', valorUnitario: 12, estado: 'Bueno' as const, ubicacion: 'Perchero A' },
-      { nombre: 'Jeans Denim Talla 32', categoria: 'Mercadería', cantidad: 80, unidadMedida: 'Unidades', valorUnitario: 25, estado: 'Bueno' as const, ubicacion: 'Bodega 1' }
-    ]
-  } else if (nom.includes('farmacia') || nom.includes('medica')) {
-    return [
-      { nombre: 'Paracetamol 500mg', categoria: 'Medicamento', cantidad: 500, unidadMedida: 'Cajas', valorUnitario: 2.5, estado: 'Bueno' as const, ubicacion: 'Estante B2' },
-      { nombre: 'Alcohol Antiséptico 500ml', categoria: 'Insumos', cantidad: 120, unidadMedida: 'Frascos', valorUnitario: 3, estado: 'Bueno' as const, ubicacion: 'Bodega Central' }
-    ]
-  } else if (nom.includes('micromercado') || nom.includes('supermercado')) {
-    return [
-      { nombre: 'Bebida Gaseosa 2L', categoria: 'Bebidas', cantidad: 100, unidadMedida: 'Unidades', valorUnitario: 2, estado: 'Bueno' as const, ubicacion: 'Góndola 1' },
-      { nombre: 'Detergente Ropa 1Kg', categoria: 'Limpieza', cantidad: 40, unidadMedida: 'Fundas', valorUnitario: 4.5, estado: 'Bueno' as const, ubicacion: 'Pasillo 4' }
-    ]
-  } else {
-    return [
-      { nombre: 'Computadora de escritorio', categoria: 'Computadora', cantidad: 4, unidadMedida: 'Unidades', valorUnitario: 650, estado: 'Bueno' as const, ubicacion: 'Oficina principal' },
-      { nombre: 'Silla ergonómica de oficina', categoria: 'Mobiliario', cantidad: 12, unidadMedida: 'Unidades', valorUnitario: 180, estado: 'Bueno' as const, ubicacion: 'Oficina principal' },
-      { nombre: 'Escritorio ejecutivo', categoria: 'Mobiliario', cantidad: 6, unidadMedida: 'Unidades', valorUnitario: 320, estado: 'Bueno' as const, ubicacion: 'Gerencia' }
-    ]
-  }
-}
-
 const CAT_ICON: Record<string, React.ReactNode> = {
   'Servidor': <Monitor size={15} />, 'Laptop': <Laptop size={15} />, 'Computadora': <Monitor size={15} />,
   'Monitor': <Monitor size={15} />, 'Impresora': <Printer size={15} />, 'default': <Package size={15} />
