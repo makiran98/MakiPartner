@@ -11,6 +11,7 @@ on:
       - "desktop_app/electron/main.cjs"
       - "desktop_app/electron/preload.cjs"
       - "desktop_app/src/context/AuthContext.tsx"
+      - "desktop_app/src/db/database.ts"
       - "desktop_app/package.json"
       - "desktop_app/package-lock.json"
       - ".github/workflows/authentication-security.yml"
