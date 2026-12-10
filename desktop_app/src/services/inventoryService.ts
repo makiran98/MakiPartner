@@ -26,6 +26,7 @@ export interface InventoryWarehouse {
   activo: boolean
   creadoEn: string
 }
+export interface InventoryStock { id: string; empresaId: number; productoId: string; bodegaId: string; cantidad: number; actualizadoEn: string }
 export interface InventoryMovement {
   id: string
   empresaId: number
@@ -67,7 +68,7 @@ function assertText(value: string, label: string) {
 
 export async function crearBodega(input: Omit<InventoryWarehouse, 'id' | 'activo' | 'creadoEn'>) {
   assertEmpresa(input.empresaId); assertText(input.nombre, 'El nombre de la bodega')
-  const existing = await db.inventarioBodegas.where('[empresaId+nombre]').equals([input.empresaId, input.nombre.trim().toLocaleLowerCase()]).first()
+  const existing = (await db.inventarioBodegas.where('empresaId').equals(input.empresaId).toArray()).find(row => row.nombre.trim().toLocaleLowerCase() === input.nombre.trim().toLocaleLowerCase())
   if (existing) throw new Error('Ya existe una bodega con ese nombre.')
   const warehouse: InventoryWarehouse = { ...input, nombre: input.nombre.trim(), id: id('bod'), activo: true, creadoEn: now() }
   await db.inventarioBodegas.add(warehouse)
@@ -96,10 +97,11 @@ export async function listarMovimientos(empresaId: number, productoId?: string) 
 }
 export async function registrarMovimiento(input: InventoryMovementInput) {
   assertEmpresa(input.empresaId)
-  if (!validPositive(input.cantidad)) throw new Error('La cantidad debe ser un número mayor que cero.')
+  if (!Number.isFinite(input.cantidad) || (input.tipo === 'ajuste' ? input.cantidad < 0 : input.cantidad <= 0)) throw new Error('La cantidad debe ser válida y no negativa solo para ajustes.')
   if (input.costoUnitario !== undefined && (!Number.isFinite(input.costoUnitario) || input.costoUnitario < 0)) throw new Error('El costo unitario no puede ser negativo.')
+  if ((input.tipo === 'entrada' || input.tipo === 'salida' || input.tipo === 'ajuste') && !input.bodegaDestinoId && !input.bodegaOrigenId) throw new Error('Selecciona la bodega donde se registra el movimiento.')
   if (input.tipo === 'transferencia' && (!input.bodegaOrigenId || !input.bodegaDestinoId || input.bodegaOrigenId === input.bodegaDestinoId)) throw new Error('Selecciona bodegas de origen y destino diferentes.')
-  const result = await db.transaction('rw', db.inventarioProductos, db.inventarioBodegas, db.inventarioMovimientos, async () => {
+  const result = await db.transaction('rw', db.inventarioProductos, db.inventarioBodegas, db.inventarioMovimientos, db.inventarioExistencias, async () => {
     const product = await db.inventarioProductos.get(input.productoId)
     if (!product || product.empresaId !== input.empresaId || !product.activo) throw new Error('El producto no existe o no pertenece a esta empresa.')
     const quantity = money(input.cantidad)
