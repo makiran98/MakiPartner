@@ -588,7 +588,7 @@ export default function ConciliacionBancaria() {
   const obtenerCuentasParaGastoBancario = async (empresaId: string, item: MatchResult) => {
     const cuentas = await db.cuentasContables.where('empresaId').equals(empresaId).toArray()
     const codigosBanco = detectarCodigosCuentaBancaria(cuentas)
-    const codigoMovimiento = String(item.cuentaCodigo || '').trim()
+    const codigoMovimiento = String(item.cuentaCodigo || '').trim().match(/^\\d+(?:\\.\\d+)+/)?.[0] || ''
     const cuentaBanco = codigoMovimiento
       ? (cuentas.find(cuenta => String(cuenta.codigo) === codigoMovimiento && cuenta.tipo === 'activo') ||
           (codigosBanco.length === 1 && codigoMovimiento.startsWith(codigosBanco[0] + '.')
