@@ -280,7 +280,7 @@ export default function CalendarioFiscal() {
         archivoBlob: sriFile, archivoNombre: sriFile.name
       })
       setSriResult({
-        msg: `Fuente SRI guardada: ${sriPreview.rules.length} reglas. La fuente y su base legal quedan registradas; la asignación automática por empresa requiere validar el régimen y tipo de contribuyente.`,
+        msg: `Fuente SRI guardada: ${sriPreview.rules.length} reglas. La fuente y su base legal quedan registradas. El calendario muestra las obligaciones que coinciden con el tipo y régimen guardados en Mis Empresas; revisa feriados y excepciones antes de presentar.`,
         events: sriPreview.rules.slice(0, 8).map(rule => rule.obligation)
       })
       setSriPreview(null)
@@ -484,6 +484,12 @@ export default function CalendarioFiscal() {
           {googleFeedback.type === 'success' ? <CheckCircle2 size={16} /> : <AlertTriangle size={16} />}
           <span>{googleFeedback.msg}</span>
         </motion.div>
+      )}
+
+      {config.pais === 'ecuador' && reglasSRIImportadas.length === 0 && (
+        <div style={{ background: 'rgba(245,158,11,0.08)', border: '1px solid rgba(245,158,11,0.3)', borderRadius: 10, padding: '12px 16px', color: '#fbbf24', fontSize: 12 }}>
+          No hay un calendario SRI estructurado confirmado para {currentYear}. Importa el archivo oficial desde “Importar normativa” para activar los vencimientos por empresa. No se muestran obligaciones genéricas inferidas.
+        </div>
       )}
 
       {/* ─── Banner de Notificaciones Proactivas de Fechas Próximas ─────────────── */}
