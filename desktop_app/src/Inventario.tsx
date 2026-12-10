@@ -215,7 +215,7 @@ function ModalCompartir({ documento, onClose }: { documento: DocumentoInventario
 // ─── Algoritmo heurístico de parsing de inventario ──────────────────────────────
 
 // ─── Modal Capturar (Heurístico) ───────────────────────────────────────────────
-function ModalScanIA({ empresaNombre, onItemsDetectados, onClose }: { empresaNombre: string; onItemsDetectados: (items: ItemInventario[]) => void; onClose: () => void }) {
+function ModalScanIA({ onItemsDetectados, onClose }: { onItemsDetectados: (items: ItemInventario[]) => void; onClose: () => void }) {
   const t = useT()
   const i = t.inventario
   const [fase, setFase] = useState<'drop' | 'texto' | 'scanning' | 'resultado'>('drop')
