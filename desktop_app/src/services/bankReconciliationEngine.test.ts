@@ -571,3 +571,17 @@ describe('conciliarMovimientos', () => {
 
 
 })
+
+
+describe('trazabilidad de subcuenta bancaria', () => {
+  it('conserva el código de la cuenta bancaria en el resultado de conciliación', () => {
+    const banco = [movimiento('2026-07-10', -100, 'CHQ-102', 'Pago proveedor', false, '1.1.02.01')]
+    const libro = [movimiento('2026-07-10', -100, 'CHQ-102', 'Asiento proveedor', false, '1.1.02.01')]
+
+    const result = conciliarMovimientos(banco, libro)
+
+    expect(result).toHaveLength(1)
+    expect(result[0].estado).toBe('perfecto')
+    expect(result[0].cuentaCodigo).toBe('1.1.02.01')
+  })
+})
