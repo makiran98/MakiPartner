@@ -246,31 +246,31 @@ function ModalCompartir({ documento, onClose }: { documento: DocumentoInventario
 
 // ─── Algoritmo heurístico de parsing de inventario ──────────────────────────────
 function parseImportNumber(raw: string): number {
-  const value = raw.trim().replace(/[^\\d,.-]/g, '')
+  const value = raw.trim().replace(/[^\d,.-]/g, '')
   if (!value) return NaN
   const comma = value.lastIndexOf(',')
   const dot = value.lastIndexOf('.')
   let normalized = value
   if (comma >= 0 && dot >= 0) {
     const decimal = comma > dot ? ',' : '.'
-    normalized = value.replace(decimal === ',' ? /\\./g : /,/g, '').replace(decimal, '.')
+    normalized = value.replace(decimal === ',' ? /\./g : /,/g, '').replace(decimal, '.')
   } else if (comma >= 0) {
-    normalized = /,\\d{1,2}$/.test(value) ? value.replace(/\\./g, '').replace(',', '.') : value.replace(/,/g, '')
-  } else if ((value.match(/\\./g) || []).length > 1) {
-    normalized = value.replace(/\\./g, '')
-  } else if (dot >= 0 && !/\\.\\d{1,2}$/.test(value)) {
-    normalized = value.replace(/\\./g, '')
+    normalized = /,\d{1,2}$/.test(value) ? value.replace(/\./g, '').replace(',', '.') : value.replace(/,/g, '')
+  } else if ((value.match(/\./g) || []).length > 1) {
+    normalized = value.replace(/\./g, '')
+  } else if (dot >= 0 && !/\.\d{1,2}$/.test(value)) {
+    normalized = value.replace(/\./g, '')
   }
   return Number(normalized)
 }
 
 function parsearTextoInventario(texto: string, _empresaNombre: string): ItemInventario[] {
   if (!texto.trim()) return []
-  const lineas = texto.split('\\n').filter(l => l.trim().length > 2)
+  const lineas = texto.split('\n').filter(l => l.trim().length > 2)
   const items: ItemInventario[] = []
-  const cantidadRgx = /\\b(\\d{1,7})\\s*(?:x|unid(?:ades?)?|pcs?|u|piezas?|sacos?|frascos?|cajas?|fundas?|kit|kg|lt?s?|m\\b)/i
-  const currencyRgx = /(?:\\$|USD\\s*)\\s*(\\d[\\d.,]*)/i
-  const numberRgx = /\\d[\\d.,]*/g
+  const cantidadRgx = /\b(\d{1,7})\s*(?:x|unid(?:ades?)?|pcs?|u|piezas?|sacos?|frascos?|cajas?|fundas?|kit|kg|lt?s?|m\b)/i
+  const currencyRgx = /(?:\$|USD\s*)\s*(\d[\d.,]*)/i
+  const numberRgx = /\d[\d.,]*/g
 
   lineas.forEach((linea, idx) => {
     const cantidadMatch = cantidadRgx.exec(linea)
@@ -290,8 +290,8 @@ function parsearTextoInventario(texto: string, _empresaNombre: string): ItemInve
     let nombre = linea
       .replace(currencyRgx, '')
       .replace(cantidadRgx, '')
-      .replace(/\\$?\\s*\\d[\\d.,]*/g, '')
-      .replace(/\\s+/g, ' ').trim().replace(/^[-:;,.]+|[-:;,.]+$/g, '')
+      .replace(/\$?\s*\d[\d.,]*/g, '')
+      .replace(/\s+/g, ' ').trim().replace(/^[-:;,.]+|[-:;,.]+$/g, '')
     if (nombre.length < 2) return
 
     const nombreLow = nombre.toLowerCase()
@@ -305,9 +305,9 @@ function parsearTextoInventario(texto: string, _empresaNombre: string): ItemInve
     else if (/herramienta|martillo|taladro|sierra|llave/i.test(nombreLow)) categoria = 'Herramientas'
 
     items.push({
-      id: `parse-${Date.now()}-${idx}`,
+      id: \`parse-\${Date.now()}-\${idx}\`,
       nombre: nombre.substring(0, 80), categoria, cantidad, valorUnitario,
-      unidadMedida: cantidadMatch ? cantidadMatch[0].replace(/\\d+\\s*/, '').trim() : 'Unidades',
+      unidadMedida: cantidadMatch ? cantidadMatch[0].replace(/\d+\s*/, '').trim() : 'Unidades',
       estado: 'Bueno', ubicacion: 'Por asignar',
       notas: 'Importado para revisión; verificar cantidad y costo antes de confirmar.'
     })
