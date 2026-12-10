@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { 
   Calendar as CalIcon, Check, Clock, Share2, Plus, X, 
   Loader2, AlertCircle, Sparkles, ChevronDown, FileText
@@ -12,7 +12,7 @@ import {
   saveBatchVencimientos,
   logActividad
 } from '../services/mobileSync';
-import { generarVencimientosSRI } from '../data/sriCalendar2026';
+import { generarVencimientosSRI } from '../data/sriCalendar2026';\nimport { notificarVencimientosDelCalendario } from '../services/notificationMobileService';
 
 const TIPOS_OBLIGACION = [
   'IVA Mensual',
@@ -45,7 +45,7 @@ export const CalendarScreen: React.FC<CalendarScreenProps> = ({
   const [loadingSRI, setLoadingSRI] = useState(false);
   const [sriResult, setSriResult] = useState<string | null>(null);
   const [saveError, setSaveError] = useState('');
-  const [selectedPreliq, setSelectedPreliq] = useState<PreliquidacionFiscalMobile | null>(null);
+  const [selectedPreliq, setSelectedPreliq] = useState<PreliquidacionFiscalMobile | null>(null);\n\n  useEffect(() => {\n    notificarVencimientosDelCalendario(vencimientos);\n  }, [vencimientos]);
 
   const [form, setForm] = useState({
     empresaId: empresas[0]?.id || '',
