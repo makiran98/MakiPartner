@@ -1,0 +1,36 @@
+import { describe, expect, it } from 'vitest'
+import * as XLSX from 'xlsx'
+import { parseSriCalendarWorkbook } from './sriCalendarImporter'
+
+function workbookBuffer(rows: unknown[][]): ArrayBuffer {
+  const workbook = XLSX.utils.book_new()
+  XLSX.utils.book_append_sheet(workbook, XLSX.utils.aoa_to_sheet(rows), 'Calendario')
+  const bytes = XLSX.write(workbook, { type: 'array', bookType: 'xlsx' }) as ArrayBuffer
+  return bytes
+}
+
+describe('importador estructurado del calendario SRI', () => {
+  it('reconoce encabezados oficiales con tildes y conserva la base legal', () => {
+    const result = parseSriCalendarWorkbook(workbookBuffer([
+      ['Calendario de obligaciones tributarias'],
+      ['Obligación', 'Descripción', 'Forma de presentación', 'Periodicidad', 'Mes de cumplimiento', 'Tipo de contribuyente', 'Base legal'],
+      ['IVA', 'Declaración del IVA', 'Formulario 104', 'Mensual', 'Mes subsiguiente', 'Sociedades', 'Ley de Régimen Tributario Interno']
+    ]))
+    expect(result.filas).toHaveLength(1)
+    expect(result.filas[0].obligacion).toBe('IVA')
+    expect(result.filas[0].baseLegal).toContain('Ley')
+    expect(result.advertencias.length).toBeGreaterThan(0)
+  })
+
+  it('rechaza hojas que no tienen los campos mínimos para identificar vencimientos', () => {
+    expect(() => parseSriCalendarWorkbook(workbookBuffer([
+      ['Obligación', 'Periodicidad'],
+      ['IVA', 'Mensual']
+    ]))).toThrow(/No se reconoció la estructura oficial/)
+  })
+
+  it('rechaza archivos vacíos y mayores al límite', () => {
+    expect(() => parseSriCalendarWorkbook(new ArrayBuffer(0))).toThrow(/vacío/)
+    expect(() => parseSriCalendarWorkbook(new ArrayBuffer(15 * 1024 * 1024 + 1))).toThrow(/15 MB/)
+  })
+})
