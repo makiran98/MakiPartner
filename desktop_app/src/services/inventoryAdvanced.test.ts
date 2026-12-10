@@ -33,6 +33,17 @@ describe('inventoryAdvanced',()=>{
   expect(product.stock).toBe(2.125)
   expect((await db.inventarioExistencias.toArray())[0].bodegaId).toBe(warehouse.id)
  })
+ it('transfers lot balances between warehouses without losing expiry traceability',async()=>{
+  const product=await crearProducto({empresaId:1,sku:'LOT-XFER',nombre:'Producto',categoria:'',unidad:'u',precioVenta:2,stockMinimo:0})
+  const origin=await crearBodega({empresaId:1,nombre:'Origen'}),target=await crearBodega({empresaId:1,nombre:'Destino'})
+  await recibirLote({empresaId:1,productoId:product.id,bodegaId:origin.id,numeroLote:'T-1',fechaCaducidad:'2027-12-31',cantidad:4,costoUnitario:1})
+  const {registrarMovimiento}=await import('./inventoryService')
+  await registrarMovimiento({empresaId:1,productoId:product.id,tipo:'transferencia',cantidad:2,bodegaOrigenId:origin.id,bodegaDestinoId:target.id})
+  const lots=await db.inventarioLotes.toArray()
+  expect(lots.find(l=>l.bodegaId===origin.id)?.cantidadDisponible).toBe(2)
+  expect(lots.find(l=>l.bodegaId===target.id)?.cantidadDisponible).toBe(2)
+  expect((await db.inventarioProductos.get(product.id))?.stock).toBe(4)
+ })
  it('maps purchase and sale invoice lines to lot receipts and FEFO stock exits idempotently',async()=>{
   const product=await crearProducto({empresaId:1,sku:'OCR-LOT',nombre:'Producto OCR',categoria:'',unidad:'u',precioVenta:3,stockMinimo:0})
   const warehouse=await crearBodega({empresaId:1,nombre:'OCR'})
