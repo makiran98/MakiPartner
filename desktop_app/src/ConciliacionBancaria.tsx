@@ -457,7 +457,7 @@ export default function ConciliacionBancaria() {
       // cuando el Libro Mayor contiene más de una. Nunca inferir la cuenta
       // bancaria a partir del nombre del banco, del importe o de la referencia.
       const validacionCuentaContable = evaluarCuentaContableUnica(parsedContable)
-      const cuentasNormalizadas = validacionCuentaContable.cuentas.map(cuenta => cuenta.replace(/\\s+/g, ''))
+      const cuentasNormalizadas = validacionCuentaContable.cuentas.map(cuenta => cuenta.replace(/\s+/g, ''))
       const existeCuentaPadreYSubcuentas = cuentasNormalizadas.some(cuenta =>
         cuentasNormalizadas.some(otra => otra !== cuenta && otra.startsWith(cuenta + '.'))
       )
@@ -472,11 +472,11 @@ export default function ConciliacionBancaria() {
         const archivosExtracto = [...new Set(parsedBanco.map(item => item.archivoOrigen).filter(Boolean))]
         const asignaciones = new Map<string, string>()
         for (const archivo of archivosExtracto) {
-          const opciones = cuentasDisponibles.map((codigo, indice) => (indice + 1) + '. ' + codigo).join('\\n')
+          const opciones = cuentasDisponibles.map((codigo, indice) => (indice + 1) + '. ' + codigo).join('\n')
           const respuesta = window.prompt(
-            'ASOCIAR EXTRACTO A SUBCUENTA\\n\\nArchivo: ' + archivo +
-            '\\n\\nSelecciona la subcuenta del Libro Mayor para este extracto.\\n' + opciones +
-            '\\n\\nEscribe únicamente el número. Si no conoces la cuenta, pulsa Cancelar; no se ejecutará la conciliación.'
+            'ASOCIAR EXTRACTO A SUBCUENTA\n\nArchivo: ' + archivo +
+            '\n\nSelecciona la subcuenta del Libro Mayor para este extracto.\n' + opciones +
+            '\n\nEscribe únicamente el número. Si no conoces la cuenta, pulsa Cancelar; no se ejecutará la conciliación.'
           )
           if (respuesta === null) {
             throw new Error('Asociación de subcuentas cancelada. No se ejecutó ninguna conciliación.')
@@ -517,9 +517,9 @@ export default function ConciliacionBancaria() {
       if (parsedBanco.length === 0) {
         setResultados([])
         const detalle = advertenciasLecturaBanco.length
-          ? '\\n' + advertenciasLecturaBanco.join('\\n')
+          ? '\n' + advertenciasLecturaBanco.join('\n')
           : ''
-        alert('No se pudo extraer ningún movimiento del estado de cuenta. No se generó una conciliación para evitar resultados incorrectos.' + detalle + '\\nSi el PDF es una imagen escaneada, todavía requiere OCR.')
+        alert('No se pudo extraer ningún movimiento del estado de cuenta. No se generó una conciliación para evitar resultados incorrectos.' + detalle + '\nSi el PDF es una imagen escaneada, todavía requiere OCR.')
         setStep(1)
         return
       }
