@@ -50,7 +50,7 @@ export async function importarProductosCsv(empresaId:number,rows:InventoryImport
     skuSeen.add(sku)
     if(barcode){if(barcodeSeen.has(barcode))throw new Error('Código de barras repetido dentro del archivo: '+barcode);barcodeSeen.add(barcode)}
   }
-  return db.transaction('rw',db.inventarioProductos,db.inventarioBodegas,db.inventarioMovimientos,db.inventarioExistencias,async()=>{
+  return db.transaction('rw',db.inventarioProductos,db.inventarioBodegas,db.inventarioMovimientos,db.inventarioExistencias,db.inventarioLotes,async()=>{
     if(needsOpeningStock){const warehouse=await db.inventarioBodegas.get(bodegaInicialId!);if(!warehouse||warehouse.empresaId!==empresaId||!warehouse.activo)throw new Error('La bodega inicial no pertenece a esta empresa o está inactiva.');}
     for(const row of rows){
       if(await db.inventarioProductos.where('[empresaId+sku]').equals([empresaId,row.sku.trim().toUpperCase()]).first())throw new Error('Ya existe el SKU '+row.sku+' en esta empresa. No se importó ningún producto.')
