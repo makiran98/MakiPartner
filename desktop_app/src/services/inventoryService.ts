@@ -129,9 +129,14 @@ export async function registrarOperacionDocumento(input:{empresaId:number;docume
   assertEmpresa(input.empresaId); assertText(input.documentoRef,'La referencia del documento'); assertText(input.idempotencyKey,'La clave idempotente')
   if(!input.fecha||!Number.isFinite(Date.parse(input.fecha))) throw new Error('La fecha del documento no es válida.')
   if(!Array.isArray(input.lineas)||input.lineas.length===0) throw new Error('El documento debe contener al menos una línea de producto.')
+  const documentoRef=input.documentoRef.trim()
+  const idempotencyKey=input.idempotencyKey.trim()
   return db.transaction('rw',db.inventarioOperaciones,db.inventarioProductos,db.inventarioBodegas,db.inventarioMovimientos,db.inventarioExistencias,async()=>{
-    const previous=await db.inventarioOperaciones.where('[empresaId+idempotencyKey]').equals([input.empresaId,input.idempotencyKey]).first()
-    if(previous) return {operation:previous,duplicate:true,movements:await db.inventarioMovimientos.where('empresaId').equals(input.empresaId).filter(m=>previous.movimientosIds.includes(m.id)).toArray()}
+    const previous=await db.inventarioOperaciones.where('[empresaId+idempotencyKey]').equals([input.empresaId,idempotencyKey]).first()
+    if(previous) {
+      if(previous.documentoRef!==documentoRef||previous.tipo!==input.tipo||previous.fecha!==input.fecha) throw new Error('La clave idempotente ya fue usada para otro documento u operación.')
+      return {operation:previous,duplicate:true,movements:await db.inventarioMovimientos.where('empresaId').equals(input.empresaId).filter(m=>previous.movimientosIds.includes(m.id)).toArray()}
+    }
     const movements:InventoryMovement[]=[]
     for(let index=0;index<input.lineas.length;index++) {
       const line=input.lineas[index]
@@ -143,7 +148,7 @@ export async function registrarOperacionDocumento(input:{empresaId:number;docume
       })
       movements.push(result.movement)
     }
-    const operation:InventoryDocumentOperation={id:id('opinv'),empresaId:input.empresaId,documentoRef:input.documentoRef.trim(),idempotencyKey:input.idempotencyKey.trim(),tipo:input.tipo,fecha:input.fecha,movimientosIds:movements.map(m=>m.id),creadoEn:now()}
+    const operation:InventoryDocumentOperation={id:id('opinv'),empresaId:input.empresaId,documentoRef,idempotencyKey,tipo:input.tipo,fecha:input.fecha,movimientosIds:movements.map(m=>m.id),creadoEn:now()}
     await db.inventarioOperaciones.add(operation)
     return {operation,duplicate:false,movements}
   })
