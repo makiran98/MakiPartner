@@ -16,6 +16,8 @@ on:
       - "desktop_app/src/db/database.ts"
       - "desktop_app/package.json"
       - "desktop_app/package-lock.json"
+      - "mobile_app/**"
+      - "mobile_rn/**"
       - ".github/workflows/authentication-security.yml"
 
 permissions:
@@ -44,3 +46,15 @@ jobs:
         run: npm test
       - name: Build desktop application
         run: npm run build
+      - name: Install mobile web dependencies
+        working-directory: mobile_app
+        run: npm ci
+      - name: Build mobile web application
+        working-directory: mobile_app
+        run: npm run build
+      - name: Install React Native dependencies
+        working-directory: mobile_rn
+        run: npm ci
+      - name: Type-check React Native application
+        working-directory: mobile_rn
+        run: npx tsc --noEmit
