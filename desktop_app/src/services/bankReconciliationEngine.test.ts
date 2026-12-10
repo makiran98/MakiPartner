@@ -8,14 +8,16 @@ const movimiento = (
   montoNum: number,
   comprobante: string,
   desc: string,
-  esGastoBancario = false
+  esGastoBancario = false,
+  cuentaCodigo?: string
 ): MovimientoParaConciliar => ({
   fechaRaw,
   fechaTime: fecha(fechaRaw),
   montoNum,
   comprobante,
   desc,
-  esGastoBancario
+  esGastoBancario,
+  ...(cuentaCodigo ? { cuentaCodigo } : {})
 })
 
 describe('conciliarMovimientos', () => {
@@ -482,6 +484,37 @@ describe('conciliarMovimientos', () => {
     const pendiente = result.find(item => item.comprobanteBanco === 'PEND-77')
     expect(pendiente?.archivosBanco).toEqual(['extracto-septiembre.csv (#3)'])
     expect(pendiente?.detalles).toContain('Origen banco:')
+  })
+
+
+  it('no cruza movimientos entre subcuentas bancarias distintas aunque coincidan fecha e importe', () => {
+    const banco = [movimiento('2026-07-10', -100, 'BCO-1', 'Pago cuenta A', false, '1.1.03.01')]
+    const libro = [
+      movimiento('2026-07-10', -100, 'AS-A', 'Asiento cuenta A', false, '1.1.03.01'),
+      movimiento('2026-07-10', -100, 'AS-B', 'Asiento cuenta B', false, '1.1.03.02')
+    ]
+
+    const result = conciliarMovimientos(banco, libro)
+
+    expect(result).toHaveLength(2)
+    expect(result[0].comprobanteContable).toBe('AS-A')
+    expect(result[0].estado).toBe('parcial')
+    expect(result.some(item => item.comprobanteContable === 'AS-B' && item.estado === 'no_registrado')).toBe(true)
+  })
+
+  it('no concilia automáticamente extractos sin subcuenta cuando el Libro Mayor contiene varias', () => {
+    const banco = [movimiento('2026-07-10', -100, 'BCO-1', 'Pago sin cuenta asignada')]
+    const libro = [
+      movimiento('2026-07-10', -100, 'AS-A', 'Asiento cuenta A', false, '1.1.03.01'),
+      movimiento('2026-07-10', -100, 'AS-B', 'Asiento cuenta B', false, '1.1.03.02')
+    ]
+
+    const result = conciliarMovimientos(banco, libro)
+
+    expect(result).toHaveLength(3)
+    expect(result[0].estado).toBe('no_registrado')
+    expect(result[0].detalles).toContain('Coincidencia ambigua')
+    expect(result.filter(item => item.estado === 'perfecto' || item.estado === 'parcial')).toHaveLength(0)
   })
 
 
