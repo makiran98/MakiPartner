@@ -368,7 +368,7 @@ function addUser(user) {
       }
       const cleanNombre = (user.nombre || existing.nombre || '').trim()
       const cleanRole = user.role || existing.role || 'empleado_full'
-      const cleanPin = user.pin ? String(user.pin).trim() : (existing.pin || null)
+      const cleanPin = user.pin ? hashSecret(String(user.pin).trim()) : (existing.pin || null)
       const cleanCargo = user.cargo !== undefined ? user.cargo : (existing.cargo || '')
       const cleanAvatar = user.avatar !== undefined ? user.avatar : (existing.avatar || '')
 
@@ -379,12 +379,11 @@ function addUser(user) {
       `).run(cleanNombre, cleanRole, cleanPin, cleanCargo, cleanAvatar, existing.id)
 
       return { 
-        ...user, 
+        ...stripCredentials(user), 
         id: existing.id, 
         nombre: cleanNombre, 
         email: cleanEmail, 
         role: cleanRole, 
-        pin: cleanPin, 
         activo: 1 
       }
     } else {
@@ -398,18 +397,12 @@ function addUser(user) {
         (user.nombre || '').trim(), 
         cleanEmail, 
         user.role || 'empleado_full', 
-        user.password || null, 
+        user.password ? hashSecret(String(user.password)) : null, 
         cleanPin, 
         user.cargo || '', 
         user.avatar || ''
       )
-      return { 
-        ...user, 
-        id, 
-        email: cleanEmail, 
-        pin: cleanPin, 
-        activo: 1 
-      }
+      return stripCredentials({ ...user, id, email: cleanEmail, activo: 1 })
     }
   } catch (err) {
     console.error('[DB] Error in addUser:', err.message)
@@ -429,7 +422,10 @@ function updateUser(id, data) {
         throw new Error('Ya existe otro usuario registrado con este correo electrónico.')
       }
     }
-    const { clause, values } = buildSafeSetClause(data, ALLOWED_USUARIO_COLS)
+    const safeData = { ...(data || {}) }
+    if (Object.prototype.hasOwnProperty.call(safeData, 'password')) safeData.password = safeData.password ? hashSecret(String(safeData.password)) : null
+    if (Object.prototype.hasOwnProperty.call(safeData, 'pin')) safeData.pin = safeData.pin ? hashSecret(String(safeData.pin).trim()) : null
+    const { clause, values } = buildSafeSetClause(safeData, ALLOWED_USUARIO_COLS)
     db.prepare(`UPDATE usuarios SET ${clause}, updated_at = datetime('now') WHERE id = ?`).run(...values, id)
   } catch (err) {
     console.error('[DB] Error in updateUser:', err.message)
