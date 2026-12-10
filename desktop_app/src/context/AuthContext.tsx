@@ -296,6 +296,55 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return false
   }
 
+  // ── Autenticación Firebase (se mantiene separada del login local Electron) ──
+  const loginWithGoogle = async (customCodigoDespacho?: string): Promise<boolean> => {
+    try {
+      const fbUser = await fbLoginWithGoogle()
+      await syncFirebaseUser(fbUser, customCodigoDespacho)
+      return true
+    } catch (error) {
+      console.error('[Auth] Error en loginWithGoogle:', error)
+      return false
+    }
+  }
+
+  const loginWithEmail = async (email: string, pass: string): Promise<boolean> => {
+    try {
+      const fbUser = await fbLoginWithEmail(email, pass)
+      await syncFirebaseUser(fbUser)
+      return true
+    } catch (error) {
+      console.error('[Auth] Error en loginWithEmail:', error)
+      return false
+    }
+  }
+
+  const registerWithEmail = async (
+    nombre: string,
+    email: string,
+    pass: string,
+    role: RoleType = 'jefe',
+    codigoDespacho?: string
+  ): Promise<boolean> => {
+    try {
+      const fbUser = await fbRegisterWithEmail(email, pass, nombre)
+      await syncFirebaseUser(fbUser, codigoDespacho)
+      if (role !== 'jefe') {
+        await updateDoc(doc(firestore, 'usuarios', fbUser.uid), { role })
+        setCurrentUser(prev => prev ? { ...prev, role } : prev)
+        setIsHost(false)
+      }
+      return true
+    } catch (error) {
+      console.error('[Auth] Error en registerWithEmail:', error)
+      return false
+    }
+  }
+
+  const sendPasswordReset = async (email: string): Promise<void> => {
+    await fbSendPasswordReset(email)
+  }
+
   // ── Registro de Nuevo Jefe (Local) ──────────────────────────────────────────
   const registerHost = async (nombre: string, email: string, password: string, codigoDespacho: string): Promise<boolean> => {
     try {
