@@ -695,7 +695,7 @@ export async function parsearEstadoCuentaBancario(
       if (colDebeMayor === -1 && cell === 'debe') colDebeMayor = c
       if (colHaberMayor === -1 && cell === 'haber') colHaberMayor = c
       // Aceptar encabezados habituales ampliados, sin confundir saldos con importes.
-      const esColumnaMonto = /^(monto|valor|importe|amount)(?:\\s|$)/.test(cell) &&
+      const esColumnaMonto = /^(monto|valor|importe|amount)(?:\s|$)/.test(cell) &&
         !/(saldo|balance|anterior|disponible)/.test(cell)
       if (colMonto === -1 && esColumnaMonto) {
         colMonto = c
