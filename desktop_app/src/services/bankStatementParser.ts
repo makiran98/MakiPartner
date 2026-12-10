@@ -491,7 +491,10 @@ export async function parsearEstadoCuentaBancario(
         totalDebitos: Math.round(totalDebitos * 100) / 100,
         totalCreditos: Math.round(totalCreditos * 100) / 100,
         movimientos,
-        advertencias
+        advertencias,
+        controlesSaldo: [{
+          resultado: verificarIntegridadSaldos(undefined, undefined, movimientos)
+        }]
       }
     } catch (error: any) {
       advertencias.push('No se pudo leer el PDF: ' + (error?.message || 'error desconocido'))
