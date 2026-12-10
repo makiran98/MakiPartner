@@ -996,21 +996,28 @@ describe('fechas no normalizadas', () => {
 
 
 describe('fechas Excel con zona horaria', () => {
-  it('interpreta las fechas Date de Excel usando el día UTC del valor serial', async () => {
-    const workbook = new ExcelJS.Workbook()
-    const hoja = workbook.addWorksheet('Movimientos')
-    hoja.addRow(['Fecha', 'Referencia', 'Descripción', 'Débito', 'Crédito'])
-    hoja.addRow([new Date(Date.UTC(2026, 6, 1)), 'DATE-UTC-01', 'Depósito', 0, 125])
+  it('conserva el día serial de Excel aunque el equipo use una zona horaria negativa', async () => {
+    const zonaHorariaAnterior = process.env.TZ
+    process.env.TZ = 'America/Los_Angeles'
+    try {
+      const workbook = new ExcelJS.Workbook()
+      const hoja = workbook.addWorksheet('Movimientos')
+      hoja.addRow(['Fecha', 'Referencia', 'Descripción', 'Débito', 'Crédito'])
+      hoja.addRow([new Date(Date.UTC(2026, 6, 1)), 'DATE-UTC-01', 'Depósito', 0, 125])
 
-    const buffer = await workbook.xlsx.writeBuffer()
-    const file = new File([buffer], 'fecha-excel-zona-horaria.xlsx', {
-      type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
-    })
-    const result = await parsearEstadoCuentaBancario(file)
+      const buffer = await workbook.xlsx.writeBuffer()
+      const file = new File([buffer], 'fecha-excel-zona-horaria.xlsx', {
+        type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+      })
+      const result = await parsearEstadoCuentaBancario(file)
 
-    expect(result.totalMovimientos).toBe(1)
-    expect(result.movimientos[0].fecha).toBe('01/07/2026')
-    expect(result.movimientos[0].monto).toBe(125)
+      expect(result.totalMovimientos).toBe(1)
+      expect(result.movimientos[0].fecha).toBe('01/07/2026')
+      expect(result.movimientos[0].monto).toBe(125)
+    } finally {
+      if (zonaHorariaAnterior === undefined) delete process.env.TZ
+      else process.env.TZ = zonaHorariaAnterior
+    }
   })
 })
 
