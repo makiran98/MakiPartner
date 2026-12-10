@@ -5,7 +5,7 @@ import { useLiveQuery } from 'dexie-react-hooks'
 import { AlertTriangle, ArrowDownToLine, ArrowUpFromLine, ArrowLeftRight, Boxes, Plus, RefreshCw, Warehouse } from 'lucide-react'
 import { useEmpresas } from './context/EmpresasContext'
 import { db } from './db/database'
-import { crearBodega, crearProducto, listarExistencias, listarMovimientos, productosBajoMinimo, registrarMovimiento } from './services/inventoryService'
+import { crearBodega, crearProducto, listarExistencias, listarMovimientos, productosBajoMinimo, registrarMovimiento, registrarOperacionDocumento } from './services/inventoryService'
 
 export default function InventarioIntegral() {
   const { empresas, activeEmpresaId } = useEmpresas()
@@ -14,6 +14,14 @@ export default function InventarioIntegral() {
   const [sku, setSku] = useState('')
   const [codigoBarras, setCodigoBarras] = useState('')
   const [productoEditando, setProductoEditando] = useState<string | null>(null)
+  const [tipoDocumento, setTipoDocumento] = useState<'compra'|'venta'>('compra')
+  const [documentoRef, setDocumentoRef] = useState('')
+  const [fechaDocumento, setFechaDocumento] = useState(new Date().toISOString().slice(0,10))
+  const [productoLinea, setProductoLinea] = useState('')
+  const [cantidadLinea, setCantidadLinea] = useState('1')
+  const [bodegaLinea, setBodegaLinea] = useState('')
+  const [costoLinea, setCostoLinea] = useState('0')
+  const [lineasDocumento, setLineasDocumento] = useState<Array<{productoId:string;cantidad:number;bodegaId:string;costoUnitario?:number}>>([])
   const [categoria, setCategoria] = useState('')
   const [unidad, setUnidad] = useState('unidad')
   const [costo, setCosto] = useState('0')
@@ -29,7 +37,7 @@ export default function InventarioIntegral() {
   const [observacion, setObservacion] = useState('')
   const [mensaje, setMensaje] = useState('')
   const [error, setError] = useState('')
-  const [vista, setVista] = useState<'productos'|'movimientos'|'bodegas'|'reportes'|'activos'>('productos')
+  const [vista, setVista] = useState<'productos'|'movimientos'|'bodegas'|'reportes'|'activos'|'documentos'>('productos')
   const [bodegaNombre, setBodegaNombre] = useState('')
   const [busy, setBusy] = useState(false)
   useEffect(() => { if (!empresaId && empresas[0]?.id) setEmpresaId(Number(activeEmpresaId || empresas[0].id)) }, [empresas, activeEmpresaId, empresaId])
@@ -56,6 +64,19 @@ export default function InventarioIntegral() {
     await registrarMovimiento({ empresaId, productoId, tipo, cantidad: Number(cantidad), costoUnitario: Number(costoMovimiento), bodegaDestinoId: tipo === 'entrada' || tipo === 'ajuste' ? (bodega || undefined) : tipo === 'transferencia' ? (bodegaDestino || undefined) : undefined, bodegaOrigenId: tipo === 'salida' || tipo === 'transferencia' ? (bodega || undefined) : undefined, referencia, observacion })
     setReferencia(''); setObservacion('')
   })
+  const agregarLineaDocumento = () => {
+    if (!productoLinea || !bodegaLinea || !Number.isFinite(Number(cantidadLinea)) || Number(cantidadLinea) <= 0) { setError('Selecciona producto, bodega y una cantidad válida.'); return }
+    setError('')
+    setLineasDocumento(rows => [...rows, { productoId: productoLinea, cantidad: Number(cantidadLinea), bodegaId: bodegaLinea, costoUnitario: tipoDocumento === 'compra' ? Number(costoLinea) : undefined }])
+    setProductoLinea(''); setCantidadLinea('1'); setBodegaLinea(''); setCostoLinea('0')
+  }
+  const guardarDocumentoInventario = () => ejecutar(async () => {
+    if (!documentoRef.trim()) throw new Error('Ingresa el número o referencia del documento.')
+    if (!lineasDocumento.length) throw new Error('Agrega al menos una línea de producto.')
+    const result = await registrarOperacionDocumento({ empresaId, documentoRef, idempotencyKey: empresaId + ':' + tipoDocumento + ':' + documentoRef.trim(), tipo: tipoDocumento, fecha: fechaDocumento, lineas: lineasDocumento })
+    setMensaje(result.duplicate ? 'Este documento ya había sido procesado; no se duplicó el stock.' : 'Documento registrado y movimientos de inventario aplicados.')
+    setLineasDocumento([]); setDocumentoRef('')
+  })
   const guardarBodega = () => ejecutar(async () => {
     await crearBodega({ empresaId, nombre: bodegaNombre })
     setBodegaNombre('')
@@ -73,7 +94,7 @@ export default function InventarioIntegral() {
       <Metric icon={<RefreshCw/>} label="Valor al costo promedio" value={valorInventario.toLocaleString('es-EC',{style:'currency',currency:'USD'})}/>
     </div>
     {alertas.length>0 && <div style={{padding:12,border:'1px solid #d97706',borderRadius:10,color:'#fbbf24'}}>Hay {alertas.length} productos en su mínimo o por debajo. Revisa las existencias antes de reponer.</div>}
-    <nav style={{display:'flex',gap:8,flexWrap:'wrap'}}>{(['productos','movimientos','bodegas','reportes','activos'] as const).map(v=><button key={v} onClick={()=>setVista(v)} style={{...tab,background:vista===v?'#075985':'#1f2937'}}>{v==='productos'?'Productos':v==='movimientos'?'Movimientos / Kardex':v==='bodegas'?'Bodegas':v==='reportes'?'Reportes anteriores':'Activos fijos'}</button>)}</nav>
+    <nav style={{display:'flex',gap:8,flexWrap:'wrap'}}>{(['productos','movimientos','bodegas','documentos','reportes','activos'] as const).map(v=><button key={v} onClick={()=>setVista(v)} style={{...tab,background:vista===v?'#075985':'#1f2937'}}>{v==='productos'?'Productos':v==='movimientos'?'Movimientos / Kardex':v==='bodegas'?'Bodegas':v==='documentos'?'Compras / ventas':v==='reportes'?'Reportes anteriores':'Activos fijos'}</button>)}</nav>
     {error && <p role="alert" style={{color:'#f87171'}}>{error}</p>}{mensaje && <p role="status" style={{color:'#4ade80'}}>{mensaje}</p>}
     {vista==='productos' && <section style={panel}>
       <h2 style={heading}>Registrar producto</h2><div style={formGrid}>
@@ -99,6 +120,22 @@ export default function InventarioIntegral() {
       <Field label="Observación"><input style={field} value={observacion} onChange={e=>setObservacion(e.target.value)}/></Field>
     </div><button disabled={busy || !empresaId} onClick={guardarMovimiento} style={primary}>{tipo==='entrada'?<ArrowDownToLine size={16}/>:tipo==='transferencia'?<ArrowLeftRight size={16}/>:<ArrowUpFromLine size={16}/>} Registrar movimiento</button>
     <h2 style={heading}>Kardex reciente</h2><div style={{overflowX:'auto'}}><table style={table}><thead><tr>{['Fecha','Tipo','Producto','Cantidad','Costo unitario','Costo total','Referencia'].map(x=><th style={cellHead} key={x}>{x}</th>)}</tr></thead><tbody>{movimientos.map(m=><tr key={m.id}><td style={cell}>{new Date(m.creadoEn).toLocaleString('es-EC')}</td><td style={cell}>{m.tipo}</td><td style={cell}>{productos.find(p=>p.id===m.productoId)?.nombre || m.productoId}</td><td style={cell}>{m.cantidad}</td><td style={cell}>{m.costoUnitario.toFixed(2)}</td><td style={cell}>{m.costoTotal.toFixed(2)}</td><td style={cell}>{m.referencia || '—'}</td></tr>)}{!movimientos.length&&<tr><td style={cell} colSpan={7}>No hay movimientos todavía.</td></tr>}</tbody></table></div></section>}
+    {vista==='documentos' && <section style={panel}>
+      <h2 style={heading}>Registrar compra o venta con detalle de productos</h2>
+      <p style={{fontSize:12,opacity:.7}}>Usa esta pantalla cuando tengas las líneas confirmadas del documento. Cada documento se procesa una sola vez para evitar duplicar existencias.</p>
+      <div style={formGrid}>
+        <Field label="Operación"><select style={field} value={tipoDocumento} onChange={e=>{setTipoDocumento(e.target.value as 'compra'|'venta');setLineasDocumento([])}}><option value="compra">Compra / recepción</option><option value="venta">Venta / despacho</option></select></Field>
+        <Field label="Número de documento"><input style={field} value={documentoRef} onChange={e=>setDocumentoRef(e.target.value)} placeholder="001-001-000000123"/></Field>
+        <Field label="Fecha"><input style={field} type="date" value={fechaDocumento} onChange={e=>setFechaDocumento(e.target.value)}/></Field>
+        <Field label="Producto"><select style={field} value={productoLinea} onChange={e=>setProductoLinea(e.target.value)}><option value="">Seleccionar producto</option>{activo.map(p=><option key={p.id} value={p.id}>{p.sku} — {p.nombre}</option>)}</select></Field>
+        <Field label="Cantidad"><input style={field} type="number" min="0.01" step="0.01" value={cantidadLinea} onChange={e=>setCantidadLinea(e.target.value)}/></Field>
+        <Field label="Bodega"><select style={field} value={bodegaLinea} onChange={e=>setBodegaLinea(e.target.value)}><option value="">Seleccionar bodega</option>{bodegas.filter(b=>b.activo).map(b=><option key={b.id} value={b.id}>{b.nombre}</option>)}</select></Field>
+        {tipoDocumento==='compra' && <Field label="Costo unitario (USD)"><input style={field} type="number" min="0" step="0.01" value={costoLinea} onChange={e=>setCostoLinea(e.target.value)}/></Field>}
+      </div>
+      <button onClick={agregarLineaDocumento} style={primary}><Plus size={16}/> Agregar línea</button>
+      <div style={{marginTop:14,overflowX:'auto'}}><table style={table}><thead><tr>{['Producto','Bodega','Cantidad','Costo unitario','Acción'].map(x=><th key={x} style={cellHead}>{x}</th>)}</tr></thead><tbody>{lineasDocumento.map((line,index)=><tr key={index}><td style={cell}>{productos.find(p=>p.id===line.productoId)?.nombre||line.productoId}</td><td style={cell}>{bodegas.find(b=>b.id===line.bodegaId)?.nombre||line.bodegaId}</td><td style={cell}>{line.cantidad}</td><td style={cell}>{tipoDocumento==='compra'?Number(line.costoUnitario||0).toFixed(2):'Costo promedio'}</td><td style={cell}><button style={tab} onClick={()=>setLineasDocumento(rows=>rows.filter((_,i)=>i!==index))}>Quitar</button></td></tr>)}{!lineasDocumento.length&&<tr><td style={cell} colSpan={5}>Agrega los productos del documento antes de procesarlo.</td></tr>}</tbody></table></div>
+      <button disabled={busy||!empresaId||!documentoRef.trim()||!lineasDocumento.length} onClick={guardarDocumentoInventario} style={{...primary,marginTop:14}}>{tipoDocumento==='compra'?'Confirmar recepción de compra':'Confirmar salida por venta'}</button>
+    </section>}
     {vista==='reportes' && <section style={panel}><h2 style={heading}>Reportes de inventario anteriores</h2><InventarioReportes /></section>}
     {vista==='activos' && <section style={panel}><h2 style={heading}>Activos fijos</h2><ActivosEstudio /></section>}
     {vista==='bodegas' && <section style={panel}><h2 style={heading}>Administrar bodegas</h2><div style={{display:'flex',gap:8,flexWrap:'wrap'}}><input aria-label="Nombre de bodega" style={field} value={bodegaNombre} onChange={e=>setBodegaNombre(e.target.value)} placeholder="Nombre de bodega"/><button disabled={busy || !empresaId} onClick={guardarBodega} style={primary}><Plus size={16}/> Crear bodega</button></div><ul>{bodegas.map(b=><li key={b.id} style={{padding:8}}>{b.nombre} · {b.activo?'Activa':'Inactiva'}</li>)}</ul><h2 style={heading}>Existencias por bodega</h2><div style={{overflowX:'auto'}}><table style={table}><thead><tr>{['Producto','Bodega','Existencia','Unidad'].map(x=><th style={cellHead} key={x}>{x}</th>)}</tr></thead><tbody>{existencias.map(x=><tr key={x.id}><td style={cell}>{productos.find(p=>p.id===x.productoId)?.nombre || x.productoId}</td><td style={cell}>{bodegas.find(b=>b.id===x.bodegaId)?.nombre || x.bodegaId}</td><td style={cell}>{x.cantidad}</td><td style={cell}>{productos.find(p=>p.id===x.productoId)?.unidad || '—'}</td></tr>)}{!existencias.length&&<tr><td style={cell} colSpan={4}>No hay existencias registradas.</td></tr>}</tbody></table></div></section>}
