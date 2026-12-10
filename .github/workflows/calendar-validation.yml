@@ -1,0 +1,51 @@
+name: Calendar module validation
+
+on:
+  pull_request:
+    paths:
+      - "shared/**"
+      - "desktop_app/src/**"
+      - "desktop_app/package.json"
+      - "desktop_app/package-lock.json"
+      - "mobile_app/src/**"
+      - "mobile_app/package.json"
+      - "mobile_app/package-lock.json"
+      - ".github/workflows/calendar-validation.yml"
+  push:
+    branches: [main]
+    paths:
+      - "shared/**"
+      - "desktop_app/src/**"
+      - "mobile_app/src/**"
+
+jobs:
+  desktop:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: desktop_app
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: desktop_app/package-lock.json
+      - run: npm ci
+      - run: npm test
+      - run: npm run build
+
+  mobile:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: mobile_app
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: mobile_app/package-lock.json
+      - run: npm ci
+      - run: npm run build
