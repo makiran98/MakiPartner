@@ -156,6 +156,7 @@ export async function registrarOperacionDocumento(input:{empresaId:number;docume
   assertEmpresa(input.empresaId); assertText(input.documentoRef,'La referencia del documento'); assertText(input.idempotencyKey,'La clave idempotente')
   if(!input.fecha||!Number.isFinite(Date.parse(input.fecha))) throw new Error('La fecha del documento no es válida.')
   if(!Array.isArray(input.lineas)||input.lineas.length===0) throw new Error('El documento debe contener al menos una línea de producto.')
+  if(input.tipo==='compra'&&input.lineas.some(line=>!Number.isFinite(line.costoUnitario)||Number(line.costoUnitario)<0)) throw new Error('Cada línea de compra debe incluir un costo unitario válido.')
   const documentoRef=input.documentoRef.trim()
   const idempotencyKey=input.idempotencyKey.trim()
   const payloadHash=input.lineas.map(line=>[line.productoId,line.cantidad,line.bodegaId,line.costoUnitario??''].join('|')).join('||')
