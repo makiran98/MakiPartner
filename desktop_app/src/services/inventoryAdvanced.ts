@@ -1,0 +1,130 @@
+import { db } from '../db/database'
+import { registrarMovimiento, type InventoryMovement } from './inventoryService'
+
+export interface InventoryImportRow { sku:string; nombre:string; categoria:string; unidad:string; codigoBarras?:string; costoPromedio:number; precioVenta:number; stockMinimo:number }
+export interface InventoryLot { id:string; empresaId:number; productoId:string; bodegaId:string; numeroLote:string; fechaCaducidad:string; cantidadInicial:number; cantidadDisponible:number; costoUnitario:number; creadoEn:string }
+export interface InventoryAccountingConfig { id:string; empresaId:number; cuentaInventarioId:string; cuentaCostoVentasId:string; cuentaComprasId:string; activa:boolean; actualizadoEn:string }
+
+export function parseInventoryCsv(source:string):InventoryImportRow[] {
+  const text=source.replace(/^\uFEFF/,'').trim()
+  if(!text) throw new Error('El archivo está vacío.')
+  const first=text.split(/\r?\n/,1)[0]
+  const delimiter=(first.match(/;/g)||[]).length>(first.match(/,/g)||[]).length?';':','
+  const records:string[][]=[]; let row:string[]=[];let field='';let quoted=false
+  for(let i=0;i<text.length;i++){
+    const ch=text[i]
+    if(ch==='"'&&quoted&&text[i+1]==='"'){field+='"';i++;continue}
+    if(ch==='"'){quoted=!quoted;continue}
+    if(ch===delimiter&&!quoted){row.push(field.trim());field='';continue}
+    if((ch==='\n'||ch==='\r')&&!quoted){if(ch==='\r'&&text[i+1]==='\n')i++;row.push(field.trim());if(row.some(x=>x!==''))records.push(row);row=[];field='';continue}
+    field+=ch
+  }
+  if(quoted) throw new Error('El CSV contiene comillas sin cerrar.')
+  row.push(field.trim());if(row.some(x=>x!==''))records.push(row)
+  if(records.length<2) throw new Error('El CSV debe incluir encabezados y al menos un producto.')
+  const norm=(v:string)=>v.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[\s_-]+/g,'')
+  const headers=records[0].map(norm)
+  const index=(...names:string[])=>headers.findIndex(h=>names.includes(h))
+  const required={sku:index('sku','codigo','codigointerno'),nombre:index('nombre','producto','descripcion'),categoria:index('categoria','familia'),unidad:index('unidad','um')}
+  if(Object.values(required).some(i=>i<0)) throw new Error('Faltan columnas obligatorias: SKU, nombre, categoría y unidad.')
+  const number=(raw:string,label:string)=>{const normalized=raw.includes(',')&&!raw.includes('.')?raw.replace(',','.'):raw;const n=Number(normalized||0);if(!Number.isFinite(n)||n<0)throw new Error(label+' debe ser un número no negativo.');return Math.round(n*100)/100}
+  return records.slice(1).map((r,i)=>{
+    const get=(n:number)=>n<0?'':r[n]||''
+    const sku=get(required.sku).trim().toUpperCase(),nombre=get(required.nombre).trim(),categoria=get(required.categoria).trim(),unidad=get(required.unidad).trim()
+    if(!sku||!nombre||!unidad)throw new Error('Fila '+(i+2)+': SKU, nombre y unidad son obligatorios.')
+    return {sku,nombre,categoria,unidad,codigoBarras:get(index('codigobarras','barcode','ean')).trim()||undefined,costoPromedio:number(get(index('costopromedio','costo','costounitario')),'Costo fila '+(i+2)),precioVenta:number(get(index('precioventa','precio','pvp')),'Precio fila '+(i+2)),stockMinimo:number(get(index('stockminimo','minimo')),'Stock mínimo fila '+(i+2))}
+  })
+}
+
+export async function importarProductosCsv(empresaId:number,rows:InventoryImportRow[]) {
+  if(!Number.isSafeInteger(empresaId)||empresaId<=0)throw new Error('Selecciona una empresa válida.')
+  if(!rows.length)throw new Error('No hay productos para importar.')
+  const skuSeen=new Set<string>(),barcodeSeen=new Set<string>()
+  for(const row of rows){
+    const sku=row.sku.trim().toUpperCase(),barcode=row.codigoBarras?.trim()
+    if(skuSeen.has(sku))throw new Error('SKU repetido dentro del archivo: '+sku)
+    skuSeen.add(sku)
+    if(barcode){if(barcodeSeen.has(barcode))throw new Error('Código de barras repetido dentro del archivo: '+barcode);barcodeSeen.add(barcode)}
+  }
+  return db.transaction('rw',db.inventarioProductos,async()=>{
+    for(const row of rows){
+      if(await db.inventarioProductos.where('[empresaId+sku]').equals([empresaId,row.sku.trim().toUpperCase()]).first())throw new Error('Ya existe el SKU '+row.sku+' en esta empresa. No se importó ningún producto.')
+      if(row.codigoBarras&&await db.inventarioProductos.where('[empresaId+codigoBarras]').equals([empresaId,row.codigoBarras.trim()]).first())throw new Error('Ya existe el código de barras '+row.codigoBarras+' en esta empresa. No se importó ningún producto.')
+    }
+    const stamp=new Date().toISOString()
+    await db.inventarioProductos.bulkAdd(rows.map(row=>({...row,id:'prd-'+crypto.randomUUID(),empresaId,stock:0,activo:true,creadoEn:stamp,actualizadoEn:stamp})))
+    return rows.length
+  })
+}
+
+export async function buscarProductoPorCodigo(empresaId:number,codigo:string) {
+  if(!Number.isSafeInteger(empresaId)||empresaId<=0)throw new Error('Selecciona una empresa válida.')
+  const value=codigo.trim()
+  if(!value)return undefined
+  return db.inventarioProductos.where('[empresaId+codigoBarras]').equals([empresaId,value]).first()
+}
+
+export async function recibirLote(input:{empresaId:number;productoId:string;bodegaId:string;numeroLote:string;fechaCaducidad:string;cantidad:number;costoUnitario:number;referencia?:string}) {
+  if(!input.numeroLote.trim())throw new Error('El número de lote es obligatorio.')
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(input.fechaCaducidad)||!Number.isFinite(Date.parse(input.fechaCaducidad)))throw new Error('La fecha de caducidad no es válida.')
+  if(!Number.isFinite(input.cantidad)||input.cantidad<=0||!Number.isFinite(input.costoUnitario)||input.costoUnitario<0)throw new Error('Cantidad o costo inválido.')
+  return db.transaction('rw',db.inventarioLotes,db.inventarioProductos,db.inventarioBodegas,db.inventarioMovimientos,db.inventarioExistencias,async()=>{
+    const movement=await registrarMovimiento({empresaId:input.empresaId,productoId:input.productoId,tipo:'entrada',cantidad:input.cantidad,costoUnitario:input.costoUnitario,bodegaDestinoId:input.bodegaId,referencia:input.referencia||input.numeroLote,observacion:'Recepción de lote '+input.numeroLote})
+    const lot:InventoryLot={id:'lot-'+crypto.randomUUID(),empresaId:input.empresaId,productoId:input.productoId,bodegaId:input.bodegaId,numeroLote:input.numeroLote.trim(),fechaCaducidad:input.fechaCaducidad,cantidadInicial:input.cantidad,cantidadDisponible:input.cantidad,costoUnitario:input.costoUnitario,creadoEn:new Date().toISOString()}
+    await db.inventarioLotes.add(lot)
+    return {lot,movement:movement.movement}
+  })
+}
+
+export async function despacharLotesFefo(input:{empresaId:number;productoId:string;bodegaId:string;cantidad:number;referencia?:string;creadoPor?:string}) {
+  if(!Number.isFinite(input.cantidad)||input.cantidad<=0)throw new Error('La cantidad debe ser mayor que cero.')
+  return db.transaction('rw',db.inventarioLotes,db.inventarioProductos,db.inventarioBodegas,db.inventarioMovimientos,db.inventarioExistencias,async()=>{
+    const lots=(await db.inventarioLotes.where('[empresaId+productoId]').equals([input.empresaId,input.productoId]).toArray()).filter(l=>l.bodegaId===input.bodegaId&&l.cantidadDisponible>0).sort((a,b)=>a.fechaCaducidad.localeCompare(b.fechaCaducidad))
+    const available=lots.reduce((s,l)=>s+l.cantidadDisponible,0)
+    if(available+0.0000001<input.cantidad)throw new Error('No hay cantidad suficiente en lotes para despachar; disponible: '+available)
+    let remaining=input.cantidad;const allocations:{loteId:string;cantidad:number}[]=[]
+    for(const lot of lots){if(remaining<=0)break;const take=Math.min(remaining,lot.cantidadDisponible);await db.inventarioLotes.put({...lot,cantidadDisponible:Math.round((lot.cantidadDisponible-take)*10000)/10000});allocations.push({loteId:lot.id,cantidad:take});remaining=Math.round((remaining-take)*10000)/10000}
+    const result=await registrarMovimiento({empresaId:input.empresaId,productoId:input.productoId,tipo:'salida',cantidad:input.cantidad,bodegaOrigenId:input.bodegaId,referencia:input.referencia,observacion:'Despacho FEFO: '+allocations.map(x=>x.loteId+':'+x.cantidad).join(', '),creadoPor:input.creadoPor})
+    return {movement:result.movement,allocations}
+  })
+}
+
+export async function listarLotes(empresaId:number,productoId?:string) {
+  const rows=await db.inventarioLotes.where('empresaId').equals(empresaId).toArray()
+  return rows.filter(l=>(!productoId||l.productoId===productoId)&&l.cantidadDisponible>0).sort((a,b)=>a.fechaCaducidad.localeCompare(b.fechaCaducidad))
+}
+
+export async function guardarConfiguracionContableInventario(input:{empresaId:number;cuentaInventarioId:string;cuentaCostoVentasId:string;cuentaComprasId:string}) {
+  const ids=[input.cuentaInventarioId,input.cuentaCostoVentasId,input.cuentaComprasId]
+  if(ids.some(x=>!x))throw new Error('Selecciona las tres cuentas contables.')
+  const accounts=await db.cuentasContables.toArray()
+  const selected=ids.map(id=>accounts.find(a=>a.id===id&&String(a.empresaId)===String(input.empresaId)))
+  if(selected.some(x=>!x))throw new Error('Las cuentas deben existir y pertenecer a la empresa seleccionada.')
+  if(selected[0]!.tipo!=='activo'||selected[1]!.tipo!=='costo')throw new Error('La cuenta de inventario debe ser activo y la de costo de ventas debe ser costo.')
+  const config:InventoryAccountingConfig={id:'inv-account-'+input.empresaId,empresaId:input.empresaId,...input,activa:true,actualizadoEn:new Date().toISOString()}
+  await db.inventarioConfigContable.put(config)
+  return config
+}
+
+export async function generarBorradorContableInventario(empresaId:number,movement:InventoryMovement,documentoRef:string) {
+  const config=await db.inventarioConfigContable.get('inv-account-'+empresaId)
+  if(!config?.activa)throw new Error('Configura las cuentas contables del inventario antes de generar el borrador.')
+  const accounts=await db.cuentasContables.toArray()
+  const inventory=accounts.find(a=>a.id===config.cuentaInventarioId&&String(a.empresaId)===String(empresaId))
+  const cost=accounts.find(a=>a.id===config.cuentaCostoVentasId&&String(a.empresaId)===String(empresaId))
+  const purchases=accounts.find(a=>a.id===config.cuentaComprasId&&String(a.empresaId)===String(empresaId))
+  if(!inventory||!cost||!purchases)throw new Error('La configuración contable referencia cuentas inexistentes.')
+  const amount=Math.round(movement.costoTotal*100)/100
+  if(amount<=0)throw new Error('El movimiento no tiene valor contable para proponer un asiento.')
+  const lines=movement.tipo==='salida'
+    ? [{account:cost,debe:amount,haber:0},{account:inventory,debe:0,haber:amount}]
+    : movement.tipo==='entrada'
+      ? [{account:inventory,debe:amount,haber:0},{account:purchases,debe:0,haber:amount}]
+      : []
+  if(!lines.length)throw new Error('Solo se generan propuestas para entradas y salidas.')
+  const journal={id:'asiento-inv-'+movement.id,empresaId:String(empresaId),fecha:movement.fechaDocumento||movement.creadoEn.slice(0,10),descripcion:'Borrador inventario '+movement.tipo+' · '+documentoRef,documentoRef,lineas:lines.map(x=>({cuentaId:String(x.account.id),cuentaCodigo:x.account.codigo,cuentaNombre:x.account.nombre,debe:x.debe,haber:x.haber})),total:amount,estado:'borrador' as const}
+  const existing=await db.asientosContables.get(journal.id)
+  if(existing)return existing
+  await db.asientosContables.add(journal)
+  return journal
+}
