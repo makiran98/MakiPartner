@@ -79,5 +79,6 @@ module.exports = {
   verifySecret,
   verifyCredential,
   verifyEmployeePin,
+  authenticateUserRecord,
   stripCredentials,
 }
