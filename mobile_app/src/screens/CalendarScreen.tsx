@@ -126,17 +126,17 @@ export const CalendarScreen: React.FC<CalendarScreenProps> = ({
       setLoadingSRI(true);
       setSriResult(null);
       const generados = generarVencimientosSRI(
-        empresas.map(e => ({ id: e.id, razonSocial: e.razonSocial, ruc: e.ruc }))
+        empresas.map(e => ({ id: e.id, razonSocial: e.razonSocial, ruc: e.ruc, responsabilidadesTributarias: e.responsabilidadesTributarias }))
       );
 
       await saveBatchVencimientos(user.despachoCode, generados as any);
       await logActividad(user.despachoCode, {
         tipo: 'sri_cargado',
-        descripcion: `Calendario SRI 2026 cargado: ${generados.length} obligaciones generadas para ${empresas.length} empresas`,
+        descripcion: `Calendario fiscal ${new Date().getFullYear()} procesado: ${generados.length} obligaciones confirmadas para ${empresas.length} empresas`,
         fecha: new Date().toISOString(),
         usuario: user.displayName
       });
-      setSriResult(`✅ ${generados.length} obligaciones SRI 2026 cargadas para ${empresas.length} empresas. ¡Sincronizadas con Desktop!`);
+      setSriResult(`✅ ${generados.length} obligaciones confirmadas procesadas para ${empresas.length} empresas. Las responsabilidades pendientes no generan vencimientos.`);
     } catch (err: any) {
       setSriResult('❌ Error al cargar calendario: ' + (err.message || 'Intente nuevamente'));
     } finally {
@@ -176,7 +176,7 @@ export const CalendarScreen: React.FC<CalendarScreenProps> = ({
             background: 'rgba(138,43,226,0.15)', borderColor: 'rgba(138,43,226,0.4)', color: '#c084fc'
           }}>
           {loadingSRI ? <Loader2 size={15} style={{ animation: 'spin 1s linear infinite' }} /> : <Sparkles size={15} />}
-          <span>{loadingSRI ? 'Cargando...' : '🗓 Cargar SRI 2026'}</span>
+          <span>{loadingSRI ? 'Cargando...' : '🗓 Generar obligaciones confirmadas'}</span>
         </button>
       </div>
 
@@ -225,7 +225,7 @@ export const CalendarScreen: React.FC<CalendarScreenProps> = ({
             <CalIcon size={34} color="#64748b" style={{ margin: '0 auto 10px auto' }} />
             <p style={{ fontWeight: 700, fontSize: '0.88rem' }}>Sin obligaciones en este filtro</p>
             <p style={{ fontSize: '0.75rem', marginTop: '4px' }}>
-              Toca "Nueva Obligación" o "Cargar SRI 2026" para generar el calendario automáticamente.
+              Toca "Nueva Obligación" o configura primero las responsabilidades tributarias en Mis Empresas para generar el calendario automáticamente.
             </p>
           </div>
         ) : (
