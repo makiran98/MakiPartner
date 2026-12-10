@@ -452,14 +452,45 @@ export default function ConciliacionBancaria() {
         ? movimientosContablesBD
         : (movimientosContablesArchivo || [])
 
-      // Una sola conciliación solo puede usar una cuenta bancaria contable.
-      // Si el Libro Mayor trae varias subcuentas 1.1.03, no hay asociación
-      // fiable con cada extracto: detenerse evita cruces entre cuentas.
+      // Cada extracto debe quedar asociado explícitamente a una subcuenta
+      // cuando el Libro Mayor contiene más de una. Nunca inferir la cuenta
+      // bancaria a partir del nombre del banco, del importe o de la referencia.
       const validacionCuentaContable = evaluarCuentaContableUnica(parsedContable)
-      if (!validacionCuentaContable.esUnica) {
-        const advertencia = 'Se detectaron varias cuentas bancarias contables (' +
-          validacionCuentaContable.cuentas.join(', ') +
-          '). No se ejecutó la conciliación conjunta porque todavía no existe una asociación explícita entre cada extracto y su subcuenta del Libro Mayor. Selecciona un Libro Mayor filtrado a una sola cuenta bancaria.'
+      if (validacionCuentaContable.cuentas.length > 1) {
+        const cuentasDisponibles = [...validacionCuentaContable.cuentas].sort()
+        const archivosExtracto = [...new Set(parsedBanco.map(item => item.archivoOrigen).filter(Boolean))]
+        const asignaciones = new Map<string, string>()
+        for (const archivo of archivosExtracto) {
+          const opciones = cuentasDisponibles.map((codigo, indice) => (indice + 1) + '. ' + codigo).join('\\n')
+          const respuesta = window.prompt(
+            'ASOCIAR EXTRACTO A SUBCUENTA\\n\\nArchivo: ' + archivo +
+            '\\n\\nSelecciona la subcuenta del Libro Mayor para este extracto.\\n' + opciones +
+            '\\n\\nEscribe únicamente el número. Si no conoces la cuenta, pulsa Cancelar; no se ejecutará la conciliación.'
+          )
+          if (respuesta === null) {
+            throw new Error('Asociación de subcuentas cancelada. No se ejecutó ninguna conciliación.')
+          }
+          const indice = Number(respuesta.trim()) - 1
+          if (!Number.isInteger(indice) || indice < 0 || indice >= cuentasDisponibles.length) {
+            throw new Error('Selección inválida para el archivo ' + archivo + '. No se ejecutó la conciliación.')
+          }
+          asignaciones.set(archivo, cuentasDisponibles[indice])
+        }
+        if (asignaciones.size !== archivosExtracto.length || archivosExtracto.length === 0) {
+          throw new Error('No se pudo asociar cada extracto a una subcuenta. No se ejecutó la conciliación.')
+        }
+        parsedBanco.forEach(movimiento => {
+          const cuentaAsignada = asignaciones.get(movimiento.archivoOrigen)
+          if (!cuentaAsignada) throw new Error('Falta la subcuenta del extracto ' + movimiento.archivoOrigen + '.')
+          movimiento.cuentaCodigo = cuentaAsignada
+        })
+        advertenciasLecturaBanco.push(
+          'Asociación manual aplicada por archivo: ' +
+          [...asignaciones.entries()].map(([archivo, cuenta]) => archivo + ' → ' + cuenta).join('; ') +
+          '. Verifica esta relación con el contador antes de aprobar la conciliación.'
+        )
+      } else if (!validacionCuentaContable.esUnica) {
+        const advertencia = 'No se pudo identificar una subcuenta bancaria contable válida. No se ejecutó la conciliación.'
         setAdvertenciasLectura([...advertenciasLecturaBanco, ...advertenciasLecturaContable, advertencia])
         setResumenLecturaArchivos(resumenLecturaNuevos)
         setResultados([])
