@@ -8,7 +8,7 @@ import { db, type EventoFiscalEntity } from '../db/database';
 import {
   generarEventosEmpresa,
   type ResponsabilidadesTributarias
-} from './calendarioFiscalRules';
+} from '../../../shared/calendarioFiscalRules';
 
 export async function sembrarCalendarioFiscal(
   empresaId: string | number,
