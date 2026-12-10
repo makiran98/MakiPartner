@@ -21,7 +21,7 @@ El inventario operativo usa Dexie/IndexedDB y separa las operaciones por `empres
 2. **Integración contable.** Configuración por empresa de cuenta de inventario (activo), costo de ventas (costo) y contrapartida de proveedores (pasivo). Se pueden generar propuestas de asientos en estado borrador desde movimientos de entrada/salida. Nunca se asientan automáticamente; el contador debe validar la cuenta puente, impuestos, descuentos, devoluciones y tratamiento de cada operación.
 3. **Importación masiva.** Importador CSV con vista previa, validación de encabezados, SKU y código de barras duplicados, comillas y separadores decimales locales. El catálogo se importa sin inventar existencias. Si el archivo contiene stock inicial, la operación exige seleccionar una bodega de la empresa y crea movimientos de apertura trazables.
 4. **Códigos de barras.** La pantalla acepta lectores USB/Bluetooth que emulan teclado y finalizan con Enter, además de búsqueda manual. No se implementó lectura por cámara; depende de hardware/permiso y validación en equipos reales.
-5. **Lotes y caducidad.** Las recepciones con lote actualizan stock y guardan fecha de caducidad. El despacho FEFO consume primero los lotes vigentes que vencen antes y bloquea cantidades superiores a la existencia en lotes o lotes vencidos. No se deben mezclar saldos no lotificados con despacho FEFO.
+5. **Lotes y caducidad.** Las recepciones con lote actualizan stock y guardan fecha de caducidad. Todas las salidas de un producto lotificado consumen automáticamente los lotes vigentes con caducidad más próxima (FEFO); las ventas desde OCR/documentos también aplican esa regla. Las transferencias conservan número de lote y caducidad entre bodegas. Se bloquean ajustes genéricos y entradas sin lote cuando la bodega ya usa trazabilidad por lotes, para evitar descuadres. Los lotes vencidos no se despachan.
 6. **Migración heredada.** No se asigna automáticamente el inventario SQLite global a una empresa o bodega. Se puede preparar un CSV con SKU, nombre, categoría, unidad, costo, precio, mínimo y stock inicial; al importarlo se exige seleccionar la empresa activa y la bodega destino. La migración debe conciliarse contra un conteo físico y respaldo previo. La extracción directa desde SQLite antiguo todavía requiere un procedimiento administrativo/exportación controlada.
 7. **Pruebas y despliegue.** Se agregaron pruebas de servicio para CSV, importación atómica, apertura con bodega explícita y FEFO, además de CI para build y sincronización. Aún se deben ejecutar E2E de interfaz, prueba de migración con copias reales, restauración de respaldo y sincronización entre dos dispositivos. La restauración Dexie sigue bloqueada en el servicio de respaldo hasta validar el ciclo seguro de descifrado/recifrado. CI no sustituye estas pruebas físicas.
 
@@ -40,7 +40,7 @@ El esquema Dexie pasa a versión 15. Las tablas de lotes, configuración contabl
 
 ## Límites que siguen abiertos
 
-- No se ha probado la migración desde una base SQLite real del cliente.
+- No se ha probado la migración desde una base SQLite real del cliente ni el proceso de exportación administrativa del SQLite legado a CSV.
 - No se ha realizado prueba física con lector de códigos, impresora o escáner.
 - No se ha validado el circuito contable con el contador ni configurado cuentas reales.
 - No se ha probado la restauración completa ni el intercambio P2P en dos dispositivos.
