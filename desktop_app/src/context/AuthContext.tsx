@@ -523,7 +523,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }
 
-  const loginFromP2P = useCallback((user: User, hostId?: string, email?: string, pin?: string) => {
+  const loginFromP2P = useCallback((user: User) => {
     const { pin: _pin, password: _password, ...safeP2PUser } = user as any
     setCurrentUser(safeP2PUser)
     setIsHost(false)
@@ -600,7 +600,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       codigoDespacho: newUser.codigoDespacho || ''
     })
     await reloadTeam()
-    return newUser
+    const { password: _password, pin: _pin, ...safeUser } = newUser
+    return safeUser
   }
 
   const removeTeamMember = async (id: string): Promise<void> => {
