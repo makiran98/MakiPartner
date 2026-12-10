@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import * as XLSX from 'xlsx'
 import {
+  buildSriTaxEvents,
   getSriNinthRucDigit,
   parseSriCalendarFile,
   sriRuleMatchesCompany
@@ -49,6 +50,38 @@ describe('SRI tax calendar importer', () => {
     expect(preview.rules[0].taxpayerType).toBe('Sociedad')
     expect(preview.warnings.length).toBeGreaterThan(0)
     expect(preview.errors).toHaveLength(0)
+  })
+
+  it('generates a deadline only for a matching company and imported compliance month', () => {
+    const rule = {
+      id: 'sri-iva-sociedades',
+      obligation: 'IVA mensual',
+      description: 'Declaración de IVA',
+      filingMethod: 'Formulario web',
+      frequency: 'Mensual',
+      complianceMonths: ['Abril'],
+      taxpayerType: 'Sociedades',
+      legalBasis: 'LRTI',
+      regime: 'Régimen General',
+      sourceYear: 2026,
+      sourceFileName: 'calendario.xlsx',
+      sourceUrl: 'https://www.sri.gob.ec/calendario-responsabilidades-tributarias'
+    }
+    const company = {
+      id: '1',
+      nombre: 'Empresa sintética',
+      ruc: '1790012345001',
+      tipo: 'sociedad' as const,
+      categoriaNegocio: 'Sociedad',
+      regimen: 'Régimen General'
+    }
+
+    const events = buildSriTaxEvents([rule], [company], new Date(2026, 3, 1))
+    expect(events).toHaveLength(1)
+    expect(events[0].date.getFullYear()).toBe(2026)
+    expect(events[0].date.getMonth()).toBe(3)
+    expect(events[0].date.getDate()).toBe(16)
+    expect(events[0].description).toContain('LRTI')
   })
 
   it('does not auto-import a PDF through heuristic OCR', async () => {
