@@ -23,6 +23,28 @@ export async function crearBodega(input:{empresaId:number;nombre:string;ubicacio
   const row:InventoryWarehouse = {...input,nombre:input.nombre.trim(),nombreClave,id:id('bod'),activo:true,creadoEn:now()}
   await db.inventarioBodegas.add(row); return row
 }
+export async function actualizarBodega(empresaId:number,bodegaId:string,changes:{nombre?:string;ubicacion?:string}) {
+  assertEmpresa(empresaId)
+  const warehouse=await db.inventarioBodegas.get(bodegaId)
+  if(!warehouse||warehouse.empresaId!==empresaId) throw new Error('Bodega no encontrada en esta empresa.')
+  const nombre=(changes.nombre??warehouse.nombre).trim()
+  assertText(nombre,'El nombre de la bodega')
+  const nombreClave=nombre.toLocaleLowerCase()
+  const duplicate=await db.inventarioBodegas.where('[empresaId+nombreClave]').equals([empresaId,nombreClave]).first()
+  if(duplicate&&duplicate.id!==bodegaId) throw new Error('Ya existe una bodega con ese nombre.')
+  const updated={...warehouse,nombre,nombreClave,ubicacion:changes.ubicacion??warehouse.ubicacion}
+  await db.inventarioBodegas.put(updated)
+  return updated
+}
+export async function desactivarBodega(empresaId:number,bodegaId:string) {
+  assertEmpresa(empresaId)
+  const warehouse=await db.inventarioBodegas.get(bodegaId)
+  if(!warehouse||warehouse.empresaId!==empresaId) throw new Error('Bodega no encontrada en esta empresa.')
+  const balances=(await db.inventarioExistencias.where('bodegaId').equals(bodegaId).toArray()).filter(row=>row.empresaId===empresaId&&row.cantidad>0)
+  if(balances.length) throw new Error('No puedes archivar una bodega que conserva existencias.')
+  await db.inventarioBodegas.put({...warehouse,activo:false})
+}
+
 export async function crearProducto(input:{empresaId:number;sku:string;codigoBarras?:string;nombre:string;descripcion?:string;categoria:string;unidad:string;costoPromedio?:number;precioVenta:number;stockMinimo:number}) {
   assertEmpresa(input.empresaId); assertText(input.nombre,'El nombre'); assertText(input.sku,'El SKU'); assertText(input.unidad,'La unidad')
   const cost=input.costoPromedio ?? 0
