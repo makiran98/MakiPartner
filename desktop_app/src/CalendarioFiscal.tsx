@@ -206,40 +206,13 @@ export default function CalendarioFiscal() {
       const rawText = await extraerTexto(file)
       const textUpper = rawText.toUpperCase()
 
-      // Buscar fechas
-      const dateRegex = /(\d{1,2}[/-]\d{1,2}[/-]\d{2,4}|\d{4}[/-]\d{1,2}[/-]\d{1,2})/g
-      const foundDates = [...new Set(rawText.match(dateRegex) || [])]
-
-      // Detectar obligaciones
-      const obligaciones: string[] = []
-      const checks = [
-        { keys: ['IVA', 'IMPUESTO AL VALOR', 'FORMULARIO 104', 'IGV', 'PDT 621', 'SALES TAX'], label: 'Impuesto Principal' },
-        { keys: ['IESS', 'PLANILLA', 'SEGURO SOCIAL', 'ESSALUD', 'PILA'], label: 'Seguridad Social' },
-        { keys: ['IMPUESTO A LA RENTA', 'RENTA ANUAL', 'FORMULARIO 101', 'FORMULARIO 102', '1040'], label: 'Impuesto a la Renta' }
-      ]
-      checks.forEach(({ keys, label }) => {
-        if (keys.some(k => textUpper.includes(k))) obligaciones.push(label)
-      })
-
-      // Reglas tabla de vencimientos
-      const ruleRegex = /(?:dígito|digito)?\s*(\d)\s*(?:-|al|hasta)?\s*(\d{1,2})\b/gi
-      let match;
-      const newRules: Record<number, number> = {}
-      while ((match = ruleRegex.exec(rawText)) !== null) {
-         const digit = parseInt(match[1])
-         const day = parseInt(match[2])
-         if (day >= 1 && day <= 31 && digit >= 0 && digit <= 9) {
-             newRules[digit] = day
-         }
-      }
-
-      let msgBase = ''
-      let isTableUpdated = false
-      if (Object.keys(newRules).length > 3) {
-         setCustomVencimientos(newRules)
-         msgBase = `¡Nueva tabla de vencimientos ${entidadTributaria} detectada y aplicada para ${Object.keys(newRules).length} dígitos!`
-         isTableUpdated = true
-      }
+      // La extracción OCR de un PDF no es una fuente estructurada fiable para
+      // activar vencimientos: puede confundir números de resolución, artículos,
+      // fechas de publicación y tablas. Se conserva el documento para revisión,
+      // pero no se aplican reglas ni obligaciones automáticamente.
+      const textUpper = rawText.toUpperCase()
+      const obligacionesDetectadas = ['IVA', 'RETENCIONES', 'IMPUESTO A LA RENTA', 'ATS', 'IESS']
+        .filter(label => textUpper.includes(label))
 
       // ── Siempre guardar el archivo original en Dexie para visualización ──
       // Si se extrajeron reglas, se sobreescriben; si no, se conserva reglas previas
@@ -254,31 +227,13 @@ export default function CalendarioFiscal() {
         pdfNombre: file.name
       })
 
-      const extra: {title: string, date: Date}[] = []
-      if (!isTableUpdated && foundDates.length > 0 && obligaciones.length > 0) {
-         const dStr = foundDates[0]
-         const parts = dStr.split(/[/-]/)
-         let dateObj = new Date()
-         if (parts[0].length === 4) {
-           dateObj = new Date(parseInt(parts[0]), parseInt(parts[1])-1, parseInt(parts[2]))
-         } else {
-           dateObj = new Date(parseInt(parts[2].length===2 ? '20'+parts[2] : parts[2]), parseInt(parts[1])-1, parseInt(parts[0]))
-         }
-
-         obligaciones.forEach(obl => {
-            extra.push({ title: `Resolución: ${obl}`, date: dateObj })
-         })
-         setExtraObligations(prev => [...prev, ...extra])
-         msgBase = `Resolución identificada. Nuevas obligaciones especiales añadidas.`
-      }
-
-      if (!isTableUpdated && extra.length === 0) {
-        if (obligaciones.length === 0 && foundDates.length === 0) {
-          msgBase = `Documento guardado. No se detectaron reglas automáticas de ${entidadTributaria} — puedes consultarlo en "Ver PDFs".`
-        } else {
-          msgBase = `Fechas encontradas: ${foundDates.slice(0,3).join(', ')}`
-        }
-      }
+      setSriResult({
+        msg: obligacionesDetectadas.length
+          ? `Documento guardado. Se detectaron referencias a ${obligacionesDetectadas.join(', ')}, pero no se activaron vencimientos: falta validar e importar la tabla oficial estructurada.`
+          : 'Documento guardado. No se modificaron vencimientos; revisa el archivo en Ver PDFs.'
+        ,
+        events: []
+      })
 
       setSriResult({ 
         msg: msgBase, 
