@@ -229,9 +229,9 @@ export default function ConciliacionBancaria() {
       const advertenciasLecturaContable: string[] = []
       const resumenLecturaNuevos: ResumenLecturaArchivo[] = []
 
-      // La cuenta bancaria se identifica por el nombre y tipo de la cuenta
-      // en el plan de la empresa. No fijar 1.1.03: en el plan base del proyecto
-      // ese código corresponde a Cuentas por Cobrar y Bancos es 1.1.02.
+      // La cuenta bancaria se identifica por nombre y tipo en el plan de la empresa.
+      // Los dos semilleros históricos del proyecto asignan códigos distintos a Bancos;
+      // no se debe asumir que 1.1.02 o 1.1.03 es universal.
       const targetEmpresaId = String(activeEmpresaId)
       const cuentasPlanEmpresa = await db.cuentasContables
         .where('empresaId')
