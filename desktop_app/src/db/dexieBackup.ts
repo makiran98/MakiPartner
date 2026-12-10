@@ -155,7 +155,11 @@ export async function restoreDexieBackup(
   const verifyDecryption = async () => {
     for (const expected of metadata.data!.tables!) {
       let count = 0
-      await database.table(expected.name).each(() => { count++ })
+      try {
+        await database.table(expected.name).each(() => { count++ })
+      } catch (error) {
+        throw new Error('No se pudo descifrar la tabla ' + expected.name + ': ' + String(error))
+      }
       if (count !== expected.rowCount) {
         throw new Error('No se pudo verificar el descifrado de la tabla ' + expected.name)
       }
