@@ -4,13 +4,14 @@ export type InventoryMovementType = 'entrada' | 'salida' | 'ajuste' | 'transfere
 export interface InventoryProduct { id:string; empresaId:number; sku:string; codigoBarras?:string; nombre:string; descripcion?:string; categoria:string; unidad:string; costoPromedio:number; precioVenta:number; stock:number; stockMinimo:number; activo:boolean; creadoEn:string; actualizadoEn:string }
 export interface InventoryWarehouse { id:string; empresaId:number; nombre:string; ubicacion?:string; activo:boolean; creadoEn:string }
 export interface InventoryStock { id:string; empresaId:number; productoId:string; bodegaId:string; cantidad:number; actualizadoEn:string }
-export interface InventoryMovement { id:string; empresaId:number; productoId:string; tipo:InventoryMovementType; cantidad:number; costoUnitario:number; costoTotal:number; bodegaOrigenId?:string; bodegaDestinoId?:string; referencia?:string; observacion?:string; creadoPor?:string; creadoEn:string }
+export interface InventoryMovement { id:string; empresaId:number; productoId:string; tipo:InventoryMovementType; cantidad:number; costoUnitario:number; costoTotal:number; bodegaOrigenId?:string; bodegaDestinoId?:string; referencia?:string; observacion?:string; creadoPor?:string; fechaDocumento?:string; creadoEn:string }
 export interface InventoryDocumentOperation { id:string; empresaId:number; documentoRef:string; idempotencyKey:string; tipo:'compra'|'venta'; fecha:string; payloadHash:string; movimientosIds:string[]; creadoEn:string }
 export interface InventoryDocumentLine { productoId:string; cantidad:number; bodegaId:string; costoUnitario?:number }
-export interface InventoryMovementInput { empresaId:number; productoId:string; tipo:InventoryMovementType; cantidad:number; costoUnitario?:number; bodegaOrigenId?:string; bodegaDestinoId?:string; referencia?:string; observacion?:string; creadoPor?:string }
+export interface InventoryMovementInput { empresaId:number; productoId:string; tipo:InventoryMovementType; cantidad:number; costoUnitario?:number; bodegaOrigenId?:string; bodegaDestinoId?:string; referencia?:string; observacion?:string; creadoPor?:string; fechaDocumento?:string }
 const now = () => new Date().toISOString()
 const id = (prefix:string) => prefix + '-' + (globalThis.crypto?.randomUUID?.() || Date.now().toString(36) + Math.random().toString(36).slice(2))
 const round2 = (n:number) => Math.round((n + Number.EPSILON) * 100) / 100
+const roundQuantity = (n:number) => Math.round((n + Number.EPSILON) * 10000) / 10000
 function assertEmpresa(id:number) { if (!Number.isSafeInteger(id) || id <= 0) throw new Error('Selecciona una empresa válida.') }
 function assertText(value:string,label:string) { if (!value.trim()) throw new Error(label + ' es obligatorio.') }
 
@@ -86,7 +87,7 @@ export async function registrarMovimiento(input:InventoryMovementInput) {
   return db.transaction('rw',db.inventarioProductos,db.inventarioBodegas,db.inventarioMovimientos,db.inventarioExistencias,async()=>{
     const product=await db.inventarioProductos.get(input.productoId)
     if(!product||product.empresaId!==input.empresaId||!product.activo) throw new Error('El producto no existe o no pertenece a esta empresa.')
-    const quantity=round2(input.cantidad)
+    const quantity=roundQuantity(input.cantidad)
     const current=product.stock
     const sourceId=input.tipo==='salida'||input.tipo==='transferencia'?input.bodegaOrigenId:input.bodegaDestinoId
     const destinationId=input.tipo==='transferencia'?input.bodegaDestinoId:sourceId
@@ -105,17 +106,17 @@ export async function registrarMovimiento(input:InventoryMovementInput) {
     const timestamp=now()
     if(input.tipo==='transferencia') {
       const target=await db.inventarioExistencias.where('[empresaId+productoId+bodegaId]').equals([input.empresaId,product.id,destinationId!]).first()
-      await db.inventarioExistencias.put({id:source!.id,empresaId:input.empresaId,productoId:product.id,bodegaId:sourceId!,cantidad:round2(source!.cantidad-quantity),actualizadoEn:timestamp})
-      await db.inventarioExistencias.put({id:target?.id||id('stk'),empresaId:input.empresaId,productoId:product.id,bodegaId:destinationId!,cantidad:round2((target?.cantidad||0)+quantity),actualizadoEn:timestamp})
+      await db.inventarioExistencias.put({id:source!.id,empresaId:input.empresaId,productoId:product.id,bodegaId:sourceId!,cantidad:roundQuantity(source!.cantidad-quantity),actualizadoEn:timestamp})
+      await db.inventarioExistencias.put({id:target?.id||id('stk'),empresaId:input.empresaId,productoId:product.id,bodegaId:destinationId!,cantidad:roundQuantity((target?.cantidad||0)+quantity),actualizadoEn:timestamp})
     } else {
       const location=source
-      const nextLocation=input.tipo==='entrada'?round2((location?.cantidad||0)+quantity):input.tipo==='salida'?round2((location?.cantidad||0)-quantity):quantity
+      const nextLocation=input.tipo==='entrada'?roundQuantity((location?.cantidad||0)+quantity):input.tipo==='salida'?roundQuantity((location?.cantidad||0)-quantity):quantity
       await db.inventarioExistencias.put({id:location?.id||id('stk'),empresaId:input.empresaId,productoId:product.id,bodegaId:sourceId!,cantidad:nextLocation,actualizadoEn:timestamp})
     }
-    const movement:InventoryMovement={id:id('mov'),empresaId:input.empresaId,productoId:product.id,tipo:input.tipo,cantidad:quantity,costoUnitario:unitCost,costoTotal:round2(quantity*unitCost),bodegaOrigenId:input.tipo==='salida'||input.tipo==='transferencia'?input.bodegaOrigenId:undefined,bodegaDestinoId:input.tipo==='entrada'||input.tipo==='ajuste'||input.tipo==='transferencia'?input.bodegaDestinoId:undefined,referencia:input.referencia?.trim(),observacion:input.observacion?.trim(),creadoPor:input.creadoPor,creadoEn:timestamp}
-    await db.inventarioProductos.put({...product,stock:round2(nextStock),costoPromedio:nextCost,actualizadoEn:timestamp})
+    const movement:InventoryMovement={id:id('mov'),empresaId:input.empresaId,productoId:product.id,tipo:input.tipo,cantidad:quantity,costoUnitario:unitCost,costoTotal:round2(quantity*unitCost),bodegaOrigenId:input.tipo==='salida'||input.tipo==='transferencia'?input.bodegaOrigenId:undefined,bodegaDestinoId:input.tipo==='entrada'||input.tipo==='ajuste'||input.tipo==='transferencia'?input.bodegaDestinoId:undefined,fechaDocumento:input.fechaDocumento||timestamp.slice(0,10),referencia:input.referencia?.trim(),observacion:input.observacion?.trim(),creadoPor:input.creadoPor,creadoEn:timestamp}
+    await db.inventarioProductos.put({...product,stock:roundQuantity(nextStock),costoPromedio:nextCost,actualizadoEn:timestamp})
     await db.inventarioMovimientos.add(movement)
-    return {product:{...product,stock:round2(nextStock),costoPromedio:nextCost},movement}
+    return {product:{...product,stock:roundQuantity(nextStock),costoPromedio:nextCost},movement}
   })
 }
 export async function productosBajoMinimo(empresaId:number) { return (await listarProductos(empresaId)).filter(p=>p.activo&&p.stock<=p.stockMinimo) }
@@ -143,7 +144,7 @@ export async function registrarOperacionDocumento(input:{empresaId:number;docume
       const line=input.lineas[index]
       const result=await registrarMovimiento({
         empresaId:input.empresaId,productoId:line.productoId,tipo:input.tipo==='compra'?'entrada':'salida',
-        cantidad:line.cantidad,costoUnitario:line.costoUnitario,bodegaDestinoId:input.tipo==='compra'?line.bodegaId:undefined,
+        cantidad:line.cantidad,costoUnitario:line.costoUnitario,fechaDocumento:input.fecha,bodegaDestinoId:input.tipo==='compra'?line.bodegaId:undefined,
         bodegaOrigenId:input.tipo==='venta'?line.bodegaId:undefined,
         referencia:documentoRef + ' · línea ' + (index+1),observacion:'Movimiento generado desde documento ' + input.tipo,creadoPor:input.creadoPor
       })
