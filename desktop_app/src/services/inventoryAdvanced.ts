@@ -1,6 +1,9 @@
 import { db } from '../db/database'
 import { registrarMovimiento, type InventoryMovement } from './inventoryService'
 
+const makeId=()=>globalThis.crypto?.randomUUID?.()||Date.now().toString(36)+Math.random().toString(36).slice(2)
+const validIsoDate=(value:string)=>{if(!/^\d{4}-\\d{2}-\\d{2}$/.test(value))return false;const [year,month,day]=value.split('-').map(Number);const date=new Date(Date.UTC(year,month-1,day));return date.getUTCFullYear()===year&&date.getUTCMonth()===month-1&&date.getUTCDate()===day}
+
 export interface InventoryImportRow { sku:string; nombre:string; categoria:string; unidad:string; codigoBarras?:string; costoPromedio:number; precioVenta:number; stockMinimo:number; stockInicial?:number }
 export interface InventoryLot { id:string; empresaId:number; productoId:string; bodegaId:string; numeroLote:string; fechaCaducidad:string; cantidadInicial:number; cantidadDisponible:number; costoUnitario:number; creadoEn:string }
 export interface InventoryAccountingConfig { id:string; empresaId:number; cuentaInventarioId:string; cuentaCostoVentasId:string; cuentaComprasId:string; activa:boolean; actualizadoEn:string }
