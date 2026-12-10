@@ -69,9 +69,38 @@ export function obtenerFechaBaseRuc(year: number, month: number, ruc: string): s
   return iso(year, month, Math.min(day, lastDay));
 }
 
+/**
+ * Ajusta la fecha base al siguiente día hábil según la regla publicada por el SRI.
+ * Si el traslado cruza al mes siguiente, devuelve el último día hábil del mes
+ * original. El llamador debe proporcionar feriados nacionales/locales del año.
+ */
+export function ajustarFechaVencimientoSRI(fechaBase: string, feriados: string[] = []): string {
+  const [year, month, day] = fechaBase.split('-').map(Number);
+  if (!year || !month || !day) return fechaBase;
+  const originalMonth = month;
+  const originalYear = year;
+  const holidaySet = new Set(feriados);
+  const isNonBusinessDay = (date: Date) => {
+    const weekday = date.getUTCDay();
+    const dateKey = iso(date.getUTCFullYear(), date.getUTCMonth() + 1, date.getUTCDate());
+    return weekday === 0 || weekday === 6 || holidaySet.has(dateKey);
+  };
+
+  const adjusted = new Date(Date.UTC(year, month - 1, day));
+  while (isNonBusinessDay(adjusted)) adjusted.setUTCDate(adjusted.getUTCDate() + 1);
+
+  if (adjusted.getUTCFullYear() !== originalYear || adjusted.getUTCMonth() + 1 !== originalMonth) {
+    const lastBusinessDay = new Date(Date.UTC(originalYear, originalMonth, 0));
+    while (isNonBusinessDay(lastBusinessDay)) lastBusinessDay.setUTCDate(lastBusinessDay.getUTCDate() - 1);
+    return iso(lastBusinessDay.getUTCFullYear(), lastBusinessDay.getUTCMonth() + 1, lastBusinessDay.getUTCDate());
+  }
+  return iso(adjusted.getUTCFullYear(), adjusted.getUTCMonth() + 1, adjusted.getUTCDate());
+}
+
 export function generarEventosEmpresa(
   empresa: EmpresaCalendarioInput,
-  ejercicio: number
+  ejercicio: number,
+  feriados: string[] = []
 ): EventoCalendarioGenerado[] {
   const ruc = String(empresa.ruc || '').replace(/\D/g, '');
   const digit = obtenerNovenoDigito(ruc);
@@ -80,8 +109,9 @@ export function generarEventosEmpresa(
   const result: EventoCalendarioGenerado[] = [];
 
   const add = (obligacion: keyof ResponsabilidadesTributarias, periodo: string, year: number, month: number) => {
-    const date = obtenerFechaBaseRuc(year, month, ruc);
-    if (!date) return;
+    const baseDate = obtenerFechaBaseRuc(year, month, ruc);
+    if (!baseDate) return;
+    const date = ajustarFechaVencimientoSRI(baseDate, feriados);
     result.push({
       id: `fiscal-${empresa.id}-${obligacion}-${periodo}`,
       empresaId: empresa.id,
