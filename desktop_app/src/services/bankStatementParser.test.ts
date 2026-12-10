@@ -1018,7 +1018,7 @@ describe('encabezados ampliados de importe', () => {
     const csv = [
       'Fecha;Referencia;Descripción;Monto de transacción;Saldo',
       '01/07/2026;TRF-010;Depósito cliente;125,00;1.125,00'
-    ].join('\\n')
+    ].join('\n')
     const file = new File([csv], 'monto-transaccion.csv', { type: 'text/csv' })
     const result = await parsearEstadoCuentaBancario(file)
 
