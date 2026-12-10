@@ -12,6 +12,9 @@ describe('inventoryAdvanced',()=>{
   expect(rows[0].nombre).toBe('Arroz; premium')
   expect(rows[0].costoPromedio).toBe(1.25)
   expect(rows[0].precioVenta).toBe(1.8)
+  const localized=parseInventoryCsv('SKU;Nombre;Categoría;Unidad;Costo;Precio venta\\nB-2;Azúcar;Alimentos;kg;1.234,56;1.500,00')
+  expect(localized[0].costoPromedio).toBe(1234.56)
+  expect(localized[0].precioVenta).toBe(1500)
  })
  it('imports catalog atomically without creating stock and rejects duplicates',async()=>{
   const rows=parseInventoryCsv('SKU,Nombre,Categoría,Unidad,Costo,Precio venta\nA-1,Arroz,Alimentos,kg,1.25,1.80')
