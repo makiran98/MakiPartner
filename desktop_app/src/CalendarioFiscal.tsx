@@ -14,12 +14,14 @@ import { getActiveModule } from './localAnalyzer'
 import { useConfig } from './context/ConfigContext'
 import { useT } from './context/i18nContext'
 import type { TaxEventType, TaxEvent } from './countries/types'
+import type { ResponsabilidadesTributarias } from '../../shared/calendarioFiscalRules'
 
 interface Client {
   id: string
   nombre: string
   ruc: string
   tipo: 'sociedad' | 'persona_natural'
+  responsabilidadesTributarias?: ResponsabilidadesTributarias
 }
 
 // TYPE_COLORS is generic; labels are overridden per-country below
@@ -58,7 +60,8 @@ export default function CalendarioFiscal() {
     id: String(e.id),
     nombre: e.nombre,
     ruc: e.ruc,
-    tipo: e.tipo === 'Persona Natural' ? 'persona_natural' : 'sociedad'
+    tipo: e.tipo === 'Persona Natural' ? 'persona_natural' : 'sociedad',
+    responsabilidadesTributarias: e.responsabilidadesTributarias
   }))
 
   const activeModule = getActiveModule(config.pais)
