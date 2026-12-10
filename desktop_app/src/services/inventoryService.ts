@@ -5,6 +5,8 @@ export interface InventoryProduct { id:string; empresaId:number; sku:string; cod
 export interface InventoryWarehouse { id:string; empresaId:number; nombre:string; ubicacion?:string; activo:boolean; creadoEn:string }
 export interface InventoryStock { id:string; empresaId:number; productoId:string; bodegaId:string; cantidad:number; actualizadoEn:string }
 export interface InventoryMovement { id:string; empresaId:number; productoId:string; tipo:InventoryMovementType; cantidad:number; costoUnitario:number; costoTotal:number; bodegaOrigenId?:string; bodegaDestinoId?:string; referencia?:string; observacion?:string; creadoPor?:string; creadoEn:string }
+export interface InventoryDocumentOperation { id:string; empresaId:number; documentoRef:string; idempotencyKey:string; tipo:'compra'|'venta'; fecha:string; movimientosIds:string[]; creadoEn:string }
+export interface InventoryDocumentLine { productoId:string; cantidad:number; bodegaId:string; costoUnitario?:number }
 export interface InventoryMovementInput { empresaId:number; productoId:string; tipo:InventoryMovementType; cantidad:number; costoUnitario?:number; bodegaOrigenId?:string; bodegaDestinoId?:string; referencia?:string; observacion?:string; creadoPor?:string }
 const now = () => new Date().toISOString()
 const id = (prefix:string) => prefix + '-' + (globalThis.crypto?.randomUUID?.() || Date.now().toString(36) + Math.random().toString(36).slice(2))
@@ -87,3 +89,32 @@ export async function registrarMovimiento(input:InventoryMovementInput) {
   })
 }
 export async function productosBajoMinimo(empresaId:number) { return (await listarProductos(empresaId)).filter(p=>p.activo&&p.stock<=p.stockMinimo) }
+
+
+/** Registra una compra o venta completa de forma atómica e idempotente.
+ * La pantalla de facturas debe enviar líneas de producto confirmadas por el usuario;
+ * no se debe derivar stock desde el concepto o el total de una factura.
+ */
+export async function registrarOperacionDocumento(input:{empresaId:number;documentoRef:string;idempotencyKey:string;tipo:'compra'|'venta';fecha:string;lineas:InventoryDocumentLine[];creadoPor?:string}) {
+  assertEmpresa(input.empresaId); assertText(input.documentoRef,'La referencia del documento'); assertText(input.idempotencyKey,'La clave idempotente')
+  if(!input.fecha||!Number.isFinite(Date.parse(input.fecha))) throw new Error('La fecha del documento no es válida.')
+  if(!Array.isArray(input.lineas)||input.lineas.length===0) throw new Error('El documento debe contener al menos una línea de producto.')
+  return db.transaction('rw',db.inventarioOperaciones,db.inventarioProductos,db.inventarioBodegas,db.inventarioMovimientos,db.inventarioExistencias,async()=>{
+    const previous=await db.inventarioOperaciones.where('[empresaId+idempotencyKey]').equals([input.empresaId,input.idempotencyKey]).first()
+    if(previous) return {operation:previous,duplicate:true,movements:await db.inventarioMovimientos.where('empresaId').equals(input.empresaId).filter(m=>previous.movimientosIds.includes(m.id)).toArray()}
+    const movements:InventoryMovement[]=[]
+    for(let index=0;index<input.lineas.length;index++) {
+      const line=input.lineas[index]
+      const result=await registrarMovimiento({
+        empresaId:input.empresaId,productoId:line.productoId,tipo:input.tipo==='compra'?'entrada':'salida',
+        cantidad:line.cantidad,costoUnitario:line.costoUnitario,bodegaDestinoId:input.tipo==='compra'?line.bodegaId:undefined,
+        bodegaOrigenId:input.tipo==='venta'?line.bodegaId:undefined,
+        referencia:input.documentoRef + ' · línea ' + (index+1),observacion:'Movimiento generado desde documento ' + input.tipo,creadoPor:input.creadoPor
+      })
+      movements.push(result.movement)
+    }
+    const operation:InventoryDocumentOperation={id:id('opinv'),empresaId:input.empresaId,documentoRef:input.documentoRef.trim(),idempotencyKey:input.idempotencyKey.trim(),tipo:input.tipo,fecha:input.fecha,movimientosIds:movements.map(m=>m.id),creadoEn:now()}
+    await db.inventarioOperaciones.add(operation)
+    return {operation,duplicate:false,movements}
+  })
+}
