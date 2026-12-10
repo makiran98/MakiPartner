@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type CSSProperties } from 'react'
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { db } from './db/database'
 import { listarMovimientos, registrarOperacionDocumento } from './services/inventoryService'
@@ -18,6 +18,11 @@ export default function InventoryAdvanced({empresaId}:{empresaId:number}) {
  const [bodegaInicial,setBodegaInicial]=useState('')
  const [message,setMessage]=useState(''),[error,setError]=useState(''),[busy,setBusy]=useState(false)
  const [barcode,setBarcode]=useState(''),[barcodeResult,setBarcodeResult]=useState('')
+ const [cameraActive,setCameraActive]=useState(false)
+ const [cameraError,setCameraError]=useState('')
+ const videoRef=useRef<HTMLVideoElement|null>(null)
+ const streamRef=useRef<MediaStream|null>(null)
+ const scanActiveRef=useRef(false)
  const [productoId,setProductoId]=useState(''),[bodegaId,setBodegaId]=useState('')
  const [lote,setLote]=useState(''),[caducidad,setCaducidad]=useState(''),[cantidad,setCantidad]=useState('1'),[costo,setCosto]=useState('0')
  const [cuentaInventario,setCuentaInventario]=useState(''),[cuentaCosto,setCuentaCosto]=useState(''),[cuentaCompras,setCuentaCompras]=useState('')
@@ -31,6 +36,9 @@ export default function InventoryAdvanced({empresaId}:{empresaId:number}) {
  const loadLegacySQLite=async()=>{setError('');setMessage('');try{const bridge=(window as any).makiElectron?.db?.getInventario;if(typeof bridge!=='function')throw new Error('La migración directa solo está disponible en la aplicación de escritorio.');const rows=await bridge();if(!Array.isArray(rows)||!rows.length)throw new Error('No hay artículos activos en el inventario SQLite antiguo.');const mapped=mapLegacyInventoryRows(rows);setCsvRows(mapped);setMessage(rows.length+' artículos heredados cargados para revisión. No se ha escrito nada todavía; selecciona la bodega de apertura y confirma después de revisar.')}catch(e){setError(e instanceof Error?e.message:String(e))}}
  const importCsv=()=>void run(async()=>{const count=await importarProductosCsv(empresaId,csvRows,bodegaInicial||undefined);setCsvRows([]);return count+' productos importados.'})
  const lookup=()=>void run(async()=>{const p=await buscarProductoPorCodigo(empresaId,barcode);setBarcodeResult(p?p.nombre+' · SKU '+p.sku+' · Stock '+p.stock:'No se encontró un producto con ese código en esta empresa.');return p?'Producto localizado.':'Búsqueda completada.'})
+ const stopCamera=()=>{scanActiveRef.current=false;streamRef.current?.getTracks().forEach(track=>track.stop());streamRef.current=null;if(videoRef.current)videoRef.current.srcObject=null;setCameraActive(false)}
+ const startCamera=async()=>{setCameraError('');try{const Detector=(window as WindowWithBarcodeDetector).BarcodeDetector;if(!Detector)throw new Error('Este equipo/navegador no ofrece lectura de códigos por cámara. Usa un lector USB/Bluetooth o entrada manual.');if(!navigator.mediaDevices?.getUserMedia)throw new Error('No hay acceso a cámara en este entorno.');const stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'}}});streamRef.current=stream;if(!videoRef.current)throw new Error('No se pudo iniciar la vista de cámara.');videoRef.current.srcObject=stream;await videoRef.current.play();const detector=new Detector({formats:['ean_13','ean_8','upc_a','upc_e','code_128','code_39','qr_code']});scanActiveRef.current=true;setCameraActive(true);const scan=async()=>{if(!scanActiveRef.current||!videoRef.current)return;try{const results=await detector.detect(videoRef.current);if(results[0]?.rawValue){setBarcode(results[0].rawValue);setBarcodeResult('Código leído: '+results[0].rawValue+'. Pulsa Buscar para localizar el producto.');stopCamera();return}}catch(e){setCameraError(e instanceof Error?e.message:String(e));stopCamera();return}requestAnimationFrame(()=>void scan())};void scan()}catch(e){stopCamera();setCameraError(e instanceof Error?e.message:String(e))}}
+ useEffect(()=>()=>{scanActiveRef.current=false;streamRef.current?.getTracks().forEach(track=>track.stop())},[])
  const receive=()=>void run(async()=>{await recibirLote({empresaId,productoId,bodegaId,numeroLote:lote,fechaCaducidad:caducidad,cantidad:Number(cantidad),costoUnitario:Number(costo)});setLote('');return 'Lote recibido y existencias actualizadas.'})
  const dispatch=()=>void run(async()=>{await despacharLotesFefo({empresaId,productoId,bodegaId,cantidad:Number(dispatchQty),referencia:dispatchRef});setDispatchRef('');return 'Salida registrada consumiendo primero los lotes con caducidad más próxima.'})
  const selectedOcr=ocrInvoices.find(x=>x.id===ocrId)
@@ -48,7 +56,7 @@ export default function InventoryAdvanced({empresaId}:{empresaId:number}) {
   </section>
   <section style={{background:'#111827',border:'1px solid #334155',borderRadius:10,padding:14,display:'grid',gap:10}}>
    <h3 style={{margin:0,color:'#e2e8f0'}}>Buscar / escanear código de barras</h3><p style={{margin:0,color:'#94a3b8',fontSize:12}}>Compatible con lectores USB/Bluetooth que escriben el código y terminan con Enter. También admite entrada manual; no requiere cámara.</p>
-   <div style={{display:'flex',gap:8}}><input aria-label="Código escaneado" style={input} value={barcode} onChange={e=>setBarcode(e.target.value)} onKeyDown={e=>{if(e.key==='Enter')lookup()}} placeholder="Escanea o escribe el código"/><button style={button} disabled={busy||!barcode.trim()} onClick={lookup}>Buscar</button></div>{barcodeResult&&<p style={{color:'#bae6fd',fontSize:13,margin:0}}>{barcodeResult}</p>}
+   <div style={{display:'flex',gap:8}}><input aria-label="Código escaneado" style={input} value={barcode} onChange={e=>setBarcode(e.target.value)} onKeyDown={e=>{if(e.key==='Enter')lookup()}} placeholder="Escanea o escribe el código"/><button style={button} disabled={busy||!barcode.trim()} onClick={lookup}>Buscar</button><button style={button} onClick={()=>cameraActive?stopCamera():void startCamera()}>{cameraActive?'Detener cámara':'Usar cámara'}</button></div>{cameraError&&<p role="alert" style={{color:'#fca5a5',fontSize:12,margin:0}}>{cameraError}</p>}{cameraActive&&<video ref={videoRef} muted playsInline style={{width:'100%',maxWidth:420,borderRadius:8,border:'1px solid #475569'}}/>}{barcodeResult&&<p style={{color:'#bae6fd',fontSize:13,margin:0}}>{barcodeResult}</p>}
   </section>
   <section style={{background:'#111827',border:'1px solid #334155',borderRadius:10,padding:14,display:'grid',gap:10}}>
    <h3 style={{margin:0,color:'#e2e8f0'}}>Lotes y caducidad (FEFO)</h3><p style={{margin:0,color:'#94a3b8',fontSize:12}}>La recepción con lote actualiza stock. El despacho consume primero los lotes con caducidad más próxima y bloquea cantidades que excedan lo disponible por lote.</p>
