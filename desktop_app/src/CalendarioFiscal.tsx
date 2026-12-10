@@ -643,9 +643,11 @@ export default function CalendarioFiscal() {
                   <div style={{ color: '#fbbf24', fontSize: 10, marginBottom: 10 }}>
                     Confirmar guarda la fuente oficial y sus reglas. No asigna obligaciones a empresas sin validar su régimen y tipo de contribuyente.
                   </div>
-                  <button onClick={confirmarImportacionSri} style={{ ...btnStyle, background: 'rgba(34,197,94,0.12)', borderColor: 'rgba(34,197,94,0.35)', color: '#4ade80' }}>
-                    <CheckCircle2 size={14} /> Confirmar importación de fuente
-                  </button>
+                  {sriPreview.rules.length > 0 && (
+                    <button onClick={confirmarImportacionSri} style={{ ...btnStyle, background: 'rgba(34,197,94,0.12)', borderColor: 'rgba(34,197,94,0.35)', color: '#4ade80' }}>
+                      <CheckCircle2 size={14} /> Confirmar importación de fuente
+                    </button>
+                  )}
                 </div>
               )}
 
