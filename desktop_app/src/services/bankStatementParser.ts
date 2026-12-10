@@ -1009,6 +1009,25 @@ export function filtrarMovimientosCuentaBancaria<T extends { cuentaCodigo?: stri
 }
 
 /**
+ * Detecta si el Libro Mayor mezcla movimientos de una cuenta bancaria padre
+ * con los de una o más subcuentas. Se compara el código, no su descripción.
+ */
+export function detectarCuentaPadreYSubcuentas(cuentas: string[]): boolean {
+  const codigos = [...new Set(cuentas.map(cuenta => {
+    const coincidencia = String(cuenta || '').replace(/\\s+/g, '').match(/^(\\d+(?:\\.\\d+)+)/)
+    return coincidencia?.[1] || ''
+  }).filter(Boolean))]
+  const conjunto = new Set(codigos)
+  return codigos.some(cuenta => {
+    const prefijo = cuenta + '.'
+    for (const otra of conjunto) {
+      if (otra !== cuenta && otra.startsWith(prefijo)) return true
+    }
+    return false
+  })
+}
+
+/**
  * Verifica que un lote contable corresponda como máximo a una subcuenta bancaria.
  * No intenta adivinar la relación entre extractos y cuentas: si hay más de una,
  * el llamador debe detener la conciliación y solicitar separación/asociación.
