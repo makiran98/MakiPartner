@@ -963,8 +963,27 @@ export async function parsearEstadoCuentaBancario(
  * Limita un Libro Mayor general a la cuenta de Bancos y sus subcuentas.
  * Las filas sin código no se asumen bancarias: se excluyen y se contabilizan.
  */
+export function detectarCodigosCuentaBancaria(
+  cuentas: Array<{ codigo?: string; nombre?: string; tipo?: string }>
+): string[] {
+  const codigos = cuentas
+    .filter(cuenta => {
+      const nombre = normalizar(String(cuenta.nombre || ''))
+      return cuenta.tipo === 'activo' &&
+        (nombre.includes('banco') || nombre.includes('bank') || /cuentas? bancarias?/.test(nombre))
+    })
+    .map(cuenta => String(cuenta.codigo || '').trim().match(/^\\d+(?:\\.\\d+)+/)?.[0] || '')
+    .filter(Boolean)
+  return [...new Set(codigos)].sort()
+}
+
+/**
+ * Filtra un Libro Mayor usando los códigos bancarios identificados en el plan
+ * contable de la empresa. Acepta también las subcuentas de cada código.
+ */
 export function filtrarMovimientosCuentaBancaria<T extends { cuentaCodigo?: string; monto?: number }>(
-  movimientos: T[]
+  movimientos: T[],
+  codigosCuentaBancaria: string[]
 ): {
   movimientos: T[]
   excluidos: number
@@ -973,17 +992,20 @@ export function filtrarMovimientosCuentaBancaria<T extends { cuentaCodigo?: stri
   totalDebitos: number
   totalCreditos: number
 } {
+  const codigosBase = [...new Set(codigosCuentaBancaria
+    .map(codigo => String(codigo || '').trim().match(/^\\d+(?:\\.\\d+)+/)?.[0] || '')
+    .filter(Boolean))]
   const seleccionados: T[] = []
   let sinCodigo = 0
   let excluidos = 0
   for (const movimiento of movimientos) {
-    const codigo = String(movimiento.cuentaCodigo || '').trim()
+    const codigo = String(movimiento.cuentaCodigo || '').trim().match(/^\\d+(?:\\.\\d+)+/)?.[0] || ''
     if (!codigo) {
       sinCodigo++
       excluidos++
       continue
     }
-    if (/^1\.1\.03(?:\.|$|\s|[-–])/.test(codigo)) {
+    if (codigosBase.some(base => codigo === base || codigo.startsWith(base + '.'))) {
       seleccionados.push(movimiento)
     } else {
       excluidos++
