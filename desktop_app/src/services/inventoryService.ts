@@ -174,7 +174,7 @@ export async function registrarOperacionDocumento(input:{empresaId:number;docume
   if(input.tipo==='venta'&&input.lineas.some(line=>line.numeroLote||line.fechaCaducidad))throw new Error('En las ventas, la selección de lotes se realiza automáticamente por FEFO.')
   const documentoRef=input.documentoRef.trim()
   const idempotencyKey=input.idempotencyKey.trim()
-  const payloadHash=input.lineas.map(line=>[line.productoId,line.cantidad,line.bodegaId,line.costoUnitario??''].join('|')).join('||')
+  const payloadHash=input.lineas.map(line=>[line.productoId,line.cantidad,line.bodegaId,line.costoUnitario??'',line.numeroLote??'',line.fechaCaducidad??''].join('|')).join('||')
   return db.transaction('rw',db.inventarioOperaciones,db.inventarioProductos,db.inventarioBodegas,db.inventarioMovimientos,db.inventarioExistencias,db.inventarioLotes,async()=>{
     const previous=await db.inventarioOperaciones.where('[empresaId+idempotencyKey]').equals([input.empresaId,idempotencyKey]).first()
     if(previous) {
