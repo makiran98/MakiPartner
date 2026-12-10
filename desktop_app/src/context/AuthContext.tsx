@@ -77,6 +77,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const reloadTeam = async () => {
     if (electronDB) {
       try {
+        await db.miembrosEquipo.toCollection().modify((member: any) => {
+          delete member.password
+          delete member.pin
+        })
         const users = await electronDB.getUsers() as User[]
         const codigo = await electronDB.getConfig('codigo_despacho') || ''
         const withCode = users.map(u => ({
