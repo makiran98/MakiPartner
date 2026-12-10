@@ -210,6 +210,7 @@ export default function ConciliacionBancaria() {
       return
     }
     setStep(2)
+    setResultados([])
     setProgress(0)
     setAdvertenciasLectura([])
     setResumenLecturaArchivos([])
@@ -456,6 +457,16 @@ export default function ConciliacionBancaria() {
       // cuando el Libro Mayor contiene más de una. Nunca inferir la cuenta
       // bancaria a partir del nombre del banco, del importe o de la referencia.
       const validacionCuentaContable = evaluarCuentaContableUnica(parsedContable)
+      const cuentasNormalizadas = validacionCuentaContable.cuentas.map(cuenta => cuenta.replace(/\\s+/g, ''))
+      const existeCuentaPadreYSubcuentas = cuentasNormalizadas.some(cuenta =>
+        cuentasNormalizadas.some(otra => otra !== cuenta && otra.startsWith(cuenta + '.'))
+      )
+      if (existeCuentaPadreYSubcuentas) {
+        throw new Error(
+          'El Libro Mayor contiene movimientos tanto en una cuenta bancaria padre como en sus subcuentas. ' +
+          'No se puede saber si la cuenta padre es un resumen o contiene asientos propios; separa o depura el Libro Mayor antes de conciliar para evitar duplicar movimientos.'
+        )
+      }
       if (validacionCuentaContable.cuentas.length > 1) {
         const cuentasDisponibles = [...validacionCuentaContable.cuentas].sort()
         const archivosExtracto = [...new Set(parsedBanco.map(item => item.archivoOrigen).filter(Boolean))]
@@ -530,6 +541,7 @@ export default function ConciliacionBancaria() {
       setTimeout(() => setStep(3), 400)
     } catch (err: any) {
       clearInterval(tick)
+      setResultados([])
       alert(`${c.alertaErrorAnalisis} ${err.message}`)
       setStep(1)
     }
