@@ -285,7 +285,8 @@ export function EmpresasProvider({ children }: { children: ReactNode }) {
             validated.ruc || '0000000001',
             validated.nombre,
             new Date().getFullYear(),
-            tieneEmpleados
+            tieneEmpleados,
+            validated.responsabilidadesTributarias
           )
           window.dispatchEvent(new CustomEvent('calendario_fiscal_refresh', { detail: { empresaId: e.id, ruc: validated.ruc } }))
         } catch (calErr) {
