@@ -61,7 +61,7 @@ const electronDB = isElectron ? (window as any).makiElectron.db : null
 // ─── Fallback demo (cuando corre en navegador sin Electron) ──────────────────
 const DEMO_JEFE: User = {
   id: 'u_jefe', nombre: 'Jefe Despacho', email: 'jefe@despacho.com',
-  role: 'jefe', password: 'admin', cargo: 'Director Contable'
+  role: 'jefe', cargo: 'Director Contable'
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined)
