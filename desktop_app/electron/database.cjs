@@ -695,7 +695,7 @@ async function createFullBackup(dexieBytes, sqlitePassword, backupPassword, dial
     sqlite: sqliteSnapshot,
     dexie: Buffer.from(dexieBytes),
     appVersion,
-    dexieSchemaVersion: 11
+    dexieSchemaVersion: 12
   }, backupPassword)
 
   const defaultPath = `MakiPartner-Backup-${new Date().toISOString().slice(0, 10)}.makibak`
