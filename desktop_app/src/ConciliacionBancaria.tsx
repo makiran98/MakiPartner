@@ -1021,7 +1021,15 @@ export default function ConciliacionBancaria() {
                               SALDOS {control.hoja ? '· ' + control.hoja : ''}: {control.resultado.estado.replace('_', ' ').toUpperCase()}
                             </div>
                             <div style={{ color: '#cbd5e1', fontSize: 9 }}>
-                              Inicial: {control.saldoInicial === undefined ? 'No detectado' : fmtMonto(control.saldoInicial)} · Final: {control.saldoFinal === undefined ? 'No detectado' : fmtMonto(control.saldoFinal)}
+                              Inicial: {control.saldoInicial === undefined ? 'No detectado' : fmtMonto(control.saldoInicial)} · Final declarado: {control.saldoFinal === undefined ? 'No detectado' : fmtMonto(control.saldoFinal)}
+                            </div>
+                            {control.resultado.saldoFinalCalculado !== undefined && (
+                              <div style={{ color: '#cbd5e1', fontSize: 9 }}>
+                                Final calculado: {fmtMonto(control.resultado.saldoFinalCalculado)} · Diferencia: {fmtMonto(control.resultado.diferencia ?? 0)}
+                              </div>
+                            )}
+                            <div style={{ color: '#94a3b8', fontSize: 9 }}>
+                              Créditos: {fmtMonto(control.resultado.totalCreditos)} · Débitos: {fmtMonto(-control.resultado.totalDebitos)}
                             </div>
                             <div style={{ color: '#94a3b8', fontSize: 9 }}>{control.resultado.motivo}</div>
                           </div>
