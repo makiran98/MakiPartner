@@ -3,6 +3,9 @@ import { useLiveQuery } from 'dexie-react-hooks'
 import { db } from './db/database'
 import { listarMovimientos, registrarOperacionDocumento } from './services/inventoryService'
 import { buscarProductoPorCodigo, despacharLotesFefo, generarBorradorContableInventario, guardarConfiguracionContableInventario, importarProductosCsv, listarLotes, mapLegacyInventoryRows, parseInventoryCsv, recibirLote, type InventoryImportRow } from './services/inventoryAdvanced'
+type CameraBarcodeDetector = { detect(source:HTMLVideoElement):Promise<Array<{rawValue:string}>> }
+type CameraBarcodeDetectorConstructor = (new(options?:{formats:string[]})=>CameraBarcodeDetector) & { getSupportedFormats?:()=>Promise<string[]> }
+type WindowWithBarcodeDetector = Window & { BarcodeDetector?: CameraBarcodeDetectorConstructor }
 const input:CSSProperties={background:'#0f172a',border:'1px solid #334155',borderRadius:7,padding:9,color:'#f8fafc',width:'100%',boxSizing:'border-box'}
 const button:React.CSSProperties={background:'#075985',border:0,borderRadius:7,padding:'9px 12px',color:'#fff',fontWeight:700,cursor:'pointer'}
 const label:React.CSSProperties={display:'grid',gap:5,fontSize:12,color:'#cbd5e1'}
