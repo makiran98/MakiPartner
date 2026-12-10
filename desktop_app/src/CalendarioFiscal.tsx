@@ -229,7 +229,7 @@ export default function CalendarioFiscal() {
           id, pais: 'ecuador', anio: currentYear,
           reglas: existing?.reglas || '{}',
           fechaImportacion: new Date().toISOString(),
-          pdfBlob: file, pdfNombre: file.name
+          pdfBlob: file, pdfNombre: file.name, archivoBlob: file, archivoNombre: file.name
         })
       }
     } catch (err: any) {
@@ -247,7 +247,7 @@ export default function CalendarioFiscal() {
         id, pais: 'ecuador', anio: currentYear,
         reglas: JSON.stringify({ format: 'sri-calendar-v1', rules: sriPreview.rules }),
         fechaImportacion: new Date().toISOString(),
-        pdfBlob: sriFile, pdfNombre: sriFile.name
+        ...(sriFile.name.toLowerCase().endsWith('.pdf') ? { pdfBlob: sriFile, pdfNombre: sriFile.name } : {}),\n        archivoBlob: sriFile, archivoNombre: sriFile.name
       })
       setSriResult({
         msg: `Fuente SRI guardada: ${sriPreview.rules.length} reglas. La fuente y su base legal quedan registradas; la asignación automática por empresa requiere validar el régimen y tipo de contribuyente.`,
@@ -624,7 +624,7 @@ export default function CalendarioFiscal() {
                           <FileText size={16} style={{ color: '#00aaff', flexShrink: 0 }} />
                           <div>
                             <div style={{ color: '#fff', fontSize: 12, fontWeight: 600, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: 220 }}>
-                              {norm.pdfNombre || `Normativa ${norm.pais} ${norm.anio}`}
+                              {norm.archivoNombre || norm.pdfNombre || `Normativa ${norm.pais} ${norm.anio}`}
                             </div>
                             <div style={{ color: '#6b7280', fontSize: 10 }}>
                               Importado: {new Date(norm.fechaImportacion).toLocaleDateString('es-EC')} · Año {norm.anio}
