@@ -136,6 +136,9 @@ export async function restoreDexieBackup(
         if (payload && Object.prototype.toString.call(payload) === '[object ArrayBuffer]') {
           return { ...row, __encryptedData: new Uint8Array(payload) }
         }
+        if (Array.isArray(payload) && payload.every((value: unknown) => Number.isInteger(value) && Number(value) >= 0 && Number(value) <= 255)) {
+          return { ...row, __encryptedData: new Uint8Array(payload) }
+        }
         return row
       })
       if (normalized.some((row: any, index: number) => row !== rows[index])) {
