@@ -47,7 +47,7 @@ const STUN_SERVERS = {
 }
 
 export const P2PProvider = ({ children }: { children: ReactNode }) => {
-  const { currentUser, isHost, team, loginFromP2P, getSavedP2PCredentials } = useAuth()
+  const { currentUser, isHost, loginFromP2P, getSavedP2PCredentials } = useAuth()
 
   const [peerId,          setPeerId]          = useState<string | null>(null)
   const [isHostOnline,    setIsHostOnline]    = useState(false)
