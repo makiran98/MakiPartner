@@ -602,27 +602,14 @@ function exportBackup(app, dialog) {
 }
 
 function importBackup(app, dialog) {
-  const appToUse = app || _appRef
-  if (!appToUse) return { ok: false, error: 'App no inicializada' }
-  
-  const result = dialog.showOpenDialogSync({
-    title: 'Seleccionar Respaldo de MakiPartner',
-    filters: [{ name: 'Base de datos SQLite', extensions: ['sqlite'] }],
-    properties: ['openFile']
-  })
-
-  if (!result || result.length === 0) return { cancelled: true }
-  
-  try {
-    const dbPath = getDbPath(appToUse)
-    // Cerrar la DB actual antes de reemplazar el archivo
-    if (db) { db.close(); db = null }
-    fs.copyFileSync(result[0], dbPath)
-    console.log('[DB] Respaldo importado desde:', result[0])
-    return { ok: true }
-  } catch (err) {
-    console.error('[DB] Error importando respaldo:', err.message)
-    return { ok: false, error: err.message }
+  // No restaurar solo SQLite: los datos contables principales (plan de cuentas,
+  // asientos y otros módulos) también viven en Dexie/IndexedDB. Reemplazar una
+  // sola base dejaría la instalación en un estado inconsistente y puede perder
+  // información. Se mantiene bloqueado hasta implementar restauración integral
+  // con validación, staging, rollback y reapertura de ambas bases.
+  return {
+    ok: false,
+    error: 'La restauración de respaldos SQLite aislados está deshabilitada para proteger tus datos. Usa el respaldo integral cuando la restauración SQLite + Dexie esté disponible.'
   }
 }
 
