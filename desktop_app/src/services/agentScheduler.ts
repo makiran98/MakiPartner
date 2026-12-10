@@ -102,42 +102,50 @@ export async function ejecutarRevisionDiaria(
         totalBorrador += borradores.length
       }
 
-      // 2. Verificar vencimiento SRI / Tributario
-      const diaVenc = getDiaVencimientoSRI(empresa.ruc || '0000000001')
-      const fechaVenc = new Date(anio, mes - 1, diaVenc)
-      const diffDias = Math.ceil((fechaVenc.getTime() - hoy.getTime()) / (1000 * 60 * 60 * 24))
-
-      if (diffDias < 0 && diffDias >= -15) {
-        empresasEnRiesgo.push(empresa.nombre)
-        addNotif({
-          type: 'alerta',
-          title: `⚠️ Declaración VENCIDA (${Math.abs(diffDias)}d) — ${empresa.nombre}`,
-          message: `El plazo para el RUC ${empresa.ruc} venció el día ${diaVenc}. Presenta la declaración para evitar multas.`,
-          icon: '🚨',
-          empresaId: eid,
-          empresaNombre: empresa.nombre,
-        })
-        await dispararNotificacionOS(
-          `⚠️ VENCIDA: Declaración fiscal — ${empresa.nombre}`,
-          `RUC ${empresa.ruc} venció el día ${diaVenc}. Requiere presentación urgente en Tecont.`,
-          'alta'
-        )
-      } else if (diffDias >= 0 && diffDias <= 7) {
-        empresasEnRiesgo.push(empresa.nombre)
-        addNotif({
-          type: 'alerta',
-          title: `⏰ SRI vence en ${diffDias === 0 ? 'HOY' : `${diffDias} días`} — ${empresa.nombre}`,
-          message: `La declaración del RUC ${empresa.ruc} vence el día ${diaVenc}. Cierra los libros y presenta el formulario 104/103.`,
-          icon: '🔔',
-          empresaId: eid,
-          empresaNombre: empresa.nombre,
-        })
-        // 🔔 OS Notification — alta urgencia si vence en ≤ 3 días
-        await dispararNotificacionOS(
-          `SRI vence en ${diffDias === 0 ? 'HOY' : `${diffDias} día(s)`} — ${empresa.nombre}`,
-          `RUC ${empresa.ruc}: presentar Formulario 104/103 antes del día ${diaVenc}. Abre Tecont para cerrar los libros.`,
-          diffDias <= 3 ? 'alta' : 'normal'
-        )
+      // 2. Alertas basadas exclusivamente en vencimientos persistidos.
+      // El RUC solo aporta el dígito de fecha al generador; nunca se inventa
+      // una obligación mensual desde el scheduler.
+      const eventosEmpresa = eventosFiscales.filter(evento =>
+        (evento.clientesIds || []).includes(eid) &&
+        !Object.values(evento.declaradoPor || {}).some(Boolean)
+      );
+      for (const evento of eventosEmpresa) {
+        if (!evento.fecha || !/^\\d{4}-\\d{2}-\\d{2}$/.test(evento.fecha)) continue;
+        const [yy, mm, dd] = evento.fecha.split('-').map(Number);
+        const fechaEvento = Date.UTC(yy, mm - 1, dd);
+        const hoyUtc = Date.UTC(hoy.getFullYear(), hoy.getMonth(), hoy.getDate());
+        const diffDias = Math.round((fechaEvento - hoyUtc) / 86400000);
+        if (diffDias < 0 && diffDias >= -15) {
+          empresasEnRiesgo.push(empresa.nombre);
+          addNotif({
+            type: 'alerta',
+            title: `⚠️ Vencimiento vencido — ${empresa.nombre}`,
+            message: `${evento.titulo}: la fecha límite fue ${evento.fecha}. Verifica el estado de cumplimiento.`,
+            icon: '🚨',
+            empresaId: eid,
+            empresaNombre: empresa.nombre
+          });
+          await dispararNotificacionOS(
+            `Vencimiento vencido — ${empresa.nombre}`,
+            `${evento.titulo}: fecha límite ${evento.fecha}.`,
+            'alta'
+          );
+        } else if (diffDias >= 0 && diffDias <= 7) {
+          empresasEnRiesgo.push(empresa.nombre);
+          addNotif({
+            type: 'alerta',
+            title: `⏰ Vencimiento en ${diffDias === 0 ? 'HOY' : `${diffDias} días`} — ${empresa.nombre}`,
+            message: `${evento.titulo}. Fecha límite: ${evento.fecha}.`,
+            icon: '🔔',
+            empresaId: eid,
+            empresaNombre: empresa.nombre
+          });
+          await dispararNotificacionOS(
+            `Vencimiento próximo — ${empresa.nombre}`,
+            `${evento.titulo}: fecha límite ${evento.fecha}.`,
+            diffDias <= 3 ? 'alta' : 'normal'
+          );
+        }
       }
 
       // 3. Verificar si hay asientos del mes actual
