@@ -4,6 +4,7 @@ import {
   FileText, ZoomIn, ZoomOut, Download, Plus, Loader2
 } from 'lucide-react'
 import { useFiles } from './context/FilesContext'
+import { db } from './db/database'
 import { useEmpresas } from './context/EmpresasContext'
 import { useT } from './context/i18nContext'
 import { extraerTexto } from './localAnalyzer'
@@ -269,6 +270,24 @@ export default function OCRFacturas() {
         return
       }
 
+      // La cabecera OCR se envía a la bandeja de inventario, pero no genera stock.
+      // El usuario deberá asociar manualmente cada línea a un producto y confirmar cantidades.
+      await db.inventarioFacturasOCR.put({
+        id: 'ocrinv-' + facturaActiva.id,
+        empresaId: activeEmpresaId,
+        numeroComprobante: datos.numero_factura.valor.trim(),
+        documentoRef: (datos.ruc.valor.trim() || empresaActiva.ruc) + '-' + datos.numero_factura.valor.trim(),
+        tipo: datos.tipo,
+        fecha: datos.fecha.valor,
+        total: parsearImporteOCR(datos.total.valor),
+        proveedorRuc: datos.ruc.valor.trim(),
+        proveedorNombre: datos.proveedor.valor.trim(),
+        asientoId: resultado.asientoId,
+        archivoNombre: facturaActiva.archivo.name,
+        estado: 'pendiente',
+        creadoEn: new Date().toISOString(),
+      })
+
       setCola(prev => prev.map((item, indice) => indice !== indiceActivo ? item : ({
         ...item,
         confirmado: true,
@@ -282,7 +301,7 @@ export default function OCRFacturas() {
       const mensaje = error instanceof Error ? error.message : String(error)
       setCola(prev => prev.map((item, indice) => indice !== indiceActivo ? item : ({
         ...item,
-        error: `No se guardó el asiento borrador: ${mensaje}`,
+        error: `No se completó el guardado OCR / bandeja de inventario: ${mensaje}`,
       })))
     } finally {
       setConfirmando(false)
