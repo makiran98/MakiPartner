@@ -31,6 +31,12 @@ interface ResumenLecturaArchivo {
   totalDebitos: number
   totalCreditos: number
   advertencias: string[]
+  controlesSaldo?: Array<{
+    hoja?: string
+    saldoInicial?: number
+    saldoFinal?: number
+    resultado: { estado: 'correcto' | 'requiere_revision' | 'no_verificable'; totalCreditos: number; totalDebitos: number; saldoFinalCalculado?: number; diferencia?: number; motivo: string }
+  }>
 }
 
 interface MatchResult {
@@ -411,6 +417,7 @@ export default function ConciliacionBancaria() {
             totalDebitos: res.totalDebitos,
             totalCreditos: res.totalCreditos,
             advertencias: res.advertencias || [],
+            controlesSaldo: res.controlesSaldo,
           })
           if (res.advertencias?.length) {
             advertenciasLecturaBanco.push(file.name + ': ' + res.advertencias.join(' '))
@@ -1008,6 +1015,25 @@ export default function ConciliacionBancaria() {
                         </>}
                         <div style={{ color: '#94a3b8', fontSize: 9, marginTop: 3 }}>Leídas: {item.filasLeidas ?? '—'} · Procesadas: {item.filasProcesadas ?? '—'}</div>
                         <div style={{ color: (item.filasOmitidas || item.filasPendientes || item.filasAmbiguas) ? '#fbbf24' : '#64748b', fontSize: 9 }}>Omitidas: {item.filasOmitidas ?? '—'} · Pendientes: {item.filasPendientes ?? '—'} · Ambiguas: {item.filasAmbiguas ?? '—'}</div>
+                        {item.controlesSaldo?.map((control, controlIndex) => (
+                          <div key={controlIndex} style={{ marginTop: 5, padding: '5px 7px', borderRadius: 5, background: 'rgba(0,0,0,0.18)' }}>
+                            <div style={{ color: control.resultado.estado === 'correcto' ? '#86efac' : '#fbbf24', fontSize: 9, fontWeight: 800 }}>
+                              SALDOS {control.hoja ? '· ' + control.hoja : ''}: {control.resultado.estado.replace('_', ' ').toUpperCase()}
+                            </div>
+                            <div style={{ color: '#cbd5e1', fontSize: 9 }}>
+                              Inicial: {control.saldoInicial === undefined ? 'No detectado' : fmtMonto(control.saldoInicial)} · Final declarado: {control.saldoFinal === undefined ? 'No detectado' : fmtMonto(control.saldoFinal)}
+                            </div>
+                            {control.resultado.saldoFinalCalculado !== undefined && (
+                              <div style={{ color: '#cbd5e1', fontSize: 9 }}>
+                                Final calculado: {fmtMonto(control.resultado.saldoFinalCalculado)} · Diferencia: {fmtMonto(control.resultado.diferencia ?? 0)}
+                              </div>
+                            )}
+                            <div style={{ color: '#94a3b8', fontSize: 9 }}>
+                              Créditos: {fmtMonto(control.resultado.totalCreditos)} · Débitos: {fmtMonto(-control.resultado.totalDebitos)}
+                            </div>
+                            <div style={{ color: '#94a3b8', fontSize: 9 }}>{control.resultado.motivo}</div>
+                          </div>
+                        ))}
                       </div>
                       <div><div style={{ color: '#64748b', fontSize: 9 }}>DÉBITOS IMPORTADOS</div><div style={{ color: '#fca5a5', fontSize: 12, fontWeight: 700 }}>{fmtMonto(-item.totalDebitos)}</div></div>
                       <div><div style={{ color: '#64748b', fontSize: 9 }}>CRÉDITOS IMPORTADOS</div><div style={{ color: '#86efac', fontSize: 12, fontWeight: 700 }}>{fmtMonto(item.totalCreditos)}</div></div>
