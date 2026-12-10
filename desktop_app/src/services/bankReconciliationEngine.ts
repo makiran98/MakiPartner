@@ -38,7 +38,6 @@ export function conciliarMovimientos(
   const toleranciaDias = Math.max(0, opciones.toleranciaDias ?? 3)
   const toleranciaMonto = Math.max(0, opciones.toleranciaMonto ?? 0.01)
   const cuentasContables = new Set(movimientosContables.map(item => String(item.cuentaCodigo || '').trim()).filter(Boolean))
-  const requiereCuentaExplicita = cuentasContables.size > 1
   const mismaCuentaCompatible = (banco: MovimientoParaConciliar, libro: MovimientoParaConciliar) => {
     const cuentaBanco = String(banco.cuentaCodigo || '').trim()
     const cuentaLibro = String(libro.cuentaCodigo || '').trim()
