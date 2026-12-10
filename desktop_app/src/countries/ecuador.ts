@@ -24,12 +24,12 @@ export const EcuadorModule: CountryModule = {
     today.setHours(0, 0, 0, 0)
 
     clients.forEach(c => {
-      const generated = generarEventosEmpresa({
-        id: c.id,
-        nombre: c.nombre,
-        ruc: c.ruc,
-        responsabilidades: c.responsabilidadesTributarias
-      }, year)
+      // Incluir ejercicio anterior para vencimientos que caen en enero/febrero
+      // del año actual (IVA diciembre, IVA semestral y ATS semestral).
+      const generated = [
+        ...generarEventosEmpresa({ id: c.id, nombre: c.nombre, ruc: c.ruc, responsabilidades: c.responsabilidadesTributarias }, year - 1),
+        ...generarEventosEmpresa({ id: c.id, nombre: c.nombre, ruc: c.ruc, responsabilidades: c.responsabilidadesTributarias }, year)
+      ]
 
       generated.forEach(item => {
         const [baseYear, baseMonth, baseDay] = item.fechaBase.split('-').map(Number)
