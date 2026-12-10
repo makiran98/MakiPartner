@@ -211,6 +211,15 @@ export default function CalendarioFiscal() {
     setPdfViewerNombre('')
   }
 
+  const descargarFuente = (blob: Blob, nombre: string) => {
+    const url = URL.createObjectURL(blob)
+    const link = document.createElement('a')
+    link.href = url
+    link.download = nombre
+    link.click()
+    URL.revokeObjectURL(url)
+  }
+
   const eliminarNormativa = async (id: string) => {
     await db.normativasFiscales.delete(id)
     cerrarPdf()
@@ -659,6 +668,14 @@ export default function CalendarioFiscal() {
                           </div>
                         </div>
                         <div style={{ display: 'flex', gap: 6, flexShrink: 0 }}>
+                          {norm.archivoBlob && !norm.pdfBlob && (
+                            <button
+                              onClick={() => descargarFuente(norm.archivoBlob!, norm.archivoNombre || norm.pdfNombre || 'calendario-sri')}
+                              style={{ background: 'rgba(34,197,94,0.12)', border: '1px solid rgba(34,197,94,0.3)', color: '#4ade80', padding: '4px 10px', borderRadius: 6, fontSize: 11, fontWeight: 700, cursor: 'pointer' }}
+                            >
+                              Descargar fuente
+                            </button>
+                          )}
                           {norm.pdfBlob && (
                             <button
                               onClick={() => abrirPdf(norm.pdfBlob!, norm.pdfNombre || 'documento.pdf')}
@@ -859,6 +876,11 @@ export default function CalendarioFiscal() {
                 <div>
                   <div style={{ color: '#9ca3af', fontSize: 11, textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: 4 }}>{cal.obligacion}</div>
                   <div style={{ color: TYPE_COLORS[selectedEvent.type].text, fontSize: 14, fontWeight: 600 }}>{selectedEvent.title}</div>
+                  {selectedEvent.description && (
+                    <div style={{ color: '#cbd5e1', fontSize: 12, lineHeight: 1.55, marginTop: 8 }}>
+                      {selectedEvent.description}
+                    </div>
+                  )}
                 </div>
                 <div style={{ display: 'flex', gap: 20 }}>
                   <div style={{ flex: 1, background: 'rgba(255,255,255,0.03)', padding: 12, borderRadius: 8 }}>
