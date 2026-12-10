@@ -211,6 +211,9 @@ export class MakiDatabase extends Dexie {
   cuentasContables!: Table<CuentaContableEntity, string>;
   asientosContables!: Table<AsientoContableEntity, string>;
   cobrosPagos!: Table<CobroPagoDocumentoEntity, string>;
+  inventarioProductos!: Table<any, string>;
+  inventarioBodegas!: Table<any, string>;
+  inventarioMovimientos!: Table<any, string>;
 
   constructor() {
     super('MakiPartnerDB');
@@ -291,6 +294,13 @@ export class MakiDatabase extends Dexie {
     // Esquema versión 11: registro persistente e idempotente de cobros y pagos.
     this.version(11).stores({
       cobrosPagos: 'id, empresaId, documentoRef, tipoOperacion, terceroRuc, fecha, idempotencyKey, [empresaId+idempotencyKey], [empresaId+documentoRef]'
+    });
+
+    // Esquema versión 12: catálogo operativo, bodegas y kardex inmutable.
+    this.version(12).stores({
+      inventarioProductos: 'id, empresaId, sku, codigoBarras, nombre, categoria, activo, [empresaId+sku], [empresaId+codigoBarras]',
+      inventarioBodegas: 'id, empresaId, nombre, activo, [empresaId+nombre]',
+      inventarioMovimientos: 'id, empresaId, productoId, tipo, creadoEn, [empresaId+productoId]'
     });
   }
 }
