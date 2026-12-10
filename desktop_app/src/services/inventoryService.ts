@@ -35,6 +35,35 @@ export async function crearProducto(input:{empresaId:number;sku:string;codigoBar
   const row:InventoryProduct={...input,sku,codigoBarras:input.codigoBarras?.trim()||undefined,id:id('prd'),stock:0,costoPromedio:round2(cost),activo:true,creadoEn:now(),actualizadoEn:now()}
   await db.inventarioProductos.add(row); return row
 }
+
+export async function actualizarProducto(empresaId:number,productoId:string,changes:Partial<Pick<InventoryProduct,'sku'|'codigoBarras'|'nombre'|'descripcion'|'categoria'|'unidad'|'precioVenta'|'stockMinimo'>>) {
+  assertEmpresa(empresaId)
+  const product=await db.inventarioProductos.get(productoId)
+  if(!product||product.empresaId!==empresaId) throw new Error('Producto no encontrado en esta empresa.')
+  const next={...product,...changes,actualizadoEn:now()}
+  if(changes.nombre!==undefined) assertText(changes.nombre,'El nombre')
+  if(changes.unidad!==undefined) assertText(changes.unidad,'La unidad')
+  if(changes.sku!==undefined) {
+    assertText(changes.sku,'El SKU'); next.sku=changes.sku.trim().toLocaleUpperCase()
+    const duplicate=await db.inventarioProductos.where('[empresaId+sku]').equals([empresaId,next.sku]).first()
+    if(duplicate&&duplicate.id!==productoId) throw new Error('Ya existe un producto con ese SKU en esta empresa.')
+  }
+  if(changes.codigoBarras?.trim()) {
+    const duplicate=await db.inventarioProductos.where('[empresaId+codigoBarras]').equals([empresaId,changes.codigoBarras.trim()]).first()
+    if(duplicate&&duplicate.id!==productoId) throw new Error('Ya existe un producto con ese código de barras en esta empresa.')
+  }
+  if([next.precioVenta,next.stockMinimo].some(n=>!Number.isFinite(n)||n<0)) throw new Error('El precio de venta y el stock mínimo no pueden ser negativos.')
+  await db.inventarioProductos.put({...next,codigoBarras:next.codigoBarras?.trim()||undefined})
+  return next
+}
+export async function desactivarProducto(empresaId:number,productoId:string) {
+  assertEmpresa(empresaId)
+  const product=await db.inventarioProductos.get(productoId)
+  if(!product||product.empresaId!==empresaId) throw new Error('Producto no encontrado en esta empresa.')
+  if(product.stock!==0) throw new Error('No puedes archivar un producto que conserva existencias.')
+  await db.inventarioProductos.put({...product,activo:false,actualizadoEn:now()})
+}
+
 export async function listarProductos(empresaId:number) { assertEmpresa(empresaId); return db.inventarioProductos.where('empresaId').equals(empresaId).toArray() }
 export async function listarMovimientos(empresaId:number,productoId?:string) {
   assertEmpresa(empresaId)
