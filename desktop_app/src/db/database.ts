@@ -161,7 +161,11 @@ export interface EventoFiscalEntity {
   tipo: string;
   descripcion: string;
   clientesIds: string[]; // 'all' or list of ids
-  declaradoPor: Record<string, boolean>; 
+  declaradoPor: Record<string, boolean>;
+  periodo?: string;
+  obligacion?: string;
+  fuente?: string;
+  fechaBase?: string;
 }
 
 export interface MensajeChatEntity {
