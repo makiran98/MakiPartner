@@ -62,6 +62,8 @@ on:
       - "desktop_app/src/InventarioIntegral.tsx"
       - "desktop_app/src/services/inventoryService.ts"
       - "desktop_app/src/services/inventoryService.test.ts"
+      - "desktop_app/src/services/inventoryImportParser.ts"
+      - "desktop_app/src/services/inventoryImportParser.test.ts"
       - "desktop_app/src/App.tsx"
       - "desktop_app/src/CobrosPagos.tsx"
       - "desktop_app/src/services/invoiceJournalBuilder.ts"
