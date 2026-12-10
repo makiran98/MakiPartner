@@ -1,5 +1,5 @@
 import Dexie from 'dexie'
-import { exportDB, peakImportFile } from 'dexie-export-import'
+import { exportDB, importInto, peakImportFile } from 'dexie-export-import'
 
 export const DEXIE_BACKUP_FORMAT_VERSION = 1
 export const DEXIE_BACKUP_SCHEMA_VERSION = 15
@@ -97,14 +97,87 @@ export async function exportDexieBackup(database: Dexie): Promise<Uint8Array> {
 }
 
 /**
- * La restauración se mantiene bloqueada hasta disponer de una importación
- * transaccional que descifre el respaldo temporal y vuelva a cifrar los datos
- * al escribirlos en la base activa. Importar el dump cifrado directamente
- * mediante importInto atraviesa el middleware y puede cifrarlo por segunda vez.
+ * Restaura un dump de ciphertext mediante una conexión Dexie paralela SIN
+ * middleware. Antes conserva un snapshot de rollback; después comprueba conteos
+ * físicos y recorre las tablas con la conexión cifrada activa para verificar
+ * que cada registro puede descifrarse. Si falla cualquier fase, repone el
+ * snapshot anterior y deja intacta la conexión activa.
  */
 export async function restoreDexieBackup(
-  _database: Dexie,
-  _bytes: Uint8Array
+  database: Dexie,
+  bytes: Uint8Array
 ): Promise<void> {
-  throw new Error('La restauración Dexie todavía no está habilitada; el respaldo se conserva sin modificar la base activa')
+  assertOpenDatabase(database)
+  if (!(bytes instanceof Uint8Array) || bytes.byteLength === 0 || bytes.byteLength > DEXIE_BACKUP_MAX_BYTES) {
+    throw new Error('El archivo de respaldo está vacío o supera el límite de 512 MiB')
+  }
+
+  const backupBlob = new Blob([bytes.slice().buffer])
+  const metadata = await peakImportFile(backupBlob)
+  validateDexieBackupMetadata(metadata, database)
+
+  const stores = Object.fromEntries(database.tables.map(table => {
+    const indexes = table.schema.indexes.map(index => index.src)
+    return [table.name, [table.schema.primKey.src, ...indexes].join(', ')]
+  }))
+  const rawDatabase = new Dexie(database.name)
+  rawDatabase.version(database.verno).stores(stores)
+  let rawOpen = false
+  let rollbackBlob: Blob | null = null
+
+  const verifyRawCounts = async () => {
+    for (const expected of metadata.data!.tables!) {
+      const actual = await rawDatabase.table(expected.name).count()
+      if (actual !== expected.rowCount) {
+        throw new Error('El respaldo restaurado no coincide con el conteo esperado en la tabla ' + expected.name)
+      }
+    }
+  }
+  const verifyDecryption = async () => {
+    for (const expected of metadata.data!.tables!) {
+      let count = 0
+      await database.table(expected.name).each(() => { count++ })
+      if (count !== expected.rowCount) {
+        throw new Error('No se pudo verificar el descifrado de la tabla ' + expected.name)
+      }
+    }
+  }
+
+  try {
+    await rawDatabase.open()
+    rawOpen = true
+    rollbackBlob = await exportDB(rawDatabase, { prettyJson: false })
+    if (rollbackBlob.size === 0 || rollbackBlob.size > DEXIE_BACKUP_MAX_BYTES) {
+      throw new Error('No se pudo crear el punto de retorno antes de restaurar')
+    }
+
+    await importInto(rawDatabase, backupBlob, {
+      overwriteValues: true,
+      clearTablesBeforeImport: true,
+    })
+    await verifyRawCounts()
+    await verifyDecryption()
+  } catch (restoreError) {
+    if (rawOpen && rollbackBlob) {
+      try {
+        await importInto(rawDatabase, rollbackBlob, {
+          overwriteValues: true,
+          clearTablesBeforeImport: true,
+        })
+        for (const table of database.tables) {
+          const rawCount = await rawDatabase.table(table.name).count()
+          let decryptedCount = 0
+          await table.each(() => { decryptedCount++ })
+          if (rawCount !== decryptedCount) {
+            throw new Error('La verificación del rollback falló en ' + table.name)
+          }
+        }
+      } catch (rollbackError) {
+        throw new Error('Falló la restauración y también el rollback. No cierres la aplicación; conserva el archivo de respaldo y solicita asistencia. Detalle: ' + String(rollbackError))
+      }
+    }
+    throw restoreError
+  } finally {
+    if (rawOpen) rawDatabase.close()
+  }
 }
