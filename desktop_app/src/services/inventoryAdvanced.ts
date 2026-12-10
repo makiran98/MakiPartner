@@ -79,7 +79,7 @@ export async function recibirLote(input:{empresaId:number;productoId:string;bode
 export async function despacharLotesFefo(input:{empresaId:number;productoId:string;bodegaId:string;cantidad:number;referencia?:string;creadoPor?:string}) {
   if(!Number.isFinite(input.cantidad)||input.cantidad<=0)throw new Error('La cantidad debe ser mayor que cero.')
   return db.transaction('rw',db.inventarioLotes,db.inventarioProductos,db.inventarioBodegas,db.inventarioMovimientos,db.inventarioExistencias,async()=>{
-    const lots=(await db.inventarioLotes.where('[empresaId+productoId]').equals([input.empresaId,input.productoId]).toArray()).filter(l=>l.bodegaId===input.bodegaId&&l.cantidadDisponible>0).sort((a,b)=>a.fechaCaducidad.localeCompare(b.fechaCaducidad))
+    const lots=(await db.inventarioLotes.where('[empresaId+productoId]').equals([input.empresaId,input.productoId]).toArray()).filter(l=>l.bodegaId===input.bodegaId&&l.cantidadDisponible>0&&l.fechaCaducidad>=new Date().toISOString().slice(0,10)).sort((a,b)=>a.fechaCaducidad.localeCompare(b.fechaCaducidad))
     const available=lots.reduce((s,l)=>s+l.cantidadDisponible,0)
     if(available+0.0000001<input.cantidad)throw new Error('No hay cantidad suficiente en lotes para despachar; disponible: '+available)
     let remaining=input.cantidad;const allocations:{loteId:string;cantidad:number}[]=[]
