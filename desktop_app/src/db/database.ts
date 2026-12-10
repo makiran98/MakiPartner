@@ -216,6 +216,8 @@ export class MakiDatabase extends Dexie {
   inventarioMovimientos!: Table<any, string>;
   inventarioExistencias!: Table<any, string>;
   inventarioOperaciones!: Table<any, string>;
+  inventarioLotes!: Table<any, string>;
+  inventarioConfigContable!: Table<any, string>;
 
   constructor() {
     super('MakiPartnerDB');
@@ -310,6 +312,12 @@ export class MakiDatabase extends Dexie {
     this.version(13).stores({
       inventarioOperaciones: 'id, empresaId, documentoRef, tipo, fecha, &[empresaId+idempotencyKey]'
     });
+
+    // Esquema versión 14: lotes/caducidad y configuración contable por empresa.
+    this.version(14).stores({
+      inventarioLotes: 'id, empresaId, productoId, bodegaId, numeroLote, fechaCaducidad, estado, [empresaId+productoId], [empresaId+fechaCaducidad]',
+      inventarioConfigContable: 'id, empresaId, cuentaInventarioId, cuentaCostoVentasId, cuentaComprasId, activa, &[empresaId]'
+    });
   }
 }
 
@@ -343,6 +351,8 @@ export async function unlockDatabase(password: string) {
     inventarioMovimientos: NON_INDEXED_FIELDS,
     inventarioExistencias: NON_INDEXED_FIELDS,
     inventarioOperaciones: NON_INDEXED_FIELDS,
+    inventarioLotes: NON_INDEXED_FIELDS,
+    inventarioConfigContable: NON_INDEXED_FIELDS,
   }, async () => {});
 
   await db.open();
