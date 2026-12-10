@@ -104,7 +104,7 @@ export function generarEventosEmpresa(
     }
   } else if (resp.iva.estado === 'aplica' && resp.iva.periodicidad === 'semestral') {
     add('iva', `${ejercicio}-S1`, ejercicio, 7);
-    add('iva', `${ejercicio}-S2`, ejercicio + 1, 1, 'semestral');
+    add('iva', `${ejercicio}-S2`, ejercicio + 1, 1);
   }
 
   if (resp.retenciones === 'aplica') {
