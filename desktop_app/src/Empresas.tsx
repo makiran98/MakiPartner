@@ -14,7 +14,7 @@ import { useEmpresas, type Empresa } from './context/EmpresasContext'
 import { useConfig } from './context/ConfigContext'
 import { getActiveModule } from './localAnalyzer'
 import { useT } from './context/i18nContext'
-import { useAuth } from './context/AuthContext'
+import { useAuth } from './context/AuthContext'\nimport { RESPONSABILIDADES_PENDIENTES } from '../../shared/calendarioFiscalRules'
 
 // ─── Tipos locales de UI ──────────────────────────────────────────────────────
 export type CategoriaNegocio = string
@@ -215,7 +215,7 @@ function FormularioEmpresaModal({
 }) {
     const t = useT()
     const e = t.empresas
-  const [form, setForm] = useState(empEdit ? { ...empEdit } : { nombre: '', ruc: '', tipo: tiposEmpresa[0] || 'S.A.', sector: '', categoriaNegocio: tiposContribuyente[0] || 'Sociedad', responsable: '', email: '', ciudad: '', regimen: regimenes[0] || 'Régimen General' })
+  const [form, setForm] = useState(empEdit ? { ...empEdit, responsabilidadesTributarias: empEdit.responsabilidadesTributarias || RESPONSABILIDADES_PENDIENTES } : { nombre: '', ruc: '', tipo: tiposEmpresa[0] || 'S.A.', sector: '', categoriaNegocio: tiposContribuyente[0] || 'Sociedad', responsable: '', email: '', ciudad: '', regimen: regimenes[0] || 'Régimen General', responsabilidadesTributarias: RESPONSABILIDADES_PENDIENTES })
   const set = (k: string, v: string) => setForm(f => ({ ...f, [k]: v }))
 
   const inputStyle = { width: '100%', boxSizing: 'border-box' as const, background: 'rgba(15,17,26,0.9)', border: '1px solid rgba(0,170,255,0.15)', borderRadius: 8, padding: '9px 12px', color: '#e0e0e0', fontSize: 13, outline: 'none', fontFamily: 'inherit' }
@@ -251,6 +251,19 @@ function FormularioEmpresaModal({
             <div><label style={labelStyle}>{e.actividad}</label><input style={inputStyle} placeholder={e.placeholderActividad} value={form.sector} onChange={ev => set('sector', ev.target.value)} /></div>
             <div><label style={labelStyle}>{e.representante}</label><input style={inputStyle} placeholder={e.placeholderRepresentante} value={form.responsable} onChange={ev => set('responsable', ev.target.value)} /></div>
             <div><label style={labelStyle}>{e.ciudad}</label><input style={inputStyle} placeholder={e.placeholderCiudad} value={form.ciudad} onChange={ev => set('ciudad', ev.target.value)} /></div>
+          </div>
+          <div style={{ border: '1px solid rgba(0,170,255,0.2)', borderRadius: 10, padding: 14 }}>
+            <h3 style={{ color: '#00aaff', fontSize: 12, fontWeight: 800, margin: '0 0 8px' }}>RESPONSABILIDADES TRIBUTARIAS (ECUADOR)</h3>
+            <p style={{ color: '#9ca3af', fontSize: 11, margin: '0 0 12px' }}>Confirma cada obligación según el RUC y la ficha del SRI. Las opciones pendientes no generan vencimientos automáticamente.</p>
+            {(['iva','retenciones','impuestoRenta','ats','iessPatronal','decimos'] as const).map((key) => (
+              <div key={key} style={{ display: 'grid', gridTemplateColumns: key === 'iva' ? '1fr 1fr 1fr' : '1fr 1fr', gap: 8, alignItems: 'center', marginBottom: 8 }}>
+                <span style={{ color: '#e0e0e0', fontSize: 12 }}>{({ iva: 'IVA', retenciones: 'Retenciones', impuestoRenta: 'Impuesto a la Renta', ats: 'ATS', iessPatronal: 'IESS patronal', decimos: 'Décimos' } as any)[key]}</span>
+                <select style={selectStyle} value={key === 'iva' ? form.responsabilidadesTributarias?.iva?.estado || 'pendiente' : form.responsabilidadesTributarias?.[key] || 'pendiente'} onChange={ev => setForm(prev => ({ ...prev, responsabilidadesTributarias: { ...(prev.responsabilidadesTributarias || RESPONSABILIDADES_PENDIENTES), [key]: key === 'iva' ? { ...(prev.responsabilidadesTributarias?.iva || RESPONSABILIDADES_PENDIENTES.iva), estado: ev.target.value } : ev.target.value } }))}>
+                  <option value="pendiente">Pendiente de confirmar</option><option value="aplica">Sí aplica</option><option value="no_aplica">No aplica</option>
+                </select>
+                {key === 'iva' && <select style={selectStyle} value={form.responsabilidadesTributarias?.iva?.periodicidad || 'ninguna'} onChange={ev => setForm(prev => ({ ...prev, responsabilidadesTributarias: { ...(prev.responsabilidadesTributarias || RESPONSABILIDADES_PENDIENTES), iva: { ...(prev.responsabilidadesTributarias?.iva || RESPONSABILIDADES_PENDIENTES.iva), periodicidad: ev.target.value } } }))}><option value="ninguna">Periodicidad</option><option value="mensual">Mensual</option><option value="semestral">Semestral</option></select>}
+              </div>
+            ))}
           </div>
           <div style={{ display: 'flex', gap: 10, marginTop: 6 }}>
             <button onClick={onClose} style={{ flex: 1, padding: '11px', borderRadius: 8, border: '1px solid rgba(255,255,255,0.08)', background: 'transparent', color: '#9ca3af', fontSize: 13, fontWeight: 600, cursor: 'pointer' }}>{e.cancelar}</button>
