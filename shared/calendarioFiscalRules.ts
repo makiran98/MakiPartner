@@ -114,8 +114,13 @@ export function generarEventosEmpresa(
     }
   }
   if (resp.ats === 'aplica') {
-    add('ats', `${ejercicio}-S1`, ejercicio, 8);
-    add('ats', `${ejercicio}-S2`, ejercicio + 1, 2);
+    // El ATS es mensual y se presenta en el mes subsiguiente al período.
+    for (let m = 1; m <= 12; m++) {
+      const dueMonthIndex = m + 2;
+      const dueYear = ejercicio + Math.floor((dueMonthIndex - 1) / 12);
+      const dueMonth = ((dueMonthIndex - 1) % 12) + 1;
+      add('ats', `${ejercicio}-${pad(m)}`, dueYear, dueMonth);
+    }
   }
   // Renta e IESS/beneficios dependen de tipo, período, región y circunstancias
   // que no se pueden deducir de un RUC genérico: se muestran como configuración
