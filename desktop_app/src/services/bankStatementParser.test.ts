@@ -6,6 +6,7 @@ import {
   parsearItemsPDF,
   detectarDuplicadosEntreArchivos,
   filtrarMovimientosCuentaBancaria,
+  detectarCodigosCuentaBancaria,
   evaluarCuentaContableUnica,
   detectarCuentaPadreYSubcuentas
 } from './bankStatementParser'
@@ -557,37 +558,49 @@ describe('parsearEstadoCuentaBancario', () => {
   })
 })
 
+describe('detectarCodigosCuentaBancaria', () => {
+  it('identifica Bancos desde el plan contable y no confunde Cuentas por Cobrar', () => {
+    const codigos = detectarCodigosCuentaBancaria([
+      { codigo: '1.1.01', nombre: 'Caja General', tipo: 'activo' },
+      { codigo: '1.1.02', nombre: 'Bancos', tipo: 'activo' },
+      { codigo: '1.1.03', nombre: 'Cuentas por Cobrar Clientes', tipo: 'activo' },
+      { codigo: '1.1.04', nombre: 'Banco Pichincha', tipo: 'activo' },
+      { codigo: '1.1.06', nombre: 'Cuenta corriente bancaria', tipo: 'activo' },
+      { codigo: '2.1.01', nombre: 'Banco por Pagar', tipo: 'pasivo' }
+    ])
+
+    expect(codigos).toEqual(['1.1.02', '1.1.04', '1.1.06'])
+  })
+})
+
 describe('filtrarMovimientosCuentaBancaria', () => {
-  it('calcula débitos y créditos únicamente de las cuentas bancarias filtradas', () => {
+  it('calcula débitos y créditos únicamente de las cuentas bancarias y subcuentas seleccionadas', () => {
     const result = filtrarMovimientosCuentaBancaria([
-      { cuentaCodigo: '1.1.03.01', monto: 1500 },
-      { cuentaCodigo: '1.1.03.01', monto: -500 },
-      { cuentaCodigo: '1.1.03.02', monto: 3200 },
+      { cuentaCodigo: '1.1.02.01', monto: 1500 },
+      { cuentaCodigo: '1.1.02.01', monto: -500 },
+      { cuentaCodigo: '1.1.02.02', monto: 3200 },
+      { cuentaCodigo: '1.1.03', monto: 999 },
       { cuentaCodigo: '2.1.01', monto: -800 },
       { cuentaCodigo: '', monto: 999 }
-    ])
+    ], ['1.1.02'])
 
     expect(result.movimientos).toHaveLength(3)
     expect(result.totalDebitos).toBe(500)
     expect(result.totalCreditos).toBe(4700)
-    expect(result.cuentas).toEqual(['1.1.03.01', '1.1.03.02'])
-    expect(result.excluidos).toBe(2)
+    expect(result.cuentas).toEqual(['1.1.02.01', '1.1.02.02'])
+    expect(result.excluidos).toBe(3)
     expect(result.sinCodigo).toBe(1)
   })
 
-  it('conserva únicamente Bancos 1.1.03 y subcuentas, contando las filas excluidas', () => {
+  it('acepta códigos con descripción anexa sin incluir cuentas ajenas', () => {
     const result = filtrarMovimientosCuentaBancaria([
-      { cuentaCodigo: '1.1.03', id: 'banco' },
-      { cuentaCodigo: '1.1.03.01', id: 'subcuenta' },
-      { cuentaCodigo: '1.1.03 - Banco Pichincha', id: 'cuenta-con-descripcion' },
-      { cuentaCodigo: '2.1.01', id: 'proveedor' },
-      { cuentaCodigo: '1.1.02', id: 'clientes' },
-      { cuentaCodigo: '', id: 'sin-codigo' }
-    ])
+      { cuentaCodigo: '1.1.02 - Bancos', id: 'banco' },
+      { cuentaCodigo: '1.1.02.01 Produbanco', id: 'subcuenta' },
+      { cuentaCodigo: '1.1.03 - Cuentas por Cobrar', id: 'clientes' }
+    ], ['1.1.02'])
 
-    expect(result.movimientos.map(item => item.id)).toEqual(['banco', 'subcuenta', 'cuenta-con-descripcion'])
-    expect(result.excluidos).toBe(3)
-    expect(result.sinCodigo).toBe(1)
+    expect(result.movimientos.map(item => item.id)).toEqual(['banco', 'subcuenta'])
+    expect(result.excluidos).toBe(1)
   })
 })
 
@@ -980,4 +993,89 @@ describe('fechas no normalizadas', () => {
     ])).toEqual({ esUnica: true, cuentas: [] })
   })
 
+})
+
+
+describe('fechas Excel con zona horaria', () => {
+  it('conserva el día serial de Excel aunque el equipo use una zona horaria negativa', async () => {
+    const zonaHorariaAnterior = process.env.TZ
+    process.env.TZ = 'America/Los_Angeles'
+    try {
+      const workbook = new ExcelJS.Workbook()
+      const hoja = workbook.addWorksheet('Movimientos')
+      hoja.addRow(['Fecha', 'Referencia', 'Descripción', 'Débito', 'Crédito'])
+      hoja.addRow([new Date(Date.UTC(2026, 6, 1)), 'DATE-UTC-01', 'Depósito', 0, 125])
+
+      const buffer = await workbook.xlsx.writeBuffer()
+      const file = new File([buffer], 'fecha-excel-zona-horaria.xlsx', {
+        type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+      })
+      const result = await parsearEstadoCuentaBancario(file)
+
+      expect(result.totalMovimientos).toBe(1)
+      expect(result.movimientos[0].fecha).toBe('01/07/2026')
+      expect(result.movimientos[0].monto).toBe(125)
+    } finally {
+      if (zonaHorariaAnterior === undefined) delete process.env.TZ
+      else process.env.TZ = zonaHorariaAnterior
+    }
+  })
+})
+
+describe('importación CSV con encabezados desconocidos', () => {
+  it('rechaza archivos sin cabecera reconocible en vez de adivinar que la cuarta columna es el importe', async () => {
+    const csv = [
+      '01/07/2026;TRF-001;Depósito cliente;125,00',
+      '02/07/2026;TRF-002;Pago proveedor;75,00'
+    ].join('\n')
+    const file = new File([csv], 'sin-encabezados.csv', { type: 'text/csv' })
+    const result = await parsearEstadoCuentaBancario(file)
+
+    expect(result.ok).toBe(false)
+    expect(result.totalMovimientos).toBe(0)
+    expect(result.movimientos).toHaveLength(0)
+    expect(result.advertencias.join(' ')).toContain('no se encontró una cabecera')
+  })
+
+  it('no acepta una cabecera que tenga fecha y descripción pero ninguna columna de importe', async () => {
+    const csv = [
+      'Fecha;Referencia;Descripción',
+      '01/07/2026;TRF-001;Depósito cliente'
+    ].join('\n')
+    const file = new File([csv], 'sin-columna-importe.csv', { type: 'text/csv' })
+    const result = await parsearEstadoCuentaBancario(file)
+
+    expect(result.ok).toBe(false)
+    expect(result.totalMovimientos).toBe(0)
+    expect(result.movimientos).toHaveLength(0)
+  })
+})
+
+
+describe('encabezados ampliados de importe', () => {
+  it('reconoce Monto de transacción sin confundir la columna Saldo', async () => {
+    const csv = [
+      'Fecha;Referencia;Descripción;Monto de transacción;Saldo',
+      '01/07/2026;TRF-010;Depósito cliente;125,00;1.125,00'
+    ].join('\n')
+    const file = new File([csv], 'monto-transaccion.csv', { type: 'text/csv' })
+    const result = await parsearEstadoCuentaBancario(file)
+
+    expect(result.totalMovimientos).toBe(1)
+    expect(result.movimientos[0].monto).toBe(125)
+    expect(result.totalCreditos).toBe(125)
+  })
+})
+
+
+describe('compatibilidad entre planes contables históricos', () => {
+  it('identifica Bancos aunque el código sea 1.1.03 en el plan NEC/NIIF', () => {
+    const codigos = detectarCodigosCuentaBancaria([
+      { codigo: '1.1.02', nombre: 'Caja Chica', tipo: 'activo' },
+      { codigo: '1.1.03', nombre: 'Bancos e Instituciones Financieras', tipo: 'activo' },
+      { codigo: '1.1.05', nombre: 'Cuentas y Documentos por Cobrar Clientes', tipo: 'activo' }
+    ])
+
+    expect(codigos).toEqual(['1.1.03'])
+  })
 })
