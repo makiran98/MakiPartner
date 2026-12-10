@@ -88,6 +88,7 @@ export async function registrarMovimiento(input:InventoryMovementInput) {
     const product=await db.inventarioProductos.get(input.productoId)
     if(!product||product.empresaId!==input.empresaId||!product.activo) throw new Error('El producto no existe o no pertenece a esta empresa.')
     const quantity=roundQuantity(input.cantidad)
+    if(input.tipo!=='ajuste'&&quantity<=0) throw new Error('La cantidad es menor a la precisión permitida de 0,0001.')
     const current=product.stock
     const allBalances=(await db.inventarioExistencias.where('productoId').equals(product.id).toArray()).filter(row=>row.empresaId===input.empresaId)
     const warehouseTotal=roundQuantity(allBalances.reduce((sum,row)=>sum+row.cantidad,0))
