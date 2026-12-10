@@ -1,7 +1,7 @@
 import { db } from '../db/database'
 import { registrarMovimiento, type InventoryMovement } from './inventoryService'
 
-export interface InventoryImportRow { sku:string; nombre:string; categoria:string; unidad:string; codigoBarras?:string; costoPromedio:number; precioVenta:number; stockMinimo:number }
+export interface InventoryImportRow { sku:string; nombre:string; categoria:string; unidad:string; codigoBarras?:string; costoPromedio:number; precioVenta:number; stockMinimo:number; stockInicial?:number }
 export interface InventoryLot { id:string; empresaId:number; productoId:string; bodegaId:string; numeroLote:string; fechaCaducidad:string; cantidadInicial:number; cantidadDisponible:number; costoUnitario:number; creadoEn:string }
 export interface InventoryAccountingConfig { id:string; empresaId:number; cuentaInventarioId:string; cuentaCostoVentasId:string; cuentaComprasId:string; activa:boolean; actualizadoEn:string }
 
@@ -26,19 +26,23 @@ export function parseInventoryCsv(source:string):InventoryImportRow[] {
   const headers=records[0].map(norm)
   const index=(...names:string[])=>headers.findIndex(h=>names.includes(h))
   const required={sku:index('sku','codigo','codigointerno'),nombre:index('nombre','producto','descripcion'),categoria:index('categoria','familia'),unidad:index('unidad','um')}
+  const stockIndex=index('stockinicial','existenciainicial','cantidadinicial')
   if(Object.values(required).some(i=>i<0)) throw new Error('Faltan columnas obligatorias: SKU, nombre, categoría y unidad.')
   const number=(raw:string,label:string)=>{let normalized=raw.trim().replace(/\s/g,'');if(normalized.includes(',')&&normalized.includes('.'))normalized=normalized.lastIndexOf(',')>normalized.lastIndexOf('.')?normalized.replace(/\./g,'').replace(',','.'):normalized.replace(/,/g,'');else if(normalized.includes(','))normalized=normalized.replace(',','.');const n=Number(normalized||0);if(!Number.isFinite(n)||n<0)throw new Error(label+' debe ser un número no negativo.');return Math.round(n*100)/100}
   return records.slice(1).map((r,i)=>{
     const get=(n:number)=>n<0?'':r[n]||''
     const sku=get(required.sku).trim().toUpperCase(),nombre=get(required.nombre).trim(),categoria=get(required.categoria).trim(),unidad=get(required.unidad).trim()
     if(!sku||!nombre||!unidad)throw new Error('Fila '+(i+2)+': SKU, nombre y unidad son obligatorios.')
-    return {sku,nombre,categoria,unidad,codigoBarras:get(index('codigobarras','barcode','ean')).trim()||undefined,costoPromedio:number(get(index('costopromedio','costo','costounitario')),'Costo fila '+(i+2)),precioVenta:number(get(index('precioventa','precio','pvp')),'Precio fila '+(i+2)),stockMinimo:number(get(index('stockminimo','minimo')),'Stock mínimo fila '+(i+2))}
+    return {sku,nombre,categoria,unidad,codigoBarras:get(index('codigobarras','barcode','ean')).trim()||undefined,costoPromedio:number(get(index('costopromedio','costo','costounitario')),'Costo fila '+(i+2)),precioVenta:number(get(index('precioventa','precio','pvp')),'Precio fila '+(i+2)),stockMinimo:number(get(index('stockminimo','minimo')),'Stock mínimo fila '+(i+2)),stockInicial:number(get(stockIndex),'Stock inicial fila '+(i+2))}
   })
 }
 
-export async function importarProductosCsv(empresaId:number,rows:InventoryImportRow[]) {
+export async function importarProductosCsv(empresaId:number,rows:InventoryImportRow[],bodegaInicialId?:string) {
   if(!Number.isSafeInteger(empresaId)||empresaId<=0)throw new Error('Selecciona una empresa válida.')
   if(!rows.length)throw new Error('No hay productos para importar.')
+  const needsOpeningStock=rows.some(row=>(row.stockInicial||0)>0)
+  if(rows.some(row=>!Number.isFinite(row.stockInicial||0)||(row.stockInicial||0)<0))throw new Error('El stock inicial debe ser un número no negativo.')
+  if(needsOpeningStock&&!bodegaInicialId)throw new Error('Selecciona la bodega donde se asignarán las existencias iniciales.')
   const skuSeen=new Set<string>(),barcodeSeen=new Set<string>()
   for(const row of rows){
     const sku=row.sku.trim().toUpperCase(),barcode=row.codigoBarras?.trim()
@@ -46,13 +50,16 @@ export async function importarProductosCsv(empresaId:number,rows:InventoryImport
     skuSeen.add(sku)
     if(barcode){if(barcodeSeen.has(barcode))throw new Error('Código de barras repetido dentro del archivo: '+barcode);barcodeSeen.add(barcode)}
   }
-  return db.transaction('rw',db.inventarioProductos,async()=>{
+  return db.transaction('rw',db.inventarioProductos,db.inventarioBodegas,db.inventarioMovimientos,db.inventarioExistencias,async()=>{
+    if(needsOpeningStock){const warehouse=await db.inventarioBodegas.get(bodegaInicialId!);if(!warehouse||warehouse.empresaId!==empresaId||!warehouse.activo)throw new Error('La bodega inicial no pertenece a esta empresa o está inactiva.');}
     for(const row of rows){
       if(await db.inventarioProductos.where('[empresaId+sku]').equals([empresaId,row.sku.trim().toUpperCase()]).first())throw new Error('Ya existe el SKU '+row.sku+' en esta empresa. No se importó ningún producto.')
       if(row.codigoBarras&&await db.inventarioProductos.where('[empresaId+codigoBarras]').equals([empresaId,row.codigoBarras.trim()]).first())throw new Error('Ya existe el código de barras '+row.codigoBarras+' en esta empresa. No se importó ningún producto.')
     }
     const stamp=new Date().toISOString()
-    await db.inventarioProductos.bulkAdd(rows.map(row=>({...row,id:'prd-'+crypto.randomUUID(),empresaId,stock:0,activo:true,creadoEn:stamp,actualizadoEn:stamp})))
+    const created=rows.map(row=>({...row,id:'prd-'+crypto.randomUUID(),empresaId,stock:0,activo:true,creadoEn:stamp,actualizadoEn:stamp}))
+    await db.inventarioProductos.bulkAdd(created)
+    for(let i=0;i<rows.length;i++){const opening=rows[i].stockInicial||0;if(opening>0)await registrarMovimiento({empresaId,productoId:created[i].id,tipo:'entrada',cantidad:opening,costoUnitario:rows[i].costoPromedio,bodegaDestinoId:bodegaInicialId,referencia:'MIGRACION-INICIAL-CSV',observacion:'Saldo inicial importado mediante migración asistida; validar contra inventario físico.'})}
     return rows.length
   })
 }
