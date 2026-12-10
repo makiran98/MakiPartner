@@ -9,7 +9,7 @@ const crypto = require('crypto')
 const { loadEncryptedSqliteDriver } = require('./sqliteDriver.cjs')
 const { createSqliteSnapshot } = require('./sqliteSnapshot.cjs')
 const { createBackupContainer } = require('./backupContainer.cjs')
-const { hashSecret, isPasswordHash, verifyCredential, verifyEmployeePin, stripCredentials } = require('./authSecurity.cjs')
+const { hashSecret, isPasswordHash, verifyCredential, verifyEmployeePin, authenticateUserRecord, stripCredentials } = require('./authSecurity.cjs')
 
 const MAKI_PUBLIC_KEY = `-----BEGIN PUBLIC KEY-----
 MIICIjANBgkqhkiG9w0BAQEFAAOCAg8AMIICCgKCAgEAxgH7pY+tUVNzwHkt3uhV
