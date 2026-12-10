@@ -205,23 +205,18 @@ export default function CalendarioFiscal() {
       const { extraerTexto } = await import('./localAnalyzer')
       const rawText = await extraerTexto(file)
       const textUpper = rawText.toUpperCase()
-
-      // La extracción OCR de un PDF no es una fuente estructurada fiable para
-      // activar vencimientos: puede confundir números de resolución, artículos,
-      // fechas de publicación y tablas. Se conserva el documento para revisión,
-      // pero no se aplican reglas ni obligaciones automáticamente.
-      const textUpper = rawText.toUpperCase()
       const obligacionesDetectadas = ['IVA', 'RETENCIONES', 'IMPUESTO A LA RENTA', 'ATS', 'IESS']
         .filter(label => textUpper.includes(label))
 
-      // ── Siempre guardar el archivo original en Dexie para visualización ──
-      // Si se extrajeron reglas, se sobreescriben; si no, se conserva reglas previas
-      const normativaExistente = await db.normativasFiscales.get(`${config.pais}-${currentYear}`)
+      // OCR/PDF no es una tabla estructurada fiable. Guardamos el original,
+      // pero no alteramos fechas ni creamos obligaciones sin validar los datos.
+      const id = `${config.pais}-${currentYear}`
+      const normativaExistente = await db.normativasFiscales.get(id)
       await db.normativasFiscales.put({
-        id: `${config.pais}-${currentYear}`,
+        id,
         pais: config.pais,
         anio: currentYear,
-        reglas: isTableUpdated ? JSON.stringify(newRules) : (normativaExistente?.reglas || '{}'),
+        reglas: normativaExistente?.reglas || '{}',
         fechaImportacion: new Date().toISOString(),
         pdfBlob: file,
         pdfNombre: file.name
@@ -229,17 +224,10 @@ export default function CalendarioFiscal() {
 
       setSriResult({
         msg: obligacionesDetectadas.length
-          ? `Documento guardado. Se detectaron referencias a ${obligacionesDetectadas.join(', ')}, pero no se activaron vencimientos: falta validar e importar la tabla oficial estructurada.`
-          : 'Documento guardado. No se modificaron vencimientos; revisa el archivo en Ver PDFs.'
-        ,
+          ? `Documento guardado. Se detectaron referencias a ${obligacionesDetectadas.join(', ')}, pero no se activaron vencimientos: falta validar e importar una tabla oficial estructurada.`
+          : 'Documento guardado. No se modificaron vencimientos; revisa el archivo en Ver PDFs.',
         events: []
       })
-
-      setSriResult({ 
-        msg: msgBase, 
-        events: [...obligaciones, ...(isTableUpdated ? ['Tabla base actualizada.'] : [])] 
-      })
-
     } catch (err: any) {
       setSriResult({ msg: `⚠ Error: ${err.message || 'Error'}`, events: [] })
     } finally {
