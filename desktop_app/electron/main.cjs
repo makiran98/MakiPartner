@@ -1790,11 +1790,25 @@ app.whenReady().then(() => {
     } catch (e) {
       // Si renameSync falla (ej: entre distintas unidades de disco), copiar + borrar.
       // Mantener el nombre único calculado arriba para no sobrescribir otro documento.
+      let copied = false
       try {
         fs.copyFileSync(srcPath, finalDest, fs.constants.COPYFILE_EXCL)
+        copied = true
         fs.unlinkSync(srcPath)
         return { ok: true, destPath: finalDest }
       } catch (e2) {
+        // Si la copia terminó pero no se pudo borrar el origen, revertir el
+        // destino para no dejar dos copias que parezcan documentos distintos.
+        if (copied) {
+          try {
+            fs.unlinkSync(finalDest)
+          } catch (rollbackError) {
+            return {
+              ok: false,
+              error: `No se pudo borrar el origen ni revertir la copia. Origen: ${srcPath}. Destino: ${finalDest}. Error: ${e2.message}. Reversión: ${rollbackError.message}`
+            }
+          }
+        }
         return { ok: false, error: e2.message }
       }
     }
