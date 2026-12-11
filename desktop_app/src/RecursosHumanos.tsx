@@ -1091,6 +1091,10 @@ export default function RecursosHumanos() {
   const vacaciones = filtrarRegistrosRrhhPorEmpresa(vacacionesTodos, activeEmpresaId ?? undefined)
   const referencias = filtrarRegistrosRrhhPorEmpresa(referenciasTodas, activeEmpresaId ?? undefined)
   const novedades = filtrarRegistrosRrhhPorEmpresa(novedadesTodas, activeEmpresaId ?? undefined) as NovedadRrhh[]
+  const empleadoPropio = empleadosDBTodos.find(emp => emp.email?.toLowerCase() === currentUser?.email.toLowerCase() && String(emp.empresaId || '') === String(activeEmpresaId || ''))
+  const empleadosVisibles = currentUser?.role === 'jefe' ? empleados : empleados.filter(emp => emp.id === empleadoPropio?.id)
+  const vacacionesVisibles = currentUser?.role === 'jefe' ? vacaciones : vacaciones.filter(item => item.empleadoId === empleadoPropio?.id)
+  const novedadesVisibles = currentUser?.role === 'jefe' ? novedades : novedades.filter(item => item.empleadoId === empleadoPropio?.id)
 
   // Handlers
   const handleSave = async (data: any) => {
@@ -1223,7 +1227,7 @@ export default function RecursosHumanos() {
   // Filtros
   const b = busqueda.toLowerCase()
   const empFilt = empleados.filter(e => e.nombre.toLowerCase().includes(b) || e.rol.toLowerCase().includes(b) || e.departamento.toLowerCase().includes(b))
-  const vacFilt = vacaciones.filter(v => v.empleado.toLowerCase().includes(b))
+  const vacFilt = vacacionesVisibles.filter(v => v.empleado.toLowerCase().includes(b))
   const refFilt = referencias.filter(r => r.empleado.toLowerCase().includes(b) || r.doc.toLowerCase().includes(b))
 
   const empleadosNombres = empleados.filter(e => currentUser?.role === 'jefe' || e.email?.toLowerCase() === currentUser?.email.toLowerCase()).map(e => ({ id: e.id, nombre: e.nombre, departamento: e.departamento }))
@@ -1248,10 +1252,10 @@ export default function RecursosHumanos() {
           <div style={{ fontSize: 11, color: '#6b7280', marginBottom: 8 }}>{r.resumen}</div>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
             {[
-              { label: r.activos, val: empleados.filter(e => e.estado === 'Activo').length, color: '#22c55e' },
-              { label: r.candidatos, val: empleados.filter(e => ['Postulante', 'Entrevista', 'Prueba'].includes(e.estado)).length, color: '#00aaff' },
-              { label: r.vacacionesPendientes, val: vacaciones.filter(v => v.estado === 'pendiente').length, color: '#f59e0b' },
-              { label: r.docsFaltantes, val: referencias.filter(x => x.estado === 'Faltante').length, color: '#ff003c' },
+              { label: r.activos, val: empleadosVisibles.filter(e => e.estado === 'Activo').length, color: '#22c55e' },
+              { label: r.candidatos, val: empleadosVisibles.filter(e => ['Postulante', 'Entrevista', 'Prueba'].includes(e.estado)).length, color: '#00aaff' },
+              { label: r.vacacionesPendientes, val: vacacionesVisibles.filter(v => v.estado === 'pendiente').length, color: '#f59e0b' },
+              { label: r.docsFaltantes, val: currentUser?.role === 'jefe' ? referencias.filter(x => x.estado === 'Faltante').length : 0, color: '#ff003c' },
             ].map((s, i) => (
               <div key={i} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                 <span style={{ color: '#9ca3af', fontSize: 11 }}>{s.label}</span>
@@ -1414,8 +1418,8 @@ export default function RecursosHumanos() {
               {/* ASISTENCIA Y NOVEDADES */}
               {activeTab === 'asistencia' && (
                 <div style={{ background: '#1a1d2d', borderRadius: 12, border: '1px solid rgba(255,255,255,0.05)', overflow: 'hidden' }}>
-                  {novedades.length === 0 && <div style={{ padding: 24, textAlign: 'center', color: '#6b7280' }}>No hay novedades registradas para esta empresa.</div>}
-                  {novedades.slice().sort((a,b) => b.fechaInicio.localeCompare(a.fechaInicio)).map(item => (
+                  {novedadesVisibles.length === 0 && <div style={{ padding: 24, textAlign: 'center', color: '#6b7280' }}>No hay novedades registradas para esta empresa.</div>}
+                  {novedadesVisibles.slice().sort((a,b) => b.fechaInicio.localeCompare(a.fechaInicio)).map(item => (
                     <div key={item.id} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, padding: '16px 20px', borderBottom: '1px solid rgba(255,255,255,0.04)' }}>
                       <div>
                         <div style={{ color: '#fff', fontWeight: 700, fontSize: 13 }}>{empleadosDBTodos.find(emp => emp.id === item.empleadoId && String(emp.empresaId || '') === String(activeEmpresaId || ''))?.nombre || 'Empleado no disponible'} · {item.tipo.replace('_', ' ')}</div>
