@@ -820,6 +820,7 @@ function ModalEditarEmpleado({ emp, empresas, onSave, onClose }: { emp: Empleado
               <span>{form.contratoNombre || r.seleccionarArchivo}</span>
               <input type="file" accept=".pdf,.doc,.docx" style={{ display: 'none' }} onChange={e => { if (e.target.files?.[0]) set('contratoNombre', e.target.files[0].name) }} />
             </label>
+            <div style={{ color: '#f59e0b', fontSize: 10, marginTop: 5 }}>Pendiente de integración: aquí se registra el nombre, todavía no se almacena el archivo.</div>
           </div>
           <div style={{ borderTop: '1px solid rgba(255,255,255,0.08)', paddingTop: 14 }}>
             <div style={{ color: '#00aaff', fontSize: 12, fontWeight: 800, marginBottom: 10 }}>EXPEDIENTE LABORAL — ECUADOR</div>
@@ -919,6 +920,7 @@ function ModalNuevo({ tab, empleadosNombres, empresas, empresaInicialId, onSave,
                     <Upload size={15} style={{ color: '#00aaff' }} /><span>{form.contratoNombre ? form.contratoNombre.substring(0,10)+'...' : r.seleccionarArchivo}</span>
                     <input type="file" accept=".pdf,.doc,.docx" style={{ display: 'none' }} onChange={e => { if (e.target.files?.[0]) set('contratoNombre', e.target.files[0].name) }} />
                   </label>
+                  <div style={{ color: '#f59e0b', fontSize: 10, marginTop: 5 }}>Solo se registra el nombre; el archivo binario aún no está almacenado.</div>
                 </div>
               </div>
               <div style={{ borderTop: '1px solid rgba(255,255,255,0.08)', paddingTop: 14 }}>
@@ -1000,6 +1002,7 @@ function ModalNuevo({ tab, empleadosNombres, empresas, empresaInicialId, onSave,
                   <Upload size={15} style={{ color: '#00aaff' }} /><span>{form.archNombre || r.seleccionarArchivo}</span>
                   <input type="file" accept=".pdf,image/*" style={{ display: 'none' }} onChange={e => { if (e.target.files?.[0]) set('archNombre', e.target.files[0].name) }} />
                 </label>
+                <div style={{ color: '#f59e0b', fontSize: 10, marginTop: 5 }}>El nombre se guarda como referencia; el documento todavía no se carga al Archivero.</div>
               </div>
             </>
           )}
@@ -1390,7 +1393,7 @@ export default function RecursosHumanos() {
                           <td style={{ padding: '14px 20px', color: '#00aaff', fontWeight: 700, fontSize: 13 }} className="monto-discreto">{e.salario}</td>
                           <td style={{ padding: '14px 20px' }}>
                             {e.contratoNombre
-                              ? <span style={{ fontSize: 11, color: '#22c55e', background: 'rgba(34,197,94,0.1)', padding: '3px 8px', borderRadius: 10, display: 'flex', alignItems: 'center', gap: 4, width: 'fit-content' }}><Check size={11} />{e.contratoNombre.slice(0, 14)}{e.contratoNombre.length > 14 ? '…' : ''}</span>
+                              ? <span style={{ fontSize: 11, color: '#f59e0b', background: 'rgba(245,158,11,0.1)', padding: '3px 8px', borderRadius: 10, display: 'flex', alignItems: 'center', gap: 4, width: 'fit-content' }}><Upload size={11} />Nombre guardado · adjunto pendiente</span>
                               : <span style={{ fontSize: 11, color: '#f59e0b' }}>{r.sinArchivo}</span>}
                           </td>
                           <td style={{ padding: '14px 20px' }}>
@@ -1464,7 +1467,7 @@ export default function RecursosHumanos() {
                         <div>
                           <div style={{ color: '#fff', fontWeight: 600, fontSize: 14 }}>{rItem.doc}</div>
                           <div style={{ color: '#6b7280', fontSize: 12, marginTop: 3 }}>{rItem.empleado}</div>
-                          {rItem.archNombre && <div style={{ fontSize: 10, color: '#00aaff', display: 'flex', alignItems: 'center', gap: 4, marginTop: 4 }}><Check size={10} /> {rItem.archNombre}</div>}
+                          {rItem.archNombre && <div style={{ fontSize: 10, color: '#f59e0b', display: 'flex', alignItems: 'center', gap: 4, marginTop: 4 }}><Upload size={10} /> Nombre registrado · archivo pendiente: {rItem.archNombre}</div>}
                         </div>
                       </div>
                       <div style={{ display: 'flex', alignItems: 'center', gap: 16 }}>
