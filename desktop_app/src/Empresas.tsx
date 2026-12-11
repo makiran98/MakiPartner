@@ -216,7 +216,7 @@ function FormularioEmpresaModal({
 }) {
     const t = useT()
     const e = t.empresas
-  const [form, setForm] = useState(empEdit ? { ...empEdit, responsabilidadesTributarias: empEdit.responsabilidadesTributarias || RESPONSABILIDADES_PENDIENTES } : { nombre: '', ruc: '', tipo: tiposEmpresa[0] || 'S.A.', sector: '', categoriaNegocio: tiposContribuyente[0] || 'Sociedad', responsable: '', email: '', ciudad: '', regimen: regimenes[0] || 'Régimen General', responsabilidadesTributarias: RESPONSABILIDADES_PENDIENTES })
+  const [form, setForm] = useState(empEdit ? { ...empEdit, responsabilidadesTributarias: empEdit.responsabilidadesTributarias || RESPONSABILIDADES_PENDIENTES } : { nombre: '', ruc: '', tipo: tiposEmpresa[0] || 'S.A.', sector: '', categoriaNegocio: tiposContribuyente[0] || 'Sociedad', responsable: '', email: '', ciudad: '', regimen: regimenes[0] || 'Régimen General', responsabilidadesTributarias: RESPONSABILIDADES_PENDIENTES, esContribuyenteEspecial: null, esAgenteRetencion: null, esSectorPublico: null, domicilioGalapagos: null })
   const set = (k: string, v: string) => setForm(f => ({ ...f, [k]: v }))
 
   const inputStyle = { width: '100%', boxSizing: 'border-box' as const, background: 'rgba(15,17,26,0.9)', border: '1px solid rgba(0,170,255,0.15)', borderRadius: 8, padding: '9px 12px', color: '#e0e0e0', fontSize: 13, outline: 'none', fontFamily: 'inherit' }
