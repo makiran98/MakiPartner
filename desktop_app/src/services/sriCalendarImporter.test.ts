@@ -34,6 +34,16 @@ describe('importador estructurado del calendario SRI', () => {
     expect(sugerirResponsabilidadSRI('Obligación no identificada')).toBe('sin_asociacion')
   })
 
+  it('reconoce ICE como sugerencia de responsabilidad sin activarla', () => {
+    expect(sugerirResponsabilidadSRI('Impuesto a los Consumos Especiales - Formulario 105')).toBe('ice')
+    const result = parseSriCalendarWorkbook(workbookBuffer([
+      ['Obligación', 'Periodicidad', 'Mes de cumplimiento', 'Tipo de contribuyente'],
+      ['ICE Formulario 105', 'Mensual', 'Mes siguiente', 'Sociedades']
+    ]))
+    expect(result.filas[0].sugerenciaResponsabilidad).toBe('ice')
+    expect(result.filas[0].estadoAsociacion).toBe('pendiente_revision')
+  })
+
   it('advierte cuando omite filas tributarias incompletas en una hoja reconocida', () => {
     const result = parseSriCalendarWorkbook(workbookBuffer([
       ['Obligación', 'Periodicidad', 'Mes de cumplimiento', 'Tipo de contribuyente'],
