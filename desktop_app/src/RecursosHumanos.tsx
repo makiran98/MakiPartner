@@ -1233,15 +1233,15 @@ export default function RecursosHumanos() {
                       <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
                         {v.estado === 'pendiente' ? (
                           <>
-                            <button onClick={() => db.vacacionesCliente.update(v.id, { estado: 'aprobado' })} style={{ background: 'rgba(34,197,94,0.1)', color: '#22c55e', border: '1px solid rgba(34,197,94,0.3)', padding: '8px 16px', borderRadius: 7, fontSize: 12, fontWeight: 700, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 6 }}><Check size={14} /> {r.aprobar}</button>
-                            <button onClick={() => db.vacacionesCliente.update(v.id, { estado: 'rechazado' })} style={{ background: 'rgba(239,68,68,0.1)', color: '#ef4444', border: '1px solid rgba(239,68,68,0.3)', padding: '8px 16px', borderRadius: 7, fontSize: 12, fontWeight: 700, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 6 }}><XCircle size={14} /> {r.denegar}</button>
+                            <button onClick={async () => { const record = await db.vacacionesCliente.get(v.id); if (record && record.empleadoId && String(record.empresaId || '') === String(activeEmpresaId || '')) await db.vacacionesCliente.update(v.id, { estado: 'aprobado' }) }} style={{ background: 'rgba(34,197,94,0.1)', color: '#22c55e', border: '1px solid rgba(34,197,94,0.3)', padding: '8px 16px', borderRadius: 7, fontSize: 12, fontWeight: 700, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 6 }}><Check size={14} /> {r.aprobar}</button>
+                            <button onClick={async () => { const record = await db.vacacionesCliente.get(v.id); if (record && record.empleadoId && String(record.empresaId || '') === String(activeEmpresaId || '')) await db.vacacionesCliente.update(v.id, { estado: 'rechazado' }) }} style={{ background: 'rgba(239,68,68,0.1)', color: '#ef4444', border: '1px solid rgba(239,68,68,0.3)', padding: '8px 16px', borderRadius: 7, fontSize: 12, fontWeight: 700, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 6 }}><XCircle size={14} /> {r.denegar}</button>
                           </>
                         ) : (
                           <span style={{ color: v.estado === 'aprobado' ? '#22c55e' : '#ef4444', fontSize: 12, fontWeight: 700, background: v.estado === 'aprobado' ? 'rgba(34,197,94,0.1)' : 'rgba(239,68,68,0.1)', padding: '6px 14px', borderRadius: 20, display: 'flex', alignItems: 'center', gap: 6 }}>
                             {v.estado === 'aprobado' ? <CheckCircle2 size={13} /> : <XCircle size={13} />} <span>{v.estado.toUpperCase()}</span>
                           </span>
                         )}
-                        <button onClick={() => db.vacacionesCliente.delete(v.id)} style={{ background: 'transparent', border: 'none', color: '#4b5563', cursor: 'pointer', padding: 4 }}><Trash2 size={14} /></button>
+                        <button onClick={async () => { const record = await db.vacacionesCliente.get(v.id); if (record && record.empleadoId && String(record.empresaId || '') === String(activeEmpresaId || '')) await db.vacacionesCliente.delete(v.id) }} style={{ background: 'transparent', border: 'none', color: '#4b5563', cursor: 'pointer', padding: 4 }}><Trash2 size={14} /></button>
                       </div>
                     </div>
                   ))}
@@ -1269,10 +1269,10 @@ export default function RecursosHumanos() {
                       <div style={{ display: 'flex', alignItems: 'center', gap: 16 }}>
                         <span style={{ color: '#9ca3af', fontSize: 12 }}>{rItem.fecha}</span>
                         <span style={{ color: rItem.estado === 'Verificado' ? '#22c55e' : '#f59e0b', fontSize: 12, fontWeight: 700, background: rItem.estado === 'Verificado' ? 'rgba(34,197,94,0.1)' : 'rgba(245,158,11,0.1)', padding: '4px 12px', borderRadius: 20, cursor: 'pointer' }}
-                          onClick={() => db.referenciasCliente.update(rItem.id, { estado: rItem.estado === 'Verificado' ? 'Faltante' : 'Verificado', fecha: rItem.estado !== 'Verificado' ? new Date().toLocaleDateString('es-EC') : '-' })}>
+                          onClick={async () => { const record = await db.referenciasCliente.get(rItem.id); if (record && record.empleadoId && String(record.empresaId || '') === String(activeEmpresaId || '')) await db.referenciasCliente.update(rItem.id, { estado: rItem.estado === 'Verificado' ? 'Faltante' : 'Verificado', fecha: rItem.estado !== 'Verificado' ? new Date().toLocaleDateString('es-EC') : '-' }) }}>
                           {rItem.estado === 'Verificado' ? r.verificado : r.faltante}
                         </span>
-                        <button onClick={() => db.referenciasCliente.delete(rItem.id)} style={{ background: 'transparent', border: 'none', color: '#4b5563', cursor: 'pointer' }}><Trash2 size={14} /></button>
+                        <button onClick={async () => { const record = await db.referenciasCliente.get(rItem.id); if (record && record.empleadoId && String(record.empresaId || '') === String(activeEmpresaId || '')) await db.referenciasCliente.delete(rItem.id) }} style={{ background: 'transparent', border: 'none', color: '#4b5563', cursor: 'pointer' }}><Trash2 size={14} /></button>
                         <ChevronRight size={14} style={{ color: '#6b7280' }} />
                       </div>
                     </div>
