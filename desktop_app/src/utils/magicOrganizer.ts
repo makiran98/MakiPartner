@@ -572,7 +572,7 @@ export async function ejecutarOrganizadorMagico(
   // Detectar duplicados con identidad fiscal exacta dentro del lote escaneado.
   // No elimina, fusiona ni mueve documentos por esta marca.
   marcarDuplicadosDelEscaneo(classified)
-  await marcarDuplicadosPersistentes(classified)
+  await marcarDuplicadosPersistentes(classified, aprobaciones)
 
   // ── FASE 4: REORGANIZACIÓN FÍSICA DE ARCHIVOS ────────────────────────────────
   if (moverArchivos && ipc) {
