@@ -223,17 +223,26 @@ export async function subirArchivoDesdeMovil(
     carpeta, nombre: safeName, tipo: file.type || 'application/octet-stream',
     blob: file, usuarioNombre, creadoEn: new Date().toISOString(),
   }
-  await guardarPendienteOffline(pendingRecord)
   const archivoLocal = convertirPendienteAArchivo(pendingRecord)
-  if (typeof navigator !== 'undefined' && !navigator.onLine) return archivoLocal
+  const estaOffline = typeof navigator !== 'undefined' && !navigator.onLine
+  let guardadoEnCola = false
+  try {
+    await guardarPendienteOffline(pendingRecord)
+    guardadoEnCola = true
+  } catch (error) {
+    // IndexedDB es requisito para conservar una carga sin conexión, pero no
+    // debe bloquear una subida online si el navegador no permite almacenamiento local.
+    if (estaOffline) throw error
+  }
+  if (estaOffline) return archivoLocal
 
   const storagePath = `despachos/${c}/archivero/${empresaKey}/${carpeta}/${fileId}_${safeName}`
   const fileRef = ref(storage, storagePath)
   try {
     await uploadBytes(fileRef, file)
   } catch (error) {
-    if (typeof navigator !== 'undefined' && !navigator.onLine) return archivoLocal
-    await eliminarPendienteOffline(fileId)
+    if (typeof navigator !== 'undefined' && !navigator.onLine && guardadoEnCola) return archivoLocal
+    if (guardadoEnCola) await eliminarPendienteOffline(fileId)
     throw error
   }
   const downloadUrl = await getDownloadURL(fileRef).catch(() => '')
@@ -264,7 +273,7 @@ export async function subirArchivoDesdeMovil(
     throw error
   }
 
-  await eliminarPendienteOffline(fileId)
+  if (guardadoEnCola) await eliminarPendienteOffline(fileId)
   return nuevoArchivo;
 }
 
