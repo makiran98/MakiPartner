@@ -154,7 +154,7 @@ function extraerDatosComprobanteXml(xmlText: string) {
 /** Compara y registra identidades fiscales contra escaneos anteriores.
  * Conserva un registro canónico por identidad; nunca borra ni mueve duplicados.
  */
-async function marcarDuplicadosPersistentes(archivos: ClassifiedFile[]) {
+async function marcarDuplicadosPersistentes(archivos: ClassifiedFile[], aprobaciones: string[] = []) {
   for (const archivo of archivos) {
     if (!archivo.identidadFiscal) continue
     const bytes = new TextEncoder().encode(archivo.identidadFiscal)
