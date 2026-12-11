@@ -83,6 +83,14 @@ function NominaLocalizada({ pais }: { pais: string }) {
     return { aguinaldoDiario, primaVacacionalDiario, imssEmpleado, imssPatronal, infonavit, neto }
   }
 
+  if (currentUser?.role !== 'jefe') {
+    return (
+      <div style={{ padding: 24, border: '1px solid rgba(239,68,68,0.35)', borderRadius: 12, color: '#fca5a5' }}>
+        Acceso restringido. La liquidación, los borradores contables y los archivos bancarios de nómina son funciones exclusivas de jefatura.
+      </div>
+    )
+  }
+
   const fmt = (n: number) => n.toLocaleString('es-EC', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 
   const paisConfig: Record<string, { titulo: string; moneda: string; rows: { label: string; val: number; color: string }[]; neto: number }> = {
@@ -234,6 +242,10 @@ function ContabilizadorNomina() {
   const [descargandoCash, setDescargandoCash] = useState(false)
 
   const handleDescargarCash = async () => {
+    if (currentUser?.role !== 'jefe') {
+      setNotif({ tipo: 'err', mensaje: 'Solo la jefatura puede generar archivos bancarios de nómina.' })
+      return
+    }
     if (!activeEmpresaId) return
     if (!/^\d{1,11}$/.test(cuentaDebitoEmpresa.replace(/\D/g, ''))) {
       setNotif({ tipo: 'err', mensaje: 'Ingresa la cuenta bancaria de Produbanco de la empresa (máximo 11 dígitos).' })
@@ -260,7 +272,7 @@ function ContabilizadorNomina() {
   const empresaActual = empresas.find(e => String(e.id) === String(activeEmpresaId))
 
   const cargarNomina = async () => {
-    if (!activeEmpresaId) return
+    if (!activeEmpresaId || currentUser?.role !== 'jefe') return
     setLoading(true)
     setNotif(null)
     try {
@@ -278,6 +290,10 @@ function ContabilizadorNomina() {
   }, [activeEmpresaId, mes, anio])
 
   const handleAsentar = async () => {
+    if (currentUser?.role !== 'jefe') {
+      setNotif({ tipo: 'err', mensaje: 'Solo la jefatura puede generar borradores contables de nómina.' })
+      return
+    }
     if (!activeEmpresaId) return
     setAsentando(true)
     setNotif(null)
