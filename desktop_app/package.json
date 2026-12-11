@@ -11,6 +11,7 @@
     "dev": "vite",
     "electron:dev": "concurrently \"vite\" \"wait-on http://localhost:5173 && cross-env NODE_ENV=development electron .\"",
     "prebuild": "node scripts/prepare-ocr-assets.mjs",
+    "postbuild": "node scripts/prepare-ocr-assets.mjs --verify-dist",
     "build": "tsc -b && vite build",
     "electron:build:win": "npm run build && electron-builder --win",
     "electron:build:msix": "npm run build && electron-builder --win --config.win.target=appx",
