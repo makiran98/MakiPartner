@@ -37,6 +37,7 @@ export function generarVencimientosSRI(
     tipo?: string;
     regimen?: string;
     feriadosLocales?: string[];
+    fuenteFeriadosLocales?: string;
     provincia?: string;
     canton?: string;
   }>,
@@ -60,6 +61,7 @@ export function generarVencimientosSRI(
       esSectorPublico: empresa.esSectorPublico,
       domicilioGalapagos: empresa.domicilioGalapagos,
       feriadosLocales: empresa.feriadosLocales,
+      fuenteFeriadosLocales: empresa.fuenteFeriadosLocales,
       provincia: empresa.provincia,
       canton: empresa.canton
     }, ejercicio, feriadosDisponibles).map(evento => ({
