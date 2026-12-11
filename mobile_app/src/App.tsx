@@ -5,6 +5,7 @@ import { BottomNav, TabType } from './components/BottomNav';
 import { UserProfileModal } from './components/UserProfileModal';
 import { SeniorAgentMobileModal } from './components/SeniorAgentMobileModal';
 import { requestNotificationPermission, notificarComprobanteProcesadoDesktop } from './services/notificationMobileService';
+import { registrarNotificacionesPush } from './services/pushNotificationService';
 import { LoginScreen } from './screens/LoginScreen';
 import { HomeScreen } from './screens/HomeScreen';
 import { ScannerScreen } from './screens/ScannerScreen';
@@ -62,7 +63,9 @@ export const App: React.FC = () => {
     ];
 
     // ── Solicitar permisos de notificación PWA en el celular ──
-    requestNotificationPermission().catch(() => {});
+    requestNotificationPermission().then(granted => {
+      if (granted && user.uid) registrarNotificacionesPush(user.despachoCode, user.uid);
+    }).catch(() => {});
 
     // ── Reconexión automática cuando la app vuelve al primer plano ──
     // Firebase Firestore ya maneja reconexión automática por defecto,
