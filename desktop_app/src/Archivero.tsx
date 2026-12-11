@@ -97,6 +97,20 @@ const DEFAULTS_TOLERANCIAS: ToleranciaConfig = {
   toleranciaConciliacionPct: 2, monedaBase: 'USD',
 }
 
+const ARCHIVERO_SETTINGS_KEY = 'makipartner_archivero_settings_v1'
+
+function leerConfiguracionArchivero() {
+  if (typeof window === 'undefined') return null
+  try {
+    const raw = window.localStorage.getItem(ARCHIVERO_SETTINGS_KEY)
+    if (!raw) return null
+    const parsed = JSON.parse(raw)
+    return parsed && typeof parsed === 'object' ? parsed : null
+  } catch {
+    return null
+  }
+}
+
 
 // ─── Sub-componentes ───────────────────────────────────────────────────────────
 function SectionCard({ title, subtitle, icon, color = '#00aaff', children, defaultOpen = true }: any) {
@@ -355,17 +369,50 @@ function TabOrganizador() {
 function TabReglas() {
   const { config } = useConfig()
   const paisActual = config.pais || 'EC'
-  const [tolerancias, setToleranacias] = useState<ToleranciaConfig>({ ...DEFAULTS_TOLERANCIAS, ivaEsperadoPct: IVA_POR_PAIS[paisActual] || 15 })
-  const [reglas, setReglas] = useState<ReglaProveedor[]>(REGLAS_DEMO)
+  const stored = leerConfiguracionArchivero()
+  const [tolerancias, setToleranacias] = useState<ToleranciaConfig>(() => ({
+    ...DEFAULTS_TOLERANCIAS,
+    ivaEsperadoPct: IVA_POR_PAIS[paisActual] || 15,
+    ...(stored?.tolerancias && typeof stored.tolerancias === 'object' ? stored.tolerancias : {}),
+  }))
+  const [reglas, setReglas] = useState<ReglaProveedor[]>(() =>
+    Array.isArray(stored?.reglas) ? stored.reglas.filter((r: any) =>
+      r && typeof r.id === 'string' && typeof r.patron === 'string' &&
+      (r.tipoBusqueda === 'ruc' || r.tipoBusqueda === 'nombre') &&
+      typeof r.cuentaId === 'string' && typeof r.cuentaNombre === 'string' &&
+      typeof r.activa === 'boolean'
+    ) : []
+  )
   const [saved, setSaved] = useState(false)
   const [showNuevaRegla, setShowNuevaRegla] = useState(false)
   const [nuevaRegla, setNuevaRegla] = useState<Omit<ReglaProveedor, 'id'>>({ patron: '', tipoBusqueda: 'nombre', cuentaId: '5.1.03', cuentaNombre: 'Suministros de Oficina', activa: true })
 
-  const guardar = () => { setSaved(true); setTimeout(() => setSaved(false), 2500) }
+  const guardar = () => {
+    try {
+      window.localStorage.setItem(ARCHIVERO_SETTINGS_KEY, JSON.stringify({
+        version: 1,
+        tolerancias,
+        reglas,
+        updatedAt: new Date().toISOString(),
+      }))
+      setSaved(true)
+      setTimeout(() => setSaved(false), 2500)
+    } catch (error) {
+      console.error('[Archivero] No se pudo guardar la configuración local:', error)
+      window.alert('No se pudo guardar la configuración del Archivero en este dispositivo.')
+    }
+  }
   const agregarRegla = () => {
-    if (!nuevaRegla.patron) return
+    const patron = nuevaRegla.patron.trim()
+    if (!patron) return
+    try {
+      new RegExp(patron, 'i')
+    } catch {
+      window.alert('El patrón debe ser una expresión regular válida.')
+      return
+    }
     const cuenta = PLAN_CUENTAS_BASICO.find(c => c.id === nuevaRegla.cuentaId)
-    setReglas(prev => [...prev, { ...nuevaRegla, id: `r-${Date.now()}`, cuentaNombre: cuenta?.nombre || nuevaRegla.cuentaNombre }])
+    setReglas(prev => [...prev, { ...nuevaRegla, patron, id: `r-${Date.now()}`, cuentaNombre: cuenta?.nombre || nuevaRegla.cuentaNombre }])
     setNuevaRegla({ patron: '', tipoBusqueda: 'nombre', cuentaId: '5.1.03', cuentaNombre: '', activa: true })
     setShowNuevaRegla(false)
   }
