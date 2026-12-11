@@ -13,6 +13,7 @@ import {
   type FirebaseUser
 } from '../firebase/config'
 import { onAuthStateChanged } from 'firebase/auth'
+import { isFirebaseSelfRegistrationAllowed } from '../services/firebaseRegistrationPolicy'
 import { doc, getDoc, setDoc, updateDoc, serverTimestamp } from 'firebase/firestore'
 import { enviarCorreoBienvenida } from '../services/googleCalendar'
 
@@ -331,7 +332,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     try {
       // El rol administrativo no se puede autoconceder desde el renderer.
       // El alta de jefatura requiere invitación/provisionamiento confiable.
-      if (role === 'jefe') {
+      if (!isFirebaseSelfRegistrationAllowed(role)) {
         throw new Error('El registro de jefatura requiere una invitación administrativa.')
       }
       const fbUser = await fbRegisterWithEmail(email, pass, nombre)
