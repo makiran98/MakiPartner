@@ -142,11 +142,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         }
       }
 
+      if (typeof profileData.role !== 'string' || !profileData.role.trim()) {
+        throw new Error('El perfil de Firebase no contiene un rol verificable.')
+      }
+
       const mappedUser: User = {
         id: fbUser.uid,
         nombre: profileData.nombre || fbUser.displayName || 'Usuario',
         email: fbUser.email || '',
-        role: (profileData.role as RoleType) || 'jefe',
+        role: profileData.role as RoleType,
         codigoDespacho: profileData.codigoDespacho || '',
         avatar: profileData.avatar || fbUser.photoURL || '',
         cargo: profileData.cargo || (profileData.role === 'jefe' ? 'Director de Despacho' : 'Asistente Contable')
@@ -298,8 +302,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const loginWithGoogle = async (customCodigoDespacho?: string): Promise<boolean> => {
     try {
       const fbUser = await fbLoginWithGoogle()
-      await syncFirebaseUser(fbUser, customCodigoDespacho)
-      return true
+      return await syncFirebaseUser(fbUser, customCodigoDespacho)
     } catch (error) {
       console.error('[Auth] Error en loginWithGoogle:', error)
       return false
