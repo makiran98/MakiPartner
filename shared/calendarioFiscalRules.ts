@@ -39,6 +39,7 @@ export interface EmpresaCalendarioInput {
   esContribuyenteEspecial?: boolean | null;
   /** Perfil fiscal explícito; no inferirlo solo del RUC. */
   categoriaNegocio?: string | null;
+  tipoEmpresa?: string | null;
   regimen?: string | null;
   esSectorPublico?: boolean | null;
   domicilioGalapagos?: boolean | null;
@@ -167,8 +168,9 @@ export function generarEventosEmpresa(
   if (resp.impuestoRenta === 'aplica') {
     const categoria = String(empresa.categoriaNegocio || '').toLowerCase();
     const regimen = String(empresa.regimen || '').toLowerCase();
-    const esNatural = categoria.includes('persona natural');
-    const esSociedad = categoria === 'sociedad' || categoria.includes('compañ');
+    const tipoEmpresa = String(empresa.tipoEmpresa || '').toLowerCase();
+    const esNatural = categoria.includes('persona natural') || tipoEmpresa.includes('persona natural');
+    const esSociedad = categoria === 'sociedad' || categoria.includes('compañ') || /s\.a\.|cia|sas|empresa pública|fundación|ong/.test(tipoEmpresa) || (empresa.esContribuyenteEspecial === true && !esNatural && tipoEmpresa.length > 0);
     const esRimpe = regimen.includes('rimpe');
     const esNegocioPopular = regimen.includes('negocio popular');
     const esEmprendedor = regimen.includes('emprendedor');
