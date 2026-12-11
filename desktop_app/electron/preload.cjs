@@ -40,6 +40,8 @@ contextBridge.exposeInMainWorld('makiElectron', {
     getUsers: () => ipcRenderer.invoke('db:getUsers'),
     getUserByEmail: (email) => ipcRenderer.invoke('db:getUserByEmail', email),
     authenticateLocal: (credentials) => ipcRenderer.invoke('auth:loginLocal', credentials),
+    getSession: () => ipcRenderer.invoke('auth:getSession'),
+    logout: () => ipcRenderer.invoke('auth:logout'),
     getUserById: (id) => ipcRenderer.invoke('db:getUserById', id),
     addUser: (user) => ipcRenderer.invoke('db:addUser', user),
     updateUser: (id, data) => ipcRenderer.invoke('db:updateUser', id, data),
