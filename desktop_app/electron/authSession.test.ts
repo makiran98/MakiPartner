@@ -30,4 +30,25 @@ describe('authSession', () => {
     expect(() => sessions.establish(1, { id: 'u' })).toThrow()
     expect(() => sessions.establish(1, null)).toThrow()
   })
+  it('expira sesiones abandonadas y bloquea también la comprobación de rol', () => {
+    let clock = 1_000
+    const sessions = createSessionRegistry({ ttlMs: 500, now: () => clock })
+    sessions.establish(7, { id: 'employee-7', role: 'empleado_full' })
+    expect(sessions.get(7)?.userId).toBe('employee-7')
+    clock = 1_500
+    expect(sessions.get(7)).toBeNull()
+    expect(sessions.requireRole(7, ['empleado_full'])).toBeNull()
+    expect(sessions.revoke(7)).toBe(false)
+  })
+
+  it('renueva el plazo solo cuando se establece una nueva autenticación', () => {
+    let clock = 10
+    const sessions = createSessionRegistry({ ttlMs: 100, now: () => clock })
+    sessions.establish(8, { id: 'user-8', role: 'jefe' })
+    clock = 90
+    expect(sessions.get(8)?.userId).toBe('user-8')
+    clock = 110
+    expect(sessions.get(8)).toBeNull()
+  })
+
 })
