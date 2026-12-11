@@ -80,24 +80,31 @@ function abrirColaOffline(): Promise<IDBDatabase> {
 
 async function guardarPendienteOffline(record: ArchiveroUploadPendiente): Promise<void> {
   const database = await abrirColaOffline();
-  await new Promise<void>((resolve, reject) => {
-    const transaction = database.transaction(OFFLINE_STORE, 'readwrite');
-    transaction.objectStore(OFFLINE_STORE).put(record);
-    transaction.oncomplete = () => resolve();
-    transaction.onerror = () => reject(transaction.error || new Error('No se pudo guardar el archivo sin conexión.'));
-    transaction.onabort = () => reject(transaction.error || new Error('Se canceló el guardado local.'));
-  });
-  database.close();
+  try {
+    await new Promise<void>((resolve, reject) => {
+      const transaction = database.transaction(OFFLINE_STORE, 'readwrite');
+      transaction.objectStore(OFFLINE_STORE).put(record);
+      transaction.oncomplete = () => resolve();
+      transaction.onerror = () => reject(transaction.error || new Error('No se pudo guardar el archivo sin conexión.'));
+      transaction.onabort = () => reject(transaction.error || new Error('Se canceló el guardado local.'));
+    });
+  } finally {
+    database.close();
+  }
 }
 
 async function obtenerPendientesOffline(despachoCode?: string): Promise<ArchiveroUploadPendiente[]> {
   const database = await abrirColaOffline();
-  const records = await new Promise<ArchiveroUploadPendiente[]>((resolve, reject) => {
-    const request = database.transaction(OFFLINE_STORE, 'readonly').objectStore(OFFLINE_STORE).getAll();
-    request.onsuccess = () => resolve(request.result || []);
-    request.onerror = () => reject(request.error || new Error('No se pudo leer la cola local.'));
-  });
-  database.close();
+  let records: ArchiveroUploadPendiente[];
+  try {
+    records = await new Promise<ArchiveroUploadPendiente[]>((resolve, reject) => {
+      const request = database.transaction(OFFLINE_STORE, 'readonly').objectStore(OFFLINE_STORE).getAll();
+      request.onsuccess = () => resolve(request.result || []);
+      request.onerror = () => reject(request.error || new Error('No se pudo leer la cola local.'));
+    });
+  } finally {
+    database.close();
+  }
   return despachoCode
     ? records.filter(record => record.despachoCode === despachoCode.toUpperCase().trim())
     : records;
@@ -105,13 +112,17 @@ async function obtenerPendientesOffline(despachoCode?: string): Promise<Archiver
 
 async function eliminarPendienteOffline(id: string): Promise<void> {
   const database = await abrirColaOffline();
-  await new Promise<void>((resolve, reject) => {
-    const transaction = database.transaction(OFFLINE_STORE, 'readwrite');
-    transaction.objectStore(OFFLINE_STORE).delete(id);
-    transaction.oncomplete = () => resolve();
-    transaction.onerror = () => reject(transaction.error || new Error('No se pudo actualizar la cola local.'));
-  });
-  database.close();
+  try {
+    await new Promise<void>((resolve, reject) => {
+      const transaction = database.transaction(OFFLINE_STORE, 'readwrite');
+      transaction.objectStore(OFFLINE_STORE).delete(id);
+      transaction.oncomplete = () => resolve();
+      transaction.onerror = () => reject(transaction.error || new Error('No se pudo actualizar la cola local.'));
+      transaction.onabort = () => reject(transaction.error || new Error('Se canceló la actualización de la cola local.'));
+    });
+  } finally {
+    database.close();
+  }
 }
 
 function convertirPendienteAArchivo(record: ArchiveroUploadPendiente): ArchivoDigital {
