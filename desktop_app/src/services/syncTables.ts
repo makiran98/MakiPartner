@@ -12,7 +12,6 @@ export const TABLES_TO_SYNC = [
   'eventosFiscales',
   'vacacionesCliente',
   'referenciasCliente',
-  'asistenciaNovedades',
   'cuentasContables',
   'asientosContables',
   'cobrosPagos',
