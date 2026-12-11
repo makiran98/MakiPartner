@@ -293,6 +293,8 @@ function setupP2PIPC() {
   })
 
   ipcMain.handle('p2p:setPermissions', (_, userId, perms) => p2p.setUserPermissions(userId, perms))
+  ipcMain.handle('p2p:authorizeFileOperation', (_, clientId, operation, subdir) =>
+    p2p.authorizeFileOperation(clientId, operation, subdir))
 
   // Responder con BD sincronizada al empleado
   ipcMain.handle('p2p:sendDbSyncResponse', (_, clientId, dbDump) => {
