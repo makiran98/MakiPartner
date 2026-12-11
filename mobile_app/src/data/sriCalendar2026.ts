@@ -67,7 +67,7 @@ export function generarVencimientosSRI(
       empresaId: evento.empresaId,
       empresaNombre: evento.empresaNombre,
       ruc: evento.ruc,
-      tipoObligacion: evento.obligacion,
+      tipoObligacion: evento.obligacion === 'ice' ? 'ICE (Formulario 105)' : evento.obligacion === 'iva' ? 'IVA' : evento.obligacion === 'retenciones' ? 'Retenciones en la Fuente' : evento.obligacion === 'impuestoRenta' ? 'Impuesto a la Renta' : evento.obligacion === 'ats' ? 'ATS' : evento.obligacion,
       periodo: evento.periodo,
       fechaLimite: evento.fechaBase,
       novenoDigito: evento.novenoDigito,
