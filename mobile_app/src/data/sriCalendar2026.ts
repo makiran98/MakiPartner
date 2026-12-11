@@ -30,6 +30,10 @@ export function generarVencimientosSRI(
     ruc: string;
     responsabilidadesTributarias?: ResponsabilidadesTributarias;
     esContribuyenteEspecial?: boolean | null;
+    esSectorPublico?: boolean | null;
+    domicilioGalapagos?: boolean | null;
+    tipoContribuyente?: string;
+    regimen?: string;
   }>,
   _mesActual?: number,
   ejercicio = new Date().getFullYear()
@@ -40,7 +44,11 @@ export function generarVencimientosSRI(
       nombre: empresa.razonSocial,
       ruc: empresa.ruc,
       responsabilidades: empresa.responsabilidadesTributarias,
-      esContribuyenteEspecial: empresa.esContribuyenteEspecial
+      esContribuyenteEspecial: empresa.esContribuyenteEspecial,
+      categoriaNegocio: empresa.tipoContribuyente,
+      regimen: empresa.regimen,
+      esSectorPublico: empresa.esSectorPublico,
+      domicilioGalapagos: empresa.domicilioGalapagos
     }, ejercicio, obtenerFeriadosNacionalesEcuador(ejercicio)).map(evento => ({
       id: evento.id,
       empresaId: evento.empresaId,
