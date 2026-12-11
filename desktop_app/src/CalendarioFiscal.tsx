@@ -302,6 +302,7 @@ export default function CalendarioFiscal() {
             const sugerencias: Record<string, string> = {
               iva: 'IVA',
               retenciones: 'Retenciones',
+              ice: 'ICE (Formulario 105)',
               ats: 'ATS',
               impuestoRenta: 'Impuesto a la Renta',
               iessPatronal: 'IESS patronal',
@@ -400,6 +401,7 @@ export default function CalendarioFiscal() {
     const next: ResponsabilidadesTributarias = {
       iva: current?.iva ?? { estado: 'pendiente', periodicidad: 'ninguna' },
       retenciones: current?.retenciones ?? 'pendiente',
+      ice: current?.ice ?? 'pendiente',
       impuestoRenta: current?.impuestoRenta ?? 'pendiente',
       ats: current?.ats ?? 'pendiente',
       iessPatronal: current?.iessPatronal ?? 'pendiente',
@@ -407,8 +409,8 @@ export default function CalendarioFiscal() {
     }
     if (responsabilidad === 'iva') {
       next.iva = { estado: 'aplica', periodicidad: row.periodicidadConfirmada! }
-    } else if (['retenciones', 'impuestoRenta', 'ats', 'iessPatronal'].includes(responsabilidad)) {
-      next[responsabilidad as 'retenciones' | 'impuestoRenta' | 'ats' | 'iessPatronal'] = 'aplica'
+    } else if (['retenciones', 'ice', 'impuestoRenta', 'ats', 'iessPatronal'].includes(responsabilidad)) {
+      next[responsabilidad as 'retenciones' | 'ice' | 'impuestoRenta' | 'ats' | 'iessPatronal'] = 'aplica'
     } else return
 
     // Validar y preparar la trazabilidad antes de modificar la empresa.
@@ -830,6 +832,7 @@ export default function CalendarioFiscal() {
                               <option value="">Pendiente</option>
                               <option value="iva">IVA</option>
                               <option value="retenciones">Retenciones</option>
+                              <option value="ice">ICE (Formulario 105)</option>
                               <option value="ats">ATS</option>
                               <option value="impuestoRenta">Impuesto a la Renta</option>
                               <option value="iessPatronal">IESS patronal</option>
