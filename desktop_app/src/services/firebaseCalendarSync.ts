@@ -59,7 +59,7 @@ export async function publicarEventosCalendario(codigoDespacho: string, eventos:
       empresaNombre: evento.client.nombre,
       ruc: evento.client.ruc,
       tipoObligacion,
-      periodo,
+      periodo: period,
       fechaLimite: isoDate(evento.date),
       novenoDigito: evento.client.ruc?.replace(/\D/g, '')[8] || '',
       estado,
