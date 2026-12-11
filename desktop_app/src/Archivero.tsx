@@ -53,7 +53,7 @@ const PHASE_LABEL: Record<string, string> = {
   clasificando: 'Clasificando y registrando empresas...',
   registrando: 'Generando asientos del Libro Mayor...',
   reorganizando: 'Reorganizando archivos en carpetas...',
-  completado: '¡Organización completada!',
+  completado: 'Escaneo y clasificación completados',
   error: 'Error durante la organización',
 }
 
@@ -280,7 +280,7 @@ function TabOrganizador() {
             <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 20 }}>
               <CheckCircle2 size={22} style={{ color: '#22c55e' }} />
               <div>
-                <div style={{ color: '#22c55e', fontWeight: 800, fontSize: 15 }}>Organización Completada</div>
+                <div style={{ color: '#22c55e', fontWeight: 800, fontSize: 15 }}>Escaneo completado · sin modificar archivos</div>
                 <div style={{ color: '#6b7280', fontSize: 12 }}>{result.totalArchivos} archivos · {result.empresasCatalog.size} empresas identificadas</div>
               </div>
             </div>
@@ -311,9 +311,9 @@ function TabOrganizador() {
                   <div style={{ padding: '0 16px 12px', display: 'flex', flexDirection: 'column', gap: 4 }}>
                     {company.files.slice(0, 20).map((f: ClassifiedFile, i: number) => (
                       <div key={i} style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '5px 8px', background: 'rgba(255,255,255,0.02)', borderRadius: 6 }}>
-                        <span style={{ fontSize: 14 }}>{CLASSIFICATION_ICON[f.type] || '📦'}</span>
+                        <span style={{ fontSize: 14 }}>{CLASSIFICATION_ICON[f.classification] || '📦'}</span>
                         <span style={{ flex: 1, color: '#d1d5db', fontSize: 11, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{f.name}</span>
-                        {f.amount && <span style={{ color: '#22c55e', fontSize: 11, fontFamily: 'monospace', flexShrink: 0 }}>${f.amount.toFixed(2)}</span>}
+                        
                       </div>
                     ))}
                   </div>
@@ -372,7 +372,7 @@ function TabReglas() {
   const stored = leerConfiguracionArchivero()
   const [tolerancias, setToleranacias] = useState<ToleranciaConfig>(() => ({
     ...DEFAULTS_TOLERANCIAS,
-    ivaEsperadoPct: IVA_POR_PAIS[paisActual] || 15,
+    ivaEsperadoPct: IVA_POR_PAIS[({ ecuador: 'EC', peru: 'PE', colombia: 'CO', mexico: 'MX' } as Record<string, string>)[paisActual] || 'EC'] || 15,
     ...(stored?.tolerancias && typeof stored.tolerancias === 'object' ? stored.tolerancias : {}),
   }))
   const [reglas, setReglas] = useState<ReglaProveedor[]>(() =>
