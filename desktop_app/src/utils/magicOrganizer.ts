@@ -46,6 +46,7 @@ export interface ClassifiedFile extends ScannedFile {
   esVenta?: boolean
   movido?: boolean
   destino?: string
+  destinoPropuesto?: string
   error?: string
   propuestaCuentaId?: string
   propuestaCuentaCodigo?: string
@@ -505,6 +506,16 @@ export async function ejecutarOrganizadorMagico(
     })
   }
 
+  // Preparar destinos propuestos sin tocar el sistema de archivos.
+  for (const archivo of classified) {
+    const empresaNombre = archivo.empresaNombre || '_Sin_Empresa'
+    const anio = archivo.anio || new Date().getFullYear().toString()
+    const mes = archivo.mes || MESES[new Date().getMonth()]
+    const subCat = getSubCategoria(archivo.classification, archivo.esVenta)
+    const { dir, name } = buildDestPath(rootFolder, empresaNombre, anio, mes, subCat, archivo.name)
+    archivo.destinoPropuesto = `${dir}/${name}`
+  }
+
   // Detectar duplicados con identidad fiscal exacta dentro del lote escaneado.
   // No elimina, fusiona ni mueve documentos por esta marca.
   marcarDuplicadosDelEscaneo(classified)
@@ -516,7 +527,7 @@ export async function ejecutarOrganizadorMagico(
 
     for (let i = 0; i < classified.length; i++) {
       const cf = classified[i]
-      if (cf.error) continue // Saltar archivos con error
+      if (cf.error || cf.duplicado || !cf.destinoPropuesto) continue // Solo mover elementos sin alertas y con destino propuesto
 
       const empresaNombre = cf.empresaNombre || '_Sin_Empresa'
       const anio = cf.anio || new Date().getFullYear().toString()
