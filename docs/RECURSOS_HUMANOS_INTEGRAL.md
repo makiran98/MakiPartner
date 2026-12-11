@@ -97,3 +97,27 @@ El módulo ya existe, pero la etiqueta histórica de «completo» no equivale a 
 - La eliminación de fichas se bloquea si existen solicitudes/documentos históricos sin empleado asociado, además de los registros vinculados conocidos.
 - Se añade la tabla cifrada `asistenciaNovedades` (Dexie 18), con empresa, empleado, tipo, rango de fechas, horas, motivo, estado y trazabilidad de aprobación. Se incorpora a respaldo, manifiesto, sincronización P2P y lista permitida del servidor.
 - Se agregan reglas puras para validar novedades y resumir únicamente novedades aprobadas. No calculan recargos legales ni se conectan todavía a la liquidación mensual: esa conexión queda bloqueada hasta parametrizar y validar reglas laborales oficiales y la interfaz de aprobación.
+
+
+## Estado actualizado de implementación
+
+### Implementado en esta rama
+- Dexie 17: aislamiento por empresa/empleado de vacaciones y referencias; registros históricos sin asociación conservados sin inferencia.
+- Expediente laboral extendido con fecha de ingreso/salida, contrato, jornada, horas semanales, afiliación IESS, región y modalidades de décimos/fondo de reserva. Validación de fechas y rango de horas.
+- Protección de baja física: se conserva la ficha cuando existen vacaciones, referencias, novedades o históricos huérfanos; se recomienda baja lógica.
+- Dexie 18: tabla cifrada `asistenciaNovedades`, con captura, revisión y aprobación por empresa/empleado. Las aprobaciones quedan restringidas al rol jefe y se comprueba nuevamente la pertenencia antes de mutar.
+- Sincronización P2P, cifrado Dexie y respaldos/manifiesto alineados a la versión 18; pruebas de lista permitida.
+- Reglas puras para validar rangos, horas y motivos de novedades, y resumir solo novedades aprobadas.
+- Nómina Ecuador bloquea perfiles incompletos, jornadas parciales, ingresos/salidas que requieren prorrateo, modalidades mensualizadas aún no soportadas, elegibilidad de fondo de reserva y novedades no rechazadas del período. También se impide el asiento automático.
+- SBU 2026: USD 482; IESS privado de dependencia: 9,45% personal y 11,15% patronal.
+
+### Limitaciones que siguen bloqueando el cierre de producción
+1. Adjuntos de contratos y documentos todavía guardan el nombre, no el binario ni un identificador seguro de Archivero.
+2. Las novedades se registran y aprueban, pero no se incorporan a la liquidación; la nómina bloquea el período si hay novedades pendientes o aprobadas.
+3. El motor de nómina solo admite un subconjunto conservador: jornada completa, mes íntegro, décimos acumulados y empleados que aún no cumplen el primer año de elegibilidad de fondo de reserva. No es una liquidación universal de la legislación laboral.
+4. Faltan motor de fondo de reserva, prorrateo de ingreso/salida, horas extra, permisos/ausencias, utilidades, finiquitos, reversos y conciliación del archivo bancario.
+5. Falta un flujo formal de preliquidación, aprobación dual, cierre y reapertura auditada; el asiento sigue siendo borrador.
+6. Falta auditoría E2E de botones, roles, sincronización entre dos equipos, migración 17→18 y respaldo/restauración de la tabla nueva.
+7. CI del HEAD final debe quedar completamente verde antes de marcar el módulo listo.
+
+**Conclusión:** el módulo ha avanzado de forma sustancial, pero no se declara al 100% ni apto para liquidaciones reales hasta resolver las limitaciones anteriores y aprobar CI/E2E.
