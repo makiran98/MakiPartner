@@ -21,6 +21,18 @@ export interface EmpresaEntity {
   ultimaActividad: string;
   regimen: string;
   obligadoContabilidad: boolean;
+  /** Responsabilidades fiscales confirmadas; ausente = pendiente de confirmar. */
+  responsabilidadesTributarias?: import('../../../shared/calendarioFiscalRules').ResponsabilidadesTributarias;
+  /** Atributos fiscales independientes; null/ausente = pendientes de validar con SRI. */
+  esContribuyenteEspecial?: boolean | null;
+  esAgenteRetencion?: boolean | null;
+  esSectorPublico?: boolean | null;
+  domicilioGalapagos?: boolean | null;
+  /** Feriados locales oficiales confirmados para esta empresa. */
+  feriadosLocales?: string[];
+  fuenteFeriadosLocales?: string;
+  provincia?: string;
+  canton?: string;
   is_locked?: number; // 0 = no, 1 = yes
 }
 
@@ -159,7 +171,11 @@ export interface EventoFiscalEntity {
   tipo: string;
   descripcion: string;
   clientesIds: string[]; // 'all' or list of ids
-  declaradoPor: Record<string, boolean>; 
+  declaradoPor: Record<string, boolean>;
+  periodo?: string;
+  obligacion?: string;
+  fuente?: string;
+  fechaBase?: string;
 }
 
 export interface MensajeChatEntity {
@@ -181,9 +197,23 @@ export interface NormativaFiscalEntity {
   fechaImportacion: string;
   pdfBlob?: Blob;   // Archivo original guardado para visualización
   pdfNombre?: string; // Nombre original del archivo
+  archivoBlob?: Blob; // Archivo de calendario estructurado o PDF original
+  archivoNombre?: string;
+  formatoArchivo?: string;
 }
 
 // Registro de mutaciones hechas en modo offline para sincronizar al reconectar
+export interface ArchiveroDocumentoEntity {
+  id?: number;
+  identidadFiscalHash: string;
+  empresaId?: string;
+  nombreArchivo: string;
+  rutaArchivo: string;
+  fechaRegistro: string;
+  revisionAprobada?: boolean;
+  revisionAprobadaEn?: string;
+}
+
 export interface SyncQueueEntity {
   id?: number;        // autoincremental
   table: string;      // nombre de la tabla afectada
@@ -211,6 +241,7 @@ export class MakiDatabase extends Dexie {
   cuentasContables!: Table<CuentaContableEntity, string>;
   asientosContables!: Table<AsientoContableEntity, string>;
   cobrosPagos!: Table<CobroPagoDocumentoEntity, string>;
+  archiveroDocumentos!: Table<ArchiveroDocumentoEntity, number>;
   inventarioProductos!: Table<any, string>;
   inventarioBodegas!: Table<any, string>;
   inventarioMovimientos!: Table<any, string>;
@@ -301,27 +332,27 @@ export class MakiDatabase extends Dexie {
       cobrosPagos: 'id, empresaId, documentoRef, tipoOperacion, terceroRuc, fecha, idempotencyKey, [empresaId+idempotencyKey], [empresaId+documentoRef]'
     });
 
-    // Esquema versión 12: catálogo operativo, bodegas y kardex inmutable.
+    // Esquema versión 12: índice local para detectar documentos fiscales repetidos.
     this.version(12).stores({
+      archiveroDocumentos: '++id, identidadFiscalHash, empresaId, fechaRegistro'
+    });
+    this.version(13).stores({
       inventarioProductos: 'id, empresaId, sku, codigoBarras, nombre, categoria, activo, &[empresaId+sku], &[empresaId+codigoBarras]',
       inventarioBodegas: 'id, empresaId, nombre, nombreClave, activo, &[empresaId+nombreClave]',
       inventarioMovimientos: 'id, empresaId, productoId, tipo, creadoEn, [empresaId+productoId]',
       inventarioExistencias: 'id, empresaId, productoId, bodegaId, [empresaId+productoId+bodegaId]'
     });
 
-    // Esquema versión 13: idempotencia para operaciones de compra/venta.
-    this.version(13).stores({
+    this.version(14).stores({
       inventarioOperaciones: 'id, empresaId, documentoRef, tipo, fecha, &[empresaId+idempotencyKey]'
     });
 
-    // Esquema versión 14: lotes/caducidad y configuración contable por empresa.
-    this.version(14).stores({
+    this.version(15).stores({
       inventarioLotes: 'id, empresaId, productoId, bodegaId, numeroLote, fechaCaducidad, estado, [empresaId+productoId], [empresaId+fechaCaducidad]',
       inventarioConfigContable: 'id, empresaId, cuentaInventarioId, cuentaCostoVentasId, cuentaComprasId, activa, &[empresaId]'
     });
 
-    // Esquema versión 15: bandeja de facturas OCR para asignación manual de productos.
-    this.version(15).stores({
+    this.version(16).stores({
       inventarioFacturasOCR: 'id, empresaId, numeroComprobante, documentoRef, fecha, tipo, estado, [empresaId+numeroComprobante], &[empresaId+documentoRef]'
     });
   }
@@ -352,6 +383,7 @@ export async function unlockDatabase(password: string) {
     cuentasContables:  NON_INDEXED_FIELDS,
     asientosContables: NON_INDEXED_FIELDS,
     cobrosPagos: NON_INDEXED_FIELDS,
+    archiveroDocumentos: NON_INDEXED_FIELDS,
     inventarioProductos: NON_INDEXED_FIELDS,
     inventarioBodegas: NON_INDEXED_FIELDS,
     inventarioMovimientos: NON_INDEXED_FIELDS,
