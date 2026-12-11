@@ -17,6 +17,7 @@ export interface EmpresaMobile {
   razonSocial: string;
   nombreComercial?: string;
   regimen?: string;
+  tipo?: string;
   tipoContribuyente?: string;
   email?: string;
   telefono?: string;
