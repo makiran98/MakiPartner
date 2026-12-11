@@ -97,6 +97,23 @@ protocol.registerSchemesAsPrivileged([
 /** Carpeta activa del Jefe — se guarda en el proceso principal para servir archivos sin UI */
 let activeFolderPath = null
 
+// Raíz autorizada por el diálogo nativo del Organizador Mágico.
+let activeOrganizerRoot = null
+
+function organizerPathInside(root, candidate) {
+  const relative = path.relative(root, candidate)
+  return relative === '' || (!path.isAbsolute(relative) && relative !== '..' && !relative.startsWith(`..${path.sep}`))
+}
+
+function organizerAssertInside(candidate) {
+  if (!activeOrganizerRoot) throw new Error('Primero selecciona la carpeta raíz del Archivero.')
+  if (typeof candidate !== 'string' || !candidate.trim()) throw new Error('Ruta inválida.')
+  const root = fs.realpathSync(activeOrganizerRoot)
+  const actual = fs.realpathSync(path.resolve(candidate))
+  if (!organizerPathInside(root, actual)) throw new Error('Acceso denegado: ruta fuera de la carpeta raíz autorizada.')
+  return actual
+}
+
 // ─── Auto-Updater ─────────────────────────────────────────────────────────────
 autoUpdater.setFeedURL({
   provider: 'github',
@@ -1663,7 +1680,7 @@ app.whenReady().then(() => {
   // ─── ORGANIZADOR MÁGICO: IPC de Sistema de Archivos ──────────────────────────
   // Permite al renderer: seleccionar carpeta, escanear archivos, leerlos y moverlos.
 
-  // 1. Abrir diálogo para seleccionar la carpeta raíz del contador
+  // 1. Seleccionar y registrar la raíz autorizada del Organizador.
   ipcMain.handle('organizer:selectRootFolder', async () => {
     const result = await dialog.showOpenDialog(mainWindow, {
       title: 'Selecciona la Carpeta Raíz del Contador',
@@ -1671,163 +1688,168 @@ app.whenReady().then(() => {
       buttonLabel: 'Vincular Carpeta'
     })
     if (result.canceled || result.filePaths.length === 0) return null
-    return result.filePaths[0]
+    try {
+      activeOrganizerRoot = fs.realpathSync(result.filePaths[0])
+      return activeOrganizerRoot
+    } catch (e) {
+      activeOrganizerRoot = null
+      console.error('[Organizer] No se pudo validar la raíz:', e)
+      return null
+    }
   })
 
-  // 2. Escanear recursivamente todos los archivos .xml y .pdf en la carpeta
+  // 2. Escaneo de solo lectura, limitado a la raíz elegida y sin seguir symlinks.
   ipcMain.handle('organizer:scanDirectory', async (_e, rootPath) => {
     const found = []
     const MAX_FILES = 5000
-
-    const recurse = (dir, depth) => {
-      if (found.length >= MAX_FILES || depth > 10) return
-      let entries
-      try { entries = fs.readdirSync(dir, { withFileTypes: true }) } catch { return }
-
-      for (const entry of entries) {
-        if (found.length >= MAX_FILES) break
-        const fullPath = path.join(dir, entry.name)
-        if (entry.isDirectory()) {
-          // Saltar carpetas de sistema
-          if (['.git', 'node_modules', '__MACOSX', '$RECYCLE.BIN'].includes(entry.name)) continue
-          recurse(fullPath, depth + 1)
-        } else if (entry.isFile()) {
-          const ext = path.extname(entry.name).toLowerCase()
-          if (['.xml', '.pdf', '.xlsx', '.xls', '.csv'].includes(ext)) {
-            found.push({
-              name: entry.name,
-              fullPath,
-              ext,
-              size: entry.size || 0,
-              relativePath: path.relative(rootPath, fullPath)
-            })
+    try {
+      const requestedRoot = organizerAssertInside(rootPath)
+      const authorizedRoot = fs.realpathSync(activeOrganizerRoot)
+      if (requestedRoot !== authorizedRoot) throw new Error('La carpeta solicitada no coincide con la raíz autorizada.')
+      const recurse = (dir, depth) => {
+        if (found.length >= MAX_FILES || depth > 10) return
+        let entries
+        try { entries = fs.readdirSync(dir, { withFileTypes: true }) } catch { return }
+        for (const entry of entries) {
+          if (found.length >= MAX_FILES) break
+          const fullPath = path.join(dir, entry.name)
+          if (entry.isSymbolicLink()) continue
+          if (entry.isDirectory()) {
+            if (['.git', 'node_modules', '__MACOSX', '$RECYCLE.BIN'].includes(entry.name)) continue
+            recurse(fullPath, depth + 1)
+          } else if (entry.isFile()) {
+            const ext = path.extname(entry.name).toLowerCase()
+            if (['.xml', '.pdf', '.xlsx', '.xls', '.csv'].includes(ext)) {
+              found.push({ name: entry.name, fullPath, ext, size: entry.size || 0, relativePath: path.relative(authorizedRoot, fullPath) })
+            }
           }
         }
       }
+      recurse(authorizedRoot, 0)
+      return found
+    } catch (e) {
+      console.warn('[Organizer] Escaneo bloqueado:', e.message)
+      return []
     }
-
-    recurse(rootPath, 0)
-    return found
   })
 
-  // 3. Leer el contenido de un archivo XML para procesarlo en el renderer
+  // 3. Lecturas solo de archivos existentes dentro de la raíz autorizada.
   ipcMain.handle('organizer:readFileText', async (_e, filePath) => {
     try {
-      return fs.readFileSync(filePath, 'utf-8')
+      const safePath = organizerAssertInside(filePath)
+      if (!fs.statSync(safePath).isFile()) return null
+      return fs.readFileSync(safePath, 'utf-8')
     } catch (e) {
+      console.warn('[Organizer] Lectura de texto bloqueada:', e.message)
       return null
     }
   })
 
-  // 3.5 Leer archivo como buffer (para transferencias P2P WebRTC)
   ipcMain.handle('organizer:readFileBuffer', async (_e, filePath) => {
     try {
-      const buf = fs.readFileSync(filePath)
-      // Convertir Buffer a ArrayBuffer serializable para Electron IPC
+      const safePath = organizerAssertInside(filePath)
+      if (!fs.statSync(safePath).isFile()) return null
+      const buf = fs.readFileSync(safePath)
       return buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength)
     } catch (e) {
+      console.warn('[Organizer] Lectura binaria bloqueada:', e.message)
       return null
     }
   })
 
-  // 3.6 Guardar archivo desde un buffer (para subidas P2P WebRTC) con protección de rutas
+  // 4. Guardar buffer únicamente en una carpeta existente dentro de la raíz.
   ipcMain.handle('organizer:writeFileBuffer', async (_e, filePath, buffer) => {
     try {
-      if (!filePath || typeof filePath !== 'string') {
-        return { ok: false, error: 'Ruta inválida' }
+      if (!Buffer.isBuffer(buffer) && !(buffer instanceof ArrayBuffer) && !ArrayBuffer.isView(buffer)) {
+        return { ok: false, error: 'Contenido binario inválido.' }
       }
-      const resolved = path.resolve(filePath)
-      const lower = resolved.toLowerCase()
-
-      // ─── Bloquear directorios críticos del sistema Windows ────────────────
-      const BLOCKED_PATTERNS = [
-        '\\windows\\', '\\system32\\', '\\syswow64\\',
-        '\\program files\\', '\\program files (x86)\\',
-        '\\programdata\\', '\\winnt\\',
-      ]
-      if (BLOCKED_PATTERNS.some(p => lower.includes(p))) {
-        console.warn('[Security] writeFileBuffer bloqueado — directorio protegido:', resolved)
-        return { ok: false, error: 'Escritura denegada en directorios protegidos del sistema' }
+      if (typeof filePath !== 'string' || !filePath.trim()) return { ok: false, error: 'Ruta inválida.' }
+      const requested = path.resolve(filePath)
+      const safeParent = organizerAssertInside(path.dirname(requested))
+      const safePath = path.join(safeParent, path.basename(requested))
+      if (!organizerPathInside(fs.realpathSync(activeOrganizerRoot), safePath)) {
+        return { ok: false, error: 'Acceso denegado fuera de la carpeta raíz.' }
       }
-
-      // ─── Bloquear path traversal (../../) ────────────────────────────────
-      // Si la ruta resuelta no empieza donde se esperaba, rechazarla
-      if (filePath.includes('..')) {
-        console.warn('[Security] writeFileBuffer bloqueado — path traversal detectado:', filePath)
-        return { ok: false, error: 'Ruta con traversal denegada' }
-      }
-
-      const parentDir = path.dirname(resolved)
-      if (!fs.existsSync(parentDir)) {
-        fs.mkdirSync(parentDir, { recursive: true })
-      }
-      fs.writeFileSync(resolved, Buffer.from(buffer))
+      fs.writeFileSync(safePath, Buffer.from(buffer))
       return { ok: true }
     } catch (e) {
-      console.error('[P2P Upload] Error escribiendo archivo:', e)
+      console.warn('[Organizer] Escritura bloqueada:', e.message)
       return { ok: false, error: e.message }
     }
   })
 
-  // 4. Mover físicamente un archivo a la nueva ruta organizada
+  // 5. Mover sin sobrescribir, sin salir de la raíz y sin atravesar symlinks.
   ipcMain.handle('organizer:moveFile', async (_e, srcPath, destDir, destName) => {
-    let finalDest = path.join(destDir, destName)
+    let finalDest = null
     try {
-      // Crear la carpeta de destino si no existe
-      if (!fs.existsSync(destDir)) fs.mkdirSync(destDir, { recursive: true })
-
-      // Si ya existe un archivo con ese nombre, agregar sufijo numérico
+      if (typeof destName !== 'string' || !destName.trim() || destName !== path.basename(destName) || destName === '.' || destName === '..') {
+        throw new Error('Nombre de destino inválido.')
+      }
+      const safeSource = organizerAssertInside(srcPath)
+      if (!fs.statSync(safeSource).isFile()) throw new Error('El origen no es un archivo.')
+      const requestedDir = path.resolve(destDir)
+      fs.mkdirSync(requestedDir, { recursive: true })
+      const safeDestDir = organizerAssertInside(requestedDir)
+      if (!fs.statSync(safeDestDir).isDirectory()) throw new Error('El destino no es una carpeta.')
+      finalDest = path.join(safeDestDir, destName)
+      if (!organizerPathInside(fs.realpathSync(activeOrganizerRoot), finalDest)) throw new Error('Destino fuera de la raíz autorizada.')
       let counter = 1
       while (fs.existsSync(finalDest)) {
         const ext = path.extname(destName)
         const base = path.basename(destName, ext)
-        finalDest = path.join(destDir, `${base}_${counter}${ext}`)
+        finalDest = path.join(safeDestDir, `${base}_${counter}${ext}`)
         counter++
       }
-
-      fs.renameSync(srcPath, finalDest)
-      return { ok: true, destPath: finalDest }
-    } catch (e) {
-      // Si renameSync falla (ej: entre distintas unidades de disco), copiar + borrar.
-      // Mantener el nombre único calculado arriba para no sobrescribir otro documento.
-      let copied = false
       try {
-        fs.copyFileSync(srcPath, finalDest, fs.constants.COPYFILE_EXCL)
-        copied = true
-        fs.unlinkSync(srcPath)
+        fs.renameSync(safeSource, finalDest)
         return { ok: true, destPath: finalDest }
-      } catch (e2) {
-        // Si la copia terminó pero no se pudo borrar el origen, revertir el
-        // destino para no dejar dos copias que parezcan documentos distintos.
-        if (copied) {
-          try {
-            fs.unlinkSync(finalDest)
-          } catch (rollbackError) {
-            return {
-              ok: false,
-              error: `No se pudo borrar el origen ni revertir la copia. Origen: ${srcPath}. Destino: ${finalDest}. Error: ${e2.message}. Reversión: ${rollbackError.message}`
+      } catch (renameError) {
+        let copied = false
+        try {
+          fs.copyFileSync(safeSource, finalDest, fs.constants.COPYFILE_EXCL)
+          copied = true
+          fs.unlinkSync(safeSource)
+          return { ok: true, destPath: finalDest }
+        } catch (moveError) {
+          if (copied) {
+            try { fs.unlinkSync(finalDest) } catch (rollbackError) {
+              return { ok: false, error: `No se pudo borrar el origen ni revertir la copia. Origen: ${safeSource}. Destino: ${finalDest}. Error: ${moveError.message}. Reversión: ${rollbackError.message}` }
             }
           }
+          return { ok: false, error: moveError.message || renameError.message }
         }
-        return { ok: false, error: e2.message }
       }
+    } catch (e) {
+      return { ok: false, error: e.message }
     }
   })
 
-  // 5. Crear una carpeta en el sistema de archivos
+  // 6. Crear carpetas dentro de la raíz; luego verificar su destino real.
   ipcMain.handle('organizer:ensureDir', async (_e, dirPath) => {
     try {
-      if (!fs.existsSync(dirPath)) fs.mkdirSync(dirPath, { recursive: true })
+      if (!activeOrganizerRoot) throw new Error('Primero selecciona la carpeta raíz del Archivero.')
+      const root = fs.realpathSync(activeOrganizerRoot)
+      const requested = path.resolve(dirPath)
+      if (!organizerPathInside(root, requested)) throw new Error('Acceso denegado fuera de la carpeta raíz.')
+      fs.mkdirSync(requested, { recursive: true })
+      const safeDir = organizerAssertInside(requested)
+      if (!fs.statSync(safeDir).isDirectory()) throw new Error('La ruta no es una carpeta.')
       return { ok: true }
     } catch (e) {
       return { ok: false, error: e.message }
     }
   })
 
-  // 6. Abrir carpeta en el explorador de archivos del sistema
+  // 7. Abrir solo rutas validadas dentro de la raíz autorizada.
   ipcMain.handle('organizer:openInExplorer', async (_e, folderPath) => {
-    shell.showItemInFolder(folderPath)
-    return true
+    try {
+      const safePath = organizerAssertInside(folderPath)
+      shell.showItemInFolder(safePath)
+      return true
+    } catch (e) {
+      console.warn('[Organizer] Apertura bloqueada:', e.message)
+      return false
+    }
   })
 })
 
