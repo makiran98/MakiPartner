@@ -89,7 +89,7 @@ export async function extraerTexto(file: File): Promise<string> {
           canvas.height = Math.ceil(viewport.height)
           const context = canvas.getContext('2d')
           if (!context) throw new Error('No se pudo crear el lienzo para OCR.')
-          await page.render({ canvas, canvasContext: context, viewport }).promise
+          await page.render({ canvasContext: context, viewport }).promise
           const recognized = await ocrWorker.recognize(canvas)
           text += String(recognized.data.text || '') + '\n'
           canvas.width = 0
