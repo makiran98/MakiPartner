@@ -225,3 +225,11 @@ Se excluyeron las tres tablas, junto con `asistenciaNovedades`, tanto de `TABLES
 - Se añadieron pruebas para navegación de subframe seguida de navegación principal y para destrucción de ventana.
 - El workflow contable incluye el helper y sus pruebas en los filtros de push y pull_request.
 - Esta corrección fortalece la sesión local existente; no integra todavía Firebase/Google ni P2P como identidades verificadas en Electron main y no protege automáticamente los IPC de base de datos/Archivero. No habilita adjuntos RRHH.
+
+
+## Endurecimiento de IPC de base de datos y carpeta — 11-12-2026
+
+- Los handlers IPC registrados por `setupDatabaseIPC` y `setupFolderIPC` ahora pasan por `registerMainFrameHandler`, que rechaza invocaciones de subframes y permite únicamente el frame principal del WebContents.
+- Se añadieron pruebas unitarias para aceptar el frame principal y rechazar iframes o emisores sin frame válido.
+- Alcance importante: esta barrera valida el origen del IPC dentro de Electron, pero NO autentica al usuario ni sustituye permisos por rol, empresa o empleado. No debe interpretarse como cierre del acceso no autenticado a SQLite ni como autorización de expedientes laborales.
+- La autenticación local existente sigue vinculada a WebContents; Firebase/Google y P2P aún no tienen una identidad verificada y unificada en Electron main. Por ello no se habilitan operaciones de expedientes privados ni se declara completada la autorización RRHH.
