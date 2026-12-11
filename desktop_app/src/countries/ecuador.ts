@@ -21,15 +21,16 @@ export const EcuadorModule: CountryModule = {
       // Incluir ejercicio anterior para vencimientos que caen en enero/febrero
       // del año actual (IVA diciembre, IVA semestral y ATS semestral).
       const generated = [
-        ...generarEventosEmpresa({ id: c.id, nombre: c.nombre, ruc: c.ruc, responsabilidades: c.responsabilidadesTributarias }, year - 1),
-        ...generarEventosEmpresa({ id: c.id, nombre: c.nombre, ruc: c.ruc, responsabilidades: c.responsabilidadesTributarias }, year)
+        ...generarEventosEmpresa({ id: c.id, nombre: c.nombre, ruc: c.ruc, responsabilidades: c.responsabilidadesTributarias, esContribuyenteEspecial: c.esContribuyenteEspecial }, year - 1),
+        ...generarEventosEmpresa({ id: c.id, nombre: c.nombre, ruc: c.ruc, responsabilidades: c.responsabilidadesTributarias, esContribuyenteEspecial: c.esContribuyenteEspecial }, year)
       ]
 
       generated.forEach(item => {
         const [baseYear, baseMonth, baseDay] = item.fechaBase.split('-').map(Number)
         if (baseYear !== year || baseMonth - 1 !== month) return
         const importedDay = customRules?.[Number(item.novenoDigito)]
-        const selectedDay = typeof importedDay === 'number' && importedDay >= 1 && importedDay <= 28
+        const usaReglaEspecialDia11 = c.esContribuyenteEspecial === true && (item.obligacion === 'iva' || item.obligacion === 'retenciones')
+        const selectedDay = !usaReglaEspecialDia11 && typeof importedDay === 'number' && importedDay >= 1 && importedDay <= 28
           ? importedDay : baseDay
         // Las reglas personalizadas no deben deshacer el ajuste por fin de semana.
         // Los feriados oficiales/locales se incorporarán al importar la tabla anual validada.
