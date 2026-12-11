@@ -33,6 +33,7 @@ export function generarVencimientosSRI(
     esSectorPublico?: boolean | null;
     domicilioGalapagos?: boolean | null;
     tipoContribuyente?: string;
+    tipo?: string;
     regimen?: string;
   }>,
   _mesActual?: number,
@@ -46,6 +47,7 @@ export function generarVencimientosSRI(
       responsabilidades: empresa.responsabilidadesTributarias,
       esContribuyenteEspecial: empresa.esContribuyenteEspecial,
       categoriaNegocio: empresa.tipoContribuyente,
+      tipoEmpresa: empresa.tipo,
       regimen: empresa.regimen,
       esSectorPublico: empresa.esSectorPublico,
       domicilioGalapagos: empresa.domicilioGalapagos
