@@ -30,6 +30,7 @@ export interface EmpresaEntity {
   domicilioGalapagos?: boolean | null;
   /** Feriados locales oficiales confirmados para esta empresa. */
   feriadosLocales?: string[];
+  fuenteFeriadosLocales?: string;
   provincia?: string;
   canton?: string;
   is_locked?: number; // 0 = no, 1 = yes
