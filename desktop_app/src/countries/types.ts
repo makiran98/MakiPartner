@@ -23,6 +23,7 @@ export interface ClientData {
   ruc: string
   tipo: 'sociedad' | 'persona_natural'
   responsabilidadesTributarias?: ResponsabilidadesTributarias
+  esContribuyenteEspecial?: boolean | null
 }
 
 export type TaxEventType = 'principal' | 'social' | 'reporting' | 'income' | 'payroll' | 'custom'
