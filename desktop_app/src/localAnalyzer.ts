@@ -58,6 +58,7 @@ export async function extraerTexto(file: File): Promise<string> {
     const pdf = await pdfjsLib.getDocument({ data: buffer }).promise
     let text = ''
     let ocrWorker: any = null
+    let ocrInitializationFailed = false
     let ocrFailedPages = 0
     try {
       for (let p = 1; p <= pdf.numPages; p++) {
@@ -94,8 +95,16 @@ export async function extraerTexto(file: File): Promise<string> {
 
         // PDF escaneado sin capa de texto: OCR local en español e inglés.
         try {
+          if (!ocrWorker && !ocrInitializationFailed) {
+            try {
+              ocrWorker = await crearWorkerOCR()
+            } catch (initializationError) {
+              ocrInitializationFailed = true
+              throw initializationError
+            }
+          }
           if (!ocrWorker) {
-            ocrWorker = await crearWorkerOCR()
+            throw new Error('El motor OCR local no está disponible; no se repetirá su inicialización en cada página.')
           }
           const baseViewport = page.getViewport({ scale: 1 })
           const scale = Math.min(1.5, 2200 / Math.max(baseViewport.width, baseViewport.height))
@@ -122,7 +131,7 @@ export async function extraerTexto(file: File): Promise<string> {
       if (ocrWorker) await ocrWorker.terminate().catch(() => undefined)
     }
     if (ocrFailedPages > 0) {
-      const aviso = `[ADVERTENCIA OCR: ${ocrFailedPages} página(s) no pudieron reconocerse. Verifica conexión y disponibilidad de los modelos de idioma, o revisa el PDF manualmente.]`
+      const aviso = `[ADVERTENCIA OCR: ${ocrFailedPages} página(s) no pudieron reconocerse. Verifica que los recursos OCR locales estén disponibles y revisa manualmente las páginas afectadas.]`
       return text.trim() ? `${text.trim()}\n\n${aviso}` : aviso
     }
     return text.trim() ? text : 'No se pudo extraer texto del PDF.'
@@ -143,7 +152,7 @@ export async function extraerTexto(file: File): Promise<string> {
       return result.data.text
     } catch (e) {
       console.error('Error OCR en imagen:', e)
-      return 'No se pudo ejecutar el OCR de esta imagen. Verifica la conexión inicial y la disponibilidad de los modelos de idioma spa+eng; revisa el documento manualmente.'
+      return 'No se pudo ejecutar el OCR local de esta imagen. Verifica la instalación de los recursos OCR spa+eng y revisa el documento manualmente.'
     } finally {
       if (imageWorker) await imageWorker.terminate().catch(() => undefined)
     }
