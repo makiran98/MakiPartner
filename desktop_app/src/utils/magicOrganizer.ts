@@ -207,10 +207,11 @@ function extractRucFromXmlText(xmlText: string): { ruc: string; nombre: string; 
 
 /** Determina el tipo de XML por su contenido */
 function classifyXmlContent(xmlText: string): FileClassification {
-  const upper = xmlText.substring(0, 2000).toUpperCase()
-  if (upper.includes('FACTURA') || upper.includes('INVOICE') || upper.includes('COMPROBANTE')) return 'xml_factura'
-  if (upper.includes('NOMINA') || upper.includes('PAYROLL') || upper.includes('RDEP')) return 'xml_nomina'
-  if (upper.includes('RETENCION') || upper.includes('RETENTION')) return 'xml_retencion'
+  const upper = xmlText.substring(0, 6000).toUpperCase()
+  // Retenciones antes que "COMPROBANTE": los XML SRI incluyen esa palabra en ambos tipos.
+  if (upper.includes('RETENCION') || upper.includes('RETENCIÓN') || upper.includes('RETENTION') || /<CODDOC>\\s*07\\s*<\\/CODDOC>/i.test(xmlText)) return 'xml_retencion'
+  if (upper.includes('NOMINA') || upper.includes('NÓMINA') || upper.includes('PAYROLL') || upper.includes('RDEP')) return 'xml_nomina'
+  if (upper.includes('FACTURA') || upper.includes('INVOICE') || /<CODDOC>\\s*01\\s*<\\/CODDOC>/i.test(xmlText)) return 'xml_factura'
   return 'desconocido' // No asumir que un XML desconocido es una factura
 }
 
@@ -330,6 +331,8 @@ export async function ejecutarOrganizadorMagico(
           const extracted = extractRucFromXmlText(xmlText)
           const datosComprobante = extraerDatosComprobanteXml(xmlText)
           Object.assign(cf, datosComprobante)
+          if (datosComprobante.tipoComprobante === 'retencion') cf.classification = 'xml_retencion'
+          else if (datosComprobante.tipoComprobante === 'factura') cf.classification = 'xml_factura'
 
           if (extracted) {
             // El RUC del emisor no siempre identifica a nuestro cliente:
