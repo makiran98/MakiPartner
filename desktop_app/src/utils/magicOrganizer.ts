@@ -122,9 +122,9 @@ async function proponerCuentaProveedor(
 function extraerDatosComprobanteXml(xmlText: string) {
   const get = (tag: string) => {
     const match = xmlText.match(new RegExp('<(?:[\\w.-]+:)?' + tag + '>([\\s\\S]*?)<\\/(?:[\\w.-]+:)?' + tag + '>', 'i'))
-    return match?.[1]?.replace(/<!\\[CDATA\\[|\\]\\]>/g, '').trim() || undefined
+    return match?.[1]?.replace(/<!\[CDATA\[|\]\]>/g, '').trim() || undefined
   }
-  const claveAcceso = get('claveAcceso')?.replace(/\\s/g, '')
+  const claveAcceso = get('claveAcceso')?.replace(/\s/g, '')
   const estab = get('estab')
   const ptoEmi = get('ptoEmi')
   const secuencial = get('secuencial')
@@ -132,14 +132,14 @@ function extraerDatosComprobanteXml(xmlText: string) {
   const ruc = get('ruc')
   const fechaEmision = get('fechaEmision')
   const totalRaw = get('importeTotal')
-  const importeTotal = totalRaw && /^\\d+(?:[.,]\\d{1,2})?$/.test(totalRaw)
+  const importeTotal = totalRaw && /^\d+(?:[.,]\d{1,2})?$/.test(totalRaw)
     ? Number(totalRaw.replace(',', '.')) : undefined
   const numeroComprobante = estab && ptoEmi && secuencial
     ? [estab, ptoEmi, secuencial].join('-') : undefined
   const tipoComprobante = codDoc === '01' ? 'factura' : codDoc === '07' ? 'retencion' : undefined
   // La clave de acceso es el identificador fiscal preferido. El fallback exige
   // emisor + tipo + establecimiento + punto de emisión + secuencial completos.
-  const identidadFiscal = claveAcceso && /^\\d{49}$/.test(claveAcceso)
+  const identidadFiscal = claveAcceso && /^\d{49}$/.test(claveAcceso)
     ? 'SRI:' + claveAcceso
     : ruc && codDoc && numeroComprobante
       ? ['SRI', ruc, codDoc, numeroComprobante].join(':') : undefined
