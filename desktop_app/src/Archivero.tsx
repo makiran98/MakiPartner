@@ -297,13 +297,13 @@ function TabOrganizador() {
             {progress && (
               <div style={{ background: 'rgba(0,0,0,0.3)', borderRadius: 10, padding: 16 }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 10 }}>
-                  <div style={{ width: 10, height: 10, borderRadius: 5, background: PHASE_COLOR[progress.fase] || '#fff', boxShadow: `0 0 8px ${PHASE_COLOR[progress.phase]}` }} />
-                  <span style={{ color: '#fff', fontWeight: 700, fontSize: 13 }}>{PHASE_LABEL[progress.phase] || progress.phase}</span>
+                  <div style={{ width: 10, height: 10, borderRadius: 5, background: PHASE_COLOR[progress.fase] || '#fff', boxShadow: `0 0 8px ${PHASE_COLOR[progress.fase]}` }} />
+                  <span style={{ color: '#fff', fontWeight: 700, fontSize: 13 }}>{PHASE_LABEL[progress.fase] || progress.fase}</span>
                 </div>
                 <div style={{ background: 'rgba(255,255,255,0.08)', borderRadius: 6, height: 8, overflow: 'hidden', marginBottom: 8 }}>
-                  <motion.div animate={{ width: `${progress.total > 0 ? Math.round((progress.procesado / progress.total) * 100) : 0}%` }} transition={{ type: 'spring', stiffness: 120 }} style={{ height: '100%', background: PHASE_COLOR[progress.phase] || '#00e5ff', borderRadius: 6 }} />
+                  <motion.div animate={{ width: `${progress.total > 0 ? Math.round((progress.procesado / progress.total) * 100) : 0}%` }} transition={{ type: 'spring', stiffness: 120 }} style={{ height: '100%', background: PHASE_COLOR[progress.fase] || '#00e5ff', borderRadius: 6 }} />
                 </div>
-                {progress.actual && <div style={{ color: '#6b7280', fontSize: 11, fontFamily: 'monospace', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{progress.currentFile}</div>}
+                {progress.actual && <div style={{ color: '#6b7280', fontSize: 11, fontFamily: 'monospace', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{progress.actual}</div>}
               </div>
             )}
           </motion.div>
