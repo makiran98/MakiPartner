@@ -222,6 +222,7 @@ function NominaLocalizada({ pais }: { pais: string }) {
 // ─── Panel de Contabilización Automática de Rol de Pagos (GAP G) ─────────────
 function ContabilizadorNomina() {
   const { activeEmpresaId, empresas } = useEmpresas()
+  const { currentUser } = useAuth()
   const [mes, setMes] = useState<number>(new Date().getMonth() + 1)
   const [anio, setAnio] = useState<number>(new Date().getFullYear())
   const [resumen, setResumen] = useState<ResumenNominaMes | null>(null)
@@ -247,6 +248,7 @@ function ContabilizadorNomina() {
       }
       const periodoStr = `${String(mes).padStart(2, '0')}_${anio}`
       descargarArchivoCash(bancoCash, items, cuentaDebitoEmpresa, true, periodoStr)
+      await registrarAuditoriaRrhh({ actorId: currentUser?.id || currentUser?.email, actorName: currentUser?.nombre, action: 'exportar_archivo_bancario_nomina', empresaId: activeEmpresaId, recordId: `ROL-${anio}-${String(mes).padStart(2, '0')}` })
       setNotif({ tipo: 'ok', mensaje: `✅ Archivo Pagos Full TXT de Produbanco generado para ${items.length} colaboradores.` })
     } catch (e: any) {
       setNotif({ tipo: 'err', mensaje: `Error generando archivo bancario: ${e.message}` })
@@ -282,6 +284,7 @@ function ContabilizadorNomina() {
     try {
       const res = await generarAsientoContableNomina(String(activeEmpresaId), mes, anio, false)
       if (res.ok) {
+        await registrarAuditoriaRrhh({ actorId: currentUser?.id || currentUser?.email, actorName: currentUser?.nombre, action: 'generar_borrador_contable_nomina', empresaId: activeEmpresaId, recordId: `ROL-${anio}-${String(mes).padStart(2, '0')}` })
         setNotif({ tipo: 'ok', mensaje: res.mensaje })
       } else {
         setNotif({ tipo: 'err', mensaje: res.mensaje })
