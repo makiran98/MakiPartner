@@ -503,6 +503,11 @@ function setupFolderIPC() {
   // ─── Leer archivo completo como buffer binario (para transferencia P2P / WebRTC) ──
   ipcMain.handle('folder:readFileBuffer', async (_event, subPath, fileName) => {
     if (!activeFolderPath) return { ok: false, error: 'No hay carpeta compartida vinculada.' }
+    if (typeof fileName !== 'string' || !fileName.trim() || fileName.length > 255 ||
+        fileName === '.' || fileName === '..' || path.basename(fileName) !== fileName ||
+        fileName.includes('/') || fileName.includes('\\\\') || fileName.includes('\\0')) {
+      return { ok: false, error: 'Nombre de archivo inválido.' }
+    }
     let parts = (subPath || '').split(/[\/\\]/).filter(Boolean)
     const rootBase = path.basename(activeFolderPath).toLowerCase()
     if (parts.length > 0 && parts[0].toLowerCase() === rootBase) {
@@ -525,6 +530,16 @@ function setupFolderIPC() {
   // ─── Guardar archivo subido por el empleado en la carpeta activa ──────────────
   ipcMain.handle('folder:saveUploadedFile', async (_event, subPath, fileName, arrayBuffer) => {
     if (!activeFolderPath) return { ok: false, error: 'No hay carpeta compartida vinculada.' }
+    const uploadBytes = arrayBuffer instanceof ArrayBuffer ? arrayBuffer.byteLength :
+      (ArrayBuffer.isView(arrayBuffer) ? arrayBuffer.byteLength : -1)
+    if (typeof fileName !== 'string' || !fileName.trim() || fileName.length > 255 ||
+        fileName === '.' || fileName === '..' || path.basename(fileName) !== fileName ||
+        fileName.includes('/') || fileName.includes('\\\\') || fileName.includes('\\0')) {
+      return { ok: false, error: 'Nombre de archivo inválido.' }
+    }
+    if (uploadBytes <= 0 || uploadBytes > 15 * 1024 * 1024) {
+      return { ok: false, error: 'El archivo debe pesar entre 1 byte y 15 MB.' }
+    }
     let parts = (subPath || '').split(/[\/\\]/).filter(Boolean)
     const rootBase = path.basename(activeFolderPath).toLowerCase()
     if (parts.length > 0 && parts[0].toLowerCase() === rootBase) {
