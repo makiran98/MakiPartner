@@ -61,7 +61,7 @@ export async function publicarEventosCalendario(codigoDespacho: string, eventos:
       tipoObligacion,
       periodo,
       fechaLimite: isoDate(evento.date),
-      novenoDigito: evento.client.ruc?.replace(/\\D/g, '')[8] || '',
+      novenoDigito: evento.client.ruc?.replace(/\D/g, '')[8] || '',
       estado,
       fuente: 'calendario_escritorio',
       _updatedFromDesktop: true
