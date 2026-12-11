@@ -15,14 +15,19 @@ export interface NovedadNominaPeriodo {
  * Toda ausencia, permiso, hora extra o vacación exige un cálculo legal específico;
  * una solicitud pendiente también bloquea para evitar cerrar con datos sin resolver.
  */
+function esFechaIsoValida(value: string): boolean {
+  if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(value)) return false
+  const [year, month, day] = value.split('-').map(Number)
+  const fecha = new Date(year, month - 1, day)
+  return fecha.getFullYear() === year && fecha.getMonth() === month - 1 && fecha.getDate() === day
+}
+
 export function obtenerNovedadesBloqueantesNomina<T extends NovedadNominaPeriodo>(
   novedades: T[],
   periodoInicio: string,
   periodoFin: string
 ): T[] {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(periodoInicio) ||
-      !/^\d{4}-\d{2}-\d{2}$/.test(periodoFin) ||
-      periodoInicio > periodoFin) {
+  if (!esFechaIsoValida(periodoInicio) || !esFechaIsoValida(periodoFin) || periodoInicio > periodoFin) {
     throw new Error('El período de nómina no es válido.')
   }
 
