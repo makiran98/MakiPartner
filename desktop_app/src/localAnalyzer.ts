@@ -14,11 +14,20 @@ import type { ResultadoAnalisis } from './countries/types'
 export type { ResultadoAnalisis }
 
 // ── Lector de archivos ────────────────────────────────────────────────────────
-// Configuración compartida para PDF e imágenes. Los recursos usan aún el
-// mecanismo predeterminado de Tesseract; la distribución local queda pendiente.
+// PDF e imágenes comparten recursos servidos desde el propio build.
+// En Electron se resuelven bajo maki://app; en PWA, bajo la base de Vite.
 async function crearWorkerOCR() {
   const Tesseract = await import('tesseract.js')
-  return Tesseract.createWorker('spa+eng')
+  const assetBase = new URL(import.meta.env.BASE_URL, `${window.location.origin}/`)
+  const assetUrl = (relativePath: string) => new URL(relativePath, assetBase).toString()
+
+  return Tesseract.createWorker('spa+eng', 1, {
+    workerPath: assetUrl('tesseract/worker.min.js'),
+    langPath: assetUrl('tesseract/lang'),
+    corePath: assetUrl('tesseract/core'),
+    gzip: true,
+    workerBlobURL: false
+  })
 }
 
 export async function extraerTexto(file: File): Promise<string> {
