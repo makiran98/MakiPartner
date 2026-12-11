@@ -222,6 +222,11 @@ export async function ejecutarOrganizadorMagico(
 
       try {
         if (file.ext === '.xml') {
+          // Limitar la lectura para evitar cargar XML excesivos en memoria.
+          if (file.size > 30 * 1024 * 1024) {
+            cf.error = 'XML superior a 30 MB: requiere revisión manual.'
+            return cf
+          }
           // Leer el XML via Electron IPC
           const xmlText: string | null = ipc ? await ipc.readFileText(file.fullPath) : null
           if (!xmlText) { cf.error = 'No se pudo leer el archivo'; return cf }
