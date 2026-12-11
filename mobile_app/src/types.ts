@@ -19,6 +19,7 @@ export interface EmpresaMobile {
   regimen?: string;
   tipo?: string;
   tipoContribuyente?: string;
+  categoriaNegocio?: string;
   email?: string;
   telefono?: string;
   representanteLegal?: string;
