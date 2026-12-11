@@ -209,9 +209,9 @@ function extractRucFromXmlText(xmlText: string): { ruc: string; nombre: string; 
 function classifyXmlContent(xmlText: string): FileClassification {
   const upper = xmlText.substring(0, 6000).toUpperCase()
   // Retenciones antes que "COMPROBANTE": los XML SRI incluyen esa palabra en ambos tipos.
-  if (upper.includes('RETENCION') || upper.includes('RETENCIÓN') || upper.includes('RETENTION') || /<CODDOC>\\s*07\\s*<\\/CODDOC>/i.test(xmlText)) return 'xml_retencion'
+  if (upper.includes('RETENCION') || upper.includes('RETENCIÓN') || upper.includes('RETENTION') || /<codDoc>\s*07\s*<\/codDoc>/i.test(xmlText)) return 'xml_retencion'
   if (upper.includes('NOMINA') || upper.includes('NÓMINA') || upper.includes('PAYROLL') || upper.includes('RDEP')) return 'xml_nomina'
-  if (upper.includes('FACTURA') || upper.includes('INVOICE') || /<CODDOC>\\s*01\\s*<\\/CODDOC>/i.test(xmlText)) return 'xml_factura'
+  if (upper.includes('FACTURA') || upper.includes('INVOICE') || /<codDoc>\s*01\s*<\/codDoc>/i.test(xmlText)) return 'xml_factura'
   return 'desconocido' // No asumir que un XML desconocido es una factura
 }
 
