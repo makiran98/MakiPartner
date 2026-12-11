@@ -161,21 +161,26 @@ export async function getArchivosPorEmpresa(
   const colRef = collection(db, 'despachos', c, 'archivos_digitales')
   const docs: ArchivoDigital[] = []
 
-  // Catálogo real: no sustituir errores o listas vacías por documentos ficticios.
-  const qEmpresa = query(colRef, where('empresaId', '==', String(empresaId)))
-  const snapEmpresa = await getDocs(qEmpresa)
-  snapEmpresa.forEach(d => {
-    docs.push({ id: d.id, ...d.data() } as ArchivoDigital)
-  })
-
-  if (String(empresaId) !== 'general') {
-    const qGen = query(colRef, where('empresaId', '==', 'general'))
-    const snapGen = await getDocs(qGen)
-    snapGen.forEach(d => {
-      if (!docs.some(existing => existing.id === d.id)) {
-        docs.push({ id: d.id, ...d.data() } as ArchivoDigital)
-      }
+  // Catálogo remoto cuando hay conexión. Sin conexión, la vista se alimenta
+  // exclusivamente de la cola local; los errores remotos online sí se propagan.
+  try {
+    const qEmpresa = query(colRef, where('empresaId', '==', String(empresaId)))
+    const snapEmpresa = await getDocs(qEmpresa)
+    snapEmpresa.forEach(d => {
+      docs.push({ id: d.id, ...d.data() } as ArchivoDigital)
     })
+
+    if (String(empresaId) !== 'general') {
+      const qGen = query(colRef, where('empresaId', '==', 'general'))
+      const snapGen = await getDocs(qGen)
+      snapGen.forEach(d => {
+        if (!docs.some(existing => existing.id === d.id)) {
+          docs.push({ id: d.id, ...d.data() } as ArchivoDigital)
+        }
+      })
+    }
+  } catch (error) {
+    if (typeof navigator === 'undefined' || navigator.onLine) throw error
   }
 
   const localPending = await obtenerPendientesOffline(c);
