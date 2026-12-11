@@ -266,6 +266,23 @@ function FormularioEmpresaModal({
               </div>
             ))}
           </div>
+          <div style={{ border: '1px solid rgba(245,158,11,0.25)', borderRadius: 10, padding: 14 }}>
+            <h3 style={{ color: '#f59e0b', fontSize: 12, fontWeight: 800, margin: '0 0 8px' }}>DATOS FISCALES ESPECIALES (SRI)</h3>
+            <p style={{ color: '#9ca3af', fontSize: 11, margin: '0 0 12px' }}>Son condiciones distintas de la forma jurídica y del régimen. Déjalas en “Sin confirmar” hasta verificarlas en el RUC o catastro oficial del SRI.</p>
+            {([
+              ['esContribuyenteEspecial', '¿Es contribuyente especial?'],
+              ['esAgenteRetencion', '¿Es agente de retención?'],
+              ['esSectorPublico', '¿Pertenece al sector público?'],
+              ['domicilioGalapagos', '¿Tiene domicilio tributario en Galápagos?']
+            ] as const).map(([key, label]) => (
+              <div key={key} style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8, alignItems: 'center', marginBottom: 8 }}>
+                <span style={{ color: '#e0e0e0', fontSize: 12 }}>{label}</span>
+                <select style={selectStyle} value={form[key] === true ? 'si' : form[key] === false ? 'no' : 'pendiente'} onChange={ev => setForm(prev => ({ ...prev, [key]: ev.target.value === 'pendiente' ? null : ev.target.value === 'si' }))}>
+                  <option value="pendiente">Sin confirmar</option><option value="si">Sí</option><option value="no">No</option>
+                </select>
+              </div>
+            ))}
+          </div>
           <div style={{ display: 'flex', gap: 10, marginTop: 6 }}>
             <button onClick={onClose} style={{ flex: 1, padding: '11px', borderRadius: 8, border: '1px solid rgba(255,255,255,0.08)', background: 'transparent', color: '#9ca3af', fontSize: 13, fontWeight: 600, cursor: 'pointer' }}>{e.cancelar}</button>
             <button
