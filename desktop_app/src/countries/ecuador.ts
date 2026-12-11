@@ -34,8 +34,9 @@ export const EcuadorModule: CountryModule = {
         const [baseYear, baseMonth, baseDay] = item.fechaBase.split('-').map(Number)
         if (baseYear !== year || baseMonth - 1 !== month) return
         const importedDay = customRules?.[Number(item.novenoDigito)]
-        const usaReglaEspecialDia11 = c.esContribuyenteEspecial === true && (item.obligacion === 'iva' || item.obligacion === 'retenciones')
-        const selectedDay = !usaReglaEspecialDia11 && typeof importedDay === 'number' && importedDay >= 1 && importedDay <= 28
+        const usaReglaEspecialDia11 = c.esContribuyenteEspecial === true && (item.obligacion === 'iva' || item.obligacion === 'retenciones' || item.obligacion === 'impuestoRenta')
+        const permiteReglaImportada = item.obligacion !== 'impuestoRenta'
+        const selectedDay = permiteReglaImportada && !usaReglaEspecialDia11 && typeof importedDay === 'number' && importedDay >= 1 && importedDay <= 28
           ? importedDay : baseDay
         // Las reglas personalizadas no deben deshacer el ajuste por feriados nacionales.
         // Los feriados locales requieren jurisdicción confirmada y se mantienen separados.
