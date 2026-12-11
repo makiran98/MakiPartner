@@ -169,6 +169,10 @@ export function EmpresasProvider({ children }: { children: ReactNode }) {
               regimen: item.regimen || 'Régimen General',
               obligadoContabilidad: Boolean(item.obligadoContabilidad),
               responsabilidadesTributarias: item.responsabilidadesTributarias,
+              esContribuyenteEspecial: item.esContribuyenteEspecial ?? null,
+              esAgenteRetencion: item.esAgenteRetencion ?? null,
+              esSectorPublico: item.esSectorPublico ?? null,
+              domicilioGalapagos: item.domicilioGalapagos ?? null,
               is_locked: item.is_locked ? 1 : 0
             };
             await db.empresas.put(entity as any);
