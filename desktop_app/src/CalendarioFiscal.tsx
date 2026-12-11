@@ -55,7 +55,7 @@ function StatCard({ title, value, icon, color }: { title: string, value: number,
 }
 
 export default function CalendarioFiscal() {
-  const { empresas, activeEmpresaId, setActiveEmpresaId } = useEmpresas()
+  const { empresas, activeEmpresaId, setActiveEmpresaId, updateEmpresa } = useEmpresas()
   const { config } = useConfig()
   const realClients: Client[] = empresas.map(e => ({
     id: String(e.id),
@@ -348,6 +348,60 @@ export default function CalendarioFiscal() {
     } catch {
       setSriResult(previous => previous ? { ...previous, msg: 'No se pudo guardar la asociación. La fila sigue pendiente de revisión.' } : previous)
     }
+  }
+
+  const aplicarAsociacionSRI = async (index: number) => {
+    const row = sriImportedRows[index]
+    const empresa = empresas.find(item => String(item.id) === sriEmpresaDestino)
+    const responsabilidad = row?.responsabilidadConfirmada
+    if (!row || !empresa || !responsabilidad || row.estadoAsociacion !== 'confirmada' || responsabilidad === 'sin_asociacion') return
+    if (responsabilidad === 'iva' && !row.periodicidadConfirmada) {
+      setSriResult(previous => previous ? { ...previous, msg: 'Antes de aplicar IVA, confirma si la periodicidad es mensual o semestral.' } : previous)
+      return
+    }
+    const current = empresa.responsabilidadesTributarias || {
+      iva: { estado: 'pendiente' as const, periodicidad: 'ninguna' as const },
+      retenciones: 'pendiente' as const,
+      impuestoRenta: 'pendiente' as const,
+      ats: 'pendiente' as const,
+      iessPatronal: 'pendiente' as const,
+      decimos: 'pendiente' as const
+    }
+    const next = { ...current }
+    if (responsabilidad === 'iva') {
+      next.iva = { estado: 'aplica', periodicidad: row.periodicidadConfirmada! }
+    } else if (['retenciones', 'impuestoRenta', 'ats', 'iessPatronal'].includes(responsabilidad)) {
+      next[responsabilidad as 'retenciones' | 'impuestoRenta' | 'ats' | 'iessPatronal'] = 'aplica'
+    } else return
+
+    await updateEmpresa({ ...empresa, responsabilidadesTributarias: next })
+    const id = `${config.pais}-${currentYear}`
+    const normativa = await db.normativasFiscales.get(id)
+    if (normativa?.reglas) {
+      try {
+        const reglas = JSON.parse(normativa.reglas)
+        const filas = Array.isArray(reglas.filas) ? reglas.filas : []
+        const applied = Array.isArray(filas[index]?.aplicadaA) ? filas[index].aplicadaA : []
+        filas[index] = {
+          ...filas[index],
+          aplicadaA: [...applied.filter((item: { empresaId: string }) => item.empresaId !== String(empresa.id)), {
+            empresaId: String(empresa.id),
+            aplicadaEn: new Date().toISOString(),
+            responsabilidad,
+            periodicidad: responsabilidad === 'iva' ? row.periodicidadConfirmada : undefined
+          }]
+        }
+        await db.normativasFiscales.put({ ...normativa, reglas: JSON.stringify({ ...reglas, filas }) })
+        setSriImportedRows(filas)
+      } catch {
+        setSriResult(previous => previous ? { ...previous, msg: 'La empresa se actualizó, pero no se pudo guardar la trazabilidad en el archivo SRI. Revisa la normativa importada.' } : previous)
+        return
+      }
+    }
+    setSriResult(previous => previous ? {
+      ...previous,
+      msg: `Responsabilidad ${responsabilidad} aplicada a ${empresa.nombre}. Se guardó la empresa y la referencia de la fila SRI; revisa el calendario antes de usarlo.`
+    } : previous)
   }
 
   const allEvents = useMemo(() => 
@@ -674,7 +728,14 @@ export default function CalendarioFiscal() {
                       <div style={{ color: '#fff', fontSize: 12, fontWeight: 700, marginBottom: 8 }}>
                         Revisión de asociaciones ({sriImportedRows.filter(row => row.estadoAsociacion === 'confirmada').length}/{sriImportedRows.length} confirmadas)
                       </div>
-                      <div style={{ display: 'flex', flexDirection: 'column', gap: 8, maxHeight: 260, overflowY: 'auto' }}>
+                      <div style={{ marginBottom: 10, display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+                        <label style={{ color: '#d1d5db', fontSize: 11 }}>Empresa destino</label>
+                        <select value={sriEmpresaDestino} onChange={event => setSriEmpresaDestino(event.target.value)} style={{ background: '#151827', color: '#e5e7eb', border: '1px solid rgba(255,255,255,0.15)', borderRadius: 6, padding: 7, fontSize: 11 }}>
+                          <option value="">Seleccionar empresa...</option>
+                          {empresas.map(empresa => <option key={empresa.id} value={String(empresa.id)}>{empresa.nombre} · {empresa.ruc}</option>)}
+                        </select>
+                      </div>
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: 8, maxHeight: 320, overflowY: 'auto' }}>
                         {sriImportedRows.map((row, index) => (
                           <div key={index} style={{ display: 'grid', gridTemplateColumns: 'minmax(0,1fr) 170px auto', alignItems: 'center', gap: 8, background: 'rgba(0,0,0,0.2)', borderRadius: 7, padding: 8 }}>
                             <div style={{ minWidth: 0 }}>
@@ -695,14 +756,20 @@ export default function CalendarioFiscal() {
                               <option value="iessPatronal">IESS patronal</option>
                               <option value="sin_asociacion">No asociar</option>
                             </select>
+                            {row.responsabilidadConfirmada === 'iva' && (
+                              <select aria-label={`Periodicidad IVA para ${row.obligacion}`} value={row.periodicidadConfirmada || ''} onChange={event => guardarPeriodicidadSRI(index, event.target.value as 'mensual' | 'semestral' | '')} style={{ background: '#151827', color: '#e5e7eb', border: '1px solid rgba(255,255,255,0.15)', borderRadius: 6, padding: 6, fontSize: 10 }}>
+                                <option value="">Periodicidad...</option><option value="mensual">Mensual</option><option value="semestral">Semestral</option>
+                              </select>
+                            )}
+                            <button disabled={!sriEmpresaDestino || row.estadoAsociacion !== 'confirmada' || !row.responsabilidadConfirmada || row.responsabilidadConfirmada === 'sin_asociacion' || (row.responsabilidadConfirmada === 'iva' && !row.periodicidadConfirmada)} onClick={() => aplicarAsociacionSRI(index)} style={{ background: 'rgba(0,170,255,0.12)', color: '#7dd3fc', border: '1px solid rgba(0,170,255,0.25)', borderRadius: 6, padding: '6px 8px', fontSize: 10, cursor: 'pointer', opacity: !sriEmpresaDestino ? 0.45 : 1 }}>Aplicar a empresa</button>
                             <span style={{ color: row.estadoAsociacion === 'confirmada' ? '#22c55e' : '#f59e0b', fontSize: 10 }}>
-                              {row.estadoAsociacion === 'confirmada' ? 'Guardado' : 'Revisar'}
+                              {row.estadoAsociacion === 'confirmada' ? `Confirmada · ${row.aplicadaA?.length || 0} empresa(s)` : 'Revisar'}
                             </span>
                           </div>
                         ))}
                       </div>
                       <div style={{ color: '#9ca3af', fontSize: 10, marginTop: 8 }}>
-                        Estas confirmaciones solo clasifican las filas del archivo. No modifican las responsabilidades ni generan vencimientos de ninguna empresa.
+                        La confirmación clasifica la fila. Solo el botón «Aplicar a empresa» actualiza la responsabilidad de la empresa seleccionada. IVA exige confirmar su periodicidad; cada aplicación queda registrada con fecha y empresa de destino.
                       </div>
                     </div>
                   )}
