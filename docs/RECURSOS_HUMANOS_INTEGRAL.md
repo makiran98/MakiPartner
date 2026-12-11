@@ -135,3 +135,5 @@ El módulo ya existe, pero la etiqueta histórica de «completo» no equivale a 
 
 - El cliente WebRTC también rechaza antes de transmitir archivos vacíos, mayores de 50 MiB, nombres inseguros o rutas relativas con traversal.
 - El test de validación se adaptó al estándar ESM de Vitest (`.test.ts` + `createRequire` para probar el helper CommonJS), tras detectar y corregir un fallo de importación en CI.
+
+- Se aplica el mismo límite de 50 MiB a descargas WebRTC: el host no transmite archivos vacíos o demasiado grandes; el cliente valida el tamaño anunciado, limita los bytes recibidos y rechaza descargas incompletas o excedidas.
