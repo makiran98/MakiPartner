@@ -62,7 +62,8 @@ export default function CalendarioFiscal() {
     nombre: e.nombre,
     ruc: e.ruc,
     tipo: e.tipo === 'Persona Natural' ? 'persona_natural' : 'sociedad',
-    responsabilidadesTributarias: e.responsabilidadesTributarias
+    responsabilidadesTributarias: e.responsabilidadesTributarias,
+    esContribuyenteEspecial: e.esContribuyenteEspecial
   }))
 
   const activeModule = getActiveModule(config.pais)
