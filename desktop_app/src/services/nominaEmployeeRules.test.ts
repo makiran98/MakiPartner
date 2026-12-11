@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { calcularAportesIess, obtenerEmpleadosDeEmpresa, parsearSalarioNomina } from './nominaEmployeeRules'
+import { calcularAportesIess, obtenerEmpleadosDeEmpresa, parsearSalarioNomina, validarExpedientesNominaEcuador } from './nominaEmployeeRules'
 
 describe('nominaEmployeeRules', () => {
   it('filtra empleados por empresa sin mezclar nóminas', () => {
@@ -55,5 +55,45 @@ describe('calcularAportesIess', () => {
   it('rechaza una remuneración negativa o no numérica', () => {
     expect(() => calcularAportesIess(-1)).toThrow(/remuneración/i)
     expect(() => calcularAportesIess(Number.NaN)).toThrow(/remuneración/i)
+  })
+})
+
+
+describe('validarExpedientesNominaEcuador', () => {
+  const completo = {
+    nombre: 'Ana',
+    empresaId: '10',
+    estado: 'Activo',
+    salario: '800',
+    fechaIngreso: '2025-06-01',
+    tipoContrato: 'indefinido',
+    jornada: 'completa',
+    horasSemanales: 40,
+    afiliacionIess: 'afiliado',
+    regionLaboral: 'sierra',
+    decimoTerceroModalidad: 'acumulado',
+    decimoCuartoModalidad: 'acumulado',
+    fondoReservaModalidad: 'no_corresponde',
+  }
+
+  it('acepta únicamente expedientes completos y períodos sin prorrateo pendiente', () => {
+    expect(() => validarExpedientesNominaEcuador([completo], 12, 2026)).not.toThrow()
+  })
+
+  it('bloquea datos laborales incompletos, contratos y jornadas no soportados', () => {
+    expect(() => validarExpedientesNominaEcuador([{ ...completo, fechaIngreso: undefined }], 12, 2026)).toThrow(/fecha de ingreso/i)
+    expect(() => validarExpedientesNominaEcuador([{ ...completo, jornada: 'parcial' }], 12, 2026)).toThrow(/prorrateo/i)
+    expect(() => validarExpedientesNominaEcuador([{ ...completo, afiliacionIess: 'pendiente' }], 12, 2026)).toThrow(/IESS/i)
+    expect(() => validarExpedientesNominaEcuador([{ ...completo, tipoContrato: 'servicios' }], 12, 2026)).toThrow(/fuera del alcance/i)
+    expect(() => validarExpedientesNominaEcuador([{ ...completo, decimoTerceroModalidad: 'mensualizado' }], 12, 2026)).toThrow(/décimos mensualizados/i)
+  })
+
+  it('bloquea ingresos o salidas dentro del período que requieren prorrateo', () => {
+    expect(() => validarExpedientesNominaEcuador([{ ...completo, fechaIngreso: '2026-12-10' }], 12, 2026)).toThrow(/ingreso posterior/i)
+    expect(() => validarExpedientesNominaEcuador([{ ...completo, fechaSalida: '2026-12-20' }], 12, 2026)).toThrow(/salida dentro/i)
+  })
+
+  it('bloquea empleados elegibles para fondos de reserva hasta implementar el cálculo', () => {
+    expect(() => validarExpedientesNominaEcuador([{ ...completo, fechaIngreso: '2024-01-01' }], 12, 2026)).toThrow(/fondo de reserva/i)
   })
 })
