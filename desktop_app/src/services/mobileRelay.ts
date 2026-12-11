@@ -365,8 +365,13 @@ export async function syncArchivosToCloud(
   try {
     for (const arch of archivos) {
       const archRef = doc(firestore, 'despachos', c, 'archivos_digitales', arch.id)
+      // La ruta absoluta pertenece únicamente al disco del equipo anfitrión.
+      // No debe publicarse en Firestore ni exponerse a dispositivos móviles.
+      const cloudMetadata = { ...arch }
+      delete cloudMetadata.fullPath
+
       await setDoc(archRef, {
-        ...arch,
+        ...cloudMetadata,
         origen: 'disco_duro',
         updatedAt: serverTimestamp()
       }, { merge: true })
