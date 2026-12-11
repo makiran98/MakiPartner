@@ -16,7 +16,7 @@ export interface NovedadNominaPeriodo {
  * una solicitud pendiente también bloquea para evitar cerrar con datos sin resolver.
  */
 function esFechaIsoValida(value: string): boolean {
-  if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(value)) return false
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false
   const [year, month, day] = value.split('-').map(Number)
   const fecha = new Date(year, month - 1, day)
   return fecha.getFullYear() === year && fecha.getMonth() === month - 1 && fecha.getDate() === day
