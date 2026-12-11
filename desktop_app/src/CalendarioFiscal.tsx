@@ -187,6 +187,20 @@ export default function CalendarioFiscal() {
     [config.pais]
   ) ?? []
 
+  useEffect(() => {
+    const normativa = normativasGuardadas.find(item => item.id === `${config.pais}-${currentYear}`)
+    if (!normativa?.reglas) {
+      setSriImportedRows([])
+      return
+    }
+    try {
+      const reglas = JSON.parse(normativa.reglas)
+      setSriImportedRows(Array.isArray(reglas.filas) ? reglas.filas : [])
+    } catch {
+      setSriImportedRows([])
+    }
+  }, [normativasGuardadas, config.pais, currentYear])
+
   const abrirPdf = (blob: Blob, nombre: string) => {
     if (pdfViewerUrl) URL.revokeObjectURL(pdfViewerUrl)
     const url = URL.createObjectURL(blob)
