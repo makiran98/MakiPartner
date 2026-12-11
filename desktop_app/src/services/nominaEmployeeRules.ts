@@ -6,6 +6,16 @@ export interface EmpleadoNominaBase {
   empresaId?: string
   estado?: string
   salario?: string
+  fechaIngreso?: string
+  fechaSalida?: string
+  tipoContrato?: string
+  jornada?: string
+  horasSemanales?: number
+  afiliacionIess?: string
+  regionLaboral?: string
+  decimoTerceroModalidad?: string
+  decimoCuartoModalidad?: string
+  fondoReservaModalidad?: string
 }
 
 /** Convierte importes escritos en UI con símbolos o formatos locales a USD. */
@@ -96,5 +106,81 @@ export function calcularAportesIess(remuneracion: number): AportesIess {
   return {
     personal: Math.round(base * 0.0945 * 100) / 100,
     patronal: Math.round(base * 0.1115 * 100) / 100,
+  }
+}
+
+
+/**
+ * La liquidación actual solo soporta trabajadores con relación de dependencia,
+ * jornada completa y período mensual íntegro. Si falta un dato o se requiere
+ * prorrateo/beneficio no implementado, bloquea antes de generar importes.
+ */
+export function validarExpedientesNominaEcuador<T extends EmpleadoNominaBase>(
+  empleados: T[],
+  mes: number,
+  anio: number
+): void {
+  const inicioPeriodo = new Date(anio, mes - 1, 1)
+  const finPeriodo = new Date(anio, mes, 0)
+  const faltantes: string[] = []
+  for (const empleado of empleados) {
+    const nombre = empleado.nombre || 'Empleado sin nombre'
+    const campos: Array<[string, unknown]> = [
+      ['fecha de ingreso', empleado.fechaIngreso],
+      ['tipo de contrato', empleado.tipoContrato],
+      ['jornada', empleado.jornada],
+      ['horas semanales', empleado.horasSemanales],
+      ['afiliación IESS', empleado.afiliacionIess],
+      ['región laboral', empleado.regionLaboral],
+      ['modalidad de décimo tercero', empleado.decimoTerceroModalidad],
+      ['modalidad de décimo cuarto', empleado.decimoCuartoModalidad],
+      ['modalidad de fondo de reserva', empleado.fondoReservaModalidad],
+    ]
+    const pendientes = campos.filter(([, value]) => value === undefined || value === null || value === '').map(([label]) => label)
+    if (pendientes.length) {
+      faltantes.push(nombre + ': ' + pendientes.join(', '))
+      continue
+    }
+    if (empleado.tipoContrato === 'servicios' || empleado.tipoContrato === 'otro') {
+      faltantes.push(nombre + ': tipo de contrato fuera del alcance de nómina automática')
+      continue
+    }
+    if (empleado.jornada !== 'completa' || Number(empleado.horasSemanales) <= 0) {
+      faltantes.push(nombre + ': jornada parcial/por horas requiere prorrateo aún no habilitado')
+      continue
+    }
+    if (empleado.afiliacionIess !== 'afiliado') {
+      faltantes.push(nombre + ': afiliación IESS no confirmada')
+      continue
+    }
+    if (empleado.decimoTerceroModalidad !== 'acumulado' || empleado.decimoCuartoModalidad !== 'acumulado') {
+      faltantes.push(nombre + ': décimos mensualizados requieren un motor de pago distinto')
+      continue
+    }
+    const ingreso = new Date(String(empleado.fechaIngreso) + 'T00:00:00')
+    if (Number.isNaN(ingreso.getTime()) || ingreso > inicioPeriodo) {
+      faltantes.push(nombre + ': ingreso posterior al inicio del período requiere prorrateo')
+      continue
+    }
+    if (empleado.fechaSalida) {
+      const salida = new Date(String(empleado.fechaSalida) + 'T00:00:00')
+      if (Number.isNaN(salida.getTime()) || salida <= finPeriodo) {
+        faltantes.push(nombre + ': salida dentro del período requiere liquidación proporcional')
+        continue
+      }
+    }
+    const aniversario = new Date(ingreso)
+    aniversario.setFullYear(aniversario.getFullYear() + 1)
+    if (aniversario <= inicioPeriodo) {
+      faltantes.push(nombre + ': elegibilidad de fondo de reserva requiere cálculo aún no habilitado')
+      continue
+    }
+    if (empleado.fondoReservaModalidad !== 'no_corresponde') {
+      faltantes.push(nombre + ': fondo de reserva acumulado/mensualizado requiere cálculo aún no habilitado')
+      continue
+    }
+  }
+  if (faltantes.length) {
+    throw new Error('Nómina bloqueada: completa o revisa el expediente laboral antes de calcular. ' + faltantes.join(' | '))
   }
 }
