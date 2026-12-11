@@ -5,6 +5,9 @@ on:
     paths:
       - "desktop_app/src/Archivero.tsx"
       - "desktop_app/src/utils/magicOrganizer.ts"
+      - "desktop_app/src/db/database.ts"
+      - "desktop_app/src/db/dexieBackup.ts"
+      - "desktop_app/src/db/dexieBackup.test.ts"
       - "desktop_app/src/localAnalyzer.ts"
       - "mobile_app/src/screens/ArchiveroScreen.tsx"
       - "mobile_app/src/services/archiveroService.ts"
