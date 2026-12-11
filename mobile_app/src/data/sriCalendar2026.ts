@@ -8,6 +8,7 @@ import {
   generarEventosEmpresa,
   type ResponsabilidadesTributarias
 } from '../../../shared/calendarioFiscalRules';
+import { obtenerFeriadosNacionalesEcuador } from '../../../shared/feriadosEcuador';
 
 export interface VencimientoGenerado {
   id: string;
@@ -28,6 +29,7 @@ export function generarVencimientosSRI(
     razonSocial: string;
     ruc: string;
     responsabilidadesTributarias?: ResponsabilidadesTributarias;
+    esContribuyenteEspecial?: boolean | null;
   }>,
   _mesActual?: number,
   ejercicio = new Date().getFullYear()
@@ -37,8 +39,9 @@ export function generarVencimientosSRI(
       id: empresa.id,
       nombre: empresa.razonSocial,
       ruc: empresa.ruc,
-      responsabilidades: empresa.responsabilidadesTributarias
-    }, ejercicio).map(evento => ({
+      responsabilidades: empresa.responsabilidadesTributarias,
+      esContribuyenteEspecial: empresa.esContribuyenteEspecial
+    }, ejercicio, obtenerFeriadosNacionalesEcuador(ejercicio)).map(evento => ({
       id: evento.id,
       empresaId: evento.empresaId,
       empresaNombre: evento.empresaNombre,
