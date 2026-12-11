@@ -72,6 +72,21 @@ export interface VacacionEntity {
   estado: string; // 'pendiente' | 'aprobado' | 'rechazado'
 }
 
+export interface AsistenciaNovedadEntity {
+  id?: string;
+  empresaId: string;
+  empleadoId: number;
+  tipo: 'asistencia' | 'ausencia' | 'permiso' | 'horas_extra' | 'vacacion';
+  fechaInicio: string;
+  fechaFin: string;
+  horas: number;
+  motivo: string;
+  estado: 'pendiente' | 'aprobado' | 'rechazado';
+  aprobadoPor?: string;
+  creadoEn: string;
+  actualizadoEn: string;
+}
+
 export interface ReferenciaEntity {
   id?: number;
   empresaId?: string;
@@ -253,6 +268,7 @@ export class MakiDatabase extends Dexie {
   syncQueue!: Table<SyncQueueEntity, number>;
   vacacionesCliente!: Table<VacacionEntity, number>;
   referenciasCliente!: Table<ReferenciaEntity, number>;
+  asistenciaNovedades!: Table<AsistenciaNovedadEntity, string>;
   cuentasContables!: Table<CuentaContableEntity, string>;
   asientosContables!: Table<AsientoContableEntity, string>;
   cobrosPagos!: Table<CobroPagoDocumentoEntity, string>;
@@ -377,6 +393,12 @@ export class MakiDatabase extends Dexie {
       vacacionesCliente: '++id, empleado, estado, empresaId, empleadoId, [empresaId+empleadoId], [empresaId+estado]',
       referenciasCliente: '++id, empleado, estado, empresaId, empleadoId, [empresaId+empleadoId], [empresaId+estado]'
     });
+
+    // Esquema versión 18: asistencia y novedades laborales con aislamiento multiempresa.
+    // No se crean registros históricos ni se asocian automáticamente al migrar.
+    this.version(18).stores({
+      asistenciaNovedades: 'id, empresaId, empleadoId, tipo, estado, fechaInicio, fechaFin, [empresaId+empleadoId], [empresaId+estado], [empleadoId+fechaInicio]'
+    });
   }
 }
 
@@ -402,6 +424,7 @@ export async function unlockDatabase(password: string) {
     miembrosEquipo:    NON_INDEXED_FIELDS,
     vacacionesCliente: NON_INDEXED_FIELDS,
     referenciasCliente:NON_INDEXED_FIELDS,
+    asistenciaNovedades: NON_INDEXED_FIELDS,
     cuentasContables:  NON_INDEXED_FIELDS,
     asientosContables: NON_INDEXED_FIELDS,
     cobrosPagos: NON_INDEXED_FIELDS,
