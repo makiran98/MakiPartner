@@ -160,3 +160,11 @@ El módulo ya existe, pero la etiqueta histórica de «completo» no equivale a 
 La revisión del proceso principal de Electron confirma que `folder:saveUploadedFile` valida nombre, buffer, tamaño y permanencia dentro de la carpeta activa, pero no valida una sesión autenticada ni una autorización por empresa/empleado. El login local devuelve el resultado de autenticación al renderer y no establece una identidad de sesión confiable en el proceso principal. Por ello, ocultar controles React o enviar `empresaId` desde el renderer no es una barrera de seguridad suficiente.
 
 Antes de habilitar expedientes laborales debe implementarse una sesión de IPC autenticada y mantenida por el proceso principal, autorización de cada operación por rol y empresa, almacenamiento privado separado de la carpeta P2P, nombres internos aleatorios, validación de tipo y tamaño, descarga/lectura también autorizada, y pruebas negativas de acceso cruzado. Hasta entonces, los documentos de RRHH permanecen deshabilitados como carga real; no se debe reportar el nombre de un archivo como si su contenido estuviera guardado.
+
+
+## Base de sesión IPC autenticada — 11-12-2026
+
+- El login local exitoso establece una sesión en el proceso principal, vinculada al identificador del `WebContents` que realizó la autenticación; el renderer no puede suministrar el usuario o rol de esa sesión.
+- Se exponen consultas de sesión y cierre de sesión por IPC, se rechazan llamadas desde subframes y se revoca la sesión cuando se destruye el `WebContents`.
+- Se incorpora un registro de sesiones puro con pruebas de identidad, roles y revocación.
+- **Alcance deliberadamente limitado:** todavía no se habilitan adjuntos RRHH. Cada IPC sensible debe consultar esta sesión y además autorizar empresa/empleado en el proceso principal; falta diseñar y probar el almacenamiento privado, lectura/descarga y autorización por expediente. Los IPC preexistentes no quedan automáticamente protegidos por esta base.
