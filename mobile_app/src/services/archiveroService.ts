@@ -204,7 +204,8 @@ export async function subirArchivoDesdeMovil(
   empresaNombre: string,
   carpeta: ArchivoDigital['carpeta'],
   file: File,
-  usuarioNombre: string
+  usuarioNombre: string,
+  opciones: { fileId?: string; conservarPendienteSiFalla?: boolean } = {}
 ): Promise<ArchivoDigital> {
   const c = (despachoCode || '').toUpperCase().trim().replace(/[^A-Z0-9_-]/g, '_')
   const empresaKey = String(empresaId || '').trim().replace(/[^A-Za-z0-9_-]/g, '_')
@@ -216,7 +217,7 @@ export async function subirArchivoDesdeMovil(
     throw new Error('El archivo debe pesar entre 1 byte y 15 MB.')
   }
 
-  const fileId = `arch_${Date.now()}_${Math.random().toString(36).substring(2, 10)}`
+  const fileId = opciones.fileId || `arch_${Date.now()}_${Math.random().toString(36).substring(2, 10)}`
   const ext = detectExtension(safeName)
   const pendingRecord: ArchiveroUploadPendiente = {
     id: fileId, despachoCode: c, empresaId: String(empresaId), empresaNombre,
@@ -242,7 +243,7 @@ export async function subirArchivoDesdeMovil(
     await uploadBytes(fileRef, file)
   } catch (error) {
     if (typeof navigator !== 'undefined' && !navigator.onLine && guardadoEnCola) return archivoLocal
-    if (guardadoEnCola) await eliminarPendienteOffline(fileId)
+    if (guardadoEnCola && !opciones.conservarPendienteSiFalla) await eliminarPendienteOffline(fileId)
     throw error
   }
   const downloadUrl = await getDownloadURL(fileRef).catch(() => '')
@@ -284,7 +285,11 @@ export async function sincronizarPendientesArchivero(despachoCode: string): Prom
   let sincronizados = 0
   for (const record of pendientes) {
     const file = new File([record.blob], record.nombre, { type: record.tipo })
-    await subirArchivoDesdeMovil(record.despachoCode, record.empresaId, record.empresaNombre, record.carpeta, file, record.usuarioNombre)
+    await subirArchivoDesdeMovil(
+      record.despachoCode, record.empresaId, record.empresaNombre,
+      record.carpeta, file, record.usuarioNombre,
+      { fileId: record.id, conservarPendienteSiFalla: true }
+    )
     await eliminarPendienteOffline(record.id)
     sincronizados++
   }
