@@ -119,6 +119,7 @@ export async function registrarMovimiento(input:InventoryMovementInput) {
     const sourceId=input.tipo==='salida'||input.tipo==='transferencia'?input.bodegaOrigenId:input.bodegaDestinoId
     const destinationId=input.tipo==='transferencia'?input.bodegaDestinoId:sourceId
     const lotRows=sourceId?await db.inventarioLotes.where('[empresaId+productoId]').equals([input.empresaId,product.id]).filter(l=>l.bodegaId===sourceId).toArray():[]
+    if((input.tipo==='salida'||input.tipo==='transferencia')&&lotRows.length){const lotStock=await db.inventarioExistencias.where('[empresaId+productoId+bodegaId]').equals([input.empresaId,product.id,sourceId!]).first();const lotTotal=roundQuantity(lotRows.reduce((sum,lot)=>sum+lot.cantidadDisponible,0));if(Math.abs(lotTotal-(lotStock?.cantidad||0))>0.0001)throw new Error('Las cantidades de los lotes no coinciden con las existencias de la bodega. No se aplicó la salida ni la transferencia.')}
     if(input.tipo==='entrada'&&lotRows.length&&!input.allowLotManaged) throw new Error('Este producto tiene trazabilidad por lotes en la bodega. Registra la recepción con número de lote y caducidad.')
     if(input.tipo==='ajuste'&&lotRows.length&&!input.allowLotManaged) throw new Error('Este producto está controlado por lotes. Los ajustes genéricos están bloqueados para conservar la trazabilidad.')
     const lotAllocations:{loteId:string;cantidad:number}[]=[]
