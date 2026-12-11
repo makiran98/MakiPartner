@@ -12,9 +12,10 @@ const isoDate = (date: Date) => `${date.getFullYear()}-${String(date.getMonth() 
  */
 export async function publicarEmpresasCalendario(codigoDespacho: string, empresas: EmpresaEntity[]): Promise<void> {
   if (!auth.currentUser || !codigoDespacho) return
-  await Promise.all(empresas.map(empresa => {
+  await Promise.all(empresas.map(async empresa => {
     const id = String(empresa.id)
-    return setDoc(doc(firestore, 'despachos', codigoDespacho, 'empresas', id), {
+    const ref = doc(firestore, 'despachos', codigoDespacho, 'empresas', id)
+    const data = {
       id,
       razonSocial: empresa.nombre,
       nombreComercial: empresa.nombre,
@@ -30,9 +31,11 @@ export async function publicarEmpresasCalendario(codigoDespacho: string, empresa
       provincia: empresa.provincia || '',
       canton: empresa.canton || '',
       feriadosLocales: empresa.feriadosLocales || [],
-      _updatedFromDesktop: true,
-      updatedAt: serverTimestamp()
-    }, { merge: true })
+      _updatedFromDesktop: true
+    }
+    const existing = (await getDoc(ref)).data()
+    const same = existing && Object.entries(data).every(([key, value]) => JSON.stringify(existing[key]) === JSON.stringify(value))
+    if (!same) await setDoc(ref, { ...data, updatedAt: serverTimestamp() }, { merge: true })
   }))
 }
 
@@ -46,20 +49,25 @@ export async function publicarEventosCalendario(codigoDespacho: string, eventos:
     const estado = previous?.estado === 'declarado' || evento.status === 'done'
       ? 'declarado'
       : evento.status === 'overdue' ? 'vencido' : 'pendiente'
-    await setDoc(ref, {
+    const parts = id.split('-')
+    const obligation = parts[2] || evento.type
+    const period = parts.slice(3).join('-')
+    const tipoObligacion = obligation === 'iva' ? 'IVA' : obligation === 'ice' ? 'ICE (Formulario 105)' : obligation === 'impuestoRenta' ? 'Impuesto a la Renta' : obligation === 'ats' ? 'ATS' : obligation === 'retenciones' ? 'Retenciones en la Fuente' : evento.title
+    const data = {
       id,
       empresaId: evento.client.id,
       empresaNombre: evento.client.nombre,
       ruc: evento.client.ruc,
-      tipoObligacion: evento.title,
-      periodo: id.split('-').slice(-1)[0] || '',
+      tipoObligacion,
+      periodo,
       fechaLimite: isoDate(evento.date),
       novenoDigito: evento.client.ruc?.replace(/\\D/g, '')[8] || '',
       estado,
       fuente: 'calendario_escritorio',
-      _updatedFromDesktop: true,
-      updatedAt: serverTimestamp()
-    }, { merge: true })
+      _updatedFromDesktop: true
+    }
+    const same = previous && Object.entries(data).every(([key, value]) => key === 'estado' ? previous.estado === value : JSON.stringify(previous[key]) === JSON.stringify(value))
+    if (!same) await setDoc(ref, { ...data, updatedAt: serverTimestamp() }, { merge: true })
   }
 }
 
@@ -95,7 +103,7 @@ export function escucharCambiosCalendarioMovil(codigoDespacho: string): () => vo
             canton: data.canton || previous?.canton || '',
             feriadosLocales: Array.isArray(data.feriadosLocales) ? data.feriadosLocales : previous?.feriadosLocales || []
           })
-          await db.empresas.put(mapped as EmpresaEntity)
+          if (!previous || JSON.stringify(previous) !== JSON.stringify(mapped)) await db.empresas.put(mapped as EmpresaEntity)
         }
       })().catch(error => console.warn('[FiscalSync] Error importando empresas móviles:', error))
     },
@@ -112,6 +120,7 @@ export function escucharCambiosCalendarioMovil(codigoDespacho: string): () => vo
           const declaradoPor = { ...(existing?.declaradoPor || {}) }
           if (data.estado === 'declarado') declaradoPor.mobile = true
           else delete declaradoPor.mobile
+          if (existing && existing.declaradoPor?.mobile === (data.estado === 'declarado') && existing.fecha === String(data.fechaLimite || existing.fecha || '')) continue
           await db.eventosFiscales.put({
             id: remote.id,
             fecha: String(data.fechaLimite || existing?.fecha || ''),
