@@ -1036,6 +1036,7 @@ export default function RecursosHumanos() {
 
   // Handlers
   const handleSave = async (data: any) => {
+    try {
     if (activeTab === 'empleados') {
       if (!activeEmpresaId || String(data.empresaId || activeEmpresaId) !== String(activeEmpresaId)) {
         window.alert('Selecciona la empresa activa para registrar el empleado.')
@@ -1084,6 +1085,9 @@ export default function RecursosHumanos() {
       await db.referenciasCliente.add({ empresaId: String(activeEmpresaId), empleadoId: Number(empleado.id), empleado: empleado.nombre, doc: String(data.doc).trim(), estado: data.estado || 'Faltante', fecha: data.estado === 'Verificado' ? new Date().toLocaleDateString('es-EC') : '-', archNombre: data.archNombre })
     }
     setShowModal(false)
+    } catch (error) {
+      window.alert(error instanceof Error ? error.message : 'No se pudo guardar el registro de Recursos Humanos.')
+    }
   }
 
   const handleSaveEdit = async (emp: Empleado) => {
