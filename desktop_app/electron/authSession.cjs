@@ -84,4 +84,25 @@ function bindSessionLifecycle(webContents, sessions, webContentsId) {
   }
 }
 
-module.exports = { createSessionRegistry, bindSessionLifecycle }
+
+/**
+ * Registra un IPC que solo acepta invocaciones del frame principal.
+ * No sustituye la autenticación ni la autorización por rol/empresa.
+ */
+function registerMainFrameHandler(ipcMain, channel, handler) {
+  if (!ipcMain || typeof ipcMain.handle !== 'function' ||
+      typeof channel !== 'string' || !channel ||
+      typeof handler !== 'function') {
+    throw new TypeError('Registro IPC inválido')
+  }
+  ipcMain.handle(channel, (event, ...args) => {
+    if (!event?.sender || !event.senderFrame ||
+        event.senderFrame !== event.sender.mainFrame) {
+      throw new Error('UNTRUSTED_FRAME')
+    }
+    return handler(event, ...args)
+  })
+}
+
+module.exports = { createSessionRegistry, bindSessionLifecycle, registerMainFrameHandler }
+
