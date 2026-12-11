@@ -25,6 +25,7 @@ export interface Empresa {
   responsabilidadesTributarias?: {
     iva?: { estado: 'pendiente' | 'aplica' | 'no_aplica'; periodicidad: 'mensual' | 'semestral' | 'ninguna' }
     retenciones?: 'pendiente' | 'aplica' | 'no_aplica'
+    ice?: 'pendiente' | 'aplica' | 'no_aplica'
     impuestoRenta?: 'pendiente' | 'aplica' | 'no_aplica'
     ats?: 'pendiente' | 'aplica' | 'no_aplica'
     iessPatronal?: 'pendiente' | 'aplica' | 'no_aplica'
@@ -34,6 +35,7 @@ export interface Empresa {
   esAgenteRetencion?: boolean | null
   esSectorPublico?: boolean | null
   domicilioGalapagos?: boolean | null
+  feriadosLocales?: string[]
 }
 
 interface EmpresasContextType {
@@ -103,6 +105,7 @@ export function EmpresasProvider({ children }: { children: ReactNode }) {
             esAgenteRetencion: f.esAgenteRetencion?.nullValue === null ? null : f.esAgenteRetencion?.booleanValue ?? null,
             esSectorPublico: f.esSectorPublico?.nullValue === null ? null : f.esSectorPublico?.booleanValue ?? null,
             domicilioGalapagos: f.domicilioGalapagos?.nullValue === null ? null : f.domicilioGalapagos?.booleanValue ?? null,
+            feriadosLocales: (() => { try { return f.feriadosLocales?.stringValue ? JSON.parse(f.feriadosLocales.stringValue) : [] } catch { return [] } })(),
           }
         })
         setEmpresas(parsed)
@@ -158,6 +161,7 @@ export function EmpresasProvider({ children }: { children: ReactNode }) {
             esAgenteRetencion: nueva.esAgenteRetencion == null ? { nullValue: null } : { booleanValue: nueva.esAgenteRetencion },
             esSectorPublico: nueva.esSectorPublico == null ? { nullValue: null } : { booleanValue: nueva.esSectorPublico },
             domicilioGalapagos: nueva.domicilioGalapagos == null ? { nullValue: null } : { booleanValue: nueva.domicilioGalapagos },
+            feriadosLocales: { stringValue: JSON.stringify(nueva.feriadosLocales || []) },
             _fromMobile: { booleanValue: true },
             _mobileUserId: { stringValue: currentUser?.id || '' },
             _mobileUserName: { stringValue: currentUser?.nombre || '' },
@@ -204,6 +208,7 @@ export function EmpresasProvider({ children }: { children: ReactNode }) {
             esAgenteRetencion: e.esAgenteRetencion == null ? { nullValue: null } : { booleanValue: e.esAgenteRetencion },
             esSectorPublico: e.esSectorPublico == null ? { nullValue: null } : { booleanValue: e.esSectorPublico },
             domicilioGalapagos: e.domicilioGalapagos == null ? { nullValue: null } : { booleanValue: e.domicilioGalapagos },
+            feriadosLocales: { stringValue: JSON.stringify(e.feriadosLocales || []) },
             _fromMobile: { booleanValue: true },
             _mobileUserId: { stringValue: currentUser?.id || '' },
           }
