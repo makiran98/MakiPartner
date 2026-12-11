@@ -505,7 +505,7 @@ function setupFolderIPC() {
     if (!activeFolderPath) return { ok: false, error: 'No hay carpeta compartida vinculada.' }
     if (typeof fileName !== 'string' || !fileName.trim() || fileName.length > 255 ||
         fileName === '.' || fileName === '..' || path.basename(fileName) !== fileName ||
-        fileName.includes('/') || fileName.includes('\\\\') || fileName.includes('\\0')) {
+        fileName.includes('/') || fileName.includes('\\') || fileName.includes('\0')) {
       return { ok: false, error: 'Nombre de archivo inválido.' }
     }
     let parts = (subPath || '').split(/[\/\\]/).filter(Boolean)
@@ -534,7 +534,7 @@ function setupFolderIPC() {
       (ArrayBuffer.isView(arrayBuffer) ? arrayBuffer.byteLength : -1)
     if (typeof fileName !== 'string' || !fileName.trim() || fileName.length > 255 ||
         fileName === '.' || fileName === '..' || path.basename(fileName) !== fileName ||
-        fileName.includes('/') || fileName.includes('\\\\') || fileName.includes('\\0')) {
+        fileName.includes('/') || fileName.includes('\\') || fileName.includes('\0')) {
       return { ok: false, error: 'Nombre de archivo inválido.' }
     }
     if (uploadBytes <= 0 || uploadBytes > 15 * 1024 * 1024) {
