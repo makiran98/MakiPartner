@@ -94,6 +94,22 @@ describe('inventoryService', () => {
     expect((await db.inventarioProductos.get(p.id))?.stock).toBe(5)
     expect((await listarExistencias(1, p.id)).find(row => row.bodegaId === source.id)?.cantidad).toBe(5)
   })
+  it('rejects transfers that would merge the same lot number with different expiry or cost', async () => {
+    const p = await crearProducto({ empresaId: 1, sku: 'LOT-CONFLICT', nombre: 'Producto con lote incompatible', categoria: '', unidad: 'u', precioVenta: 10, stockMinimo: 0 })
+    const source = await crearBodega({ empresaId: 1, nombre: 'Origen lote compatible' })
+    const destination = await crearBodega({ empresaId: 1, nombre: 'Destino lote incompatible' })
+    await registrarMovimiento({ empresaId: 1, productoId: p.id, tipo: 'entrada', cantidad: 6, costoUnitario: 4, bodegaDestinoId: source.id, allowLotManaged: true })
+    await registrarMovimiento({ empresaId: 1, productoId: p.id, tipo: 'entrada', cantidad: 2, costoUnitario: 4, bodegaDestinoId: destination.id, allowLotManaged: true })
+    await db.inventarioLotes.bulkAdd([
+      { id: 'lot-source-conflict', empresaId: 1, productoId: p.id, bodegaId: source.id, numeroLote: 'LOTE-COMUN', fechaCaducidad: '2027-08-31', cantidadInicial: 6, cantidadDisponible: 6, costoUnitario: 4, creadoEn: '2026-12-11T00:00:00.000Z' },
+      { id: 'lot-destination-conflict', empresaId: 1, productoId: p.id, bodegaId: destination.id, numeroLote: 'LOTE-COMUN', fechaCaducidad: '2027-09-30', cantidadInicial: 2, cantidadDisponible: 2, costoUnitario: 4, creadoEn: '2026-12-11T00:00:00.000Z' }
+    ])
+    await expect(registrarMovimiento({ empresaId: 1, productoId: p.id, tipo: 'transferencia', cantidad: 1, bodegaOrigenId: source.id, bodegaDestinoId: destination.id })).rejects.toThrow('distinta caducidad o costo')
+    expect((await db.inventarioLotes.get('lot-source-conflict'))?.cantidadDisponible).toBe(6)
+    expect((await db.inventarioLotes.get('lot-destination-conflict'))?.cantidadDisponible).toBe(2)
+    expect((await listarExistencias(1, p.id)).find(row => row.bodegaId === source.id)?.cantidad).toBe(6)
+    expect((await listarExistencias(1, p.id)).find(row => row.bodegaId === destination.id)?.cantidad).toBe(2)
+  })
   it('allocates sale quantities by FEFO and never consumes expired lots', async () => {
     const p = await crearProducto({ empresaId: 1, sku: 'FEFO-1', nombre: 'Producto perecible', categoria: '', unidad: 'u', precioVenta: 10, stockMinimo: 0 })
     const warehouse = await crearBodega({ empresaId: 1, nombre: 'Frío' })
