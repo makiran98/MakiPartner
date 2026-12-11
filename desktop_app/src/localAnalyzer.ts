@@ -14,6 +14,22 @@ import type { ResultadoAnalisis } from './countries/types'
 export type { ResultadoAnalisis }
 
 // ── Lector de archivos ────────────────────────────────────────────────────────
+// PDF e imágenes comparten recursos servidos desde el propio build.
+// En Electron se resuelven bajo maki://app; en PWA, bajo la base de Vite.
+async function crearWorkerOCR() {
+  const Tesseract = await import('tesseract.js')
+  const assetBase = new URL(import.meta.env.BASE_URL, `${window.location.origin}/`)
+  const assetUrl = (relativePath: string) => new URL(relativePath, assetBase).toString()
+
+  return Tesseract.createWorker('spa+eng', 1, {
+    workerPath: assetUrl('tesseract/worker.min.js'),
+    langPath: assetUrl('tesseract/lang'),
+    corePath: assetUrl('tesseract/core'),
+    gzip: true,
+    workerBlobURL: false
+  })
+}
+
 export async function extraerTexto(file: File): Promise<string> {
   const ext = file.name.split('.').pop()?.toLowerCase() ?? ''
 
@@ -41,34 +57,84 @@ export async function extraerTexto(file: File): Promise<string> {
     const buffer = await file.arrayBuffer()
     const pdf = await pdfjsLib.getDocument({ data: buffer }).promise
     let text = ''
-    for (let p = 1; p <= pdf.numPages; p++) {
-      const page = await pdf.getPage(p)
-      const pageContent = await page.getTextContent()
-      const items = pageContent.items
-        .filter((item: any) => typeof item?.str === 'string' && item.str.trim() && item.transform && typeof item.transform.length === 'number' && item.transform.length >= 6)
-        .map((item: any) => ({
-          str: item.str.trim(),
-          x: Number(item.transform[4]) || 0,
-          y: Number(item.transform[5]) || 0
-        }))
-        .sort((a: any, b: any) => b.y - a.y || a.x - b.x)
+    let ocrWorker: any = null
+    let ocrInitializationFailed = false
+    let ocrFailedPages = 0
+    try {
+      for (let p = 1; p <= pdf.numPages; p++) {
+        const page = await pdf.getPage(p)
+        const pageContent = await page.getTextContent()
+        const items = pageContent.items
+          .filter((item: any) => typeof item?.str === 'string' && item.str.trim() && item.transform && typeof item.transform.length === 'number' && item.transform.length >= 6)
+          .map((item: any) => ({
+            str: item.str.trim(),
+            x: Number(item.transform[4]) || 0,
+            y: Number(item.transform[5]) || 0
+          }))
+          .sort((a: any, b: any) => b.y - a.y || a.x - b.x)
 
-      const rows: { y: number; items: { str: string; x: number; y: number }[] }[] = []
-      for (const item of items) {
-        let row = rows.find(candidate => Math.abs(candidate.y - item.y) <= 2.5)
-        if (!row) {
-          row = { y: item.y, items: [] }
-          rows.push(row)
+        const rows: { y: number; items: { str: string; x: number; y: number }[] }[] = []
+        for (const item of items) {
+          let row = rows.find(candidate => Math.abs(candidate.y - item.y) <= 2.5)
+          if (!row) {
+            row = { y: item.y, items: [] }
+            rows.push(row)
+          }
+          row.items.push(item)
         }
-        row.items.push(item)
-      }
 
-      text += rows
-        .sort((a, b) => b.y - a.y)
-        .map(row => row.items.sort((a, b) => a.x - b.x).map(item => item.str).join(' '))
-        .join('\n') + '\n'
+        const pageText = rows
+          .sort((a, b) => b.y - a.y)
+          .map(row => row.items.sort((a, b) => a.x - b.x).map(item => item.str).join(' '))
+          .join('\n')
+
+        if (pageText.trim().length >= 20) {
+          text += pageText + '\n'
+          continue
+        }
+
+        // PDF escaneado sin capa de texto: OCR local en español e inglés.
+        try {
+          if (!ocrWorker && !ocrInitializationFailed) {
+            try {
+              ocrWorker = await crearWorkerOCR()
+            } catch (initializationError) {
+              ocrInitializationFailed = true
+              throw initializationError
+            }
+          }
+          if (!ocrWorker) {
+            throw new Error('El motor OCR local no está disponible; no se repetirá su inicialización en cada página.')
+          }
+          const baseViewport = page.getViewport({ scale: 1 })
+          const scale = Math.min(1.5, 2200 / Math.max(baseViewport.width, baseViewport.height))
+          const viewport = page.getViewport({ scale })
+          const canvas = document.createElement('canvas')
+          try {
+            canvas.width = Math.ceil(viewport.width)
+            canvas.height = Math.ceil(viewport.height)
+            const context = canvas.getContext('2d')
+            if (!context) throw new Error('No se pudo crear el lienzo para OCR.')
+            await page.render({ canvas, canvasContext: context, viewport }).promise
+            const recognized = await ocrWorker.recognize(canvas)
+            text += String(recognized.data.text || '') + '\n'
+          } finally {
+            canvas.width = 0
+            canvas.height = 0
+          }
+        } catch (ocrError) {
+          ocrFailedPages++
+          console.warn(`[OCR] No se pudo reconocer la página ${p} del PDF:`, ocrError)
+        }
+      }
+    } finally {
+      if (ocrWorker) await ocrWorker.terminate().catch(() => undefined)
     }
-    return text
+    if (ocrFailedPages > 0) {
+      const aviso = `[ADVERTENCIA OCR: ${ocrFailedPages} página(s) no pudieron reconocerse. Verifica que los recursos OCR locales estén disponibles y revisa manualmente las páginas afectadas.]`
+      return text.trim() ? `${text.trim()}\n\n${aviso}` : aviso
+    }
+    return text.trim() ? text : 'No se pudo extraer texto del PDF.'
   }
 
   if (ext === 'docx') {
@@ -79,16 +145,16 @@ export async function extraerTexto(file: File): Promise<string> {
   }
 
   if (['jpg', 'jpeg', 'png'].includes(ext)) {
+    let imageWorker: Awaited<ReturnType<typeof crearWorkerOCR>> | null = null
     try {
-      const Tesseract = await import('tesseract.js')
-      // Utilizamos el worker por defecto de Tesseract (eng+spa recomendados para facturas en latam)
-      const result = await Tesseract.recognize(file, 'spa+eng', {
-        logger: m => console.log(m)
-      })
+      imageWorker = await crearWorkerOCR()
+      const result = await imageWorker.recognize(file)
       return result.data.text
     } catch (e) {
       console.error('Error OCR en imagen:', e)
-      return 'Error al extraer texto de la imagen.'
+      return 'No se pudo ejecutar el OCR local de esta imagen. Verifica la instalación de los recursos OCR spa+eng y revisa el documento manualmente.'
+    } finally {
+      if (imageWorker) await imageWorker.terminate().catch(() => undefined)
     }
   }
 
@@ -174,7 +240,7 @@ export async function compararDocumentos(file1: File, file2: File): Promise<Resu
       { tipo: 'info', titulo: 'Diferencia de tamaño', desc: `Doc1: ${text1.length} chars | Doc2: ${text2.length} chars | Diff: ${diff}` },
       { tipo: diff === 0 ? 'success' : 'warning', titulo: 'Similitud de Contenido', desc: diff === 0 ? 'Documentos idénticos' : 'Hay variaciones estructurales' }
     ],
-    textoExtraido: text1.slice(0, 1000) + '\\n...\\n' + text2.slice(0, 1000)
+    textoExtraido: text1.slice(0, 1000) + '\n...\n' + text2.slice(0, 1000)
   }
 }
 

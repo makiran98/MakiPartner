@@ -25,6 +25,7 @@ import { ejecutarOrganizadorMagico, type OrganizerProgress, type OrganizerResult
 import { useConfig } from './context/ConfigContext'
 import { useFiles } from './context/FilesContext'
 import { useT } from './context/i18nContext'
+import { clasificarDocumento } from './localAnalyzer'
 
 const isElectron = typeof window !== 'undefined' && (window as any).makiElectron?.organizer
 
@@ -53,7 +54,7 @@ const PHASE_LABEL: Record<string, string> = {
   clasificando: 'Clasificando y registrando empresas...',
   registrando: 'Generando asientos del Libro Mayor...',
   reorganizando: 'Reorganizando archivos en carpetas...',
-  completado: '¡Organización completada!',
+  completado: 'Escaneo y clasificación completados',
   error: 'Error durante la organización',
 }
 
@@ -97,11 +98,20 @@ const DEFAULTS_TOLERANCIAS: ToleranciaConfig = {
   toleranciaConciliacionPct: 2, monedaBase: 'USD',
 }
 
-const REGLAS_DEMO: ReglaProveedor[] = [
-  { id: 'r1', patron: 'suministros|papeleria|office', tipoBusqueda: 'nombre', cuentaId: '5.1.03', cuentaNombre: 'Suministros de Oficina', activa: true },
-  { id: 'r2', patron: 'arriendo|alquiler', tipoBusqueda: 'nombre', cuentaId: '5.1.04', cuentaNombre: 'Arriendo Local Comercial', activa: true },
-  { id: 'r3', patron: 'cnt|claro|movistar|internet', tipoBusqueda: 'nombre', cuentaId: '5.1.05', cuentaNombre: 'Servicios Básicos', activa: true },
-]
+const ARCHIVERO_SETTINGS_KEY = 'makipartner_archivero_settings_v1'
+
+function leerConfiguracionArchivero() {
+  if (typeof window === 'undefined') return null
+  try {
+    const raw = window.localStorage.getItem(ARCHIVERO_SETTINGS_KEY)
+    if (!raw) return null
+    const parsed = JSON.parse(raw)
+    return parsed && typeof parsed === 'object' ? parsed : null
+  } catch {
+    return null
+  }
+}
+
 
 // ─── Sub-componentes ───────────────────────────────────────────────────────────
 function SectionCard({ title, subtitle, icon, color = '#00aaff', children, defaultOpen = true }: any) {
@@ -156,12 +166,13 @@ function TabOrganizador() {
   const [result, setResult] = useState<OrganizerResult | null>(null)
   const [isRunning, setIsRunning] = useState(false)
   const [expandedCompanies, setExpandedCompanies] = useState<Set<string>>(new Set())
+  const [approvedDocuments, setApprovedDocuments] = useState<Set<string>>(new Set())
   const abortRef = useRef(false)
 
   // Estado Web (clasificador de carpetas)
   const { addFiles } = useFiles()
   const [isScanning, setIsScanning] = useState(false)
-  const [scanResult, setScanResult] = useState<{ ocr: number; importador: number; banco: number; contable: number } | null>(null)
+  const [scanResult, setScanResult] = useState<{ ocr: number; importador: number; banco: number; contable: number; sinClasificar: number } | null>(null)
   const dirInputRef = useRef<HTMLInputElement>(null)
 
   const pickFolder = useCallback(async () => {
@@ -170,16 +181,17 @@ function TabOrganizador() {
     if (picked) { setRootPath(picked); setResult(null); setProgress(null) }
   }, [])
 
-  const runOrganizer = useCallback(async () => {
+  const runOrganizer = useCallback(async (moverArchivos = false) => {
     if (!rootPath || !isElectron) return
+    if (moverArchivos && !window.confirm('¿Confirmas mover únicamente los archivos sin alertas ni duplicados a los destinos propuestos? Los archivos con errores o duplicados se conservarán en su ubicación actual.')) return
     setIsRunning(true); setResult(null); abortRef.current = false
     try {
-      const res = await ejecutarOrganizadorMagico(rootPath, (p) => setProgress({ ...p }))
+      const res = await ejecutarOrganizadorMagico(rootPath, moverArchivos, (p) => setProgress({ ...p }), Array.from(approvedDocuments))
       setResult(res)
     } catch (e: any) {
-      setProgress(prev => prev ? { ...prev, phase: 'error', currentFile: e.message } : null)
+      setProgress(prev => prev ? { ...prev, fase: 'error', actual: e.message } : null)
     } finally { setIsRunning(false) }
-  }, [rootPath])
+  }, [rootPath, approvedDocuments])
 
   const toggleCompany = (name: string) => {
     setExpandedCompanies(prev => {
@@ -187,30 +199,64 @@ function TabOrganizador() {
     })
   }
 
-  const handleDirectoryUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleDirectoryUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const fileList = e.target.files
     if (!fileList || fileList.length === 0) return
-    setIsScanning(true); setScanResult(null)
-    setTimeout(() => {
-      const arr = Array.from(fileList)
-      const toOCR: File[] = [], toImportador: File[] = [], toBanco: File[] = [], toContable: File[] = []
-      arr.forEach(file => {
+    const arr = Array.from(fileList)
+    e.target.value = ''
+    setIsScanning(true)
+    setScanResult(null)
+
+    const toOCR: File[] = []
+    const toImportador: File[] = []
+    const toBanco: File[] = []
+    const toContable: File[] = []
+    let sinClasificar = 0
+
+    try {
+      // Procesamiento local secuencial: evita saturar memoria con PDFs grandes.
+      for (const file of arr) {
         const name = file.name.toLowerCase()
-        const isPdfXml = /\.(pdf|xml|jpg|png)$/.test(name)
-        const isExcelCsv = /\.(csv|xlsx|xls)$/.test(name)
-        if (isPdfXml && /factura|gasto|compra|ticket|recibo/i.test(name)) toOCR.push(file)
-        else if (isExcelCsv && /banco|estado|extracto|cuenta|movimiento/i.test(name)) toBanco.push(file)
-        else if (isExcelCsv && /mayor|contable|sistema|diario/i.test(name)) toContable.push(file)
-        else if (isExcelCsv && /venta|compra|retencion|rol|nomina/i.test(name)) toImportador.push(file)
-        else if (isPdfXml) toOCR.push(file)
-      })
+        const ext = name.split('.').pop() || ''
+        try {
+          const resultado = await clasificarDocumento(file)
+          if (resultado.tipo === 'banco') {
+            toBanco.push(file)
+          } else if (resultado.tipo === 'financiero') {
+            toContable.push(file)
+          } else if (
+            resultado.tipo === 'factura' &&
+            (resultado.estado !== 'advertencia' || /factura|gasto|compra|ticket|recibo|ride/i.test(name))
+          ) {
+            toOCR.push(file)
+          } else if (
+            ['csv', 'xlsx', 'xls'].includes(ext) &&
+            /venta|compra|retencion|rol|nomina/i.test(name)
+          ) {
+            toImportador.push(file)
+          } else {
+            sinClasificar++
+          }
+        } catch (error) {
+          console.warn('[Archivero] No se pudo clasificar:', file.name, error)
+          sinClasificar++
+        }
+      }
+
       if (toOCR.length) addFiles('facturasOCR', toOCR)
       if (toImportador.length) addFiles('importador', toImportador)
       if (toBanco.length) addFiles('bancoCruce', toBanco)
       if (toContable.length) addFiles('contableCruce', toContable)
-      setScanResult({ ocr: toOCR.length, importador: toImportador.length, banco: toBanco.length, contable: toContable.length })
+      setScanResult({
+        ocr: toOCR.length,
+        importador: toImportador.length,
+        banco: toBanco.length,
+        contable: toContable.length,
+        sinClasificar,
+      })
+    } finally {
       setIsScanning(false)
-    }, 1200)
+    }
   }
 
   // ─── Render: App de escritorio (Electron) ────────────────────────────────────
@@ -244,8 +290,9 @@ function TabOrganizador() {
                 <div style={{ color: '#fff', fontWeight: 700, fontSize: 15 }}>Ejecutar Organización Automática</div>
               </div>
               <div style={{ display: 'flex', gap: 10 }}>
+                {result && <button onClick={() => runOrganizer(true)} disabled={isRunning || result.archivos.every(f => !f.destinoPropuesto || f.error || f.duplicado || (f.requiereRevision && !approvedDocuments.has(f.fullPath)))} style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '8px 14px', background: 'rgba(16,185,129,0.12)', border: '1px solid rgba(16,185,129,0.35)', borderRadius: 8, color: '#34d399', fontSize: 12, cursor: 'pointer' }}>Aprobar y reorganizar</button>}
                 {result && <button onClick={() => { setResult(null); setProgress(null) }} style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '8px 14px', background: 'rgba(255,255,255,0.05)', border: '1px solid rgba(255,255,255,0.1)', borderRadius: 8, color: '#9ca3af', fontSize: 12, cursor: 'pointer' }}><RefreshCw size={13} /> Reiniciar</button>}
-                <button onClick={runOrganizer} disabled={isRunning} style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '10px 20px', background: isRunning ? 'rgba(245,158,11,0.2)' : 'linear-gradient(90deg,#f59e0b,#ef4444)', border: 'none', borderRadius: 10, color: '#fff', fontWeight: 800, fontSize: 14, cursor: isRunning ? 'wait' : 'pointer' }}>
+                <button onClick={() => runOrganizer(false)} disabled={isRunning} style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '10px 20px', background: isRunning ? 'rgba(245,158,11,0.2)' : 'linear-gradient(90deg,#f59e0b,#ef4444)', border: 'none', borderRadius: 10, color: '#fff', fontWeight: 800, fontSize: 14, cursor: isRunning ? 'wait' : 'pointer' }}>
                   {isRunning ? <><Loader2 size={16} style={{ animation: 'spin 1s linear infinite' }} /> Procesando...</> : <><Zap size={16} /> Organizar Todo</>}
                 </button>
               </div>
@@ -253,13 +300,13 @@ function TabOrganizador() {
             {progress && (
               <div style={{ background: 'rgba(0,0,0,0.3)', borderRadius: 10, padding: 16 }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 10 }}>
-                  <div style={{ width: 10, height: 10, borderRadius: 5, background: PHASE_COLOR[progress.phase] || '#fff', boxShadow: `0 0 8px ${PHASE_COLOR[progress.phase]}` }} />
-                  <span style={{ color: '#fff', fontWeight: 700, fontSize: 13 }}>{PHASE_LABEL[progress.phase] || progress.phase}</span>
+                  <div style={{ width: 10, height: 10, borderRadius: 5, background: PHASE_COLOR[progress.fase] || '#fff', boxShadow: `0 0 8px ${PHASE_COLOR[progress.fase]}` }} />
+                  <span style={{ color: '#fff', fontWeight: 700, fontSize: 13 }}>{PHASE_LABEL[progress.fase] || progress.fase}</span>
                 </div>
                 <div style={{ background: 'rgba(255,255,255,0.08)', borderRadius: 6, height: 8, overflow: 'hidden', marginBottom: 8 }}>
-                  <motion.div animate={{ width: `${progress.pct}%` }} transition={{ type: 'spring', stiffness: 120 }} style={{ height: '100%', background: PHASE_COLOR[progress.phase] || '#00e5ff', borderRadius: 6 }} />
+                  <motion.div animate={{ width: `${progress.total > 0 ? Math.round((progress.procesado / progress.total) * 100) : 0}%` }} transition={{ type: 'spring', stiffness: 120 }} style={{ height: '100%', background: PHASE_COLOR[progress.fase] || '#00e5ff', borderRadius: 6 }} />
                 </div>
-                {progress.currentFile && <div style={{ color: '#6b7280', fontSize: 11, fontFamily: 'monospace', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{progress.currentFile}</div>}
+                {progress.actual && <div style={{ color: '#6b7280', fontSize: 11, fontFamily: 'monospace', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{progress.actual}</div>}
               </div>
             )}
           </motion.div>
@@ -271,16 +318,17 @@ function TabOrganizador() {
             <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 20 }}>
               <CheckCircle2 size={22} style={{ color: '#22c55e' }} />
               <div>
-                <div style={{ color: '#22c55e', fontWeight: 800, fontSize: 15 }}>Organización Completada</div>
-                <div style={{ color: '#6b7280', fontSize: 12 }}>{result.totalFiles} archivos · {result.companies.length} empresas detectadas</div>
+                <div style={{ color: '#22c55e', fontWeight: 800, fontSize: 15 }}>{result.archivosMovidos > 0 ? 'Reorganización ejecutada con aprobación' : 'Escaneo completado · sin modificar archivos'}</div>
+                <div style={{ color: '#6b7280', fontSize: 12 }}>{result.totalArchivos} archivos · {result.empresasCatalog.size} empresas identificadas</div>
               </div>
             </div>
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 10, marginBottom: 16 }}>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(5, minmax(0, 1fr))', gap: 10, marginBottom: 16 }}>
               {[
-                { label: 'Archivos Movidos', value: result.movedFiles, color: '#22c55e' },
-                { label: 'Empresas', value: result.companies.length, color: '#00aaff' },
-                { label: 'Asientos', value: result.journalEntries, color: '#8b5cf6' },
-                { label: 'Sin Clasificar', value: result.unclassified, color: '#f59e0b' },
+                { label: 'Archivos Movidos', value: result.archivosMovidos, color: '#22c55e' },
+                { label: 'Empresas identificadas', value: result.empresasCatalog.size, color: '#00aaff' },
+                { label: 'Asientos creados', value: result.asientosGenerados, color: '#8b5cf6' },
+                { label: 'Sin clasificar', value: result.archivos.filter(f => f.classification === 'desconocido').length, color: '#f59e0b' },
+                { label: 'Sin empresa', value: result.archivos.filter(f => !f.empresaRuc).length, color: '#f97316' },
               ].map(s => (
                 <div key={s.label} style={{ background: `${s.color}0d`, border: `1px solid ${s.color}25`, borderRadius: 10, padding: '12px 16px', textAlign: 'center' }}>
                   <div style={{ fontSize: 22, fontWeight: 900, color: s.color }}>{s.value}</div>
@@ -288,7 +336,7 @@ function TabOrganizador() {
                 </div>
               ))}
             </div>
-            {result.companies.map(company => (
+            {[...Array.from(result.empresasCatalog.entries()).map(([ruc, company]) => ({ name: company.nombre, files: result.archivos.filter(f => f.empresaRuc === ruc) })), { name: 'Sin empresa asignada', files: result.archivos.filter(f => !f.empresaRuc) }].filter(company => company.files.length > 0).map(company => (
               <div key={company.name} style={{ background: 'rgba(0,0,0,0.3)', border: '1px solid rgba(0,229,255,0.1)', borderRadius: 10, marginBottom: 8, overflow: 'hidden' }}>
                 <button onClick={() => toggleCompany(company.name)} style={{ width: '100%', display: 'flex', alignItems: 'center', gap: 12, padding: '12px 16px', background: 'none', border: 'none', cursor: 'pointer' }}>
                   <Building2 size={16} style={{ color: '#00aaff', flexShrink: 0 }} />
@@ -302,9 +350,19 @@ function TabOrganizador() {
                   <div style={{ padding: '0 16px 12px', display: 'flex', flexDirection: 'column', gap: 4 }}>
                     {company.files.slice(0, 20).map((f: ClassifiedFile, i: number) => (
                       <div key={i} style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '5px 8px', background: 'rgba(255,255,255,0.02)', borderRadius: 6 }}>
-                        <span style={{ fontSize: 14 }}>{CLASSIFICATION_ICON[f.type] || '📦'}</span>
-                        <span style={{ flex: 1, color: '#d1d5db', fontSize: 11, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{f.name}</span>
-                        {f.amount && <span style={{ color: '#22c55e', fontSize: 11, fontFamily: 'monospace', flexShrink: 0 }}>${f.amount.toFixed(2)}</span>}
+                        <span style={{ fontSize: 14 }}>{CLASSIFICATION_ICON[f.classification] || '📦'}</span>
+                        <div style={{ flex: 1, minWidth: 0 }}>
+                          <div style={{ color: '#d1d5db', fontSize: 11, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{f.name}</div>
+                          {f.propuestaCuentaEstado === 'propuesta' && <div style={{ color: '#a78bfa', fontSize: 10 }}>Cuenta sugerida: {f.propuestaCuentaCodigo} · {f.propuestaCuentaNombre} (pendiente de aprobación)</div>}
+                          {f.propuestaCuentaEstado === 'cuenta_no_existente' && <div style={{ color: '#f59e0b', fontSize: 10 }}>Regla coincide, pero la cuenta no existe en el plan de esta empresa.</div>}
+                          {f.confianzaExtraccion && <div style={{ color: '#a78bfa', fontSize: 10 }}>Confianza OCR — RUC: {Math.round(f.confianzaExtraccion.ruc * 100)}% · N.º: {Math.round(f.confianzaExtraccion.numero * 100)}% · Fecha: {Math.round(f.confianzaExtraccion.fecha * 100)}% · Total: {Math.round(f.confianzaExtraccion.total * 100)}%</div>}
+                          {f.asientosCoincidentesPendientes?.length ? <div style={{ color: '#f59e0b', fontSize: 10 }}>Posible coincidencia en libro contable: {f.asientosCoincidentesPendientes.join(', ')}. Verificar proveedor y comprobante; no se marca como duplicado.</div> : null}
+                          {f.requiereRevision && <button onClick={() => setApprovedDocuments(prev => { const next = new Set(prev); next.add(f.fullPath); return next })} disabled={approvedDocuments.has(f.fullPath)} style={{ marginTop: 4, padding: '4px 8px', borderRadius: 6, border: '1px solid rgba(167,139,250,.35)', background: approvedDocuments.has(f.fullPath) ? 'rgba(34,197,94,.12)' : 'rgba(167,139,250,.1)', color: approvedDocuments.has(f.fullPath) ? '#4ade80' : '#c4b5fd', fontSize: 10, cursor: approvedDocuments.has(f.fullPath) ? 'default' : 'pointer' }}>{approvedDocuments.has(f.fullPath) ? 'Revisión aprobada en esta sesión' : 'Confirmo revisión de datos extraídos'}</button>}
+                          {f.destinoPropuesto && <div style={{ color: '#6b7280', fontSize: 10, overflowWrap: 'anywhere' }}>Destino propuesto: {f.destinoPropuesto}</div>}
+                          {f.numeroComprobante && <div style={{ color: '#9ca3af', fontSize: 10 }}>Comprobante: {f.numeroComprobante}{f.fechaEmision ? ' · ' + f.fechaEmision : ''}{typeof f.importeTotal === 'number' ? ' · Total: ' + f.importeTotal.toFixed(2) : ''}</div>}
+                          {f.duplicado && <div style={{ color: '#f59e0b', fontSize: 10 }}>Posible duplicado fiscal de: {f.duplicadoDe}. Revisión manual; no se elimina.</div>}
+                        </div>
+                        
                       </div>
                     ))}
                   </div>
@@ -323,7 +381,7 @@ function TabOrganizador() {
       <div style={{ display: 'flex', alignItems: 'flex-start', gap: 12, padding: '12px 16px', background: 'rgba(0,170,255,0.06)', border: '1px solid rgba(0,170,255,0.2)', borderRadius: 10 }}>
         <Info size={16} style={{ color: '#00aaff', flexShrink: 0, marginTop: 1 }} />
         <p style={{ color: '#9ca3af', fontSize: 13, lineHeight: 1.5, margin: 0 }}>
-          Selecciona una carpeta desde el explorador de archivos. El sistema analizará los nombres de los documentos y los enviará automáticamente a sus módulos correspondientes (OCR Facturas, Importador, Banco, Contable).
+          Selecciona una carpeta desde el explorador de archivos. El sistema clasificará por nombre y extensión y preparará los archivos para revisión antes de enviarlos a sus módulos correspondientes (OCR Facturas, Importador, Banco, Contable).
         </p>
       </div>
       <input type="file" ref={dirInputRef} onChange={handleDirectoryUpload} style={{ display: 'none' }} {...{ webkitdirectory: '', directory: '' } as any} />
@@ -331,16 +389,17 @@ function TabOrganizador() {
         {isScanning
           ? <motion.div animate={{ rotate: 360 }} transition={{ repeat: Infinity, duration: 2, ease: 'linear' }}><MonitorPlay size={48} style={{ color: '#00aaff' }} /></motion.div>
           : <div style={{ width: 72, height: 72, borderRadius: 36, background: 'rgba(0,170,255,0.1)', color: '#00aaff', display: 'flex', alignItems: 'center', justifyContent: 'center' }}><UploadCloud size={36} /></div>}
-        <span style={{ color: '#fff', fontWeight: 800, fontSize: 14 }}>{isScanning ? 'Analizando documentos...' : 'Seleccionar Carpeta'}</span>
-        <span style={{ color: '#9ca3af', fontSize: 12 }}>{isScanning ? 'Aplicando reglas de clasificación...' : 'El sistema enrutará cada archivo al módulo correcto'}</span>
+        <span style={{ color: '#fff', fontWeight: 800, fontSize: 14 }}>{isScanning ? 'Clasificando documentos...' : 'Seleccionar Carpeta'}</span>
+        <span style={{ color: '#9ca3af', fontSize: 12 }}>{isScanning ? 'Clasificación preliminar por nombre y extensión...' : 'El sistema enrutará cada archivo al módulo correcto'}</span>
       </div>
       {scanResult && (
-        <motion.div initial={{ opacity: 0, scale: 0.95 }} animate={{ opacity: 1, scale: 1 }} style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 10 }}>
+        <motion.div initial={{ opacity: 0, scale: 0.95 }} animate={{ opacity: 1, scale: 1 }} style={{ display: 'grid', gridTemplateColumns: 'repeat(5, minmax(0, 1fr))', gap: 10 }}>
           {[
-            { label: 'A OCR Facturas', value: scanResult.ocr, color: '#8b5cf6' },
+            { label: 'En cola OCR Facturas', value: scanResult.ocr, color: '#8b5cf6' },
             { label: 'A Importador', value: scanResult.importador, color: '#f59e0b' },
             { label: 'A Banco', value: scanResult.banco, color: '#22c55e' },
             { label: 'A Contable', value: scanResult.contable, color: '#00aaff' },
+            { label: 'Sin clasificar', value: scanResult.sinClasificar, color: '#f59e0b' },
           ].map(s => (
             <div key={s.label} style={{ background: `${s.color}10`, border: `1px solid ${s.color}30`, borderRadius: 12, padding: 16, textAlign: 'center' }}>
               <div style={{ fontSize: 24, fontWeight: 900, color: s.color }}>{s.value}</div>
@@ -348,7 +407,7 @@ function TabOrganizador() {
             </div>
           ))}
           <div style={{ gridColumn: '1 / -1', padding: 14, background: 'rgba(34,197,94,0.08)', border: '1px solid rgba(34,197,94,0.25)', borderRadius: 10 }}>
-            <p style={{ color: '#22c55e', fontSize: 13, fontWeight: 700, margin: 0 }}><CheckCircle2 size={15} style={{ verticalAlign: 'middle', marginRight: 6 }} />Documentos enrutados a sus módulos de procesamiento</p>
+            <p style={{ color: '#22c55e', fontSize: 13, fontWeight: 700, margin: 0 }}><CheckCircle2 size={15} style={{ verticalAlign: 'middle', marginRight: 6 }} />Archivos separados en colas de procesamiento; OCR e importación aún requieren revisión y ejecución</p>
           </div>
         </motion.div>
       )}
@@ -360,17 +419,50 @@ function TabOrganizador() {
 function TabReglas() {
   const { config } = useConfig()
   const paisActual = config.pais || 'EC'
-  const [tolerancias, setToleranacias] = useState<ToleranciaConfig>({ ...DEFAULTS_TOLERANCIAS, ivaEsperadoPct: IVA_POR_PAIS[paisActual] || 15 })
-  const [reglas, setReglas] = useState<ReglaProveedor[]>(REGLAS_DEMO)
+  const stored = leerConfiguracionArchivero()
+  const [tolerancias, setToleranacias] = useState<ToleranciaConfig>(() => ({
+    ...DEFAULTS_TOLERANCIAS,
+    ivaEsperadoPct: IVA_POR_PAIS[({ ecuador: 'EC', peru: 'PE', colombia: 'CO', mexico: 'MX' } as Record<string, string>)[paisActual] || 'EC'] || 15,
+    ...(stored?.tolerancias && typeof stored.tolerancias === 'object' ? stored.tolerancias : {}),
+  }))
+  const [reglas, setReglas] = useState<ReglaProveedor[]>(() =>
+    Array.isArray(stored?.reglas) ? stored.reglas.filter((r: any) =>
+      r && typeof r.id === 'string' && typeof r.patron === 'string' &&
+      (r.tipoBusqueda === 'ruc' || r.tipoBusqueda === 'nombre') &&
+      typeof r.cuentaId === 'string' && typeof r.cuentaNombre === 'string' &&
+      typeof r.activa === 'boolean'
+    ) : []
+  )
   const [saved, setSaved] = useState(false)
   const [showNuevaRegla, setShowNuevaRegla] = useState(false)
   const [nuevaRegla, setNuevaRegla] = useState<Omit<ReglaProveedor, 'id'>>({ patron: '', tipoBusqueda: 'nombre', cuentaId: '5.1.03', cuentaNombre: 'Suministros de Oficina', activa: true })
 
-  const guardar = () => { setSaved(true); setTimeout(() => setSaved(false), 2500) }
+  const guardar = () => {
+    try {
+      window.localStorage.setItem(ARCHIVERO_SETTINGS_KEY, JSON.stringify({
+        version: 1,
+        tolerancias,
+        reglas,
+        updatedAt: new Date().toISOString(),
+      }))
+      setSaved(true)
+      setTimeout(() => setSaved(false), 2500)
+    } catch (error) {
+      console.error('[Archivero] No se pudo guardar la configuración local:', error)
+      window.alert('No se pudo guardar la configuración del Archivero en este dispositivo.')
+    }
+  }
   const agregarRegla = () => {
-    if (!nuevaRegla.patron) return
+    const patron = nuevaRegla.patron.trim()
+    if (!patron) return
+    try {
+      new RegExp(patron, 'i')
+    } catch {
+      window.alert('El patrón debe ser una expresión regular válida.')
+      return
+    }
     const cuenta = PLAN_CUENTAS_BASICO.find(c => c.id === nuevaRegla.cuentaId)
-    setReglas(prev => [...prev, { ...nuevaRegla, id: `r-${Date.now()}`, cuentaNombre: cuenta?.nombre || nuevaRegla.cuentaNombre }])
+    setReglas(prev => [...prev, { ...nuevaRegla, patron, id: `r-${Date.now()}`, cuentaNombre: cuenta?.nombre || nuevaRegla.cuentaNombre }])
     setNuevaRegla({ patron: '', tipoBusqueda: 'nombre', cuentaId: '5.1.03', cuentaNombre: '', activa: true })
     setShowNuevaRegla(false)
   }
@@ -384,7 +476,7 @@ function TabReglas() {
       </div>
 
       <SectionCard title="Parámetros Fiscales" subtitle={`País activo: ${paisActual} · IVA configurado: ${tolerancias.ivaEsperadoPct}%`} icon={<Percent size={16} />} color="#00aaff">
-        <InputRow label="IVA por Defecto (%)" hint="Usado si el análisis falla.">
+        <InputRow label="IVA por Defecto (%)" hint="Valor de referencia; no se aplica automáticamente a documentos ni asientos.">
           <NumInput value={tolerancias.ivaEsperadoPct} onChange={(v: any) => setToleranacias((t: any) => ({ ...t, ivaEsperadoPct: v }))} suffix="%" />
         </InputRow>
         <InputRow label="Moneda Base" hint="Se asume esta moneda si no se detecta otra.">
@@ -393,15 +485,18 @@ function TabReglas() {
       </SectionCard>
 
       <SectionCard title="Tolerancias y Anomalías" subtitle="Controla qué se considera atípico" icon={<Sliders size={16} />} color="#f59e0b">
-        <InputRow label="Umbral Atípico (%)" hint="Montos superiores a este % del promedio se marcan.">
+        <InputRow label="Umbral Atípico (%)" hint="Parámetro guardado; su evaluación automática está pendiente de integración.">
           <NumInput value={tolerancias.toleranciaOutlierPct} onChange={(v: any) => setToleranacias((t: any) => ({ ...t, toleranciaOutlierPct: v }))} suffix="%" />
         </InputRow>
-        <InputRow label="Tolerancia de Fechas" hint="Días de diferencia permitidos en la conciliación.">
+        <InputRow label="Tolerancia de Fechas" hint="Parámetro guardado; aún no modifica la conciliación bancaria.">
           <NumInput value={tolerancias.diasToleranciaFecha} onChange={(v: any) => setToleranacias((t: any) => ({ ...t, diasToleranciaFecha: v }))} suffix="días" />
         </InputRow>
       </SectionCard>
 
       <SectionCard title="Reglas: Proveedor → Cuenta Contable" subtitle={`${reglas.filter(r => r.activa).length} reglas activas`} icon={<BookOpen size={16} />} color="#8b5cf6">
+        <p style={{ color: '#9ca3af', fontSize: 11, lineHeight: 1.5, margin: '0 0 10px' }}>
+          Estas reglas se guardan localmente. La aplicación automática al crear propuestas contables está pendiente de integración y no genera asientos por sí sola.
+        </p>
         <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
           {reglas.map(r => (
             <div key={r.id} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '10px 12px', background: r.activa ? 'rgba(139,92,246,0.06)' : 'rgba(255,255,255,0.02)', border: `1px solid ${r.activa ? 'rgba(139,92,246,0.2)' : 'rgba(255,255,255,0.06)'}`, borderRadius: 8, opacity: r.activa ? 1 : 0.5 }}>
@@ -410,13 +505,18 @@ function TabReglas() {
                 <div style={{ color: '#d1d5db', fontSize: 12, fontFamily: 'monospace' }}>{r.patron}</div>
                 <div style={{ color: '#6b7280', fontSize: 11 }}>{r.cuentaId} · {r.cuentaNombre}</div>
               </div>
-              <button onClick={() => setReglas(prev => prev.filter(x => x.id !== r.id))} style={{ background: 'rgba(255,0,60,0.08)', border: '1px solid rgba(255,0,60,0.2)', borderRadius: 6, width: 28, height: 28, display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#ff6680', cursor: 'pointer', flexShrink: 0 }}><Trash2 size={12} /></button>
+              <button onClick={() => setReglas(prev => prev.map(x => x.id === r.id ? { ...x, activa: !x.activa } : x))} title={r.activa ? 'Desactivar regla' : 'Activar regla'} style={{ background: r.activa ? 'rgba(34,197,94,0.08)' : 'rgba(255,255,255,0.04)', border: '1px solid rgba(255,255,255,0.12)', borderRadius: 6, padding: '4px 7px', color: r.activa ? '#22c55e' : '#9ca3af', cursor: 'pointer', fontSize: 10, flexShrink: 0 }}>{r.activa ? 'Activa' : 'Inactiva'}</button>
+              <button onClick={() => setReglas(prev => prev.filter(x => x.id !== r.id))} title="Eliminar regla" style={{ background: 'rgba(255,0,60,0.08)', border: '1px solid rgba(255,0,60,0.2)', borderRadius: 6, width: 28, height: 28, display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#ff6680', cursor: 'pointer', flexShrink: 0 }}><Trash2 size={12} /></button>
             </div>
           ))}
 
           {showNuevaRegla && (
             <div style={{ padding: 14, background: 'rgba(139,92,246,0.06)', border: '1px solid rgba(139,92,246,0.2)', borderRadius: 10, display: 'flex', flexDirection: 'column', gap: 10 }}>
-              <input placeholder="Patrón (regex o palabras clave)" value={nuevaRegla.patron} onChange={e => setNuevaRegla(prev => ({ ...prev, patron: e.target.value }))} style={{ background: 'rgba(255,255,255,0.05)', border: '1px solid rgba(255,255,255,0.1)', borderRadius: 8, padding: '8px 12px', color: '#fff', fontSize: 13, fontFamily: 'monospace' }} />
+              <select value={nuevaRegla.tipoBusqueda} onChange={e => setNuevaRegla(prev => ({ ...prev, tipoBusqueda: e.target.value as 'ruc' | 'nombre' }))} style={{ background: '#1a1d2d', border: '1px solid rgba(255,255,255,0.1)', borderRadius: 8, padding: '8px 12px', color: '#fff', fontSize: 13 }}>
+                <option value="nombre">Buscar por nombre de proveedor</option>
+                <option value="ruc">Buscar por RUC</option>
+              </select>
+              <input placeholder="Patrón (expresión regular)" value={nuevaRegla.patron} onChange={e => setNuevaRegla(prev => ({ ...prev, patron: e.target.value }))} style={{ background: 'rgba(255,255,255,0.05)', border: '1px solid rgba(255,255,255,0.1)', borderRadius: 8, padding: '8px 12px', color: '#fff', fontSize: 13, fontFamily: 'monospace' }} />
               <select value={nuevaRegla.cuentaId} onChange={e => setNuevaRegla(prev => ({ ...prev, cuentaId: e.target.value }))} style={{ background: '#1a1d2d', border: '1px solid rgba(255,255,255,0.1)', borderRadius: 8, padding: '8px 12px', color: '#fff', fontSize: 13 }}>
                 {PLAN_CUENTAS_BASICO.map(c => <option key={c.id} value={c.id}>{c.id} — {c.nombre}</option>)}
               </select>

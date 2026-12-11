@@ -9,8 +9,8 @@ function fakeDatabase(overrides: Record<string, unknown> = {}) {
   return {
     isOpen: () => true,
     name: 'MakiPartnerDB',
-    verno: 11,
-    tables: [{ name: 'empresas' }, { name: 'cuentasContables' }, { name: '_encryptionSettings' }],
+    verno: 12,
+    tables: [{ name: 'empresas' }, { name: 'cuentasContables' }, { name: 'archiveroDocumentos' }, { name: '_encryptionSettings' }],
     ...overrides,
   } as never
 }
@@ -20,10 +20,11 @@ const validMetadata = {
   formatVersion: 1,
   data: {
     databaseName: 'MakiPartnerDB',
-    databaseVersion: 11,
+    databaseVersion: 12,
     tables: [
       { name: 'empresas', rowCount: 2 },
       { name: 'cuentasContables', rowCount: 3 },
+      { name: 'archiveroDocumentos', rowCount: 0 },
       { name: '_encryptionSettings', rowCount: 1 },
     ],
   },
@@ -44,6 +45,7 @@ const encryptedTables = {
   cuentasContables: NON_INDEXED_FIELDS,
   asientosContables: NON_INDEXED_FIELDS,
   cobrosPagos: NON_INDEXED_FIELDS,
+  archiveroDocumentos: NON_INDEXED_FIELDS,
 }
 
 let openedDatabases: MakiDatabase[] = []
@@ -146,6 +148,14 @@ describe('respaldo Dexie con IndexedDB y dexie-encrypted', () => {
       nivel: 3,
       padreId: null,
     })
+    await source.archiveroDocumentos.add({
+      identidadFiscalHash: 'a'.repeat(64),
+      empresaId: '101',
+      nombreArchivo: 'factura-prueba.xml',
+      rutaArchivo: '/pruebas/factura-prueba.xml',
+      fechaRegistro: '2026-12-10T00:00:00.000Z',
+      revisionAprobada: false,
+    })
     await source.asientosContables.add({
       id: 'asiento-integracion-1',
       empresaId: '101',
@@ -177,6 +187,7 @@ describe('respaldo Dexie con IndexedDB y dexie-encrypted', () => {
     expect(metadata.data.tables.find(table => table.name === 'empresas')?.rowCount).toBe(1)
     expect(metadata.data.tables.find(table => table.name === 'cuentasContables')?.rowCount).toBe(1)
     expect(metadata.data.tables.find(table => table.name === 'asientosContables')?.rowCount).toBe(1)
+    expect(metadata.data.tables.find(table => table.name === 'archiveroDocumentos')?.rowCount).toBe(1)
 
     const nativeDb = source.backendDB()
     if (!nativeDb) throw new Error('No se pudo abrir el backend IndexedDB nativo')
