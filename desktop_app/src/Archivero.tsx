@@ -25,6 +25,7 @@ import { ejecutarOrganizadorMagico, type OrganizerProgress, type OrganizerResult
 import { useConfig } from './context/ConfigContext'
 import { useFiles } from './context/FilesContext'
 import { useT } from './context/i18nContext'
+import { clasificarDocumento } from './localAnalyzer'
 
 const isElectron = typeof window !== 'undefined' && (window as any).makiElectron?.organizer
 
@@ -170,7 +171,7 @@ function TabOrganizador() {
   // Estado Web (clasificador de carpetas)
   const { addFiles } = useFiles()
   const [isScanning, setIsScanning] = useState(false)
-  const [scanResult, setScanResult] = useState<{ ocr: number; importador: number; banco: number; contable: number } | null>(null)
+  const [scanResult, setScanResult] = useState<{ ocr: number; importador: number; banco: number; contable: number; sinClasificar: number } | null>(null)
   const dirInputRef = useRef<HTMLInputElement>(null)
 
   const pickFolder = useCallback(async () => {
@@ -196,30 +197,64 @@ function TabOrganizador() {
     })
   }
 
-  const handleDirectoryUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleDirectoryUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const fileList = e.target.files
     if (!fileList || fileList.length === 0) return
-    setIsScanning(true); setScanResult(null)
-    setTimeout(() => {
-      const arr = Array.from(fileList)
-      const toOCR: File[] = [], toImportador: File[] = [], toBanco: File[] = [], toContable: File[] = []
-      arr.forEach(file => {
+    const arr = Array.from(fileList)
+    e.target.value = ''
+    setIsScanning(true)
+    setScanResult(null)
+
+    const toOCR: File[] = []
+    const toImportador: File[] = []
+    const toBanco: File[] = []
+    const toContable: File[] = []
+    let sinClasificar = 0
+
+    try {
+      // Procesamiento local secuencial: evita saturar memoria con PDFs grandes.
+      for (const file of arr) {
         const name = file.name.toLowerCase()
-        const isPdfXml = /\.(pdf|xml|jpg|png)$/.test(name)
-        const isExcelCsv = /\.(csv|xlsx|xls)$/.test(name)
-        if (isPdfXml && /factura|gasto|compra|ticket|recibo/i.test(name)) toOCR.push(file)
-        else if (isExcelCsv && /banco|estado|extracto|cuenta|movimiento/i.test(name)) toBanco.push(file)
-        else if (isExcelCsv && /mayor|contable|sistema|diario/i.test(name)) toContable.push(file)
-        else if (isExcelCsv && /venta|compra|retencion|rol|nomina/i.test(name)) toImportador.push(file)
-        else if (isPdfXml) toOCR.push(file)
-      })
+        const ext = name.split('.').pop() || ''
+        try {
+          const resultado = await clasificarDocumento(file)
+          if (resultado.tipo === 'banco') {
+            toBanco.push(file)
+          } else if (resultado.tipo === 'financiero') {
+            toContable.push(file)
+          } else if (
+            resultado.tipo === 'factura' &&
+            (resultado.estado !== 'advertencia' || /factura|gasto|compra|ticket|recibo|ride/i.test(name))
+          ) {
+            toOCR.push(file)
+          } else if (
+            ['csv', 'xlsx', 'xls'].includes(ext) &&
+            /venta|compra|retencion|rol|nomina/i.test(name)
+          ) {
+            toImportador.push(file)
+          } else {
+            sinClasificar++
+          }
+        } catch (error) {
+          console.warn('[Archivero] No se pudo clasificar:', file.name, error)
+          sinClasificar++
+        }
+      }
+
       if (toOCR.length) addFiles('facturasOCR', toOCR)
       if (toImportador.length) addFiles('importador', toImportador)
       if (toBanco.length) addFiles('bancoCruce', toBanco)
       if (toContable.length) addFiles('contableCruce', toContable)
-      setScanResult({ ocr: toOCR.length, importador: toImportador.length, banco: toBanco.length, contable: toContable.length })
+      setScanResult({
+        ocr: toOCR.length,
+        importador: toImportador.length,
+        banco: toBanco.length,
+        contable: toContable.length,
+        sinClasificar,
+      })
+    } finally {
       setIsScanning(false)
-    }, 1200)
+    }
   }
 
   // ─── Render: App de escritorio (Electron) ────────────────────────────────────
@@ -344,12 +379,13 @@ function TabOrganizador() {
         <span style={{ color: '#9ca3af', fontSize: 12 }}>{isScanning ? 'Clasificación preliminar por nombre y extensión...' : 'El sistema enrutará cada archivo al módulo correcto'}</span>
       </div>
       {scanResult && (
-        <motion.div initial={{ opacity: 0, scale: 0.95 }} animate={{ opacity: 1, scale: 1 }} style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 10 }}>
+        <motion.div initial={{ opacity: 0, scale: 0.95 }} animate={{ opacity: 1, scale: 1 }} style={{ display: 'grid', gridTemplateColumns: 'repeat(5, minmax(0, 1fr))', gap: 10 }}>
           {[
             { label: 'En cola OCR Facturas', value: scanResult.ocr, color: '#8b5cf6' },
             { label: 'A Importador', value: scanResult.importador, color: '#f59e0b' },
             { label: 'A Banco', value: scanResult.banco, color: '#22c55e' },
             { label: 'A Contable', value: scanResult.contable, color: '#00aaff' },
+            { label: 'Sin clasificar', value: scanResult.sinClasificar, color: '#f59e0b' },
           ].map(s => (
             <div key={s.label} style={{ background: `${s.color}10`, border: `1px solid ${s.color}30`, borderRadius: 12, padding: 16, textAlign: 'center' }}>
               <div style={{ fontSize: 24, fontWeight: 900, color: s.color }}>{s.value}</div>
