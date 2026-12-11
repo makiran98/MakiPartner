@@ -13,6 +13,7 @@ export interface EmpresaMobile {
   esSectorPublico?: boolean | null;
   domicilioGalapagos?: boolean | null;
   feriadosLocales?: string[];
+  fuenteFeriadosLocales?: string;
   provincia?: string;
   canton?: string;
   id: string;
