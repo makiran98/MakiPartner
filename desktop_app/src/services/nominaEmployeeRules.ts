@@ -169,14 +169,14 @@ export function validarExpedientesNominaEcuador<T extends EmpleadoNominaBase>(
     }
     const [iy, im, id] = String(empleado.fechaIngreso).split('-').map(Number)
     const ingreso = new Date(iy, im - 1, id)
-    if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(String(empleado.fechaIngreso)) || ingreso.getFullYear() !== iy || ingreso.getMonth() !== im - 1 || ingreso.getDate() !== id || ingreso > inicioPeriodo) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(String(empleado.fechaIngreso)) || ingreso.getFullYear() !== iy || ingreso.getMonth() !== im - 1 || ingreso.getDate() !== id || ingreso > inicioPeriodo) {
       faltantes.push(nombre + ': ingreso posterior al inicio del período requiere prorrateo')
       continue
     }
     if (empleado.fechaSalida) {
       const [sy, sm, sd] = String(empleado.fechaSalida).split('-').map(Number)
       const salida = new Date(sy, sm - 1, sd)
-      if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(String(empleado.fechaSalida)) || salida.getFullYear() !== sy || salida.getMonth() !== sm - 1 || salida.getDate() !== sd || salida <= finPeriodo) {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(String(empleado.fechaSalida)) || salida.getFullYear() !== sy || salida.getMonth() !== sm - 1 || salida.getDate() !== sd || salida <= finPeriodo) {
         faltantes.push(nombre + ': salida dentro del período requiere liquidación proporcional')
         continue
       }
