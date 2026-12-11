@@ -954,7 +954,7 @@ function ModalNuevo({ tab, empleadosNombres, empresas, empresaInicialId, onSave,
             <>
               <div>
                 <label style={LS}>{r.empleado} *</label>
-                <select style={{ ...IS, cursor: 'pointer' }} onChange={e => set('empleado', e.target.value)}>
+                <select style={{ ...IS, cursor: 'pointer' }} onChange={e => { const emp = empleadosNombres.find(item => String(item.id) === e.target.value); set('empleadoId', emp?.id); set('empleado', emp?.nombre || '') }}>
                   <option value="">— Seleccionar —</option>
                   {empleadosNombres.map(emp => <option key={emp.id} value={String(emp.id)}>{emp.nombre}{emp.departamento ? ` — ${emp.departamento}` : ''}</option>)}
                 </select>
@@ -1149,7 +1149,7 @@ export default function RecursosHumanos() {
       const ahora = new Date().toISOString()
       await db.asistenciaNovedades.add({ ...entrada, id: crypto.randomUUID(), estado: 'pendiente', creadoEn: ahora, actualizadoEn: ahora })
     } else if (activeTab === 'referencias') {
-      const empleado = exigirEmpleadoDeEmpresa(empleadosDBTodos, Number(data.empleadoId), activeEmpresaId)
+      const empleado = exigirEmpleadoDeEmpresa(empleadosDBTodos, Number(data.empleadoId), activeEmpresaId ?? undefined)
       if (!String(data.doc || '').trim()) throw new Error('Indica el tipo de documento que se va a verificar.')
       await db.referenciasCliente.add({ empresaId: String(activeEmpresaId), empleadoId: Number(empleado.id), empleado: empleado.nombre, doc: String(data.doc).trim(), estado: data.estado || 'Faltante', fecha: data.estado === 'Verificado' ? new Date().toLocaleDateString('es-EC') : '-', archNombre: data.archNombre })
     }
