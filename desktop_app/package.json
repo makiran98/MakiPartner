@@ -10,6 +10,7 @@
   "scripts": {
     "dev": "vite",
     "electron:dev": "concurrently \"vite\" \"wait-on http://localhost:5173 && cross-env NODE_ENV=development electron .\"",
+    "prebuild": "node scripts/prepare-ocr-assets.mjs",
     "build": "tsc -b && vite build",
     "electron:build:win": "npm run build && electron-builder --win",
     "electron:build:msix": "npm run build && electron-builder --win --config.win.target=appx",
@@ -96,6 +97,8 @@
     }
   },
   "dependencies": {
+    "@tesseract.js-data/eng": "1.0.0",
+    "@tesseract.js-data/spa": "1.0.0",
     "@tanstack/react-virtual": "^3.14.8",
     "better-sqlite3": "12.11.1",
     "better-sqlite3-multiple-ciphers": "^12.11.1",
