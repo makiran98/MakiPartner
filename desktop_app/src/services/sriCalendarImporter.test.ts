@@ -34,6 +34,17 @@ describe('importador estructurado del calendario SRI', () => {
     expect(sugerirResponsabilidadSRI('Obligación no identificada')).toBe('sin_asociacion')
   })
 
+  it('advierte cuando omite filas tributarias incompletas en una hoja reconocida', () => {
+    const result = parseSriCalendarWorkbook(workbookBuffer([
+      ['Obligación', 'Periodicidad', 'Mes de cumplimiento', 'Tipo de contribuyente'],
+      ['IVA', 'Mensual', 'Mes subsiguiente', 'Sociedades'],
+      ['Retenciones', '', 'Mes siguiente', 'Sociedades'],
+      ['ATS', 'Mensual', 'Mes subsiguiente', '']
+    ]))
+    expect(result.filas).toHaveLength(1)
+    expect(result.advertencias.some(item => item.includes('Se omitieron 2 filas'))).toBe(true)
+  })
+
   it('rechaza hojas que no tienen los campos mínimos para identificar vencimientos', () => {
     expect(() => parseSriCalendarWorkbook(workbookBuffer([
       ['Obligación', 'Periodicidad'],
