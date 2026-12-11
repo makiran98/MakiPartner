@@ -258,3 +258,11 @@ Se excluyeron las tres tablas, junto con `asistenciaNovedades`, tanto de `TABLES
 - Se rechazan variantes como `Jefe` y ` JEFE `, además del valor canónico `jefe`, para evitar que una representación no normalizada eluda la comprobación del renderer.
 - Se amplían las pruebas unitarias para cubrir estas variantes.
 - Este control es una defensa adicional en cliente; no reemplaza reglas de Firestore ni validación de identidad/rol en backend o Electron main.
+
+
+## Lista permitida de roles para autorregistro Firebase — 11-12-2026
+
+- El autorregistro ya no acepta cualquier cadena distinta de `jefe`: ahora permite exclusivamente `empleado_full`, que es el único rol ordinario definido actualmente por `RoleType`.
+- Se rechazan explícitamente roles desconocidos o administrativos (`admin`, `superadmin`, `owner`, entre otros), además de valores vacíos y variantes de `jefe`.
+- Se amplían las pruebas unitarias para cubrir el rechazo de roles no contemplados.
+- Esta validación ocurre en el renderer y no es una frontera de seguridad suficiente por sí sola. Las reglas de Firestore/backend y la verificación de identidad/rol en Electron main siguen pendientes.
