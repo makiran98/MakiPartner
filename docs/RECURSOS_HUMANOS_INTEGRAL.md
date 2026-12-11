@@ -97,7 +97,8 @@ El módulo ya existe, pero la etiqueta histórica de «completo» no equivale a 
 - La eliminación de fichas se bloquea si existen solicitudes/documentos históricos sin empleado asociado, además de los registros vinculados conocidos.
 - Se añade la tabla cifrada `asistenciaNovedades` (Dexie 18), con empresa, empleado, tipo, rango de fechas, horas, motivo, estado y trazabilidad de aprobación. Se incorpora a respaldo, manifiesto, sincronización P2P y lista permitida del servidor.
 - Se agregan reglas puras para validar novedades, impedir solapamientos de ausencias/permisos/vacaciones y resumir únicamente novedades aprobadas.
-- Se conectan notificaciones internas: jefatura recibe nuevas solicitudes sincronizadas y el empleado recibe cambios de estado de sus propias vacaciones/novedades. El aviso es local a la sesión; no sustituye una cola persistente ni push móvil. No calculan recargos legales ni se conectan todavía a la liquidación mensual: esa conexión queda bloqueada hasta parametrizar y validar reglas laborales oficiales y la interfaz de aprobación.
+- Se conectan notificaciones internas: jefatura recibe nuevas solicitudes sincronizadas y el empleado recibe cambios de estado de sus propias vacaciones/novedades. El aviso es local a la sesión; no sustituye una cola persistente ni push móvil.
+- Se instrumenta auditoría de altas, ediciones, bajas, solicitudes, verificaciones y aprobaciones de RRHH mediante el registro SQLite existente. El detalle registra solo empresa/registro y acción; no almacena salarios, identificaciones, cuentas bancarias ni contenido de documentos. Si el puente de escritorio no está disponible, la acción no falla, pero el evento no queda persistido. No calculan recargos legales ni se conectan todavía a la liquidación mensual: esa conexión queda bloqueada hasta parametrizar y validar reglas laborales oficiales y la interfaz de aprobación.
 
 
 ## Estado actualizado de implementación
