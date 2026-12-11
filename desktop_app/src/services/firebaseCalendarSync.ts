@@ -31,6 +31,7 @@ export async function publicarEmpresasCalendario(codigoDespacho: string, empresa
       provincia: empresa.provincia || '',
       canton: empresa.canton || '',
       feriadosLocales: empresa.feriadosLocales || [],
+      fuenteFeriadosLocales: empresa.fuenteFeriadosLocales || '',
       _updatedFromDesktop: true
     }
     const existing = (await getDoc(ref)).data()
@@ -101,7 +102,8 @@ export function escucharCambiosCalendarioMovil(codigoDespacho: string): () => vo
             domicilioGalapagos: data.domicilioGalapagos ?? previous?.domicilioGalapagos ?? null,
             provincia: data.provincia || previous?.provincia || '',
             canton: data.canton || previous?.canton || '',
-            feriadosLocales: Array.isArray(data.feriadosLocales) ? data.feriadosLocales : previous?.feriadosLocales || []
+            feriadosLocales: Array.isArray(data.feriadosLocales) ? data.feriadosLocales : previous?.feriadosLocales || [],
+            fuenteFeriadosLocales: data.fuenteFeriadosLocales || previous?.fuenteFeriadosLocales || ''
           })
           if (!previous || JSON.stringify(previous) !== JSON.stringify(mapped)) await db.empresas.put(mapped as EmpresaEntity)
         }
@@ -118,6 +120,7 @@ export function escucharCambiosCalendarioMovil(codigoDespacho: string): () => vo
           const data = remote.data()
           const existing = await db.eventosFiscales.get(remote.id)
           const declaradoPor = { ...(existing?.declaradoPor || {}) }
+          if (data.estado !== 'declarado' && !existing?.declaradoPor?.mobile) continue
           if (data.estado === 'declarado') declaradoPor.mobile = true
           else delete declaradoPor.mobile
           if (existing && existing.declaradoPor?.mobile === (data.estado === 'declarado') && existing.fecha === String(data.fechaLimite || existing.fecha || '')) continue
