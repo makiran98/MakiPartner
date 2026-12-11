@@ -114,7 +114,7 @@ export default function ArchivosScreen() {
     setIsLoading(true)
     try {
       const codigo = currentUser.codigoDespacho
-      const url = `${FIREBASE_BASE}/maki_sync/${codigo}/archivos`
+      const url = `${FIREBASE_BASE}/despachos/${codigo.toUpperCase().trim().replace(/[^A-Z0-9_-]/g, '_')}/archivos_digitales`
       const res = await fetch(url)
       if (res.ok) {
         const data = await res.json()
