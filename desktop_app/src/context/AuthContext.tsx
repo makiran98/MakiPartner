@@ -326,7 +326,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     nombre: string,
     email: string,
     pass: string,
-    role: RoleType = 'jefe',
+    role: RoleType = 'empleado_full',
     codigoDespacho?: string
   ): Promise<boolean> => {
     try {
