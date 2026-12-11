@@ -12,6 +12,7 @@ export interface EmpresaMobile {
   esContribuyenteEspecial?: boolean | null;
   esSectorPublico?: boolean | null;
   domicilioGalapagos?: boolean | null;
+  feriadosLocales?: string[];
   id: string;
   ruc: string;
   razonSocial: string;
