@@ -29,6 +29,7 @@ import { calcularAportesIess } from './services/nominaEmployeeRules'
 import { exigirEmpleadoDeEmpresa, filtrarRegistrosRrhhPorEmpresa } from './services/rrhhScope'
 import { validarNovedadRrhh, validarSinSolapamientoNovedad, type NovedadRrhh } from './services/rrhhAttendance'
 import { validarPerfilLaboralBasico } from './services/rrhhEmployeeProfile'
+import { registrarAuditoriaRrhh } from './services/rrhhAudit'
 
 // ─── Panel de Nómina Localizada ────────────────────────────────────────────────
 function NominaLocalizada({ pais }: { pais: string }) {
@@ -1071,7 +1072,7 @@ export default function RecursosHumanos() {
         const todos = await db.empleadosCliente.toArray()
         const existe = todos.find(e => e.email?.toLowerCase() === u.email.toLowerCase())
         if (!existe) {
-          await db.empleadosCliente.add({
+          const nuevoEmpleadoId = await db.empleadosCliente.add({
             nombre: u.nombre,
             rol: u.role.replace('empleado_', '').replace(/_/g, ' ').toUpperCase(),
             departamento: 'Por Asignar',
@@ -1205,12 +1206,14 @@ export default function RecursosHumanos() {
         decimoCuartoModalidad: data.decimoCuartoModalidad || undefined,
         fondoReservaModalidad: data.fondoReservaModalidad || undefined
       })
+      await registrarAuditoriaRrhh({ actorId: currentUser?.id || currentUser?.email, actorName: currentUser?.nombre, action: 'crear_expediente', empresaId: activeEmpresaId, recordId: nuevoEmpleadoId })
     } else if (activeTab === 'vacaciones') {
       const empleadoPropio = currentUser?.role === 'jefe' ? undefined : empleadosDBTodos.find(emp => emp.email?.toLowerCase() === currentUser?.email.toLowerCase() && String(emp.empresaId || '') === String(activeEmpresaId || ''))
       const empleado = exigirEmpleadoDeEmpresa(empleadosDBTodos, currentUser?.role === 'jefe' ? Number(data.empleadoId) : empleadoPropio?.id, activeEmpresaId ?? undefined)
       const dias = Number(data.dias)
       if (!Number.isInteger(dias) || dias < 1 || dias > 365) throw new Error('Los días de vacaciones deben ser un número entero entre 1 y 365.')
-      await db.vacacionesCliente.add({ empresaId: String(activeEmpresaId), empleadoId: Number(empleado.id), empleado: empleado.nombre, fechas: data.fechas || '-', dias, estado: 'pendiente' })
+      const solicitudId = await db.vacacionesCliente.add({ empresaId: String(activeEmpresaId), empleadoId: Number(empleado.id), empleado: empleado.nombre, fechas: data.fechas || '-', dias, estado: 'pendiente' })
+      await registrarAuditoriaRrhh({ actorId: currentUser?.id || currentUser?.email, actorName: currentUser?.nombre, action: 'solicitar_vacaciones', empresaId: activeEmpresaId, recordId: solicitudId })
     } else if (activeTab === 'asistencia') {
       const empleadoPropio = currentUser?.role === 'jefe' ? undefined : empleadosDBTodos.find(emp => emp.email?.toLowerCase() === currentUser?.email.toLowerCase() && String(emp.empresaId || '') === String(activeEmpresaId || ''))
       const empleado = exigirEmpleadoDeEmpresa(empleadosDBTodos, currentUser?.role === 'jefe' ? Number(data.empleadoId) : empleadoPropio?.id, activeEmpresaId ?? undefined)
@@ -1218,11 +1221,14 @@ export default function RecursosHumanos() {
       const existentes = await db.asistenciaNovedades.where('empresaId').equals(String(activeEmpresaId)).toArray()
       validarSinSolapamientoNovedad(entrada, existentes)
       const ahora = new Date().toISOString()
-      await db.asistenciaNovedades.add({ ...entrada, id: crypto.randomUUID(), estado: 'pendiente', creadoEn: ahora, actualizadoEn: ahora })
+      const novedadId = crypto.randomUUID()
+      await db.asistenciaNovedades.add({ ...entrada, id: novedadId, estado: 'pendiente', creadoEn: ahora, actualizadoEn: ahora })
+      await registrarAuditoriaRrhh({ actorId: currentUser?.id || currentUser?.email, actorName: currentUser?.nombre, action: 'registrar_novedad', empresaId: activeEmpresaId, recordId: novedadId })
     } else if (activeTab === 'referencias') {
       const empleado = exigirEmpleadoDeEmpresa(empleadosDBTodos, Number(data.empleadoId), activeEmpresaId ?? undefined)
       if (!String(data.doc || '').trim()) throw new Error('Indica el tipo de documento que se va a verificar.')
-      await db.referenciasCliente.add({ empresaId: String(activeEmpresaId), empleadoId: Number(empleado.id), empleado: empleado.nombre, doc: String(data.doc).trim(), estado: data.estado || 'Faltante', fecha: data.estado === 'Verificado' ? new Date().toLocaleDateString('es-EC') : '-', archNombre: data.archNombre })
+      const referenciaId = await db.referenciasCliente.add({ empresaId: String(activeEmpresaId), empleadoId: Number(empleado.id), empleado: empleado.nombre, doc: String(data.doc).trim(), estado: data.estado || 'Faltante', fecha: data.estado === 'Verificado' ? new Date().toLocaleDateString('es-EC') : '-', archNombre: data.archNombre })
+      await registrarAuditoriaRrhh({ actorId: currentUser?.id || currentUser?.email, actorName: currentUser?.nombre, action: 'crear_referencia', empresaId: activeEmpresaId, recordId: referenciaId })
     }
     setShowModal(false)
     } catch (error) {
@@ -1244,6 +1250,7 @@ export default function RecursosHumanos() {
       return
     }
     await db.empleadosCliente.put(emp as any)
+    await registrarAuditoriaRrhh({ actorId: currentUser?.id || currentUser?.email, actorName: currentUser?.nombre, action: 'editar_expediente', empresaId: activeEmpresaId, recordId: emp.id })
     setEditEmp(null)
     if (perfilEmp?.id === emp.id) setPerfilEmp(emp)
     } catch (error) {
@@ -1256,6 +1263,7 @@ export default function RecursosHumanos() {
     const emp = await db.empleadosCliente.get(id)
     if (!emp || String(emp.empresaId || '') !== String(activeEmpresaId || '')) return
     await db.empleadosCliente.put({ ...emp, estado: emp.estado === 'Activo' ? 'Inactivo' : 'Activo' })
+    await registrarAuditoriaRrhh({ actorId: currentUser?.id || currentUser?.email, actorName: currentUser?.nombre, action: emp.estado === 'Activo' ? 'desactivar_empleado' : 'reactivar_empleado', empresaId: activeEmpresaId, recordId: id })
   }
   const handleDelete = async (id: number) => {
     if (currentUser?.role !== 'jefe') return
@@ -1276,6 +1284,7 @@ export default function RecursosHumanos() {
         }
         await db.empleadosCliente.delete(id)
       })
+      await registrarAuditoriaRrhh({ actorId: currentUser?.id || currentUser?.email, actorName: currentUser?.nombre, action: 'eliminar_expediente', empresaId: activeEmpresaId, recordId: id })
     } catch (error) {
       window.alert(error instanceof Error ? error.message : 'No se pudo eliminar la ficha.')
     }
