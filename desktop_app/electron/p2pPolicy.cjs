@@ -10,6 +10,21 @@ function createInviteToken(prefix = 'MP') {
   return `${prefix}-${crypto.randomBytes(16).toString('hex').toUpperCase()}`;
 }
 
+function isValidSyncSnapshot(snapshot) {
+  if (typeof snapshot !== 'string' || snapshot.length === 0 || snapshot.length > 128 * 1024 * 1024) return false;
+  let parsed;
+  try { parsed = JSON.parse(snapshot); } catch { return false; }
+  const data = parsed?.data;
+  if (!data || !Array.isArray(data.tables) || !Array.isArray(data.data) || data.tables.length === 0) return false;
+  // La lista blanca se valida en el proceso principal: un renderer comprometido
+  // no puede incluir expedientes laborales en un snapshot P2P.
+  if (data.tables.some(table => !table || typeof table.name !== 'string' || !SYNCABLE_TABLES.has(table.name))) return false;
+  if (data.data.some(table => !table || typeof table.tableName !== 'string' ||
+      !SYNCABLE_TABLES.has(table.tableName) || !Array.isArray(table.rows))) return false;
+  const schemaNames = new Set(data.tables.map(table => table.name));
+  return data.data.every(table => schemaNames.has(table.tableName));
+}
+
 function isValidSyncMutation(mutation) {
   if (!mutation || typeof mutation !== 'object' || !SYNCABLE_TABLES.has(mutation.table)) return false;
   if (!['add', 'put', 'delete'].includes(mutation.action)) return false;
@@ -123,4 +138,4 @@ function isPathInside(basePath, targetPath, fsImpl = fs) {
   }
 }
 
-module.exports = { SYNCABLE_TABLES, createInviteToken, isValidSyncMutation, isPrivateNetworkAddress, isValidDeviceIdentity, isFolderAllowed, isFolderAccessible, isFolderVisible, isSafeFileName, isPathInside };
+module.exports = { SYNCABLE_TABLES, createInviteToken, isValidSyncMutation, isValidSyncSnapshot, isPrivateNetworkAddress, isValidDeviceIdentity, isFolderAllowed, isFolderAccessible, isFolderVisible, isSafeFileName, isPathInside };
