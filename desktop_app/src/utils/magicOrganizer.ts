@@ -146,6 +146,37 @@ function extraerDatosComprobanteXml(xmlText: string) {
   return { claveAcceso, numeroComprobante, fechaEmision, importeTotal, tipoComprobante, identidadFiscal }
 }
 
+/** Compara y registra identidades fiscales contra escaneos anteriores.
+ * Conserva un registro canónico por identidad; nunca borra ni mueve duplicados.
+ */
+async function marcarDuplicadosPersistentes(archivos: ClassifiedFile[]) {
+  for (const archivo of archivos) {
+    if (!archivo.identidadFiscal) continue
+    await db.transaction('rw', db.archiveroDocumentos, async () => {
+      const anteriores = await db.archiveroDocumentos
+        .where('identidadFiscal').equals(archivo.identidadFiscal!).toArray()
+      const rutaActual = archivo.fullPath.replace(/\\/g, '/')
+      const anterior = anteriores.find((item) => item.rutaArchivo.replace(/\\/g, '/') !== rutaActual)
+      if (anterior) {
+        archivo.duplicado = true
+        archivo.duplicadoDe = anterior.nombreArchivo
+        const aviso = 'Documento fiscal ya registrado en un escaneo anterior.'
+        archivo.error = archivo.error ? archivo.error + ' ' + aviso : aviso
+        return
+      }
+      if (anteriores.length === 0) {
+        await db.archiveroDocumentos.add({
+          identidadFiscal: archivo.identidadFiscal!,
+          empresaId: archivo.empresaId,
+          nombreArchivo: archivo.name,
+          rutaArchivo: rutaActual,
+          fechaRegistro: new Date().toISOString(),
+        })
+      }
+    })
+  }
+}
+
 function marcarDuplicadosDelEscaneo(archivos: ClassifiedFile[]) {
   const vistos = new Map<string, string>()
   for (const archivo of archivos) {
@@ -473,6 +504,7 @@ export async function ejecutarOrganizadorMagico(
   // Detectar duplicados con identidad fiscal exacta dentro del lote escaneado.
   // No elimina, fusiona ni mueve documentos por esta marca.
   marcarDuplicadosDelEscaneo(classified)
+  await marcarDuplicadosPersistentes(classified)
 
   // ── FASE 4: REORGANIZACIÓN FÍSICA DE ARCHIVOS ────────────────────────────────
   if (moverArchivos && ipc) {
