@@ -18,6 +18,7 @@ import { notificarVencimientosDelCalendario } from '../services/notificationMobi
 const TIPOS_OBLIGACION = [
   'IVA Mensual',
   'Retenciones en la Fuente',
+  'ICE (Formulario 105)',
   'Impuesto a la Renta',
   'Anexo Transaccional ATS',
   'RISE Mensual',
