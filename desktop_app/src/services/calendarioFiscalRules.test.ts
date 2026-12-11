@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { obtenerFeriadosNacionalesEcuador } from '../../../shared/feriadosEcuador';
 import {
   generarEventosEmpresa,
   obtenerNovenoDigito,
@@ -119,5 +120,20 @@ describe('calendario fiscal Ecuador - reglas conservadoras', () => {
       responsabilidades: { ...RESPONSABILIDADES_PENDIENTES, retenciones: 'no_aplica' }
     }, 2026);
     expect(eventos.some(e => e.obligacion === 'retenciones')).toBe(false);
+  });
+});
+
+
+describe('feriados nacionales Ecuador', () => {
+  it('incluye feriados y traslados nacionales 2026, incluido el descanso extraordinario del 2 de enero', () => {
+    const feriados = obtenerFeriadosNacionalesEcuador(2026);
+    expect(feriados).toContain('2026-01-02');
+    expect(feriados).toContain('2026-05-25');
+    expect(feriados).toContain('2026-11-03');
+    expect(feriados).not.toContain('2026-05-24');
+  });
+
+  it('no inventa feriados para ejercicios que no tienen fuente cargada', () => {
+    expect(obtenerFeriadosNacionalesEcuador(2028)).toEqual([]);
   });
 });
