@@ -2,7 +2,7 @@ import Dexie from 'dexie'
 import { exportDB, peakImportFile } from 'dexie-export-import'
 
 export const DEXIE_BACKUP_FORMAT_VERSION = 1
-export const DEXIE_BACKUP_SCHEMA_VERSION = 15
+export const DEXIE_BACKUP_SCHEMA_VERSION = 16
 export const DEXIE_BACKUP_MAX_BYTES = 512 * 1024 * 1024
 
 type DexieBackupMetadata = {
@@ -97,9 +97,10 @@ export async function exportDexieBackup(database: Dexie): Promise<Uint8Array> {
 }
 
 /**
- * La restauración sigue bloqueada: la importación raw de ciphertext no ha
- * superado la verificación de descifrado en CI. No se habilita hasta resolver
- * el ciclo de importación/recifrado y probarlo en un navegador real.
+ * La restauración se mantiene bloqueada hasta disponer de una importación
+ * transaccional que descifre el respaldo temporal y vuelva a cifrar los datos
+ * al escribirlos en la base activa. Importar el dump cifrado directamente
+ * mediante importInto atraviesa el middleware y puede cifrarlo por segunda vez.
  */
 export async function restoreDexieBackup(
   _database: Dexie,
