@@ -13,6 +13,7 @@
  */
 
 import { db } from '../db/database'
+import { clasificarDocumento } from '../localAnalyzer'
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -263,11 +264,62 @@ export async function ejecutarOrganizadorMagico(
             }
           }
         } else {
-          // Clasificar por nombre para PDFs, Excel, CSV
-          cf.classification = classifyByName(file)
-          cf.empresaNombre = '_Sin_Empresa'
-          cf.anio = new Date().getFullYear().toString()
-          cf.mes = MESES[new Date().getMonth()]
+          // Leer PDF y hojas de cálculo localmente para clasificarlos por contenido.
+          // Los archivos grandes se mantienen en clasificación preliminar por nombre
+          // para evitar cargar documentos excesivos en memoria.
+          let analysisText = ''
+          if (ipc && file.size > 0 && file.size <= 30 * 1024 * 1024) {
+            const buffer = await ipc.readFileBuffer(file.fullPath)
+            if (buffer) {
+              const mime = file.ext === '.pdf' ? 'application/pdf' : 'application/octet-stream'
+              const inputFile = new File([buffer], file.name, { type: mime })
+              const analysis = await clasificarDocumento(inputFile)
+              analysisText = analysis.textoExtraido || ''
+
+              if (analysis.tipo === 'banco') cf.classification = 'excel_banco'
+              else if (analysis.tipo === 'financiero') cf.classification = 'excel_contabilidad'
+              else if (analysis.tipo === 'contrato') cf.classification = 'pdf_contrato'
+              else if (
+                analysis.tipo === 'factura' &&
+                (analysis.estado !== 'advertencia' || /factura|gasto|compra|ticket|recibo|ride/i.test(file.name))
+              ) cf.classification = 'pdf_factura'
+              else cf.classification = classifyByName(file)
+            } else {
+              cf.classification = classifyByName(file)
+              cf.error = 'No se pudo leer el archivo para analizar su contenido.'
+            }
+          } else {
+            cf.classification = classifyByName(file)
+            if (file.size > 30 * 1024 * 1024) cf.error = 'Archivo superior a 30 MB: requiere revisión manual.'
+          }
+
+          const rucMatch = analysisText.match(/(?:R\.?U\.?C\.?\s*[:#]?\s*)?\b(\d{13})\b/i)
+          const nombreMatch = analysisText.match(/(?:RAZ[OÓ]N\s+SOCIAL|NOMBRE\s+COMERCIAL|EMISOR)\s*[:#]?\s*([^\r\n]{3,100})/i)
+          if (rucMatch) {
+            cf.empresaRuc = rucMatch[1]
+            cf.empresaNombre = nombreMatch?.[1]?.trim() || `Empresa ${rucMatch[1]}`
+            const existing = await db.empresas.where('ruc').equals(cf.empresaRuc).first()
+            if (existing) {
+              cf.empresaId = String(existing.id ?? '')
+              cf.empresaNombre = existing.nombre
+              empresasCatalog.set(cf.empresaRuc, { nombre: existing.nombre, id: cf.empresaId })
+            } else {
+              empresasCatalog.set(cf.empresaRuc, { nombre: cf.empresaNombre, id: '' })
+            }
+          } else {
+            cf.empresaNombre = '_Sin_Empresa'
+          }
+
+          const fechaMatch = analysisText.match(/(\d{2}\/\d{2}\/\d{4})|(\d{4}-\d{2}-\d{2})/)
+          if (fechaMatch) {
+            const fecha = fechaMatch[0]
+            const mesNumero = fecha.includes('-') ? Number(fecha.slice(5, 7)) : Number(fecha.split('/')[1])
+            cf.anio = fecha.includes('-') ? fecha.slice(0, 4) : fecha.split('/')[2]
+            cf.mes = MESES[mesNumero - 1] || MESES[new Date().getMonth()]
+          } else {
+            cf.anio = new Date().getFullYear().toString()
+            cf.mes = MESES[new Date().getMonth()]
+          }
         }
       } catch (e: any) {
         cf.error = e?.message || 'Error desconocido'
