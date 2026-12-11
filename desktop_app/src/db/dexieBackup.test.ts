@@ -9,8 +9,8 @@ function fakeDatabase(overrides: Record<string, unknown> = {}) {
   return {
     isOpen: () => true,
     name: 'MakiPartnerDB',
-    verno: 12,
-    tables: [{ name: 'empresas' }, { name: 'cuentasContables' }, { name: 'archiveroDocumentos' }, { name: '_encryptionSettings' }],
+    verno: 16,
+    tables: [{ name: 'empresas' }, { name: 'cuentasContables' }, { name: 'archiveroDocumentos' }, { name: 'inventarioProductos' }, { name: 'inventarioBodegas' }, { name: 'inventarioMovimientos' }, { name: 'inventarioExistencias' }, { name: 'inventarioOperaciones' }, { name: 'inventarioLotes' }, { name: 'inventarioConfigContable' }, { name: 'inventarioFacturasOCR' }, { name: '_encryptionSettings' }],
     ...overrides,
   } as never
 }
@@ -20,11 +20,19 @@ const validMetadata = {
   formatVersion: 1,
   data: {
     databaseName: 'MakiPartnerDB',
-    databaseVersion: 12,
+    databaseVersion: 16,
     tables: [
       { name: 'empresas', rowCount: 2 },
       { name: 'cuentasContables', rowCount: 3 },
       { name: 'archiveroDocumentos', rowCount: 0 },
+      { name: 'inventarioProductos', rowCount: 0 },
+      { name: 'inventarioBodegas', rowCount: 0 },
+      { name: 'inventarioMovimientos', rowCount: 0 },
+      { name: 'inventarioExistencias', rowCount: 0 },
+      { name: 'inventarioOperaciones', rowCount: 0 },
+      { name: 'inventarioLotes', rowCount: 0 },
+      { name: 'inventarioConfigContable', rowCount: 0 },
+      { name: 'inventarioFacturasOCR', rowCount: 0 },
       { name: '_encryptionSettings', rowCount: 1 },
     ],
   },
