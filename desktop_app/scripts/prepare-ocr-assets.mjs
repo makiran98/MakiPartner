@@ -13,6 +13,25 @@ const languagePackages = {
   spa: path.join(modules, '@tesseract.js-data', 'spa', '4.0.0_best_int', 'spa.traineddata.gz')
 }
 
+const verifyDist = process.argv.includes('--verify-dist')
+if (verifyDist) {
+  const distRoot = path.join(appRoot, 'dist', 'tesseract')
+  const required = [
+    path.join(distRoot, 'worker.min.js'),
+    path.join(distRoot, 'core', 'tesseract-core.wasm.js'),
+    path.join(distRoot, 'core', 'tesseract-core-simd.wasm.js'),
+    path.join(distRoot, 'core', 'tesseract-core-lstm.wasm.js'),
+    path.join(distRoot, 'core', 'tesseract-core-simd-lstm.wasm.js'),
+    path.join(distRoot, 'lang', 'eng.traineddata.gz'),
+    path.join(distRoot, 'lang', 'spa.traineddata.gz')
+  ]
+  for (const filePath of required) requireFile(filePath, 'recurso OCR compilado')
+  const wasmFiles = fs.readdirSync(path.join(distRoot, 'core')).filter(name => name.endsWith('.wasm'))
+  if (wasmFiles.length < 4) throw new Error('El build no contiene todos los binarios WASM de OCR.')
+  console.log('Verificación OCR offline del directorio dist completada.')
+  process.exit(0)
+}
+
 function requireFile(filePath, label) {
   if (!fs.existsSync(filePath) || !fs.statSync(filePath).isFile()) {
     throw new Error(`Falta el recurso OCR requerido (${label}): ${filePath}`)
