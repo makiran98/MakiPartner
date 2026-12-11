@@ -1101,14 +1101,16 @@ export default function RecursosHumanos() {
   const empleadosVisibles = currentUser?.role === 'jefe' ? empleados : empleados.filter(emp => emp.id === empleadoPropio?.id)
   const vacacionesVisibles = currentUser?.role === 'jefe' ? vacaciones : vacaciones.filter(item => item.empleadoId === empleadoPropio?.id)
   const novedadesVisibles = currentUser?.role === 'jefe' ? novedades : novedades.filter(item => item.empleadoId === empleadoPropio?.id)
-  const rrhhNotifSeen = useRef<{ initialized: boolean; vacaciones: Set<number>; novedades: Set<string>; estados: Map<string, string> }>({
-    initialized: false, vacaciones: new Set(), novedades: new Set(), estados: new Map()
+  const rrhhNotifSeen = useRef<{ initialized: boolean; empresaId?: string; vacaciones: Set<number>; vacacionesEstados: Map<number, string>; novedades: Set<string>; estados: Map<string, string> }>({
+    initialized: false, vacaciones: new Set(), vacacionesEstados: new Map(), novedades: new Set(), estados: new Map()
   })
   useEffect(() => {
     if (!vacacionesTodosLive || !novedadesTodasLive || !activeEmpresaId) return
     const seen = rrhhNotifSeen.current
-    if (!seen.initialized) {
-      vacacionesTodos.filter(item => String(item.empresaId || '') === String(activeEmpresaId)).forEach(item => seen.vacaciones.add(item.id))
+    if (!seen.initialized || seen.empresaId !== String(activeEmpresaId)) {
+      seen.vacaciones.clear(); seen.vacacionesEstados.clear(); seen.novedades.clear(); seen.estados.clear()
+      seen.empresaId = String(activeEmpresaId)
+      vacacionesTodos.filter(item => String(item.empresaId || '') === String(activeEmpresaId)).forEach(item => { seen.vacaciones.add(item.id); seen.vacacionesEstados.set(item.id, item.estado) })
       novedadesTodas.filter(item => String(item.empresaId || '') === String(activeEmpresaId)).forEach(item => {
         if (item.id) seen.novedades.add(item.id)
         if (item.id) seen.estados.set(item.id, item.estado)
@@ -1119,9 +1121,18 @@ export default function RecursosHumanos() {
     for (const item of vacacionesTodos) {
       if (String(item.empresaId || '') !== String(activeEmpresaId) || seen.vacaciones.has(item.id)) continue
       seen.vacaciones.add(item.id)
+      seen.vacacionesEstados.set(item.id, item.estado)
       if (item.estado === 'pendiente' && (currentUser?.role === 'jefe' || item.empleadoId === empleadoPropio?.id)) {
         addNotif({ type: 'sistema', title: 'Nueva solicitud de vacaciones', message: item.empleado + ' · ' + item.dias + ' día(s) · ' + item.fechas, icon: '🏖️' })
       }
+    }
+    for (const item of vacacionesTodos) {
+      if (String(item.empresaId || '') !== String(activeEmpresaId) || !seen.vacaciones.has(item.id)) continue
+      const previous = seen.vacacionesEstados.get(item.id)
+      if (previous === 'pendiente' && item.estado !== 'pendiente' && item.empleadoId === empleadoPropio?.id) {
+        addNotif({ type: 'sistema', title: item.estado === 'aprobado' ? 'Vacaciones aprobadas' : 'Vacaciones rechazadas', message: item.empleado + ' · ' + item.fechas, icon: item.estado === 'aprobado' ? '🏖️' : '⚠️' })
+      }
+      seen.vacacionesEstados.set(item.id, item.estado)
     }
     for (const item of novedadesTodas) {
       if (String(item.empresaId || '') !== String(activeEmpresaId)) continue
