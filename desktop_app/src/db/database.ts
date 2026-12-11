@@ -205,7 +205,7 @@ export interface NormativaFiscalEntity {
 // Registro de mutaciones hechas en modo offline para sincronizar al reconectar
 export interface ArchiveroDocumentoEntity {
   id?: number;
-  identidadFiscal: string;
+  identidadFiscalHash: string;
   empresaId?: string;
   nombreArchivo: string;
   rutaArchivo: string;
@@ -324,7 +324,7 @@ export class MakiDatabase extends Dexie {
 
     // Esquema versión 12: índice local para detectar documentos fiscales repetidos.
     this.version(12).stores({
-      archiveroDocumentos: '++id, identidadFiscal, empresaId, fechaRegistro'
+      archiveroDocumentos: '++id, identidadFiscalHash, empresaId, fechaRegistro'
     });
   }
 }
