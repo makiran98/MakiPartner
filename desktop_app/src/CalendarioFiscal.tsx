@@ -172,8 +172,11 @@ export default function CalendarioFiscal() {
     obligacion: string
     sugerenciaResponsabilidad: string
     responsabilidadConfirmada?: string
+    periodicidadConfirmada?: 'mensual' | 'semestral'
     estadoAsociacion: string
+    aplicadaA?: Array<{ empresaId: string; aplicadaEn: string; responsabilidad: string; periodicidad?: string }>
   }>>([])
+  const [sriEmpresaDestino, setSriEmpresaDestino] = useState('')
   const [sriDrag, setSriDrag] = useState(false)
   const sriInputRef = useRef<HTMLInputElement>(null)
 
