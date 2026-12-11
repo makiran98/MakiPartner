@@ -165,7 +165,20 @@ async function marcarDuplicadosPersistentes(archivos: ClassifiedFile[]) {
       const anteriores = await db.archiveroDocumentos
         .where('identidadFiscalHash').equals(identidadFiscalHash).toArray()
       const rutaActual = archivo.fullPath.replace(/\\/g, '/')
-      const anterior = anteriores.find((item) => item.rutaArchivo.replace(/\\/g, '/') !== rutaActual)
+      const mismoArchivo = anteriores.find((item) => item.rutaArchivo.replace(/\\/g, '/') === rutaActual)
+      if (mismoArchivo) {
+        if (archivo.revisionAprobada || aprobaciones.includes(archivo.fullPath)) {
+          archivo.revisionAprobada = true
+          await db.archiveroDocumentos.update(mismoArchivo.id!, {
+            revisionAprobada: true,
+            revisionAprobadaEn: new Date().toISOString(),
+          })
+        } else if (mismoArchivo.revisionAprobada) {
+          archivo.revisionAprobada = true
+        }
+        return
+      }
+      const anterior = anteriores[0]
       if (anterior) {
         archivo.duplicado = true
         archivo.duplicadoDe = anterior.nombreArchivo
@@ -173,15 +186,15 @@ async function marcarDuplicadosPersistentes(archivos: ClassifiedFile[]) {
         archivo.error = archivo.error ? archivo.error + ' ' + aviso : aviso
         return
       }
-      if (anteriores.length === 0) {
-        await db.archiveroDocumentos.add({
-          identidadFiscalHash,
-          empresaId: archivo.empresaId,
-          nombreArchivo: archivo.name,
-          rutaArchivo: rutaActual,
-          fechaRegistro: new Date().toISOString(),
-        })
-      }
+      await db.archiveroDocumentos.add({
+        identidadFiscalHash,
+        empresaId: archivo.empresaId,
+        nombreArchivo: archivo.name,
+        rutaArchivo: rutaActual,
+        fechaRegistro: new Date().toISOString(),
+        revisionAprobada: archivo.revisionAprobada || aprobaciones.includes(archivo.fullPath),
+        revisionAprobadaEn: archivo.revisionAprobada || aprobaciones.includes(archivo.fullPath) ? new Date().toISOString() : undefined,
+      })
     })
   }
 }
