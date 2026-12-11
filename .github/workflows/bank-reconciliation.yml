@@ -28,6 +28,8 @@ on:
       - "desktop_app/src/services/rrhhScope.test.ts"
       - "desktop_app/src/services/rrhhAttendance.ts"
       - "desktop_app/src/services/rrhhAttendance.test.ts"
+      - "desktop_app/src/services/rrhhPayrollPeriod.ts"
+      - "desktop_app/src/services/rrhhPayrollPeriod.test.ts"
       - "desktop_app/src/services/rrhhEmployeeProfile.ts"
       - "desktop_app/src/services/rrhhEmployeeProfile.test.ts"
       - "desktop_app/src/services/rrhhAudit.ts"
