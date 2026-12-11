@@ -38,7 +38,8 @@ export async function saveEmpresaFromMobile(
   despachoCode: string,
   empresa: Partial<EmpresaMobile> & { razonSocial: string; ruc: string }
 ): Promise<string> {
-  const id = empresa.id || `mob_emp_${Date.now()}`;
+  // IDs numéricos permiten que Desktop use la misma clave primaria local.
+  const id = empresa.id || String(Date.now());
   const docRef = doc(db, 'despachos', despachoCode, 'empresas', id);
   await setDoc(docRef, {
     ...empresa,
