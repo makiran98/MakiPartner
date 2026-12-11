@@ -27,6 +27,7 @@ import {
 import { calcularAportesIess } from './services/nominaEmployeeRules'
 import { exigirEmpleadoDeEmpresa, filtrarRegistrosRrhhPorEmpresa } from './services/rrhhScope'
 import { validarNovedadRrhh, type NovedadRrhh } from './services/rrhhAttendance'
+import { validarPerfilLaboralBasico } from './services/rrhhEmployeeProfile'
 
 // ─── Panel de Nómina Localizada ────────────────────────────────────────────────
 function NominaLocalizada({ pais }: { pais: string }) {
@@ -1092,6 +1093,7 @@ export default function RecursosHumanos() {
   const handleSave = async (data: any) => {
     try {
     if (activeTab === 'empleados') {
+      validarPerfilLaboralBasico({ fechaIngreso: data.fechaIngreso || undefined, fechaSalida: data.fechaSalida || undefined, horasSemanales: data.horasSemanales === '' || data.horasSemanales == null ? undefined : Number(data.horasSemanales) })
       if (!activeEmpresaId || String(data.empresaId || activeEmpresaId) !== String(activeEmpresaId)) {
         window.alert('Selecciona la empresa activa para registrar el empleado.')
         return
@@ -1160,6 +1162,8 @@ export default function RecursosHumanos() {
   }
 
   const handleSaveEdit = async (emp: Empleado) => {
+    try {
+    validarPerfilLaboralBasico({ fechaIngreso: emp.fechaIngreso, fechaSalida: emp.fechaSalida, horasSemanales: emp.horasSemanales })
     const existente = await db.empleadosCliente.get(emp.id)
     if (!existente || String(existente.empresaId || '') !== String(activeEmpresaId || '')) {
       window.alert('No se puede editar una ficha que no pertenece a la empresa activa.')
@@ -1172,6 +1176,9 @@ export default function RecursosHumanos() {
     await db.empleadosCliente.put(emp as any)
     setEditEmp(null)
     if (perfilEmp?.id === emp.id) setPerfilEmp(emp)
+    } catch (error) {
+      window.alert(error instanceof Error ? error.message : 'No se pudo validar el expediente laboral.')
+    }
   }
 
   const handleToggle = async (id: number) => {
