@@ -1806,6 +1806,9 @@ app.whenReady().then(() => {
             fs.closeSync(fileDescriptor)
             fileDescriptor = undefined
           } catch (closeError) {
+            // No reintentar el cierre en finally: tras un close fallido el estado
+            // del descriptor no es fiable y un segundo cierre puede afectar otro FD.
+            fileDescriptor = undefined
             return { ok: false, error: `Falló la escritura y no se pudo cerrar el archivo: ${writeError.message}. Cierre: ${closeError.message}` }
           }
         }
