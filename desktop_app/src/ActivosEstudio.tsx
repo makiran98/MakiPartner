@@ -78,6 +78,7 @@ function ModalDetalle({ activo, onSave, onClose }: { activo: ActivoEstudio; onSa
       <motion.div initial={{ scale: 0.95, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} exit={{ scale: 0.95, opacity: 0 }}
         style={{ background: '#1a1d2d', border: '1px solid rgba(0,170,255,0.2)', borderRadius: 16, width: 560, maxHeight: '88vh', overflow: 'hidden', display: 'flex', flexDirection: 'column', boxShadow: '0 40px 80px rgba(0,0,0,0.6)' }}>
 
+        {empresaId && activosSinAsignar > 0 && <div style={{ padding: 12, color: '#fbbf24', background: 'rgba(217,119,6,.12)', borderBottom: '1px solid rgba(217,119,6,.3)', fontSize: 12 }}>{activosSinAsignar} activos heredados no tienen empresa asignada. Se mantienen fuera de esta vista para no mezclar datos entre clientes; requieren migración administrativa.</div>}
         {/* Header */}
         <div style={{ padding: '18px 24px', borderBottom: '1px solid rgba(255,255,255,0.06)', display: 'flex', justifyContent: 'space-between', alignItems: 'center', background: 'rgba(0,0,0,0.2)' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
@@ -322,7 +323,6 @@ export default function ActivosEstudio({ empresaId }: { empresaId?: number } = {
       </AnimatePresence>
 
       <div style={{ background: 'rgba(26,29,45,0.9)', border: '1px solid rgba(0,85,255,0.2)', borderRadius: 12, overflow: 'hidden' }}>
-        {empresaId && activosSinAsignar > 0 && <div style={{ padding: 12, color: '#fbbf24', background: 'rgba(217,119,6,.12)', borderBottom: '1px solid rgba(217,119,6,.3)', fontSize: 12 }}>{activosSinAsignar} activos heredados no tienen empresa asignada. Se mantienen fuera de esta vista para no exponer ni mezclar datos entre clientes; requieren una migración administrativa controlada.</div>}
         {/* Header */}
         <div style={{ padding: '16px 20px', borderBottom: '1px solid rgba(0,85,255,0.1)', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12 }}>
           <div>
