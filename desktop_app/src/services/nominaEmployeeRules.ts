@@ -171,7 +171,7 @@ export function validarExpedientesNominaEcuador<T extends EmpleadoNominaBase>(
     }
     const aniversario = new Date(ingreso)
     aniversario.setFullYear(aniversario.getFullYear() + 1)
-    if (aniversario <= inicioPeriodo) {
+    if (aniversario <= finPeriodo) {
       faltantes.push(nombre + ': elegibilidad de fondo de reserva requiere cálculo aún no habilitado')
       continue
     }
