@@ -102,6 +102,27 @@ describe('calendario fiscal Ecuador - reglas conservadoras', () => {
     expect(eventos[0].fechaBase).toBe('2026-05-28');
   });
 
+  it('genera ICE mensual solo cuando está confirmado y aplica día 11 a contribuyente especial', () => {
+    const eventos = generarEventosEmpresa({
+      ...empresa,
+      esContribuyenteEspecial: true,
+      responsabilidades: { ...RESPONSABILIDADES_PENDIENTES, ice: 'aplica' }
+    }, 2026);
+    expect(eventos).toHaveLength(12);
+    expect(eventos[0].obligacion).toBe('ice');
+    expect(eventos[0].periodo).toBe('2026-01');
+    expect(eventos[0].fechaBase).toBe('2026-02-11');
+  });
+
+  it('traslada fechas usando feriados locales confirmados por empresa', () => {
+    const eventos = generarEventosEmpresa({
+      ...empresa,
+      feriadosLocales: ['2026-02-18'],
+      responsabilidades: { ...RESPONSABILIDADES_PENDIENTES, retenciones: 'aplica' }
+    }, 2026);
+    expect(eventos[0].fechaBase).toBe('2026-02-19');
+  });
+
   it('no asigna obligaciones si las responsabilidades no están confirmadas', () => {
     expect(generarEventosEmpresa({ ...empresa, responsabilidades: RESPONSABILIDADES_PENDIENTES }, 2026)).toEqual([]);
   });
