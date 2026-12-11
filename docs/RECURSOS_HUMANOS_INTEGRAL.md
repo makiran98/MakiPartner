@@ -171,17 +171,18 @@ Antes de habilitar expedientes laborales debe implementarse una sesión de IPC a
 
 ## Ampliación de auditoría de identidad IPC — 11-12-2026
 
-La revisión del flujo de autenticación encontró que no existe todavía una identidad de sesión unificada y verificable por Electron main:
+La revisión del flujo de autenticación encontró que ya existe una primera sesión IPC para login local, pero todavía no es una identidad unificada y no protege las operaciones de archivos:
 
-- El login local (auth:loginLocal) valida credenciales mediante SQLite, pero actualmente devuelve el usuario directamente al renderer y no registra una sesión ligada a webContents.id.
+- El login local (auth:loginLocal) valida credenciales mediante SQLite y registra en main una sesión vinculada a webContents.id; auth:getSession permite consultarla, auth:logout la revoca y el evento destroyed elimina la sesión. El módulo authSession.cjs tiene pruebas unitarias de vínculo, rol y revocación.
+- Esta sesión local es un avance, pero aún no cubre autenticación Firebase/Google ni identidad P2P, y no debe asumirse válida para esos modos.
 - El login Firebase/Google se resuelve en el renderer mediante Firebase Auth/Firestore; Electron main no verifica un ID token firmado ni consulta una fuente confiable para confirmar rol/estado.
 - El acceso P2P (loginFromP2P) establece el usuario en el estado React después de recibir un objeto del flujo de red; no equivale a una sesión IPC local validada por main.
-- El logout actual limpia el estado del renderer y la configuración local, pero no revoca una sesión IPC porque dicha sesión todavía no existe.
+- El logout del renderer todavía debe invocar y comprobar auth:logout en todos los caminos; la existencia del handler IPC no demuestra que todos los flujos lo estén llamando.
 - Los handlers de documentos/Archivero permiten lectura y escritura en la carpeta compartida sin comprobar una identidad autenticada y autorización por empresa/empleado. Las guardas de React no protegen llamadas IPC directas.
 
 ### Decisión de seguridad
 
-No implementar una sesión parcial que cubra únicamente login local y dejar Firebase/P2P como vías alternativas: eso produciría una falsa sensación de protección. Tampoco aceptar userId, role, empresaId ni tokens creados por el renderer como prueba de identidad.
+No considerar cerrada la brecha por haber añadido la sesión local. No implementar el almacenamiento RRHH basándose solo en ella mientras Firebase/P2P y los flujos de logout no estén integrados y probados: eso produciría una falsa sensación de protección. Tampoco aceptar userId, role, empresaId ni tokens creados por el renderer como prueba de identidad.
 
 La siguiente implementación debe unificar los tres modos de autenticación con una prueba verificable en main (credenciales locales comprobadas en main; Firebase ID token verificado en un backend confiable o mecanismo equivalente; y autorización P2P emitida/verificada por el host). La sesión debe vincularse al webContents.id, revocarse al cerrar sesión, destruirse al cerrar/navegar la ventana y revalidarse en cada operación sensible.
 
