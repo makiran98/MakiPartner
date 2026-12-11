@@ -47,6 +47,89 @@ const CARPETAS_INFO = {
 
 export { CARPETAS_INFO };
 
+interface ArchiveroUploadPendiente {
+  id: string;
+  despachoCode: string;
+  empresaId: string;
+  empresaNombre: string;
+  carpeta: ArchivoDigital['carpeta'];
+  nombre: string;
+  tipo: string;
+  blob: Blob;
+  usuarioNombre: string;
+  creadoEn: string;
+}
+
+const OFFLINE_DB = 'MakiPartnerArchiveroOffline';
+const OFFLINE_STORE = 'pendingUploads';
+
+function abrirColaOffline(): Promise<IDBDatabase> {
+  return new Promise((resolve, reject) => {
+    if (typeof indexedDB === 'undefined') return reject(new Error('IndexedDB no está disponible en este dispositivo.'));
+    const request = indexedDB.open(OFFLINE_DB, 1);
+    request.onupgradeneeded = () => {
+      const database = request.result;
+      if (!database.objectStoreNames.contains(OFFLINE_STORE)) {
+        database.createObjectStore(OFFLINE_STORE, { keyPath: 'id' });
+      }
+    };
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error || new Error('No se pudo abrir la cola local del Archivero.'));
+  });
+}
+
+async function guardarPendienteOffline(record: ArchiveroUploadPendiente): Promise<void> {
+  const database = await abrirColaOffline();
+  await new Promise<void>((resolve, reject) => {
+    const transaction = database.transaction(OFFLINE_STORE, 'readwrite');
+    transaction.objectStore(OFFLINE_STORE).put(record);
+    transaction.oncomplete = () => resolve();
+    transaction.onerror = () => reject(transaction.error || new Error('No se pudo guardar el archivo sin conexión.'));
+    transaction.onabort = () => reject(transaction.error || new Error('Se canceló el guardado local.'));
+  });
+  database.close();
+}
+
+async function obtenerPendientesOffline(despachoCode?: string): Promise<ArchiveroUploadPendiente[]> {
+  const database = await abrirColaOffline();
+  const records = await new Promise<ArchiveroUploadPendiente[]>((resolve, reject) => {
+    const request = database.transaction(OFFLINE_STORE, 'readonly').objectStore(OFFLINE_STORE).getAll();
+    request.onsuccess = () => resolve(request.result || []);
+    request.onerror = () => reject(request.error || new Error('No se pudo leer la cola local.'));
+  });
+  database.close();
+  return despachoCode
+    ? records.filter(record => record.despachoCode === despachoCode.toUpperCase().trim())
+    : records;
+}
+
+async function eliminarPendienteOffline(id: string): Promise<void> {
+  const database = await abrirColaOffline();
+  await new Promise<void>((resolve, reject) => {
+    const transaction = database.transaction(OFFLINE_STORE, 'readwrite');
+    transaction.objectStore(OFFLINE_STORE).delete(id);
+    transaction.oncomplete = () => resolve();
+    transaction.onerror = () => reject(transaction.error || new Error('No se pudo actualizar la cola local.'));
+  });
+  database.close();
+}
+
+function convertirPendienteAArchivo(record: ArchiveroUploadPendiente): ArchivoDigital {
+  return {
+    id: record.id,
+    empresaId: record.empresaId,
+    empresaNombre: record.empresaNombre,
+    nombre: record.nombre,
+    carpeta: record.carpeta,
+    extension: detectExtension(record.nombre),
+    tamanioBytes: record.blob.size,
+    fechaCreacion: record.creadoEn,
+    subidoPor: record.usuarioNombre,
+    estadoContable: 'pendiente',
+    origen: 'disco_duro',
+  };
+}
+
 export function formatFileSize(bytes: number): string {
   if (!bytes) return '—';
   if (bytes < 1024) return `${bytes} B`;
@@ -95,6 +178,13 @@ export async function getArchivosPorEmpresa(
     })
   }
 
+  const localPending = await obtenerPendientesOffline(c);
+  for (const record of localPending) {
+    if (record.empresaId === String(empresaId) && !docs.some(item => item.id === record.id)) {
+      docs.push(convertirPendienteAArchivo(record));
+    }
+  }
+
   return docs.sort((a, b) =>
     String(b.fechaCreacion || '').localeCompare(String(a.fechaCreacion || ''))
   )
@@ -123,9 +213,24 @@ export async function subirArchivoDesdeMovil(
 
   const fileId = `arch_${Date.now()}_${Math.random().toString(36).substring(2, 10)}`
   const ext = detectExtension(safeName)
+  const pendingRecord: ArchiveroUploadPendiente = {
+    id: fileId, despachoCode: c, empresaId: String(empresaId), empresaNombre,
+    carpeta, nombre: safeName, tipo: file.type || 'application/octet-stream',
+    blob: file, usuarioNombre, creadoEn: new Date().toISOString(),
+  }
+  await guardarPendienteOffline(pendingRecord)
+  const archivoLocal = convertirPendienteAArchivo(pendingRecord)
+  if (typeof navigator !== 'undefined' && !navigator.onLine) return archivoLocal
+
   const storagePath = `despachos/${c}/archivero/${empresaKey}/${carpeta}/${fileId}_${safeName}`
   const fileRef = ref(storage, storagePath)
-  await uploadBytes(fileRef, file)
+  try {
+    await uploadBytes(fileRef, file)
+  } catch (error) {
+    if (typeof navigator !== 'undefined' && !navigator.onLine) return archivoLocal
+    await eliminarPendienteOffline(fileId)
+    throw error
+  }
   const downloadUrl = await getDownloadURL(fileRef).catch(() => '')
 
   const nuevoArchivo: ArchivoDigital = {
@@ -154,5 +259,20 @@ export async function subirArchivoDesdeMovil(
     throw error
   }
 
+  await eliminarPendienteOffline(fileId)
   return nuevoArchivo;
+}
+
+/** Sube los archivos que quedaron en la cola local cuando vuelve la conexión. */
+export async function sincronizarPendientesArchivero(despachoCode: string): Promise<number> {
+  if (typeof navigator !== 'undefined' && !navigator.onLine) return 0
+  const pendientes = await obtenerPendientesOffline(despachoCode)
+  let sincronizados = 0
+  for (const record of pendientes) {
+    const file = new File([record.blob], record.nombre, { type: record.tipo })
+    await subirArchivoDesdeMovil(record.despachoCode, record.empresaId, record.empresaNombre, record.carpeta, file, record.usuarioNombre)
+    await eliminarPendienteOffline(record.id)
+    sincronizados++
+  }
+  return sincronizados
 }
