@@ -60,6 +60,8 @@ export interface ClassifiedFile extends ScannedFile {
   identidadFiscal?: string
   duplicado?: boolean
   duplicadoDe?: string
+  confianzaExtraccion?: { ruc: number; numero: number; fecha: number; total: number }
+  requiereRevision?: boolean
 }
 
 export interface OrganizerProgress {
@@ -367,6 +369,8 @@ export async function ejecutarOrganizadorMagico(
           const extracted = extractRucFromXmlText(xmlText)
           const datosComprobante = extraerDatosComprobanteXml(xmlText)
           Object.assign(cf, datosComprobante)
+          cf.confianzaExtraccion = { ruc: datosComprobante.identidadFiscal ? 1 : 0, numero: datosComprobante.numeroComprobante ? 1 : 0.7, fecha: datosComprobante.fechaEmision ? 0.95 : 0, total: typeof datosComprobante.importeTotal === 'number' ? 0.95 : 0 }
+          cf.requiereRevision = !datosComprobante.claveAcceso || !datosComprobante.numeroComprobante || !datosComprobante.fechaEmision || typeof datosComprobante.importeTotal !== 'number'
           if (datosComprobante.tipoComprobante === 'retencion') cf.classification = 'xml_retencion'
           else if (datosComprobante.tipoComprobante === 'factura') cf.classification = 'xml_factura'
 
@@ -453,6 +457,26 @@ export async function ejecutarOrganizadorMagico(
 
           const rucMatch = analysisText.match(/(?:R\.?U\.?C\.?\s*[:#]?\s*)?\b(\d{13})\b/i)
           const nombreMatch = analysisText.match(/(?:RAZ[OÓ]N\s+SOCIAL|NOMBRE\s+COMERCIAL|EMISOR)\s*[:#]?\s*([^\r\n]{3,100})/i)
+          // Extracción preliminar desde OCR/PDF: confianza moderada y revisión obligatoria.
+          if (cf.classification === 'pdf_factura') {
+            const numeroMatch = analysisText.match(/(?:NO\.?\s*(?:DE\s*)?(?:FACTURA|COMPROBANTE)?|FACTURA\s*N[ÚU]MERO)\s*[:#-]?\s*(\d{3}-\d{3}-\d{6,9})/i)
+              || analysisText.match(/\b(\d{3}-\d{3}-\d{6,9})\b/)
+            const fechaPdf = analysisText.match(/(?:FECHA(?:\s+DE\s+EMISI[ÓO]N)?\s*[:#]?\s*)(\d{1,2}[/-]\d{1,2}[/-]\d{4}|\d{4}-\d{2}-\d{2})/i)
+            const totalPdf = analysisText.match(/(?:TOTAL(?:\s+A\s+PAGAR)?|VALOR\s+TOTAL)\s*[:$]*\s*(?:USD\s*)?([0-9]{1,3}(?:[.,][0-9]{3})*(?:[.,][0-9]{2})|[0-9]+[.,][0-9]{2})/i)
+            const numero = numeroMatch?.[1]?.trim()
+            const fecha = fechaPdf?.[1]?.trim()
+            const totalRaw = totalPdf?.[1]?.trim()
+            const totalNormalizado = totalRaw ? (totalRaw.includes(',') && totalRaw.includes('.')
+              ? (totalRaw.lastIndexOf(',') > totalRaw.lastIndexOf('.') ? totalRaw.replace(/\./g, '').replace(',', '.') : totalRaw.replace(/,/g, ''))
+              : totalRaw.replace(',', '.')) : ''
+            const total = totalNormalizado && Number.isFinite(Number(totalNormalizado)) ? Number(totalNormalizado) : undefined
+            cf.numeroComprobante = numero
+            cf.fechaEmision = fecha
+            cf.importeTotal = total
+            cf.confianzaExtraccion = { ruc: rucMatch ? 0.85 : 0, numero: numero ? 0.75 : 0, fecha: fecha ? 0.7 : 0, total: typeof total === 'number' ? 0.65 : 0 }
+            cf.requiereRevision = true
+            if (rucMatch && numero) cf.identidadFiscal = ['PDF', rucMatch[1], numero.replace(/\D/g, '')].join(':')
+          }
           if (rucMatch) {
             cf.empresaRuc = rucMatch[1]
             cf.empresaNombre = nombreMatch?.[1]?.trim() || `Empresa ${rucMatch[1]}`
