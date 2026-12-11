@@ -377,15 +377,15 @@ export default function CalendarioFiscal() {
       setSriResult(previous => previous ? { ...previous, msg: 'Antes de aplicar IVA, confirma si la periodicidad es mensual o semestral.' } : previous)
       return
     }
-    const current = empresa.responsabilidadesTributarias || {
-      iva: { estado: 'pendiente' as const, periodicidad: 'ninguna' as const },
-      retenciones: 'pendiente' as const,
-      impuestoRenta: 'pendiente' as const,
-      ats: 'pendiente' as const,
-      iessPatronal: 'pendiente' as const,
-      decimos: 'pendiente' as const
+    const current = empresa.responsabilidadesTributarias
+    const next: ResponsabilidadesTributarias = {
+      iva: current?.iva ?? { estado: 'pendiente', periodicidad: 'ninguna' },
+      retenciones: current?.retenciones ?? 'pendiente',
+      impuestoRenta: current?.impuestoRenta ?? 'pendiente',
+      ats: current?.ats ?? 'pendiente',
+      iessPatronal: current?.iessPatronal ?? 'pendiente',
+      decimos: current?.decimos ?? 'pendiente'
     }
-    const next = { ...current }
     if (responsabilidad === 'iva') {
       next.iva = { estado: 'aplica', periodicidad: row.periodicidadConfirmada! }
     } else if (['retenciones', 'impuestoRenta', 'ats', 'iessPatronal'].includes(responsabilidad)) {
