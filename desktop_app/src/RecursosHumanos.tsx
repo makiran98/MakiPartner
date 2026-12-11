@@ -26,6 +26,7 @@ import {
 } from './services/cashManagementGenerator'
 import { calcularAportesIess } from './services/nominaEmployeeRules'
 import { exigirEmpleadoDeEmpresa, filtrarRegistrosRrhhPorEmpresa } from './services/rrhhScope'
+import { validarNovedadRrhh, type NovedadRrhh } from './services/rrhhAttendance'
 
 // ─── Panel de Nómina Localizada ────────────────────────────────────────────────
 function NominaLocalizada({ pais }: { pais: string }) {
@@ -622,7 +623,7 @@ function ContabilizadorNomina() {
 }
 
 // ─── Types ─────────────────────────────────────────────────────────────────────
-type RRHHTab = 'empleados' | 'vacaciones' | 'referencias' | 'nomina' | 'asientoNomina'
+type RRHHTab = 'empleados' | 'vacaciones' | 'referencias' | 'asistencia' | 'nomina' | 'asientoNomina'
 
 interface Empleado {
   id: number; empresaId?: string; nombre: string; rol: string; departamento: string
@@ -853,7 +854,7 @@ function ModalNuevo({ tab, empleadosNombres, empresas, empresaInicialId, onSave,
         style={{ background: '#1a1d2d', border: '1px solid rgba(0,170,255,0.2)', borderRadius: 14, width: 460, maxHeight: '88vh', overflow: 'hidden', display: 'flex', flexDirection: 'column', boxShadow: '0 30px 60px rgba(0,0,0,0.6)' }}>
         <div style={{ padding: '18px 24px', borderBottom: '1px solid rgba(255,255,255,0.06)', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
           <h3 style={{ color: '#fff', fontWeight: 700, fontSize: 15 }}>
-            <span>+ {r.nuevo} {tab === 'empleados' ? r.tabEmpleados : tab === 'vacaciones' ? r.tabVacaciones : r.tabReferencias}</span>
+            <span>+ {r.nuevo} {tab === 'empleados' ? r.tabEmpleados : tab === 'vacaciones' ? r.tabVacaciones : tab === 'referencias' ? r.tabReferencias : 'Asistencia y novedades'}</span>
           </h3>
           <button onClick={onClose} style={{ background: 'transparent', border: 'none', color: '#9ca3af', cursor: 'pointer' }}><X size={18} /></button>
         </div>
@@ -963,6 +964,16 @@ function ModalNuevo({ tab, empleadosNombres, empresas, empresaInicialId, onSave,
             </>
           )}
 
+          {tab === 'asistencia' && (
+            <>
+              <div><label style={LS}>Empleado *</label><select style={IS} value={form.empleadoId || ''} onChange={e => set('empleadoId', Number(e.target.value) || '')}><option value="">Selecciona empleado</option>{empleadosNombres.map(emp => <option key={emp.id} value={emp.id}>{emp.nombre} — {emp.departamento || 'Sin departamento'}</option>)}</select></div>
+              <div><label style={LS}>Tipo de novedad</label><select style={IS} value={form.tipo || 'asistencia'} onChange={e => set('tipo', e.target.value)}><option value="asistencia">Asistencia</option><option value="ausencia">Ausencia</option><option value="permiso">Permiso</option><option value="horas_extra">Horas extra</option><option value="vacacion">Vacaciones</option></select></div>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}><div><label style={LS}>Fecha inicio *</label><input type="date" style={IS} value={form.fechaInicio || ''} onChange={e => set('fechaInicio', e.target.value)} /></div><div><label style={LS}>Fecha fin *</label><input type="date" style={IS} value={form.fechaFin || ''} onChange={e => set('fechaFin', e.target.value)} /></div></div>
+              <div><label style={LS}>Horas (0 a 24)</label><input type="number" min="0" max="24" step="0.25" style={IS} value={form.horas ?? 0} onChange={e => set('horas', Number(e.target.value))} /></div>
+              <div><label style={LS}>Motivo / observación *</label><textarea style={{ ...IS, minHeight: 76, resize: 'vertical' }} value={form.motivo || ''} onChange={e => set('motivo', e.target.value)} /></div>
+              <div style={{ color: '#fbbf24', fontSize: 10 }}>La novedad queda pendiente de aprobación. Los recargos y descuentos legales no se calculan automáticamente hasta validar la normativa y los parámetros del período.</div>
+            </>
+          )}
           {tab === 'referencias' && (
             <>
               <div>
@@ -1018,6 +1029,7 @@ export default function RecursosHumanos() {
     { id: 'empleados',    label: r.tabEmpleados,     icon: <Users size={17} /> },
     { id: 'vacaciones',   label: r.tabVacaciones,    icon: <CalendarIcon size={17} /> },
     { id: 'referencias',  label: r.tabReferencias,   icon: <FileText size={17} /> },
+    { id: 'asistencia',   label: 'Asistencia y novedades', icon: <CalendarIcon size={17} /> },
     { id: 'nomina',       label: 'Nómina Local',     icon: <Calculator size={17} /> },
     { id: 'asientoNomina',label: 'Contabilizar Rol', icon: <Sparkles size={17} style={{ color: '#00e5ff' }} /> },
   ] as const
@@ -1070,9 +1082,11 @@ export default function RecursosHumanos() {
 
   const vacacionesTodos = useLiveQuery(() => db.vacacionesCliente.toArray()) as Vacacion[] || []
   const referenciasTodas = useLiveQuery(() => db.referenciasCliente.toArray()) as Referencia[] || []
+  const novedadesTodas = useLiveQuery(() => db.asistenciaNovedades.toArray()) as NovedadRrhh[] || []
   // Registros históricos sin empresa quedan fuera hasta su asociación manual.
   const vacaciones = filtrarRegistrosRrhhPorEmpresa(vacacionesTodos, activeEmpresaId ?? undefined)
   const referencias = filtrarRegistrosRrhhPorEmpresa(referenciasTodas, activeEmpresaId ?? undefined)
+  const novedades = filtrarRegistrosRrhhPorEmpresa(novedadesTodas, activeEmpresaId ?? undefined) as NovedadRrhh[]
 
   // Handlers
   const handleSave = async (data: any) => {
@@ -1129,6 +1143,11 @@ export default function RecursosHumanos() {
       const dias = Number(data.dias)
       if (!Number.isInteger(dias) || dias < 1 || dias > 365) throw new Error('Los días de vacaciones deben ser un número entero entre 1 y 365.')
       await db.vacacionesCliente.add({ empresaId: String(activeEmpresaId), empleadoId: Number(empleado.id), empleado: empleado.nombre, fechas: data.fechas || '-', dias, estado: 'pendiente' })
+    } else if (activeTab === 'asistencia') {
+      const empleado = exigirEmpleadoDeEmpresa(empleadosDBTodos, Number(data.empleadoId), activeEmpresaId ?? undefined)
+      const entrada = validarNovedadRrhh({ empresaId: String(activeEmpresaId), empleadoId: Number(empleado.id), tipo: data.tipo || 'asistencia', fechaInicio: String(data.fechaInicio || ''), fechaFin: String(data.fechaFin || ''), horas: Number(data.horas || 0), motivo: String(data.motivo || '') })
+      const ahora = new Date().toISOString()
+      await db.asistenciaNovedades.add({ ...entrada, id: crypto.randomUUID(), estado: 'pendiente', creadoEn: ahora, actualizadoEn: ahora })
     } else if (activeTab === 'referencias') {
       const empleado = exigirEmpleadoDeEmpresa(empleadosDBTodos, Number(data.empleadoId), activeEmpresaId)
       if (!String(data.doc || '').trim()) throw new Error('Indica el tipo de documento que se va a verificar.')
@@ -1367,6 +1386,28 @@ export default function RecursosHumanos() {
                         </span>
                         <button onClick={async () => { const record = await db.referenciasCliente.get(rItem.id); if (record && record.empleadoId && String(record.empresaId || '') === String(activeEmpresaId || '')) await db.referenciasCliente.delete(rItem.id) }} style={{ background: 'transparent', border: 'none', color: '#4b5563', cursor: 'pointer' }}><Trash2 size={14} /></button>
                         <ChevronRight size={14} style={{ color: '#6b7280' }} />
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              {/* ASISTENCIA Y NOVEDADES */}
+              {activeTab === 'asistencia' && (
+                <div style={{ background: '#1a1d2d', borderRadius: 12, border: '1px solid rgba(255,255,255,0.05)', overflow: 'hidden' }}>
+                  {novedades.length === 0 && <div style={{ padding: 24, textAlign: 'center', color: '#6b7280' }}>No hay novedades registradas para esta empresa.</div>}
+                  {novedades.slice().sort((a,b) => b.fechaInicio.localeCompare(a.fechaInicio)).map(item => (
+                    <div key={item.id} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, padding: '16px 20px', borderBottom: '1px solid rgba(255,255,255,0.04)' }}>
+                      <div>
+                        <div style={{ color: '#fff', fontWeight: 700, fontSize: 13 }}>{empleadosDBTodos.find(emp => emp.id === item.empleadoId && String(emp.empresaId || '') === String(activeEmpresaId || ''))?.nombre || 'Empleado no disponible'} · {item.tipo.replace('_', ' ')}</div>
+                        <div style={{ color: '#9ca3af', fontSize: 11, marginTop: 4 }}>{item.fechaInicio}{item.fechaFin !== item.fechaInicio ? ' — ' + item.fechaFin : ''} · {item.horas} h · {item.motivo}</div>
+                        <div style={{ color: item.estado === 'aprobado' ? '#22c55e' : item.estado === 'rechazado' ? '#ef4444' : '#f59e0b', fontSize: 10, marginTop: 4 }}>ESTADO: {item.estado.toUpperCase()}</div>
+                      </div>
+                      <div style={{ display: 'flex', gap: 6 }}>
+                        {item.estado === 'pendiente' && <>
+                          <button onClick={async () => { const row = await db.asistenciaNovedades.get(item.id!); if (row && String(row.empresaId) === String(activeEmpresaId || '') && empleadosDBTodos.some(emp => emp.id === row.empleadoId && String(emp.empresaId || '') === String(activeEmpresaId || ''))) await db.asistenciaNovedades.update(item.id!, { estado: 'aprobado', aprobadoPor: 'aprobación local', actualizadoEn: new Date().toISOString() }) }} style={{ ...IS, width: 'auto', color: '#22c55e', cursor: 'pointer' }}>Aprobar</button>
+                          <button onClick={async () => { const row = await db.asistenciaNovedades.get(item.id!); if (row && String(row.empresaId) === String(activeEmpresaId || '')) await db.asistenciaNovedades.update(item.id!, { estado: 'rechazado', actualizadoEn: new Date().toISOString() }) }} style={{ ...IS, width: 'auto', color: '#ef4444', cursor: 'pointer' }}>Rechazar</button>
+                        </>}
                       </div>
                     </div>
                   ))}
