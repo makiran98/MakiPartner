@@ -72,6 +72,7 @@ export function parseSriCalendarWorkbook(buffer: ArrayBuffer): SriCalendarImport
         .map(key => [key, findHeader(headers, ALIASES[key])])
     ) as Record<keyof typeof ALIASES, number>
     const filas: SriCalendarRow[] = []
+    let filasOmitidas = 0
     for (const row of matrix.slice(headerIndex + 1)) {
       if (!row.some(value => String(value ?? '').trim())) continue
       const get = (key: keyof typeof ALIASES) => indexes[key] < 0 ? '' : String(row[indexes[key]] ?? '').trim()
@@ -79,7 +80,10 @@ export function parseSriCalendarWorkbook(buffer: ArrayBuffer): SriCalendarImport
       const periodicidad = get('periodicidad')
       const mesCumplimiento = get('mesCumplimiento')
       const tipoContribuyente = get('tipoContribuyente')
-      if (!obligacion || !periodicidad || !mesCumplimiento || !tipoContribuyente) continue
+      if (!obligacion || !periodicidad || !mesCumplimiento || !tipoContribuyente) {
+        filasOmitidas++
+        continue
+      }
       const valoresOriginales: Record<string, string> = {}
       headers.forEach((header, index) => { if (header) valoresOriginales[header] = String(row[index] ?? '').trim() })
       filas.push({
@@ -101,7 +105,10 @@ export function parseSriCalendarWorkbook(buffer: ArrayBuffer): SriCalendarImport
       hoja: sheetName,
       encabezados: headers,
       filas,
-      advertencias: ['Importación estructurada guardada para revisión. Las asociaciones sugeridas son orientativas y no activan vencimientos. Confirma cada obligación y su regla de fecha antes de aplicarla.']
+      advertencias: [
+        'Importación estructurada guardada para revisión. Las asociaciones sugeridas son orientativas y no activan vencimientos. Confirma cada obligación y su regla de fecha antes de aplicarla.',
+        ...(filasOmitidas > 0 ? [`Se omitieron ${filasOmitidas} filas no vacías por faltar obligación, periodicidad, mes de cumplimiento o tipo de contribuyente. Revisa el archivo original antes de usar este calendario.`] : [])
+      ]
     }
   }
   throw new Error('No se reconoció la estructura oficial. Se requieren columnas de obligación, periodicidad, mes de cumplimiento y tipo de contribuyente.')
