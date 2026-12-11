@@ -977,7 +977,7 @@ function setMessageCallback(cb) {
  */
 function sendDbSyncResponse(clientId, dbDump) {
   const client = clients.get(clientId)
-  if (!client || !getUserPermissions(client.userId).canSyncDatabase || typeof dbDump !== 'string') return false
+  if (!client || !getUserPermissions(client.userId).canSyncDatabase || !isValidSyncSnapshot(dbDump)) return false
   const chunkSize = 256 * 1024
   const total = Math.ceil(dbDump.length / chunkSize)
   if (total < 1 || total > 512) {
