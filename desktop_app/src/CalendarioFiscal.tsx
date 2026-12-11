@@ -261,7 +261,8 @@ export default function CalendarioFiscal() {
           filas: imported.filas,
           advertencias: imported.advertencias
         }
-        setSriImportedRows(imported.filas)\n        await db.normativasFiscales.put({
+        setSriImportedRows(imported.filas)
+        await db.normativasFiscales.put({
           id,
           pais: config.pais,
           anio: currentYear,
