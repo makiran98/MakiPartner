@@ -39,6 +39,10 @@ export function generarVencimientosSRI(
   _mesActual?: number,
   ejercicio = new Date().getFullYear()
 ): VencimientoGenerado[] {
+  const feriadosDisponibles = [
+    ...obtenerFeriadosNacionalesEcuador(ejercicio),
+    ...obtenerFeriadosNacionalesEcuador(ejercicio + 1)
+  ];
   return empresas.flatMap(empresa =>
     generarEventosEmpresa({
       id: empresa.id,
@@ -51,7 +55,7 @@ export function generarVencimientosSRI(
       regimen: empresa.regimen,
       esSectorPublico: empresa.esSectorPublico,
       domicilioGalapagos: empresa.domicilioGalapagos
-    }, ejercicio, obtenerFeriadosNacionalesEcuador(ejercicio)).map(evento => ({
+    }, ejercicio, feriadosDisponibles).map(evento => ({
       id: evento.id,
       empresaId: evento.empresaId,
       empresaNombre: evento.empresaNombre,
