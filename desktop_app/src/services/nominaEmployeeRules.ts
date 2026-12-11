@@ -11,38 +11,38 @@ export interface EmpleadoNominaBase {
 /** Convierte importes escritos en UI con símbolos o formatos locales a USD. */
 export function parsearSalarioNomina(valor: string | undefined): number {
   const original = String(valor || '').trim()
-  const normalizado = original.normalize('NFD').replace(/[\\u0300-\\u036f]/g, '').toLowerCase()
+  const normalizado = original.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
   if (!original || ['por definir', 'no definido', 'sin asignar', '-'].includes(normalizado)) return 0
 
   let texto = original
-    .replace(/USD|COP|PEN|US\\$|S\\//gi, '')
-    .replace(/[$\\s]/g, '')
+    .replace(/USD|COP|PEN|US\$|S\//gi, '')
+    .replace(/[$\s]/g, '')
   if (texto.startsWith('-')) throw new Error('El salario no puede ser negativo.')
   if (!/^[0-9.,]+$/.test(texto)) {
-    throw new Error(`El salario "${original}" no tiene un formato numérico válido.`)
+    throw new Error(\`El salario "\${original}" no tiene un formato numérico válido.\`)
   }
 
   const coma = texto.lastIndexOf(',')
   const punto = texto.lastIndexOf('.')
   if (coma >= 0 && punto >= 0) {
     texto = coma > punto
-      ? texto.replace(/\\./g, '').replace(',', '.')
+      ? texto.replace(/\./g, '').replace(',', '.')
       : texto.replace(/,/g, '')
   } else if (coma >= 0) {
     const decimales = texto.length - coma - 1
     texto = decimales > 0 && decimales <= 2
-      ? texto.replace(/\\./g, '').replace(',', '.')
+      ? texto.replace(/\./g, '').replace(',', '.')
       : texto.replace(/,/g, '')
   } else if (punto >= 0) {
     const decimales = texto.length - punto - 1
-    if ((texto.match(/\\./g) || []).length > 1 || decimales === 3) {
-      texto = texto.replace(/\\./g, '')
+    if ((texto.match(/\./g) || []).length > 1 || decimales === 3) {
+      texto = texto.replace(/\./g, '')
     }
   }
 
   const salario = Number(texto)
   if (!Number.isFinite(salario) || salario < 0) {
-    throw new Error(`El salario "${original}" no tiene un formato numérico válido.`)
+    throw new Error(\`El salario "\${original}" no tiene un formato numérico válido.\`)
   }
   return Math.round(salario * 100) / 100
 }
