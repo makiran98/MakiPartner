@@ -1092,6 +1092,7 @@ export default function RecursosHumanos() {
   // Handlers
   const handleSave = async (data: any) => {
     try {
+    if (currentUser?.role !== 'jefe') throw new Error('Solo el jefe de la empresa puede gestionar expedientes y novedades de Recursos Humanos.')
     if (activeTab === 'empleados') {
       validarPerfilLaboralBasico({ fechaIngreso: data.fechaIngreso || undefined, fechaSalida: data.fechaSalida || undefined, horasSemanales: data.horasSemanales === '' || data.horasSemanales == null ? undefined : Number(data.horasSemanales) })
       if (!activeEmpresaId || String(data.empresaId || activeEmpresaId) !== String(activeEmpresaId)) {
@@ -1165,6 +1166,7 @@ export default function RecursosHumanos() {
 
   const handleSaveEdit = async (emp: Empleado) => {
     try {
+    if (currentUser?.role !== 'jefe') throw new Error('Solo el jefe puede editar expedientes laborales.')
     validarPerfilLaboralBasico({ fechaIngreso: emp.fechaIngreso, fechaSalida: emp.fechaSalida, horasSemanales: emp.horasSemanales })
     const existente = await db.empleadosCliente.get(emp.id)
     if (!existente || String(existente.empresaId || '') !== String(activeEmpresaId || '')) {
@@ -1184,11 +1186,13 @@ export default function RecursosHumanos() {
   }
 
   const handleToggle = async (id: number) => {
+    if (currentUser?.role !== 'jefe') return
     const emp = await db.empleadosCliente.get(id)
     if (!emp || String(emp.empresaId || '') !== String(activeEmpresaId || '')) return
     await db.empleadosCliente.put({ ...emp, estado: emp.estado === 'Activo' ? 'Inactivo' : 'Activo' })
   }
   const handleDelete = async (id: number) => {
+    if (currentUser?.role !== 'jefe') return
     try {
       await db.transaction('rw', db.empleadosCliente, db.vacacionesCliente, db.referenciasCliente, db.asistenciaNovedades, async () => {
         const emp = await db.empleadosCliente.get(id)
@@ -1363,7 +1367,7 @@ export default function RecursosHumanos() {
                             {v.estado === 'aprobado' ? <CheckCircle2 size={13} /> : <XCircle size={13} />} <span>{v.estado.toUpperCase()}</span>
                           </span>
                         )}
-                        <button onClick={async () => { const record = await db.vacacionesCliente.get(v.id); if (record && record.empleadoId && String(record.empresaId || '') === String(activeEmpresaId || '')) await db.vacacionesCliente.delete(v.id) }} style={{ background: 'transparent', border: 'none', color: '#4b5563', cursor: 'pointer', padding: 4 }}><Trash2 size={14} /></button>
+                        <button onClick={async () => { if (currentUser?.role !== 'jefe') return; const record = await db.vacacionesCliente.get(v.id); if (record && record.empleadoId && String(record.empresaId || '') === String(activeEmpresaId || '')) await db.vacacionesCliente.delete(v.id) }} style={{ background: 'transparent', border: 'none', color: '#4b5563', cursor: 'pointer', padding: 4 }}><Trash2 size={14} /></button>
                       </div>
                     </div>
                   ))}
@@ -1394,7 +1398,7 @@ export default function RecursosHumanos() {
                           onClick={async () => { if (currentUser?.role !== 'jefe') return; const record = await db.referenciasCliente.get(rItem.id); if (record && record.empleadoId && String(record.empresaId || '') === String(activeEmpresaId || '') && empleadosDBTodos.some(emp => emp.id === record.empleadoId && String(emp.empresaId || '') === String(activeEmpresaId || ''))) await db.referenciasCliente.update(rItem.id, { estado: rItem.estado === 'Verificado' ? 'Faltante' : 'Verificado', fecha: rItem.estado !== 'Verificado' ? new Date().toLocaleDateString('es-EC') : '-' }) }}>
                           {rItem.estado === 'Verificado' ? r.verificado : r.faltante}
                         </span>
-                        <button onClick={async () => { const record = await db.referenciasCliente.get(rItem.id); if (record && record.empleadoId && String(record.empresaId || '') === String(activeEmpresaId || '')) await db.referenciasCliente.delete(rItem.id) }} style={{ background: 'transparent', border: 'none', color: '#4b5563', cursor: 'pointer' }}><Trash2 size={14} /></button>
+                        <button onClick={async () => { if (currentUser?.role !== 'jefe') return; const record = await db.referenciasCliente.get(rItem.id); if (record && record.empleadoId && String(record.empresaId || '') === String(activeEmpresaId || '')) await db.referenciasCliente.delete(rItem.id) }} style={{ background: 'transparent', border: 'none', color: '#4b5563', cursor: 'pointer' }}><Trash2 size={14} /></button>
                         <ChevronRight size={14} style={{ color: '#6b7280' }} />
                       </div>
                     </div>
