@@ -195,7 +195,7 @@ export function generarEventosEmpresa(
       const dueDay = empresa.esContribuyenteEspecial === true ? 11
         : empresa.esSectorPublico === true ? 20
         : empresa.domicilioGalapagos === true ? 28
-        : Number(digit) * 2 + 8;
+        : (digit === '0' ? 28 : Number(digit) * 2 + 8);
       const date = ajustarFechaVencimientoSRI(
         iso(dueYear, dueMonth, Math.min(dueDay, new Date(Date.UTC(dueYear, dueMonth, 0)).getUTCDate())),
         [...feriados, ...(empresa.feriadosLocales || [])]
