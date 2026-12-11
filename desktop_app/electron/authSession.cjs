@@ -72,10 +72,10 @@ function bindSessionLifecycle(webContents, sessions, webContentsId) {
   }
 
   const previousCleanup = sessionLifecycleBindings.get(webContents)
-  if (previousCleanup) previousCleanup()
+  if (previousCleanup) previousCleanup(false)
 
   let active = true
-  const cleanup = () => {
+  const cleanup = (revokeSession = true) => {
     if (!active) return
     active = false
     webContents.removeListener('did-start-navigation', onMainFrameNavigation)
@@ -83,7 +83,7 @@ function bindSessionLifecycle(webContents, sessions, webContentsId) {
     if (sessionLifecycleBindings.get(webContents) === cleanup) {
       sessionLifecycleBindings.delete(webContents)
     }
-    sessions.revoke(webContentsId)
+    if (revokeSession) sessions.revoke(webContentsId)
   }
   const onMainFrameNavigation = (_event, _url, _isInPlace, isMainFrame) => {
     if (isMainFrame) cleanup()
