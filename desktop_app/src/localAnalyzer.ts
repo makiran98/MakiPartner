@@ -14,6 +14,13 @@ import type { ResultadoAnalisis } from './countries/types'
 export type { ResultadoAnalisis }
 
 // ── Lector de archivos ────────────────────────────────────────────────────────
+// Configuración compartida para PDF e imágenes. Los recursos usan aún el
+// mecanismo predeterminado de Tesseract; la distribución local queda pendiente.
+async function crearWorkerOCR() {
+  const Tesseract = await import('tesseract.js')
+  return Tesseract.createWorker('spa+eng')
+}
+
 export async function extraerTexto(file: File): Promise<string> {
   const ext = file.name.split('.').pop()?.toLowerCase() ?? ''
 
@@ -79,22 +86,24 @@ export async function extraerTexto(file: File): Promise<string> {
         // PDF escaneado sin capa de texto: OCR local en español e inglés.
         try {
           if (!ocrWorker) {
-            const Tesseract = await import('tesseract.js')
-            ocrWorker = await Tesseract.createWorker('spa+eng')
+            ocrWorker = await crearWorkerOCR()
           }
           const baseViewport = page.getViewport({ scale: 1 })
           const scale = Math.min(1.5, 2200 / Math.max(baseViewport.width, baseViewport.height))
           const viewport = page.getViewport({ scale })
           const canvas = document.createElement('canvas')
-          canvas.width = Math.ceil(viewport.width)
-          canvas.height = Math.ceil(viewport.height)
-          const context = canvas.getContext('2d')
-          if (!context) throw new Error('No se pudo crear el lienzo para OCR.')
-          await page.render({ canvas, canvasContext: context, viewport }).promise
-          const recognized = await ocrWorker.recognize(canvas)
-          text += String(recognized.data.text || '') + '\n'
-          canvas.width = 0
-          canvas.height = 0
+          try {
+            canvas.width = Math.ceil(viewport.width)
+            canvas.height = Math.ceil(viewport.height)
+            const context = canvas.getContext('2d')
+            if (!context) throw new Error('No se pudo crear el lienzo para OCR.')
+            await page.render({ canvas, canvasContext: context, viewport }).promise
+            const recognized = await ocrWorker.recognize(canvas)
+            text += String(recognized.data.text || '') + '\\n'
+          } finally {
+            canvas.width = 0
+            canvas.height = 0
+          }
         } catch (ocrError) {
           ocrFailedPages++
           console.warn(`[OCR] No se pudo reconocer la página ${p} del PDF:`, ocrError)
@@ -118,16 +127,18 @@ export async function extraerTexto(file: File): Promise<string> {
   }
 
   if (['jpg', 'jpeg', 'png'].includes(ext)) {
+    let imageWorker: Awaited<ReturnType<typeof crearWorkerOCR>> | null = null
     try {
-      const Tesseract = await import('tesseract.js')
-      // Utilizamos el worker por defecto de Tesseract (eng+spa recomendados para facturas en latam)
-      const result = await Tesseract.recognize(file, 'spa+eng', {
+      imageWorker = await crearWorkerOCR()
+      const result = await imageWorker.recognize(file, {
         logger: m => console.log(m)
       })
       return result.data.text
     } catch (e) {
       console.error('Error OCR en imagen:', e)
       return 'No se pudo ejecutar el OCR de esta imagen. Verifica la conexión inicial y la disponibilidad de los modelos de idioma spa+eng; revisa el documento manualmente.'
+    } finally {
+      if (imageWorker) await imageWorker.terminate().catch(() => undefined)
     }
   }
 
