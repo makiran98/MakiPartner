@@ -26,7 +26,7 @@ import {
 } from './services/cashManagementGenerator'
 import { calcularAportesIess } from './services/nominaEmployeeRules'
 import { exigirEmpleadoDeEmpresa, filtrarRegistrosRrhhPorEmpresa } from './services/rrhhScope'
-import { validarNovedadRrhh, type NovedadRrhh } from './services/rrhhAttendance'
+import { validarNovedadRrhh, validarSinSolapamientoNovedad, type NovedadRrhh } from './services/rrhhAttendance'
 import { validarPerfilLaboralBasico } from './services/rrhhEmployeeProfile'
 
 // ─── Panel de Nómina Localizada ────────────────────────────────────────────────
@@ -1148,6 +1148,8 @@ export default function RecursosHumanos() {
     } else if (activeTab === 'asistencia') {
       const empleado = exigirEmpleadoDeEmpresa(empleadosDBTodos, Number(data.empleadoId), activeEmpresaId ?? undefined)
       const entrada = validarNovedadRrhh({ empresaId: String(activeEmpresaId), empleadoId: Number(empleado.id), tipo: data.tipo || 'asistencia', fechaInicio: String(data.fechaInicio || ''), fechaFin: String(data.fechaFin || ''), horas: Number(data.horas || 0), motivo: String(data.motivo || '') })
+      const existentes = await db.asistenciaNovedades.where('empresaId').equals(String(activeEmpresaId)).toArray()
+      validarSinSolapamientoNovedad(entrada, existentes)
       const ahora = new Date().toISOString()
       await db.asistenciaNovedades.add({ ...entrada, id: crypto.randomUUID(), estado: 'pendiente', creadoEn: ahora, actualizadoEn: ahora })
     } else if (activeTab === 'referencias') {
