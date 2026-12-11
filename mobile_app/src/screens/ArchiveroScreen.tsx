@@ -37,6 +37,7 @@ export const ArchiveroScreen: React.FC<ArchiveroScreenProps> = ({
   const [archivos, setArchivos] = useState<ArchivoDigital[]>([]);
   const [loading, setLoading] = useState(false);
   const [loadError, setLoadError] = useState('');
+  const [syncNotice, setSyncNotice] = useState('');
   const [previewArchivo, setPreviewArchivo] = useState<ArchivoDigital | null>(null);
 
   // Subir archivo
@@ -57,6 +58,9 @@ export const ArchiveroScreen: React.FC<ArchiveroScreenProps> = ({
     }
     setLoading(true);
     setLoadError('');
+    setSyncNotice(typeof navigator !== 'undefined' && !navigator.onLine
+      ? 'Sin conexión: se muestran los documentos disponibles en la caché local y los pendientes de envío.'
+      : '');
     getArchivosPorEmpresa(user.despachoCode, selectedEmpresa.id, selectedEmpresa.razonSocial)
       .then(docs => {
         if (active) setArchivos(docs);
@@ -77,12 +81,17 @@ export const ArchiveroScreen: React.FC<ArchiveroScreenProps> = ({
     let active = true;
     const handleOnline = async () => {
       try {
-        await sincronizarPendientesArchivero(user.despachoCode);
+        const sincronizados = await sincronizarPendientesArchivero(user.despachoCode);
         if (!active || !selectedEmpresa) return;
+        setSyncNotice(sincronizados > 0
+          ? `${sincronizados} archivo(s) sincronizado(s) correctamente.`
+          : 'Conexión recuperada. No hay archivos pendientes de sincronización.');
         const docs = await getArchivosPorEmpresa(user.despachoCode, selectedEmpresa.id, selectedEmpresa.razonSocial);
         if (active) setArchivos(docs);
       } catch (error) {
-        if (active) setLoadError(error instanceof Error ? error.message : 'No se pudo sincronizar la cola local.');
+        if (active) setSyncNotice(error instanceof Error
+          ? `Sincronización pendiente: ${error.message}`
+          : 'No se pudo completar la sincronización; los archivos siguen en la cola local.');
       }
     };
     window.addEventListener('online', handleOnline);
@@ -133,7 +142,7 @@ export const ArchiveroScreen: React.FC<ArchiveroScreenProps> = ({
         user.displayName
       );
       setArchivos(prev => [nuevo, ...prev]);
-      if (nuevo.origen === 'disco_duro') setLoadError('Archivo guardado en este dispositivo. Se sincronizará cuando vuelva la conexión.');
+      if (nuevo.origen === 'disco_duro') setSyncNotice('Archivo guardado en este dispositivo. Se sincronizará cuando vuelva la conexión.');
       setShowUploadModal(false);
     } catch (err: any) {
       alert('Error subiendo archivo: ' + err.message);
@@ -285,6 +294,14 @@ export const ArchiveroScreen: React.FC<ArchiveroScreenProps> = ({
           </button>
         ))}
       </div>
+
+      {/* Estado independiente de sincronización; no oculta el catálogo disponible. */}
+      {syncNotice && (
+        <div className="glass-card" role="status" aria-live="polite" style={{ padding: '10px 12px', color: '#cbd5e1', fontSize: '0.74rem' }}>
+          <HardDrive size={15} style={{ display: 'inline', verticalAlign: 'middle', marginRight: '6px' }} />
+          {syncNotice}
+        </div>
+      )}
 
       {/* Lista de Archivos */}
       <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
@@ -566,7 +583,7 @@ export const ArchiveroScreen: React.FC<ArchiveroScreenProps> = ({
                 {uploading ? (
                   <>
                     <Loader2 size={32} color="#00e5ff" className="spin" style={{ margin: '0 auto 8px auto' }} />
-                    <p style={{ fontWeight: 700, fontSize: '0.86rem' }}>Subiendo a la nube...</p>
+                    <p style={{ fontWeight: 700, fontSize: '0.86rem' }}>Guardando y preparando sincronización...</p>
                   </>
                 ) : (
                   <>
