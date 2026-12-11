@@ -1790,16 +1790,17 @@ app.whenReady().then(() => {
       if (!organizerPathInside(fs.realpathSync(activeOrganizerRoot), safePath)) {
         return { ok: false, error: 'Acceso denegado fuera de la carpeta raíz.' }
       }
-      // No seguir enlaces simbólicos en el último componente de escritura.
+      // Crear de forma exclusiva: 'wx' evita seguir un symlink o sobrescribir
+      // un archivo que aparezca entre la validación de ruta y la escritura (TOCTOU).
+      // La operación falla de forma segura si el destino ya existe.
+      let fileDescriptor
       try {
-        if (fs.lstatSync(safePath).isSymbolicLink()) {
-          return { ok: false, error: 'Escritura denegada: el destino es un enlace simbólico.' }
-        }
-      } catch (statError) {
-        if (statError.code !== 'ENOENT') throw statError
+        fileDescriptor = fs.openSync(safePath, 'wx', 0o600)
+        fs.writeFileSync(fileDescriptor, Buffer.from(buffer))
+        return { ok: true }
+      } finally {
+        if (fileDescriptor !== undefined) fs.closeSync(fileDescriptor)
       }
-      fs.writeFileSync(safePath, Buffer.from(buffer), { flag: 'w' })
-      return { ok: true }
     } catch (e) {
       console.warn('[Organizer] Escritura bloqueada:', e.message)
       return { ok: false, error: e.message }
