@@ -193,3 +193,12 @@ El almacén de expedientes debe ser privado, separado del Archivero compartido. 
 ## Protección de datos laborales en sincronización P2P
 
 La auditoría detectó que la allowlist general de sincronización P2P incluía la tabla `asistenciaNovedades`, con registros vinculados a empresa y empleado. Se retiró de la allowlist y se actualizó la prueba para exigir su rechazo. Esto evita que las novedades de asistencia se propaguen por el canal general de sincronización sin autorización específica. La tabla permanece disponible para el módulo local; no se elimina ni se alteran registros existentes. Antes de habilitar sincronización de datos RRHH deberá existir un canal privado con identidad autenticada, autorización por empresa/empleado y pruebas de acceso cruzado.
+
+
+## Ampliación de protección de datos laborales P2P — 11-12-2026
+
+La revisión del esquema confirma que `empleadosCliente` puede contener identificación, salario, contacto y cuentas bancarias; `vacacionesCliente` contiene fechas y estados vinculados al empleado; y `referenciasCliente` contiene metadatos de documentación laboral. El sincronizador general transmite registros completos, por lo que no basta con ocultar campos en la interfaz.
+
+Se excluyeron las tres tablas, junto con `asistenciaNovedades`, tanto de `TABLES_TO_SYNC` en el cliente como de `SYNCABLE_TABLES` en el servidor P2P. Las tablas Dexie permanecen intactas en cada instalación: no se borran datos locales ni se cambia el esquema. Las pruebas ahora rechazan mutaciones `put` y `delete` para las cuatro tablas sensibles y verifican que cliente y servidor mantengan la misma allowlist.
+
+**Impacto funcional deliberado:** los expedientes y novedades RRHH ya no se distribuyen por el canal P2P general. La sincronización de RRHH entre equipos queda pendiente de un canal privado autenticado, con autorización por rol, empresa y empleado, validada en Electron main/host. Hasta entonces no debe prometerse sincronización remota de fichas, vacaciones, referencias ni asistencia.
