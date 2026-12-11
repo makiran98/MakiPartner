@@ -84,6 +84,7 @@ describe('authSession', () => {
 
     expect(webContents.listenerCount('did-start-navigation')).toBe(1)
     expect(webContents.listenerCount('destroyed')).toBe(1)
+    expect(sessions.get(23)?.userId).toBe('user-23b')
     webContents.emit('did-start-navigation', {}, 'https://app.invalid', false, true)
     expect(sessions.get(23)).toBeNull()
     expect(webContents.listenerCount('did-start-navigation')).toBe(0)
