@@ -35,6 +35,7 @@ export const ArchiveroScreen: React.FC<ArchiveroScreenProps> = ({
 
   const [archivos, setArchivos] = useState<ArchivoDigital[]>([]);
   const [loading, setLoading] = useState(false);
+  const [loadError, setLoadError] = useState('');
   const [previewArchivo, setPreviewArchivo] = useState<ArchivoDigital | null>(null);
 
   // Subir archivo
@@ -47,12 +48,28 @@ export const ArchiveroScreen: React.FC<ArchiveroScreenProps> = ({
 
   // Cargar archivos de la empresa seleccionada
   useEffect(() => {
-    if (!selectedEmpresa) return;
+    let active = true;
+    if (!selectedEmpresa) {
+      setArchivos([]);
+      setLoading(false);
+      return () => { active = false; };
+    }
     setLoading(true);
+    setLoadError('');
     getArchivosPorEmpresa(user.despachoCode, selectedEmpresa.id, selectedEmpresa.razonSocial)
-      .then(docs => setArchivos(docs))
-      .finally(() => setLoading(false));
-  }, [selectedEmpresaId, user.despachoCode, selectedEmpresa]);
+      .then(docs => {
+        if (active) setArchivos(docs);
+      })
+      .catch(error => {
+        if (!active) return;
+        setArchivos([]);
+        setLoadError(error instanceof Error ? error.message : 'No se pudo consultar el catálogo documental.');
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => { active = false; };
+  }, [selectedEmpresaId, user.despachoCode, selectedEmpresa?.id]);
 
   // Filtrado
   const filteredArchivos = archivos.filter(arch => {
@@ -252,6 +269,11 @@ export const ArchiveroScreen: React.FC<ArchiveroScreenProps> = ({
           <div style={{ textAlign: 'center', padding: '30px', color: '#64748b' }}>
             <Loader2 size={24} className="spin" style={{ margin: '0 auto 8px auto' }} />
             <p style={{ fontSize: '0.78rem' }}>Cargando archivos...</p>
+          </div>
+        ) : loadError ? (
+          <div className="glass-card" role="alert" style={{ textAlign: 'center', padding: '28px 16px', color: '#f87171' }}>
+            <p style={{ fontWeight: 700, fontSize: '0.88rem' }}>No se pudo cargar el Archivero</p>
+            <p style={{ fontSize: '0.74rem', marginTop: '4px' }}>{loadError}</p>
           </div>
         ) : filteredArchivos.length === 0 ? (
           <div className="glass-card" style={{ textAlign: 'center', padding: '32px 16px', color: '#64748b' }}>
