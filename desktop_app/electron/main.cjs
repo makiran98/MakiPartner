@@ -170,7 +170,8 @@ function setupAutoUpdater() {
     })
   })
 
-  ipcMain.on('install-update', () => {
+  ipcMain.on('install-update', (event) => {
+    if (event.sender !== mainWindow?.webContents || !event.senderFrame || event.senderFrame !== event.sender.mainFrame) return
     autoUpdater.quitAndInstall(false, true)
   })
 
