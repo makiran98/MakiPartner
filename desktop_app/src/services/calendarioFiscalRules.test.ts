@@ -53,6 +53,55 @@ describe('calendario fiscal Ecuador - reglas conservadoras', () => {
     expect(eventos[3].fechaBase).toBe('2026-05-11');
   });
 
+  it('genera renta anual para persona natural con vencimiento en marzo del año siguiente', () => {
+    const eventos = generarEventosEmpresa({
+      ...empresa,
+      categoriaNegocio: 'Persona Natural Obligada',
+      tipoEmpresa: 'Persona Natural',
+      regimen: 'Régimen General',
+      responsabilidades: { ...RESPONSABILIDADES_PENDIENTES, impuestoRenta: 'aplica' }
+    }, 2025);
+    expect(eventos).toHaveLength(1);
+    expect(eventos[0].obligacion).toBe('impuestoRenta');
+    expect(eventos[0].periodo).toBe('2025');
+    expect(eventos[0].fechaBase).toBe('2026-03-18');
+  });
+
+  it('genera renta de sociedades en abril y traslada fines de semana', () => {
+    const eventos = generarEventosEmpresa({
+      ...empresa,
+      categoriaNegocio: 'Sociedad',
+      tipoEmpresa: 'S.A.',
+      regimen: 'Régimen General',
+      responsabilidades: { ...RESPONSABILIDADES_PENDIENTES, impuestoRenta: 'aplica' }
+    }, 2025);
+    expect(eventos[0].fechaBase).toBe('2026-04-20');
+  });
+
+  it('aplica el día 11 a renta de contribuyentes especiales y traslada si es descanso', () => {
+    const eventos = generarEventosEmpresa({
+      ...empresa,
+      categoriaNegocio: 'Contribuyente Especial',
+      tipoEmpresa: 'S.A.',
+      esContribuyenteEspecial: true,
+      regimen: 'Régimen General',
+      responsabilidades: { ...RESPONSABILIDADES_PENDIENTES, impuestoRenta: 'aplica' }
+    }, 2025);
+    expect(eventos[0].fechaBase).toBe('2026-04-13');
+  });
+
+  it('usa mayo para RIMPE persona natural y respeta el noveno dígito cero', () => {
+    const eventos = generarEventosEmpresa({
+      ...empresa,
+      ruc: '1790012300001',
+      categoriaNegocio: 'Persona Natural No Obligada',
+      tipoEmpresa: 'Persona Natural',
+      regimen: 'RIMPE Negocio Popular',
+      responsabilidades: { ...RESPONSABILIDADES_PENDIENTES, impuestoRenta: 'aplica' }
+    }, 2025);
+    expect(eventos[0].fechaBase).toBe('2026-05-28');
+  });
+
   it('no asigna obligaciones si las responsabilidades no están confirmadas', () => {
     expect(generarEventosEmpresa({ ...empresa, responsabilidades: RESPONSABILIDADES_PENDIENTES }, 2026)).toEqual([]);
   });
