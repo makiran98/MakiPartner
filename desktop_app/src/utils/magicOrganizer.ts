@@ -390,12 +390,6 @@ export async function ejecutarOrganizadorMagico(
             cf.empresaNombre = '_Sin_Empresa'
           }
 
-          // En documentos PDF, el RUC/nombre extraído se usa como tercero candidato.
-          // La regla solo se propone cuando la empresa y la cuenta existen localmente.
-          if (cf.empresaId) {
-            Object.assign(cf, await proponerCuentaProveedor(cf.empresaId, cf.empresaRuc, cf.empresaNombre))
-          }
-
           const fechaMatch = analysisText.match(/(\d{2}\/\d{2}\/\d{4})|(\d{4}-\d{2}-\d{2})/)
           if (fechaMatch) {
             const fecha = fechaMatch[0]
