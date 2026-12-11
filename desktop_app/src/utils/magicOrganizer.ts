@@ -47,6 +47,10 @@ export interface ClassifiedFile extends ScannedFile {
   movido?: boolean
   destino?: string
   error?: string
+  propuestaCuentaId?: string
+  propuestaCuentaCodigo?: string
+  propuestaCuentaNombre?: string
+  propuestaCuentaEstado?: 'propuesta' | 'sin_regla' | 'cuenta_no_existente' | 'sin_empresa'
 }
 
 export interface OrganizerProgress {
@@ -67,6 +71,44 @@ const MESES = [
   '05_Mayo', '06_Junio', '07_Julio', '08_Agosto',
   '09_Septiembre', '10_Octubre', '11_Noviembre', '12_Diciembre'
 ]
+
+/** Resuelve una regla proveedor→cuenta solo como propuesta revisable.
+ * La cuenta debe existir en el plan contable de la empresa; nunca crea asientos.
+ */
+async function proponerCuentaProveedor(
+  empresaId: string | undefined,
+  terceroRuc: string | undefined,
+  terceroNombre: string | undefined
+): Promise<Pick<ClassifiedFile, 'propuestaCuentaId' | 'propuestaCuentaCodigo' | 'propuestaCuentaNombre' | 'propuestaCuentaEstado'>> {
+  if (!empresaId) return { propuestaCuentaEstado: 'sin_empresa' }
+  if (typeof window === 'undefined') return { propuestaCuentaEstado: 'sin_regla' }
+  let reglas: any[] = []
+  try {
+    const raw = window.localStorage.getItem('makipartner_archivero_settings_v1')
+    const config = raw ? JSON.parse(raw) : null
+    reglas = Array.isArray(config?.reglas) ? config.reglas : []
+  } catch {
+    return { propuestaCuentaEstado: 'sin_regla' }
+  }
+  const nombre = (terceroNombre || '').trim()
+  const ruc = (terceroRuc || '').trim()
+  const regla = reglas.find((item) => {
+    if (!item || item.activa !== true || typeof item.patron !== 'string' || typeof item.cuentaId !== 'string') return false
+    const valor = item.tipoBusqueda === 'ruc' ? ruc : nombre
+    if (!valor) return false
+    try { return new RegExp(item.patron, 'i').test(valor) } catch { return false }
+  })
+  if (!regla) return { propuestaCuentaEstado: 'sin_regla' }
+  const cuenta = await db.cuentasContables.where('empresaId').equals(String(empresaId))
+    .filter((item) => item.codigo === regla.cuentaId || item.id === regla.cuentaId).first()
+  if (!cuenta) return { propuestaCuentaEstado: 'cuenta_no_existente' }
+  return {
+    propuestaCuentaId: String(cuenta.id || cuenta.codigo),
+    propuestaCuentaCodigo: cuenta.codigo,
+    propuestaCuentaNombre: cuenta.nombre,
+    propuestaCuentaEstado: 'propuesta',
+  }
+}
 
 /** Extrae RUC/NIT/RFC del texto XML sin parsear el DOM (rápido) */
 function extractRucFromXmlText(xmlText: string): { ruc: string; nombre: string; esVenta: boolean; receptorRuc?: string; receptorNombre?: string } | null {
@@ -260,6 +302,12 @@ export async function ejecutarOrganizadorMagico(
               }
             }
 
+            // Proponer cuenta del proveedor únicamente si existe en el plan de la empresa.
+            // En compras el proveedor suele ser el emisor; en ventas no se propone cuenta de gasto.
+            if (!cf.esVenta) {
+              Object.assign(cf, await proponerCuentaProveedor(cf.empresaId, extracted.ruc, extracted.nombre))
+            }
+
             // Extraer año y mes de la fecha de la factura
             const fechaMatch = xmlText.match(/(\d{2}\/\d{2}\/\d{4})|(\d{4}-\d{2}-\d{2})/)
             if (fechaMatch) {
@@ -340,6 +388,12 @@ export async function ejecutarOrganizadorMagico(
             }
           } else {
             cf.empresaNombre = '_Sin_Empresa'
+          }
+
+          // En documentos PDF, el RUC/nombre extraído se usa como tercero candidato.
+          // La regla solo se propone cuando la empresa y la cuenta existen localmente.
+          if (cf.empresaId) {
+            Object.assign(cf, await proponerCuentaProveedor(cf.empresaId, cf.empresaRuc, cf.empresaNombre))
           }
 
           const fechaMatch = analysisText.match(/(\d{2}\/\d{2}\/\d{4})|(\d{4}-\d{2}-\d{2})/)
