@@ -114,6 +114,18 @@ describe('calendario fiscal Ecuador - reglas conservadoras', () => {
     expect(eventos[0].fechaBase).toBe('2026-02-11');
   });
 
+  it('calcula día 28 para impuesto a la renta de RIMPE con RUC terminado en cero', () => {
+    const eventos = generarEventosEmpresa({
+      ...empresa,
+      ruc: '1790012300001',
+      categoriaNegocio: 'Persona Natural No Obligada',
+      tipoEmpresa: 'Persona Natural',
+      regimen: 'RIMPE Negocio Popular',
+      responsabilidades: { ...RESPONSABILIDADES_PENDIENTES, impuestoRenta: 'aplica' }
+    }, 2025);
+    expect(eventos[0].fechaBase).toBe('2026-05-28');
+  });
+
   it('traslada fechas usando feriados locales confirmados por empresa', () => {
     const eventos = generarEventosEmpresa({
       ...empresa,
