@@ -319,12 +319,13 @@ function TabOrganizador() {
                 <div style={{ color: '#6b7280', fontSize: 12 }}>{result.totalArchivos} archivos · {result.empresasCatalog.size} empresas identificadas</div>
               </div>
             </div>
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 10, marginBottom: 16 }}>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(5, minmax(0, 1fr))', gap: 10, marginBottom: 16 }}>
               {[
                 { label: 'Archivos Movidos', value: result.archivosMovidos, color: '#22c55e' },
                 { label: 'Empresas identificadas', value: result.empresasCatalog.size, color: '#00aaff' },
                 { label: 'Asientos creados', value: result.asientosGenerados, color: '#8b5cf6' },
                 { label: 'Sin clasificar', value: result.archivos.filter(f => f.classification === 'desconocido').length, color: '#f59e0b' },
+                { label: 'Sin empresa', value: result.archivos.filter(f => !f.empresaRuc).length, color: '#f97316' },
               ].map(s => (
                 <div key={s.label} style={{ background: `${s.color}0d`, border: `1px solid ${s.color}25`, borderRadius: 10, padding: '12px 16px', textAlign: 'center' }}>
                   <div style={{ fontSize: 22, fontWeight: 900, color: s.color }}>{s.value}</div>
@@ -332,7 +333,7 @@ function TabOrganizador() {
                 </div>
               ))}
             </div>
-            {Array.from(result.empresasCatalog.entries()).map(([ruc, company]) => ({ name: company.nombre, files: result.archivos.filter(f => f.empresaRuc === ruc) })).map(company => (
+            {[...Array.from(result.empresasCatalog.entries()).map(([ruc, company]) => ({ name: company.nombre, files: result.archivos.filter(f => f.empresaRuc === ruc) })), { name: 'Sin empresa asignada', files: result.archivos.filter(f => !f.empresaRuc) }].filter(company => company.files.length > 0).map(company => (
               <div key={company.name} style={{ background: 'rgba(0,0,0,0.3)', border: '1px solid rgba(0,229,255,0.1)', borderRadius: 10, marginBottom: 8, overflow: 'hidden' }}>
                 <button onClick={() => toggleCompany(company.name)} style={{ width: '100%', display: 'flex', alignItems: 'center', gap: 12, padding: '12px 16px', background: 'none', border: 'none', cursor: 'pointer' }}>
                   <Building2 size={16} style={{ color: '#00aaff', flexShrink: 0 }} />
