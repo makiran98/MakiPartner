@@ -3,11 +3,16 @@
 /**
  * Sesiones locales vinculadas al WebContents que completó el login.
  * El renderer nunca puede elegir el userId/role de una sesión.
- * Este registro es una base para proteger IPC privado; no sustituye
- * autorización específica por empresa/empleado en cada handler.
+ * La expiración absoluta limita sesiones abandonadas; la revocación sigue
+ * ocurriendo al cerrar la ventana, navegar o cerrar sesión.
  */
-function createSessionRegistry() {
+function createSessionRegistry(options = {}) {
   const sessions = new Map()
+  const expirations = new Map()
+  const ttlMs = Number.isSafeInteger(options.ttlMs) && options.ttlMs > 0
+    ? options.ttlMs
+    : 12 * 60 * 60 * 1000
+  const now = typeof options.now === 'function' ? options.now : Date.now
 
   function establish(webContentsId, user) {
     if (!Number.isInteger(webContentsId) || webContentsId <= 0) throw new TypeError('WebContents inválido')
@@ -21,11 +26,19 @@ function createSessionRegistry() {
       email: typeof user.email === 'string' ? user.email : ''
     })
     sessions.set(webContentsId, session)
+    expirations.set(webContentsId, now() + ttlMs)
     return session
   }
 
   function get(webContentsId) {
-    return sessions.get(webContentsId) || null
+    const session = sessions.get(webContentsId)
+    if (!session) return null
+    if (now() >= expirations.get(webContentsId)) {
+      sessions.delete(webContentsId)
+      expirations.delete(webContentsId)
+      return null
+    }
+    return session
   }
 
   function requireRole(webContentsId, allowedRoles) {
@@ -34,6 +47,7 @@ function createSessionRegistry() {
   }
 
   function revoke(webContentsId) {
+    expirations.delete(webContentsId)
     return sessions.delete(webContentsId)
   }
 
