@@ -80,7 +80,7 @@ El módulo ya existe, pero la etiqueta histórica de «completo» no equivale a 
 - [x] Añadir pruebas unitarias de aislamiento multiempresa, homónimos, históricos sin asignación y salarios inválidos.
 - [x] Incluir nuevos archivos RRHH en los filtros del workflow de CI.
 
-**Pendiente de validar en CI:** la primera ronda detectó errores de sintaxis en el parser salarial y desalineación del respaldo tras subir Dexie a 17; ambos se corrigieron en commits posteriores. Falta confirmar la nueva ronda sobre el HEAD final. La migración y los cambios de interfaz todavía requieren E2E en escritorio. No se han probado datos reales.
+**Historial de CI:** las primeras rondas detectaron y permitieron corregir el parser salarial, la versión del respaldo y el tamaño de la allowlist P2P. También se corrigieron fixtures de nómina y escapes de fechas. La ronda sobre el HEAD actualizado debe completar todos los workflows; además, la migración y la interfaz requieren E2E en escritorio. No se han probado datos reales.
 
 ## Reglas de seguridad y alcance
 
