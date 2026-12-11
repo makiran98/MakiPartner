@@ -37,6 +37,7 @@ describe('obtenerNovedadesBloqueantesNomina', () => {
 
   it('rechaza períodos inválidos', () => {
     expect(() => obtenerNovedadesBloqueantesNomina([], '2026-13-01', periodo.fin)).toThrow()
+    expect(() => obtenerNovedadesBloqueantesNomina([], '2026-02-30', periodo.fin)).toThrow()
     expect(() => obtenerNovedadesBloqueantesNomina([], periodo.fin, periodo.inicio)).toThrow()
   })
 })
