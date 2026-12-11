@@ -82,7 +82,7 @@ export const App: React.FC = () => {
       unsubs.forEach(u => u());
       document.removeEventListener('visibilitychange', handleVisibility);
     };
-  }, [user?.despachoCode]);
+  }, [user?.despachoCode, user?.uid]);
 
   // ── Alerta PWA cuando Desktop procesa un comprobante ──
   useEffect(() => {
