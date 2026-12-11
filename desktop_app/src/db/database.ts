@@ -203,6 +203,15 @@ export interface NormativaFiscalEntity {
 }
 
 // Registro de mutaciones hechas en modo offline para sincronizar al reconectar
+export interface ArchiveroDocumentoEntity {
+  id?: number;
+  identidadFiscal: string;
+  empresaId?: string;
+  nombreArchivo: string;
+  rutaArchivo: string;
+  fechaRegistro: string;
+}
+
 export interface SyncQueueEntity {
   id?: number;        // autoincremental
   table: string;      // nombre de la tabla afectada
@@ -230,6 +239,7 @@ export class MakiDatabase extends Dexie {
   cuentasContables!: Table<CuentaContableEntity, string>;
   asientosContables!: Table<AsientoContableEntity, string>;
   cobrosPagos!: Table<CobroPagoDocumentoEntity, string>;
+  archiveroDocumentos!: Table<ArchiveroDocumentoEntity, number>;
 
   constructor() {
     super('MakiPartnerDB');
@@ -311,6 +321,11 @@ export class MakiDatabase extends Dexie {
     this.version(11).stores({
       cobrosPagos: 'id, empresaId, documentoRef, tipoOperacion, terceroRuc, fecha, idempotencyKey, [empresaId+idempotencyKey], [empresaId+documentoRef]'
     });
+
+    // Esquema versión 12: índice local para detectar documentos fiscales repetidos.
+    this.version(12).stores({
+      archiveroDocumentos: '++id, identidadFiscal, empresaId, fechaRegistro'
+    });
   }
 }
 
@@ -339,6 +354,7 @@ export async function unlockDatabase(password: string) {
     cuentasContables:  NON_INDEXED_FIELDS,
     asientosContables: NON_INDEXED_FIELDS,
     cobrosPagos: NON_INDEXED_FIELDS,
+    archiveroDocumentos: NON_INDEXED_FIELDS,
   }, async () => {});
 
   await db.open();
