@@ -4,6 +4,8 @@ import { isFirebaseSelfRegistrationAllowed } from './firebaseRegistrationPolicy'
 describe('Firebase self-registration policy', () => {
   it('rejects administrative self-assignment', () => {
     expect(isFirebaseSelfRegistrationAllowed('jefe')).toBe(false)
+    expect(isFirebaseSelfRegistrationAllowed('Jefe')).toBe(false)
+    expect(isFirebaseSelfRegistrationAllowed(' JEFE ')).toBe(false)
   })
 
   it('allows a non-empty non-administrative role', () => {
