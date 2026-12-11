@@ -8,9 +8,13 @@ describe('Firebase self-registration policy', () => {
     expect(isFirebaseSelfRegistrationAllowed(' JEFE ')).toBe(false)
   })
 
-  it('allows a non-empty non-administrative role', () => {
+  it('allows only the explicitly supported employee role', () => {
     expect(isFirebaseSelfRegistrationAllowed('empleado_full')).toBe(true)
     expect(isFirebaseSelfRegistrationAllowed('')).toBe(false)
     expect(isFirebaseSelfRegistrationAllowed('   ')).toBe(false)
+    expect(isFirebaseSelfRegistrationAllowed('admin')).toBe(false)
+    expect(isFirebaseSelfRegistrationAllowed('superadmin')).toBe(false)
+    expect(isFirebaseSelfRegistrationAllowed('owner')).toBe(false)
+    expect(isFirebaseSelfRegistrationAllowed('otro_rol')).toBe(false)
   })
 })
