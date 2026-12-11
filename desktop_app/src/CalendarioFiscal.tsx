@@ -350,6 +350,21 @@ export default function CalendarioFiscal() {
     }
   }
 
+  const guardarPeriodicidadSRI = async (index: number, periodicidad: 'mensual' | 'semestral' | '') => {
+    const id = `${config.pais}-${currentYear}`
+    const normativa = await db.normativasFiscales.get(id)
+    if (!normativa?.reglas) return
+    try {
+      const reglas = JSON.parse(normativa.reglas)
+      if (!Array.isArray(reglas.filas) || !reglas.filas[index]) return
+      reglas.filas[index] = { ...reglas.filas[index], periodicidadConfirmada: periodicidad || undefined }
+      await db.normativasFiscales.put({ ...normativa, reglas: JSON.stringify(reglas) })
+      setSriImportedRows(reglas.filas)
+    } catch {
+      setSriResult(previous => previous ? { ...previous, msg: 'No se pudo guardar la periodicidad IVA; la fila permanece sin aplicar.' } : previous)
+    }
+  }
+
   const aplicarAsociacionSRI = async (index: number) => {
     const row = sriImportedRows[index]
     const empresa = empresas.find(item => String(item.id) === sriEmpresaDestino)
@@ -737,7 +752,7 @@ export default function CalendarioFiscal() {
                       </div>
                       <div style={{ display: 'flex', flexDirection: 'column', gap: 8, maxHeight: 320, overflowY: 'auto' }}>
                         {sriImportedRows.map((row, index) => (
-                          <div key={index} style={{ display: 'grid', gridTemplateColumns: 'minmax(0,1fr) 170px auto', alignItems: 'center', gap: 8, background: 'rgba(0,0,0,0.2)', borderRadius: 7, padding: 8 }}>
+                          <div key={index} style={{ display: 'grid', gridTemplateColumns: 'minmax(0,1fr) minmax(110px,150px) auto auto', alignItems: 'center', gap: 8, background: 'rgba(0,0,0,0.2)', borderRadius: 7, padding: 8 }}>
                             <div style={{ minWidth: 0 }}>
                               <div style={{ color: '#e5e7eb', fontSize: 11, fontWeight: 600 }}>{row.obligacion}</div>
                               <div style={{ color: '#9ca3af', fontSize: 10 }}>{row.estadoAsociacion === 'confirmada' ? 'Asociación confirmada y guardada' : 'Sugerencia pendiente de confirmar'}</div>
