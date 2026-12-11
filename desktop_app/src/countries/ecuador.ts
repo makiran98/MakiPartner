@@ -26,15 +26,15 @@ export const EcuadorModule: CountryModule = {
       const feriadosSiguientes = obtenerFeriadosNacionalesEcuador(year + 1)
       const feriadosDisponibles = [...feriadosEjercicioAnterior, ...feriadosEjercicio, ...feriadosSiguientes]
       const generated = [
-        ...generarEventosEmpresa({ id: c.id, nombre: c.nombre, ruc: c.ruc, responsabilidades: c.responsabilidadesTributarias, esContribuyenteEspecial: c.esContribuyenteEspecial, categoriaNegocio: c.categoriaNegocio, tipoEmpresa: c.tipo, regimen: c.regimen, esSectorPublico: c.esSectorPublico, domicilioGalapagos: c.domicilioGalapagos }, year - 1, feriadosDisponibles),
-        ...generarEventosEmpresa({ id: c.id, nombre: c.nombre, ruc: c.ruc, responsabilidades: c.responsabilidadesTributarias, esContribuyenteEspecial: c.esContribuyenteEspecial, categoriaNegocio: c.categoriaNegocio, regimen: c.regimen, esSectorPublico: c.esSectorPublico, domicilioGalapagos: c.domicilioGalapagos }, year, feriadosDisponibles)
+        ...generarEventosEmpresa({ id: c.id, nombre: c.nombre, ruc: c.ruc, responsabilidades: c.responsabilidadesTributarias, esContribuyenteEspecial: c.esContribuyenteEspecial, categoriaNegocio: c.categoriaNegocio, tipoEmpresa: c.tipo, regimen: c.regimen, esSectorPublico: c.esSectorPublico, domicilioGalapagos: c.domicilioGalapagos, feriadosLocales: c.feriadosLocales }, year - 1, feriadosDisponibles),
+        ...generarEventosEmpresa({ id: c.id, nombre: c.nombre, ruc: c.ruc, responsabilidades: c.responsabilidadesTributarias, esContribuyenteEspecial: c.esContribuyenteEspecial, categoriaNegocio: c.categoriaNegocio, regimen: c.regimen, esSectorPublico: c.esSectorPublico, domicilioGalapagos: c.domicilioGalapagos, feriadosLocales: c.feriadosLocales }, year, feriadosDisponibles)
       ]
 
       generated.forEach(item => {
         const [baseYear, baseMonth, baseDay] = item.fechaBase.split('-').map(Number)
         if (baseYear !== year || baseMonth - 1 !== month) return
         const importedDay = customRules?.[Number(item.novenoDigito)]
-        const usaReglaEspecialDia11 = c.esContribuyenteEspecial === true && (item.obligacion === 'iva' || item.obligacion === 'retenciones' || item.obligacion === 'impuestoRenta')
+        const usaReglaEspecialDia11 = c.esContribuyenteEspecial === true && (item.obligacion === 'iva' || item.obligacion === 'retenciones' || item.obligacion === 'ice' || item.obligacion === 'impuestoRenta')
         const permiteReglaImportada = item.obligacion !== 'impuestoRenta'
         const selectedDay = permiteReglaImportada && !usaReglaEspecialDia11 && typeof importedDay === 'number' && importedDay >= 1 && importedDay <= 28
           ? importedDay : baseDay
@@ -42,18 +42,18 @@ export const EcuadorModule: CountryModule = {
         // Los feriados locales requieren jurisdicción confirmada y se mantienen separados.
         const fechaAjustada = ajustarFechaVencimientoSRI(
           `${baseYear}-${String(baseMonth).padStart(2, '0')}-${String(selectedDay).padStart(2, '0')}`,
-          obtenerFeriadosNacionalesEcuador(baseYear)
+          [...obtenerFeriadosNacionalesEcuador(baseYear), ...(c.feriadosLocales || [])]
         )
         const [dueYear, dueMonth, dueDay] = fechaAjustada.split('-').map(Number)
         const dueDate = new Date(dueYear, dueMonth - 1, dueDay)
         const diffDays = Math.ceil((dueDate.getTime() - today.getTime()) / 86400000)
-        const type: TaxEventType = item.obligacion === 'iva' ? 'principal'
+        const type: TaxEventType = item.obligacion === 'iva' || item.obligacion === 'ice' ? 'principal'
           : item.obligacion === 'impuestoRenta' ? 'income'
           : item.obligacion === 'ats' ? 'reporting' : 'payroll'
         const title = item.obligacion === 'iva' ? `IVA · ${item.periodo}`
           : item.obligacion === 'ats' ? `ATS · ${item.periodo}`
           : item.obligacion === 'impuestoRenta' ? `Impuesto a la renta · ejercicio ${item.periodo}`
-          : `Retenciones · ${item.periodo}`
+          : item.obligacion === 'ice' ? `ICE · ${item.periodo}` : `Retenciones · ${item.periodo}`
         const status: TaxEvent['status'] = doneEvents.includes(item.id) ? 'done'
           : diffDays < 0 ? 'overdue' : diffDays <= 7 ? 'due_soon' : 'pending'
         events.push({ id: item.id, client: c, type, title: `${title} (${c.ruc})`, date: dueDate, status, daysLeft: diffDays })
