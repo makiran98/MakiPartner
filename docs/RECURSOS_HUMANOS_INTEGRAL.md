@@ -202,3 +202,10 @@ La revisión del esquema confirma que `empleadosCliente` puede contener identifi
 Se excluyeron las tres tablas, junto con `asistenciaNovedades`, tanto de `TABLES_TO_SYNC` en el cliente como de `SYNCABLE_TABLES` en el servidor P2P. Las tablas Dexie permanecen intactas en cada instalación: no se borran datos locales ni se cambia el esquema. Las pruebas ahora rechazan mutaciones `put` y `delete` para las cuatro tablas sensibles y verifican que cliente y servidor mantengan la misma allowlist.
 
 **Impacto funcional deliberado:** los expedientes y novedades RRHH ya no se distribuyen por el canal P2P general. La sincronización de RRHH entre equipos queda pendiente de un canal privado autenticado, con autorización por rol, empresa y empleado, validada en Electron main/host. Hasta entonces no debe prometerse sincronización remota de fichas, vacaciones, referencias ni asistencia.
+## Protección adicional del snapshot P2P — 11-12-2026
+
+- La allowlist del snapshot se valida también en el proceso principal de Electron (p2pPolicy.cjs), justo antes de transmitirlo; no se confía en el filtrado previo del renderer.
+- Se rechaza JSON inválido, estructura incompleta, tablas desconocidas o sensibles, datos sin tabla de esquema permitida y snapshots vacíos.
+- Se añadieron pruebas para las cuatro tablas laborales privadas (empleadosCliente, vacacionesCliente, referenciasCliente, asistenciaNovedades) y para estructuras manipuladas.
+- La sincronización P2P general sigue limitada a las 15 tablas de negocio permitidas. Los expedientes y novedades laborales continúan locales; este control no sustituye el futuro canal privado autenticado.
+- El PR permanece en borrador. La nueva CI de este último HEAD todavía no reporta ejecuciones; no se considera validado hasta ejecutar y revisar los checks.
