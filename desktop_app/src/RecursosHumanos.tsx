@@ -83,14 +83,6 @@ function NominaLocalizada({ pais }: { pais: string }) {
     return { aguinaldoDiario, primaVacacionalDiario, imssEmpleado, imssPatronal, infonavit, neto }
   }
 
-  if (currentUser?.role !== 'jefe') {
-    return (
-      <div style={{ padding: 24, border: '1px solid rgba(239,68,68,0.35)', borderRadius: 12, color: '#fca5a5' }}>
-        Acceso restringido. La liquidación, los borradores contables y los archivos bancarios de nómina son funciones exclusivas de jefatura.
-      </div>
-    )
-  }
-
   const fmt = (n: number) => n.toLocaleString('es-EC', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 
   const paisConfig: Record<string, { titulo: string; moneda: string; rows: { label: string; val: number; color: string }[]; neto: number }> = {
@@ -310,6 +302,14 @@ function ContabilizadorNomina() {
     } finally {
       setAsentando(false)
     }
+  }
+
+  if (currentUser?.role !== 'jefe') {
+    return (
+      <div style={{ padding: 24, border: '1px solid rgba(239,68,68,0.35)', borderRadius: 12, color: '#fca5a5' }}>
+        Acceso restringido. La liquidación, los borradores contables y los archivos bancarios de nómina son funciones exclusivas de jefatura.
+      </div>
+    )
   }
 
   const fmt = (n: number) => n.toLocaleString('es-EC', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
