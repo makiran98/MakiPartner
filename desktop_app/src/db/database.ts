@@ -145,6 +145,16 @@ export interface EmpleadoClienteEntity {
   ciudad?: string;
   direccion?: string;
   contratoNombre?: string;
+  fechaIngreso?: string;
+  fechaSalida?: string;
+  tipoContrato?: 'indefinido' | 'plazo_fijo' | 'ocasional' | 'jornada_parcial' | 'obra' | 'servicios' | 'otro';
+  jornada?: 'completa' | 'parcial' | 'por_horas' | 'otra';
+  horasSemanales?: number;
+  afiliacionIess?: 'afiliado' | 'pendiente' | 'no_aplica';
+  regionLaboral?: 'sierra' | 'costa' | 'galapagos' | 'amazonia';
+  decimoTerceroModalidad?: 'mensualizado' | 'acumulado';
+  decimoCuartoModalidad?: 'mensualizado' | 'acumulado';
+  fondoReservaModalidad?: 'mensualizado' | 'acumulado' | 'no_corresponde';
 }
 
 export interface HistorialInventarioEntity {
