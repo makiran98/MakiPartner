@@ -48,6 +48,32 @@ describe('EmpresaSchema Validation', () => {
     expect(result.success).toBe(true);
   });
 
+  it('debe conservar atributos fiscales especiales sin confirmar en registros antiguos', () => {
+    const result = EmpresaSchema.safeParse(validData);
+    expect(result.success).toBe(true);
+    if (result.success) {
+      expect(result.data.esContribuyenteEspecial).toBeUndefined();
+      expect(result.data.esAgenteRetencion).toBeUndefined();
+    }
+  });
+
+  it('debe aceptar calidades fiscales confirmadas de forma independiente', () => {
+    const result = EmpresaSchema.safeParse({
+      ...validData,
+      esContribuyenteEspecial: true,
+      esAgenteRetencion: false,
+      esSectorPublico: null,
+      domicilioGalapagos: true
+    });
+    expect(result.success).toBe(true);
+    if (result.success) {
+      expect(result.data.esContribuyenteEspecial).toBe(true);
+      expect(result.data.esAgenteRetencion).toBe(false);
+      expect(result.data.esSectorPublico).toBeNull();
+      expect(result.data.domicilioGalapagos).toBe(true);
+    }
+  });
+
   it('debe rechazar fechas inválidas', () => {
     const invalidData = { ...validData, fechaInicio: 'no-es-fecha' };
     const result = EmpresaSchema.safeParse(invalidData);
