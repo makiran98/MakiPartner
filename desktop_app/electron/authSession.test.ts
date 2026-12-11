@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import { createRequire } from 'node:module'
+import { EventEmitter } from 'node:events'
 
 const require = createRequire(import.meta.url)
-const { createSessionRegistry } = require('./authSession.cjs')
+const { createSessionRegistry, bindSessionLifecycle } = require('./authSession.cjs')
 
 describe('authSession', () => {
   it('vincula identidad autenticada al WebContents y no acepta identidad del renderer', () => {
@@ -51,4 +52,26 @@ describe('authSession', () => {
     expect(sessions.get(8)).toBeNull()
   })
 
+  it('no consume la revocación al navegar un subframe y revoca al navegar el frame principal', () => {
+    const sessions = createSessionRegistry()
+    const webContents = new EventEmitter()
+    sessions.establish(21, { id: 'user-21', role: 'jefe' })
+    bindSessionLifecycle(webContents, sessions, 21)
+
+    webContents.emit('did-start-navigation', {}, 'https://subframe.invalid', false, false)
+    expect(sessions.get(21)?.userId).toBe('user-21')
+
+    webContents.emit('did-start-navigation', {}, 'https://app.invalid', false, true)
+    expect(sessions.get(21)).toBeNull()
+  })
+
+  it('revoca la sesión al destruir WebContents', () => {
+    const sessions = createSessionRegistry()
+    const webContents = new EventEmitter()
+    sessions.establish(22, { id: 'user-22', role: 'empleado_full' })
+    bindSessionLifecycle(webContents, sessions, 22)
+
+    webContents.emit('destroyed')
+    expect(sessions.get(22)).toBeNull()
+  })
 })
