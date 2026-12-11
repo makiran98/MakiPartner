@@ -97,11 +97,6 @@ const DEFAULTS_TOLERANCIAS: ToleranciaConfig = {
   toleranciaConciliacionPct: 2, monedaBase: 'USD',
 }
 
-const REGLAS_DEMO: ReglaProveedor[] = [
-  { id: 'r1', patron: 'suministros|papeleria|office', tipoBusqueda: 'nombre', cuentaId: '5.1.03', cuentaNombre: 'Suministros de Oficina', activa: true },
-  { id: 'r2', patron: 'arriendo|alquiler', tipoBusqueda: 'nombre', cuentaId: '5.1.04', cuentaNombre: 'Arriendo Local Comercial', activa: true },
-  { id: 'r3', patron: 'cnt|claro|movistar|internet', tipoBusqueda: 'nombre', cuentaId: '5.1.05', cuentaNombre: 'Servicios Básicos', activa: true },
-]
 
 // ─── Sub-componentes ───────────────────────────────────────────────────────────
 function SectionCard({ title, subtitle, icon, color = '#00aaff', children, defaultOpen = true }: any) {
@@ -174,7 +169,7 @@ function TabOrganizador() {
     if (!rootPath || !isElectron) return
     setIsRunning(true); setResult(null); abortRef.current = false
     try {
-      const res = await ejecutarOrganizadorMagico(rootPath, (p) => setProgress({ ...p }))
+      const res = await ejecutarOrganizadorMagico(rootPath, false, (p) => setProgress({ ...p }))
       setResult(res)
     } catch (e: any) {
       setProgress(prev => prev ? { ...prev, phase: 'error', currentFile: e.message } : null)
@@ -272,15 +267,15 @@ function TabOrganizador() {
               <CheckCircle2 size={22} style={{ color: '#22c55e' }} />
               <div>
                 <div style={{ color: '#22c55e', fontWeight: 800, fontSize: 15 }}>Organización Completada</div>
-                <div style={{ color: '#6b7280', fontSize: 12 }}>{result.totalFiles} archivos · {result.companies.length} empresas detectadas</div>
+                <div style={{ color: '#6b7280', fontSize: 12 }}>{result.totalArchivos} archivos · {result.empresasCatalog.size} empresas identificadas</div>
               </div>
             </div>
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 10, marginBottom: 16 }}>
               {[
-                { label: 'Archivos Movidos', value: result.movedFiles, color: '#22c55e' },
-                { label: 'Empresas', value: result.companies.length, color: '#00aaff' },
-                { label: 'Asientos', value: result.journalEntries, color: '#8b5cf6' },
-                { label: 'Sin Clasificar', value: result.unclassified, color: '#f59e0b' },
+                { label: 'Archivos Movidos', value: result.archivosMovidos, color: '#22c55e' },
+                { label: 'Empresas identificadas', value: result.empresasCatalog.size, color: '#00aaff' },
+                { label: 'Asientos creados', value: result.asientosGenerados, color: '#8b5cf6' },
+                { label: 'Sin clasificar', value: result.archivos.filter(f => f.classification === 'desconocido').length, color: '#f59e0b' },
               ].map(s => (
                 <div key={s.label} style={{ background: `${s.color}0d`, border: `1px solid ${s.color}25`, borderRadius: 10, padding: '12px 16px', textAlign: 'center' }}>
                   <div style={{ fontSize: 22, fontWeight: 900, color: s.color }}>{s.value}</div>
@@ -288,7 +283,7 @@ function TabOrganizador() {
                 </div>
               ))}
             </div>
-            {result.companies.map(company => (
+            {Array.from(result.empresasCatalog.entries()).map(([ruc, company]) => ({ name: company.nombre, files: result.archivos.filter(f => f.empresaRuc === ruc) })).map(company => (
               <div key={company.name} style={{ background: 'rgba(0,0,0,0.3)', border: '1px solid rgba(0,229,255,0.1)', borderRadius: 10, marginBottom: 8, overflow: 'hidden' }}>
                 <button onClick={() => toggleCompany(company.name)} style={{ width: '100%', display: 'flex', alignItems: 'center', gap: 12, padding: '12px 16px', background: 'none', border: 'none', cursor: 'pointer' }}>
                   <Building2 size={16} style={{ color: '#00aaff', flexShrink: 0 }} />
@@ -323,7 +318,7 @@ function TabOrganizador() {
       <div style={{ display: 'flex', alignItems: 'flex-start', gap: 12, padding: '12px 16px', background: 'rgba(0,170,255,0.06)', border: '1px solid rgba(0,170,255,0.2)', borderRadius: 10 }}>
         <Info size={16} style={{ color: '#00aaff', flexShrink: 0, marginTop: 1 }} />
         <p style={{ color: '#9ca3af', fontSize: 13, lineHeight: 1.5, margin: 0 }}>
-          Selecciona una carpeta desde el explorador de archivos. El sistema analizará los nombres de los documentos y los enviará automáticamente a sus módulos correspondientes (OCR Facturas, Importador, Banco, Contable).
+          Selecciona una carpeta desde el explorador de archivos. El sistema clasificará por nombre y extensión y preparará los archivos para revisión antes de enviarlos a sus módulos correspondientes (OCR Facturas, Importador, Banco, Contable).
         </p>
       </div>
       <input type="file" ref={dirInputRef} onChange={handleDirectoryUpload} style={{ display: 'none' }} {...{ webkitdirectory: '', directory: '' } as any} />
@@ -331,13 +326,13 @@ function TabOrganizador() {
         {isScanning
           ? <motion.div animate={{ rotate: 360 }} transition={{ repeat: Infinity, duration: 2, ease: 'linear' }}><MonitorPlay size={48} style={{ color: '#00aaff' }} /></motion.div>
           : <div style={{ width: 72, height: 72, borderRadius: 36, background: 'rgba(0,170,255,0.1)', color: '#00aaff', display: 'flex', alignItems: 'center', justifyContent: 'center' }}><UploadCloud size={36} /></div>}
-        <span style={{ color: '#fff', fontWeight: 800, fontSize: 14 }}>{isScanning ? 'Analizando documentos...' : 'Seleccionar Carpeta'}</span>
-        <span style={{ color: '#9ca3af', fontSize: 12 }}>{isScanning ? 'Aplicando reglas de clasificación...' : 'El sistema enrutará cada archivo al módulo correcto'}</span>
+        <span style={{ color: '#fff', fontWeight: 800, fontSize: 14 }}>{isScanning ? 'Clasificando documentos...' : 'Seleccionar Carpeta'}</span>
+        <span style={{ color: '#9ca3af', fontSize: 12 }}>{isScanning ? 'Clasificación preliminar por nombre y extensión...' : 'El sistema enrutará cada archivo al módulo correcto'}</span>
       </div>
       {scanResult && (
         <motion.div initial={{ opacity: 0, scale: 0.95 }} animate={{ opacity: 1, scale: 1 }} style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 10 }}>
           {[
-            { label: 'A OCR Facturas', value: scanResult.ocr, color: '#8b5cf6' },
+            { label: 'En cola OCR Facturas', value: scanResult.ocr, color: '#8b5cf6' },
             { label: 'A Importador', value: scanResult.importador, color: '#f59e0b' },
             { label: 'A Banco', value: scanResult.banco, color: '#22c55e' },
             { label: 'A Contable', value: scanResult.contable, color: '#00aaff' },
@@ -348,7 +343,7 @@ function TabOrganizador() {
             </div>
           ))}
           <div style={{ gridColumn: '1 / -1', padding: 14, background: 'rgba(34,197,94,0.08)', border: '1px solid rgba(34,197,94,0.25)', borderRadius: 10 }}>
-            <p style={{ color: '#22c55e', fontSize: 13, fontWeight: 700, margin: 0 }}><CheckCircle2 size={15} style={{ verticalAlign: 'middle', marginRight: 6 }} />Documentos enrutados a sus módulos de procesamiento</p>
+            <p style={{ color: '#22c55e', fontSize: 13, fontWeight: 700, margin: 0 }}><CheckCircle2 size={15} style={{ verticalAlign: 'middle', marginRight: 6 }} />Archivos separados en colas de procesamiento; OCR e importación aún requieren revisión y ejecución</p>
           </div>
         </motion.div>
       )}
