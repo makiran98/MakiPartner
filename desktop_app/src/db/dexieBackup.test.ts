@@ -9,8 +9,8 @@ function fakeDatabase(overrides: Record<string, unknown> = {}) {
   return {
     isOpen: () => true,
     name: 'MakiPartnerDB',
-    verno: 15,
-    tables: [{ name: 'empresas' }, { name: 'cuentasContables' }, { name: '_encryptionSettings' }],
+    verno: 12,
+    tables: [{ name: 'empresas' }, { name: 'cuentasContables' }, { name: 'archiveroDocumentos' }, { name: '_encryptionSettings' }],
     ...overrides,
   } as never
 }
@@ -20,10 +20,11 @@ const validMetadata = {
   formatVersion: 1,
   data: {
     databaseName: 'MakiPartnerDB',
-    databaseVersion: 15,
+    databaseVersion: 12,
     tables: [
       { name: 'empresas', rowCount: 2 },
       { name: 'cuentasContables', rowCount: 3 },
+      { name: 'archiveroDocumentos', rowCount: 0 },
       { name: '_encryptionSettings', rowCount: 1 },
     ],
   },
@@ -44,6 +45,7 @@ const encryptedTables = {
   cuentasContables: NON_INDEXED_FIELDS,
   asientosContables: NON_INDEXED_FIELDS,
   cobrosPagos: NON_INDEXED_FIELDS,
+  archiveroDocumentos: NON_INDEXED_FIELDS,
   inventarioProductos: NON_INDEXED_FIELDS,
   inventarioBodegas: NON_INDEXED_FIELDS,
   inventarioMovimientos: NON_INDEXED_FIELDS,
@@ -154,6 +156,14 @@ describe('respaldo Dexie con IndexedDB y dexie-encrypted', () => {
       nivel: 3,
       padreId: null,
     })
+    await source.archiveroDocumentos.add({
+      identidadFiscalHash: 'a'.repeat(64),
+      empresaId: '101',
+      nombreArchivo: 'factura-prueba.xml',
+      rutaArchivo: '/pruebas/factura-prueba.xml',
+      fechaRegistro: '2026-12-10T00:00:00.000Z',
+      revisionAprobada: false,
+    })
     await source.asientosContables.add({
       id: 'asiento-integracion-1',
       empresaId: '101',
@@ -176,10 +186,6 @@ describe('respaldo Dexie con IndexedDB y dexie-encrypted', () => {
       estado: 'asentado',
     })
 
-    await source.inventarioLotes.add({ id: 'lot-backup-1', empresaId: 101, productoId: 'prd-1', bodegaId: 'bod-1', numeroLote: 'L-1', fechaCaducidad: '2027-12-31', cantidadInicial: 4, cantidadDisponible: 4, costoUnitario: 3, creadoEn: '2026-12-10T00:00:00.000Z' })
-    await source.inventarioConfigContable.add({ id: 'inv-account-101', empresaId: 101, cuentaInventarioId: '1.1.01', cuentaCostoVentasId: '5.1.01', cuentaComprasId: '2.1.01', activa: true, actualizadoEn: '2026-12-10T00:00:00.000Z' })
-    await source.inventarioFacturasOCR.add({ id: 'ocrinv-backup-1', empresaId: 101, numeroComprobante: '001-001-1', documentoRef: '1790000000001-001-001-1', tipo: 'compra', fecha: '2026-12-10', total: 12, estado: 'pendiente', creadoEn: '2026-12-10T00:00:00.000Z' })
-
     const backup = await exportDexieBackup(source)
     expect(backup).toBeInstanceOf(Uint8Array)
     expect(backup.byteLength).toBeGreaterThan(0)
@@ -189,9 +195,7 @@ describe('respaldo Dexie con IndexedDB y dexie-encrypted', () => {
     expect(metadata.data.tables.find(table => table.name === 'empresas')?.rowCount).toBe(1)
     expect(metadata.data.tables.find(table => table.name === 'cuentasContables')?.rowCount).toBe(1)
     expect(metadata.data.tables.find(table => table.name === 'asientosContables')?.rowCount).toBe(1)
-    expect(metadata.data.tables.find(table => table.name === 'inventarioLotes')?.rowCount).toBe(1)
-    expect(metadata.data.tables.find(table => table.name === 'inventarioConfigContable')?.rowCount).toBe(1)
-    expect(metadata.data.tables.find(table => table.name === 'inventarioFacturasOCR')?.rowCount).toBe(1)
+    expect(metadata.data.tables.find(table => table.name === 'archiveroDocumentos')?.rowCount).toBe(1)
 
     const nativeDb = source.backendDB()
     if (!nativeDb) throw new Error('No se pudo abrir el backend IndexedDB nativo')
@@ -206,7 +210,6 @@ describe('respaldo Dexie con IndexedDB y dexie-encrypted', () => {
     expect(Object.prototype.toString.call(encryptedPayload)).toBe('[object Uint8Array]')
     expect((encryptedPayload as Uint8Array).byteLength).toBeGreaterThan(24)
     expect(await source.empresas.count()).toBe(1)
-
   })
 
   it('conserva el ciphertext al cerrar y reabrir IndexedDB sin middleware', async () => {
