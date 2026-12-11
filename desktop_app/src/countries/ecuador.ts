@@ -23,9 +23,11 @@ export const EcuadorModule: CountryModule = {
       // del año actual (IVA diciembre, IVA semestral y ATS semestral).
       const feriadosEjercicioAnterior = obtenerFeriadosNacionalesEcuador(year - 1)
       const feriadosEjercicio = obtenerFeriadosNacionalesEcuador(year)
+      const feriadosSiguientes = obtenerFeriadosNacionalesEcuador(year + 1)
+      const feriadosDisponibles = [...feriadosEjercicioAnterior, ...feriadosEjercicio, ...feriadosSiguientes]
       const generated = [
-        ...generarEventosEmpresa({ id: c.id, nombre: c.nombre, ruc: c.ruc, responsabilidades: c.responsabilidadesTributarias, esContribuyenteEspecial: c.esContribuyenteEspecial, categoriaNegocio: c.categoriaNegocio, regimen: c.regimen, esSectorPublico: c.esSectorPublico, domicilioGalapagos: c.domicilioGalapagos }, year - 1, feriadosEjercicioAnterior),
-        ...generarEventosEmpresa({ id: c.id, nombre: c.nombre, ruc: c.ruc, responsabilidades: c.responsabilidadesTributarias, esContribuyenteEspecial: c.esContribuyenteEspecial, categoriaNegocio: c.categoriaNegocio, regimen: c.regimen, esSectorPublico: c.esSectorPublico, domicilioGalapagos: c.domicilioGalapagos }, year, feriadosEjercicio)
+        ...generarEventosEmpresa({ id: c.id, nombre: c.nombre, ruc: c.ruc, responsabilidades: c.responsabilidadesTributarias, esContribuyenteEspecial: c.esContribuyenteEspecial, categoriaNegocio: c.categoriaNegocio, regimen: c.regimen, esSectorPublico: c.esSectorPublico, domicilioGalapagos: c.domicilioGalapagos }, year - 1, feriadosDisponibles),
+        ...generarEventosEmpresa({ id: c.id, nombre: c.nombre, ruc: c.ruc, responsabilidades: c.responsabilidadesTributarias, esContribuyenteEspecial: c.esContribuyenteEspecial, categoriaNegocio: c.categoriaNegocio, regimen: c.regimen, esSectorPublico: c.esSectorPublico, domicilioGalapagos: c.domicilioGalapagos }, year, feriadosDisponibles)
       ]
 
       generated.forEach(item => {
