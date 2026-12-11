@@ -216,7 +216,7 @@ function FormularioEmpresaModal({
 }) {
     const t = useT()
     const e = t.empresas
-  const [form, setForm] = useState(empEdit ? { ...empEdit, responsabilidadesTributarias: empEdit.responsabilidadesTributarias || RESPONSABILIDADES_PENDIENTES } : { nombre: '', ruc: '', tipo: tiposEmpresa[0] || 'S.A.', sector: '', categoriaNegocio: tiposContribuyente[0] || 'Sociedad', responsable: '', email: '', ciudad: '', regimen: regimenes[0] || 'Régimen General', responsabilidadesTributarias: RESPONSABILIDADES_PENDIENTES, esContribuyenteEspecial: null, esAgenteRetencion: null, esSectorPublico: null, domicilioGalapagos: null, provincia: '', canton: '', feriadosLocales: [] })
+  const [form, setForm] = useState(empEdit ? { ...empEdit, responsabilidadesTributarias: empEdit.responsabilidadesTributarias || RESPONSABILIDADES_PENDIENTES } : { nombre: '', ruc: '', tipo: tiposEmpresa[0] || 'S.A.', sector: '', categoriaNegocio: tiposContribuyente[0] || 'Sociedad', responsable: '', email: '', ciudad: '', regimen: regimenes[0] || 'Régimen General', responsabilidadesTributarias: RESPONSABILIDADES_PENDIENTES, esContribuyenteEspecial: null, esAgenteRetencion: null, esSectorPublico: null, domicilioGalapagos: null, provincia: '', canton: '', feriadosLocales: [], fuenteFeriadosLocales: '' })
   const set = (k: string, v: string) => setForm(f => ({ ...f, [k]: v }))
 
   const inputStyle = { width: '100%', boxSizing: 'border-box' as const, background: 'rgba(15,17,26,0.9)', border: '1px solid rgba(0,170,255,0.15)', borderRadius: 8, padding: '9px 12px', color: '#e0e0e0', fontSize: 13, outline: 'none', fontFamily: 'inherit' }
@@ -290,6 +290,8 @@ function FormularioEmpresaModal({
               <label style={labelStyle}>Feriados locales oficiales (YYYY-MM-DD, separados por coma)</label>
               <input style={inputStyle} value={(form.feriadosLocales || []).join(', ')} onChange={ev => setForm(prev => ({ ...prev, feriadosLocales: ev.target.value.split(',').map(x => x.trim()).filter(x => /^\d{4}-\d{2}-\d{2}$/.test(x)) }))} placeholder="Ej.: fechas publicadas por la autoridad competente" />
               <p style={{ color: '#9ca3af', fontSize: 10, marginTop: 5 }}>Ingresa únicamente fechas locales confirmadas en una fuente oficial. Sin fechas registradas, el motor no presume feriados cantonales.</p>
+              <label style={{ ...labelStyle, marginTop: 8 }}>Fuente oficial (URL, resolución o comunicado)</label>
+              <input style={inputStyle} value={form.fuenteFeriadosLocales || ''} onChange={ev => set('fuenteFeriadosLocales', ev.target.value)} placeholder="Enlace o número de resolución" />
             </div>
           </div>
           <div style={{ display: 'flex', gap: 10, marginTop: 6 }}>
