@@ -1031,8 +1031,8 @@ export default function RecursosHumanos() {
   const vacacionesTodos = useLiveQuery(() => db.vacacionesCliente.toArray()) as Vacacion[] || []
   const referenciasTodas = useLiveQuery(() => db.referenciasCliente.toArray()) as Referencia[] || []
   // Registros históricos sin empresa quedan fuera hasta su asociación manual.
-  const vacaciones = filtrarRegistrosRrhhPorEmpresa(vacacionesTodos, activeEmpresaId)
-  const referencias = filtrarRegistrosRrhhPorEmpresa(referenciasTodas, activeEmpresaId)
+  const vacaciones = filtrarRegistrosRrhhPorEmpresa(vacacionesTodos, activeEmpresaId ?? undefined)
+  const referencias = filtrarRegistrosRrhhPorEmpresa(referenciasTodas, activeEmpresaId ?? undefined)
 
   // Handlers
   const handleSave = async (data: any) => {
@@ -1075,7 +1075,7 @@ export default function RecursosHumanos() {
         contratoNombre: data.contratoNombre
       })
     } else if (activeTab === 'vacaciones') {
-      const empleado = exigirEmpleadoDeEmpresa(empleadosDBTodos, Number(data.empleadoId), activeEmpresaId)
+      const empleado = exigirEmpleadoDeEmpresa(empleadosDBTodos, Number(data.empleadoId), activeEmpresaId ?? undefined)
       const dias = Number(data.dias)
       if (!Number.isInteger(dias) || dias < 1 || dias > 365) throw new Error('Los días de vacaciones deben ser un número entero entre 1 y 365.')
       await db.vacacionesCliente.add({ empresaId: String(activeEmpresaId), empleadoId: Number(empleado.id), empleado: empleado.nombre, fechas: data.fechas || '-', dias, estado: 'pendiente' })
