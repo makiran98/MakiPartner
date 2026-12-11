@@ -79,7 +79,7 @@ export async function calcularLiquidacionNominaMes(
 
   const todosEmpleados = await db.empleadosCliente.toArray()
   const empleadosActivos = obtenerEmpleadosDeEmpresa(todosEmpleados, eid)
-  validarExpedientesNominaEcuador(empleadosActivos, m, a)
+  validarExpedientesNominaEcuador(empleadosActivos, m, a, sbu)
 
   const periodoInicio = `${a}-${String(m).padStart(2, '0')}-01`
   const periodoFin = `${a}-${String(m).padStart(2, '0')}-${String(new Date(a, m, 0).getDate()).padStart(2, '0')}`
