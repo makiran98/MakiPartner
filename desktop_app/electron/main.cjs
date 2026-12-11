@@ -1515,12 +1515,12 @@ app.whenReady().then(() => {
 
       // Decodificar la ruta una sola vez y rechazar separadores alternativos.
       const decodedPath = decodeURIComponent(requestUrl.pathname || '/')
-      if (decodedPath.includes('\\\\') || decodedPath.includes('\\0')) {
+      if (decodedPath.includes('\\') || decodedPath.includes('\0')) {
         return new Response('Ruta local inválida.', { status: 400 })
       }
 
       const distRoot = path.resolve(__dirname, '..', 'dist')
-      const relativePath = decodedPath.replace(/^\\/+/, '') || 'index.html'
+      const relativePath = decodedPath.replace(/^\/+/, '') || 'index.html'
       const targetPath = path.resolve(distRoot, relativePath)
       const relativeTarget = path.relative(distRoot, targetPath)
       if (path.isAbsolute(relativeTarget) || relativeTarget === '..' || relativeTarget.startsWith('..' + path.sep)) {
