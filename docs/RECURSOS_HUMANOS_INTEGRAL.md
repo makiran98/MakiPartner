@@ -132,3 +132,6 @@ El módulo ya existe, pero la etiqueta histórica de «completo» no equivale a 
 - El receptor WebRTC valida metadatos de subida, limita cada transferencia a 50 MiB, rechaza fragmentos que superen el tamaño declarado y no confirma una transferencia incompleta.
 - Se agregan pruebas unitarias para nombres, rutas y tamaño de payload, y el workflow de CI ahora se activa ante cambios en estos controles y el transporte WebRTC.
 - **Límite actual:** esta protección no equivale todavía a un expediente laboral conectado a Archivero. Falta que RRHH invoque la transferencia con una ruta empresarial controlada, guarde el identificador de almacenamiento y los metadatos del documento vinculados por empresa y empleado, y aplique permisos de lectura/descarga. No se declara adjunto cargado hasta completar esa integración.
+
+- El cliente WebRTC también rechaza antes de transmitir archivos vacíos, mayores de 50 MiB, nombres inseguros o rutas relativas con traversal.
+- El test de validación se adaptó al estándar ESM de Vitest (`.test.ts` + `createRequire` para probar el helper CommonJS), tras detectar y corregir un fallo de importación en CI.
