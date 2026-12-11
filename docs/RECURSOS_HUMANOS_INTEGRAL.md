@@ -242,3 +242,11 @@ Se excluyeron las tres tablas, junto con `asistenciaNovedades`, tanto de `TABLES
 - Al sustituir el vínculo anterior se retiran sus listeners sin revocar la sesión recién establecida; la navegación del frame principal y la destrucción siguen revocando la sesión activa.
 - Se añade prueba para verificar que solo exista un listener por evento y que la nueva identidad permanezca activa hasta una navegación principal.
 - Este ajuste no añade verificación Firebase/Google ni permisos por empresa/empleado; mantiene pendiente la autorización confiable en Electron main.
+
+
+## Prevención de autoasignación de jefatura en Firebase — 11-12-2026
+
+- Los perfiles Firebase creados durante el primer acceso ya no reciben el rol `jefe` automáticamente; se crean como `empleado_full`.
+- El registro por correo rechaza la solicitud de rol `jefe` desde el renderer. La política se centraliza en `firebaseRegistrationPolicy.ts` y tiene pruebas para impedir autoasignación administrativa y rechazar roles vacíos.
+- Esto cierra una vía directa de elevación de privilegios en el alta pública, pero no sustituye reglas de Firestore ni un backend de aprovisionamiento. La asignación legítima de jefatura debe implementarse mediante invitación/provisión confiable antes de habilitar ese flujo.
+- Pendiente: verificar ID tokens Firebase en Electron main y obtener rol/empresa desde una fuente confiable; no aceptar esos atributos enviados por renderer.
