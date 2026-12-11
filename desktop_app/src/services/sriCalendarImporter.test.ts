@@ -28,6 +28,9 @@ describe('importador estructurado del calendario SRI', () => {
     expect(sugerirResponsabilidadSRI('Anexo Transaccional Simplificado')).toBe('ats')
     expect(sugerirResponsabilidadSRI('Retenciones en la fuente')).toBe('retenciones')
     expect(sugerirResponsabilidadSRI('Impuesto a la Renta')).toBe('impuestoRenta')
+    expect(sugerirResponsabilidadSRI('Declaración de impuesto a la renta')).toBe('impuestoRenta')
+    expect(sugerirResponsabilidadSRI('Renta de un local comercial')).toBe('sin_asociacion')
+    expect(sugerirResponsabilidadSRI('Arrendamiento con renta mensual')).toBe('sin_asociacion')
     expect(sugerirResponsabilidadSRI('Obligación no identificada')).toBe('sin_asociacion')
   })
 
