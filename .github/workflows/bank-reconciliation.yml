@@ -28,6 +28,8 @@ on:
       - "desktop_app/src/services/rrhhScope.test.ts"
       - "desktop_app/src/services/rrhhAttendance.ts"
       - "desktop_app/src/services/rrhhAttendance.test.ts"
+      - "desktop_app/src/services/rrhhEmployeeProfile.ts"
+      - "desktop_app/src/services/rrhhEmployeeProfile.test.ts"
       - "desktop_app/src/CalculadoraLaboral.tsx"
       - "docs/RECURSOS_HUMANOS_INTEGRAL.md"
       - "desktop_app/src/services/cashManagementGenerator.ts"
