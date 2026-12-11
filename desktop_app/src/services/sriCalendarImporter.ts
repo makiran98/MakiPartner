@@ -44,7 +44,7 @@ export function sugerirResponsabilidadSRI(texto: string): SriCalendarRow['sugere
   if (/\bats\b|anexo transaccional simplificado/.test(value)) return 'ats'
   if (/retencion|retenciones/.test(value)) return 'retenciones'
   if (/impuesto al valor agregado|\biva\b/.test(value)) return 'iva'
-  if (/impuesto a la renta|renta/.test(value)) return 'impuestoRenta'
+  if (/impuesto a la renta|declaracion de impuesto a la renta|formulario 101|formulario 102/.test(value)) return 'impuestoRenta'
   if (/iess|aporte patronal|seguridad social/.test(value)) return 'iessPatronal'
   return 'sin_asociacion'
 }
