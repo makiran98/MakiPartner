@@ -41,7 +41,10 @@ const ALLOWED_EMPRESA_COLS = new Set([
   'completados', 'ultimaActividad', 'regimen', 'obligadoContabilidad', 'is_locked'
 ])
 const ALLOWED_INVENTARIO_COLS = new Set([
-  'nombre', 'categoria', 'cantidad', 'precio_unitario', 'proveedor', 'ubicacion', 'estado'
+  // Campos históricos y actuales: conservar compatibilidad de inventario legado.
+  'nombre', 'descripcion', 'categoria', 'cantidad', 'precioCompra',
+  'precioVenta', 'unidad', 'codigoBarras', 'proveedor', 'estado',
+  'precio_unitario', 'ubicacion'
 ])
 
 function buildSafeSetClause(data, allowed) {
@@ -696,7 +699,7 @@ async function createFullBackup(dexieBytes, sqlitePassword, backupPassword, dial
     sqlite: sqliteSnapshot,
     dexie: Buffer.from(dexieBytes),
     appVersion,
-    dexieSchemaVersion: 15
+    dexieSchemaVersion: 16
   }, backupPassword)
 
   const defaultPath = `MakiPartner-Backup-${new Date().toISOString().slice(0, 10)}.makibak`
