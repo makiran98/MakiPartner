@@ -41,7 +41,7 @@ function sendToWindow(channel, ...args) {
 
 // ─── Módulos locales ─────────────────────────────────────────────────────────
 const db = require('./database.cjs')
-const { createSessionRegistry } = require('./authSession.cjs')
+const { createSessionRegistry, bindSessionLifecycle } = require('./authSession.cjs')
 const authSessions = createSessionRegistry()
 const chat = require('./chatServer.cjs')
 const p2p = require('./p2pSecureServer.cjs')
@@ -191,11 +191,7 @@ function setupDatabaseIPC() {
     const result = db.authenticateLocalUser(credentials.email, credentials.secret, credentials.mode)
     if (!result?.ok || !result.user?.id || !result.user?.role) return result
     authSessions.establish(event.sender.id, result.user)
-    const senderId = event.sender.id
-    event.sender.once('destroyed', () => authSessions.revoke(senderId))
-    event.sender.once('did-start-navigation', (_navigationEvent, _url, _inPlace, isMainFrame) => {
-      if (isMainFrame) authSessions.revoke(senderId)
-    })
+    bindSessionLifecycle(event.sender, authSessions, event.sender.id)
     return { ok: true, user: result.user }
   })
   ipcMain.handle('auth:getSession', (event) => {
