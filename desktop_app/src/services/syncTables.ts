@@ -15,6 +15,14 @@ export const TABLES_TO_SYNC = [
   'cuentasContables',
   'asientosContables',
   'cobrosPagos',
+  'inventarioProductos',
+  'inventarioBodegas',
+  'inventarioMovimientos',
+  'inventarioExistencias',
+  'inventarioOperaciones',
+  'inventarioLotes',
+  'inventarioConfigContable',
+  'inventarioFacturasOCR',
 ] as const;
 
 export const PROTECTED_TABLES = new Set<string>([

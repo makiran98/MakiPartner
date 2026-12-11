@@ -46,6 +46,7 @@ export interface ConfiguracionEntity {
 
 export interface ActivoEstudioEntity {
   id?: string; // UID
+  empresaId?: number;
   nombre: string;
   categoria: string;
   marca: string;

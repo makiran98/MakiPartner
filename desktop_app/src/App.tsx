@@ -13,7 +13,7 @@ import { useT } from './context/i18nContext'
 import Empresas from './Empresas'
 import Conciliacion from './Conciliacion'
 import ArchivosHub from './ArchivosHub'
-import Inventario from './Inventario'
+import InventarioIntegral from './InventarioIntegral'
 import CobrosPagos from './CobrosPagos'
 
 import { NotifProvider, useNotif } from './context/NotifContext'
@@ -82,7 +82,7 @@ function Dashboard() {
   const t = useT()
   const d = t.dashboard
   const [busqueda, setBusqueda] = useState('')
-  const { empresas } = useEmpresas()
+  const { empresas, activeEmpresaId } = useEmpresas()
   const { team } = useAuth()
 
   // Datos reales: equipo del despacho
@@ -257,7 +257,7 @@ function Dashboard() {
       )}
 
       {/* ── Activos del Estudio ─────────────────────── */}
-      {!busqueda && <ActivosEstudio />}
+      {!busqueda && <ActivosEstudio empresaId={Number(activeEmpresaId || empresas[0]?.id || 0) || undefined} />}
     </div>
   )
 }
@@ -555,7 +555,7 @@ function App() {
       case 'archivos':
       case 'archivero':
       case 'documentos':   return <ArchivosHub />
-      case 'inventario':   return <Inventario />
+      case 'inventario':   return <InventarioIntegral />
       case 'rrhh':         return <RecursosHumanos />
       case 'tributaria':   return <CalculadoraTributaria />
       case 'agente':       return <SeniorAgentPanel />

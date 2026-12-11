@@ -4,6 +4,7 @@ import {
   FileText, ZoomIn, ZoomOut, Download, Plus, Loader2
 } from 'lucide-react'
 import { useFiles } from './context/FilesContext'
+import { db } from './db/database'
 import { useEmpresas } from './context/EmpresasContext'
 import { useT } from './context/i18nContext'
 import { extraerTexto } from './localAnalyzer'
@@ -72,7 +73,20 @@ function extraerDatosDeTexto(texto: string): Partial<Record<string, string>> {
   return resultado
 }
 
-const fmt = (valor: number) => `$${valor.toLocaleString('es-EC', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+const fmt = (valor: number) => `${valor.toLocaleString('es-EC', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+
+function fechaOCRISO(value: string): string {
+  const raw = value.trim()
+  if (/^\d{4}-\d{2}-\d{2}$/.test(raw)) return raw
+  const match = raw.match(/^(\d{1,2})[/-](\d{1,2})[/-](\d{4})$/)
+  if (match) {
+    const day = Number(match[1]), month = Number(match[2]), year = Number(match[3])
+    const date = new Date(Date.UTC(year, month - 1, day))
+    if (date.getUTCFullYear() !== year || date.getUTCMonth() !== month - 1 || date.getUTCDate() !== day) throw new Error('La fecha OCR no es válida.')
+    return year + '-' + String(month).padStart(2, '0') + '-' + String(day).padStart(2, '0')
+  }
+  throw new Error('La fecha OCR debe revisarse antes de enviarla al inventario.')
+}
 
 export default function OCRFacturas() {
   const t = useT()
@@ -237,6 +251,22 @@ export default function OCRFacturas() {
     if (!activeEmpresaId || !empresaActiva?.ruc) return
 
     const datos = facturaActiva.datos
+    let fechaInventario: string
+    try { fechaInventario = fechaOCRISO(datos.fecha.valor) } catch (error) {
+      const mensaje = error instanceof Error ? error.message : String(error)
+      setCola(prev => prev.map((item, indice) => indice !== indiceActivo ? item : ({ ...item, error: mensaje })))
+      return
+    }
+    if (!datos.numero_factura.valor.trim()) {
+      setCola(prev => prev.map((item, indice) => indice !== indiceActivo ? item : ({ ...item, error: 'Ingresa o corrige el número de comprobante antes de confirmar.' })))
+      return
+    }
+    const ocrDocumentoRef = (datos.ruc.valor.trim() || empresaActiva.ruc) + '-' + datos.numero_factura.valor.trim()
+    const ocrExistente = await db.inventarioFacturasOCR.where('[empresaId+documentoRef]').equals([activeEmpresaId, ocrDocumentoRef]).first()
+    if (ocrExistente) {
+      setCola(prev => prev.map((item, indice) => indice !== indiceActivo ? item : ({ ...item, confirmado: true, asientoId: ocrExistente.asientoId, error: ocrExistente.estado === 'aplicada' ? 'Esta factura ya fue aplicada al inventario; no se duplicó.' : 'Esta factura ya está en la bandeja de inventario; no se creó otro borrador.' })))
+      return
+    }
     const scan: MobileScanItem = {
       id: facturaActiva.id,
       codigoDespacho: 'OCR_FACTURAS',
@@ -245,8 +275,8 @@ export default function OCRFacturas() {
       ruc: empresaActiva.ruc,
       tipoComprobante: datos.tipo === 'compra' ? 'Factura Compra' : 'Factura Venta',
       numeroComprobante: datos.numero_factura.valor,
-      fecha: datos.fecha.valor,
-      fechaEmision: datos.fecha.valor,
+      fecha: fechaInventario,
+      fechaEmision: fechaInventario,
       subtotal: parsearImporteOCR(datos.subtotal.valor),
       iva: parsearImporteOCR(datos.iva.valor),
       total: parsearImporteOCR(datos.total.valor),
@@ -269,6 +299,24 @@ export default function OCRFacturas() {
         return
       }
 
+      // La cabecera OCR se envía a la bandeja de inventario, pero no genera stock.
+      // El usuario debe asociar manualmente cada línea a un producto y confirmar cantidades.
+      await db.inventarioFacturasOCR.put({
+        id: 'ocrinv-' + facturaActiva.id,
+        empresaId: activeEmpresaId,
+        numeroComprobante: datos.numero_factura.valor.trim(),
+        documentoRef: ocrDocumentoRef,
+        tipo: datos.tipo,
+        fecha: fechaInventario,
+        total: parsearImporteOCR(datos.total.valor),
+        proveedorRuc: datos.ruc.valor.trim(),
+        proveedorNombre: datos.proveedor.valor.trim(),
+        asientoId: resultado.asientoId,
+        archivoNombre: facturaActiva.archivo.name,
+        estado: 'pendiente',
+        creadoEn: new Date().toISOString(),
+      })
+
       setCola(prev => prev.map((item, indice) => indice !== indiceActivo ? item : ({
         ...item,
         confirmado: true,
@@ -282,7 +330,7 @@ export default function OCRFacturas() {
       const mensaje = error instanceof Error ? error.message : String(error)
       setCola(prev => prev.map((item, indice) => indice !== indiceActivo ? item : ({
         ...item,
-        error: `No se guardó el asiento borrador: ${mensaje}`,
+        error: `No se completó el guardado OCR / bandeja de inventario: ${mensaje}`,
       })))
     } finally {
       setConfirmando(false)

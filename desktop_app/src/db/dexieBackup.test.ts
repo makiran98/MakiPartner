@@ -46,6 +46,14 @@ const encryptedTables = {
   asientosContables: NON_INDEXED_FIELDS,
   cobrosPagos: NON_INDEXED_FIELDS,
   archiveroDocumentos: NON_INDEXED_FIELDS,
+  inventarioProductos: NON_INDEXED_FIELDS,
+  inventarioBodegas: NON_INDEXED_FIELDS,
+  inventarioMovimientos: NON_INDEXED_FIELDS,
+  inventarioExistencias: NON_INDEXED_FIELDS,
+  inventarioOperaciones: NON_INDEXED_FIELDS,
+  inventarioLotes: NON_INDEXED_FIELDS,
+  inventarioConfigContable: NON_INDEXED_FIELDS,
+  inventarioFacturasOCR: NON_INDEXED_FIELDS,
 }
 
 let openedDatabases: MakiDatabase[] = []
