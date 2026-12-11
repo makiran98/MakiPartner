@@ -210,6 +210,8 @@ export interface ArchiveroDocumentoEntity {
   nombreArchivo: string;
   rutaArchivo: string;
   fechaRegistro: string;
+  revisionAprobada?: boolean;
+  revisionAprobadaEn?: string;
 }
 
 export interface SyncQueueEntity {
