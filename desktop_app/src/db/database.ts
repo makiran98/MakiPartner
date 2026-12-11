@@ -243,6 +243,14 @@ export class MakiDatabase extends Dexie {
   asientosContables!: Table<AsientoContableEntity, string>;
   cobrosPagos!: Table<CobroPagoDocumentoEntity, string>;
   archiveroDocumentos!: Table<ArchiveroDocumentoEntity, number>;
+  inventarioProductos!: Table<any, string>;
+  inventarioBodegas!: Table<any, string>;
+  inventarioMovimientos!: Table<any, string>;
+  inventarioExistencias!: Table<any, string>;
+  inventarioOperaciones!: Table<any, string>;
+  inventarioLotes!: Table<any, string>;
+  inventarioConfigContable!: Table<any, string>;
+  inventarioFacturasOCR!: Table<any, string>;
 
   constructor() {
     super('MakiPartnerDB');
@@ -329,6 +337,25 @@ export class MakiDatabase extends Dexie {
     this.version(12).stores({
       archiveroDocumentos: '++id, identidadFiscalHash, empresaId, fechaRegistro'
     });
+    this.version(13).stores({
+      inventarioProductos: 'id, empresaId, sku, codigoBarras, nombre, categoria, activo, &[empresaId+sku], &[empresaId+codigoBarras]',
+      inventarioBodegas: 'id, empresaId, nombre, nombreClave, activo, &[empresaId+nombreClave]',
+      inventarioMovimientos: 'id, empresaId, productoId, tipo, creadoEn, [empresaId+productoId]',
+      inventarioExistencias: 'id, empresaId, productoId, bodegaId, [empresaId+productoId+bodegaId]'
+    });
+
+    this.version(14).stores({
+      inventarioOperaciones: 'id, empresaId, documentoRef, tipo, fecha, &[empresaId+idempotencyKey]'
+    });
+
+    this.version(15).stores({
+      inventarioLotes: 'id, empresaId, productoId, bodegaId, numeroLote, fechaCaducidad, estado, [empresaId+productoId], [empresaId+fechaCaducidad]',
+      inventarioConfigContable: 'id, empresaId, cuentaInventarioId, cuentaCostoVentasId, cuentaComprasId, activa, &[empresaId]'
+    });
+
+    this.version(16).stores({
+      inventarioFacturasOCR: 'id, empresaId, numeroComprobante, documentoRef, fecha, tipo, estado, [empresaId+numeroComprobante], &[empresaId+documentoRef]'
+    });
   }
 }
 
@@ -358,6 +385,14 @@ export async function unlockDatabase(password: string) {
     asientosContables: NON_INDEXED_FIELDS,
     cobrosPagos: NON_INDEXED_FIELDS,
     archiveroDocumentos: NON_INDEXED_FIELDS,
+    inventarioProductos: NON_INDEXED_FIELDS,
+    inventarioBodegas: NON_INDEXED_FIELDS,
+    inventarioMovimientos: NON_INDEXED_FIELDS,
+    inventarioExistencias: NON_INDEXED_FIELDS,
+    inventarioOperaciones: NON_INDEXED_FIELDS,
+    inventarioLotes: NON_INDEXED_FIELDS,
+    inventarioConfigContable: NON_INDEXED_FIELDS,
+    inventarioFacturasOCR: NON_INDEXED_FIELDS,
   }, async () => {});
 
   await db.open();
