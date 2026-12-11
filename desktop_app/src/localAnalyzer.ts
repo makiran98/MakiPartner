@@ -130,9 +130,7 @@ export async function extraerTexto(file: File): Promise<string> {
     let imageWorker: Awaited<ReturnType<typeof crearWorkerOCR>> | null = null
     try {
       imageWorker = await crearWorkerOCR()
-      const result = await imageWorker.recognize(file, {
-        logger: m => console.log(m)
-      })
+      const result = await imageWorker.recognize(file)
       return result.data.text
     } catch (e) {
       console.error('Error OCR en imagen:', e)
