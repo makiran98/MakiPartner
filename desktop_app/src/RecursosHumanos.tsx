@@ -1366,7 +1366,7 @@ export default function RecursosHumanos() {
                         </div>
                       </div>
                       <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-                        {v.estado === 'pendiente' ? (
+                        {v.estado === 'pendiente' && currentUser?.role === 'jefe' ? (
                           <>
                             <button onClick={async () => { if (currentUser?.role !== 'jefe') return; const record = await db.vacacionesCliente.get(v.id); if (record && record.empleadoId && String(record.empresaId || '') === String(activeEmpresaId || '') && empleadosDBTodos.some(emp => emp.id === record.empleadoId && String(emp.empresaId || '') === String(activeEmpresaId || ''))) await db.vacacionesCliente.update(v.id, { estado: 'aprobado' }) }} style={{ background: 'rgba(34,197,94,0.1)', color: '#22c55e', border: '1px solid rgba(34,197,94,0.3)', padding: '8px 16px', borderRadius: 7, fontSize: 12, fontWeight: 700, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 6 }}><Check size={14} /> {r.aprobar}</button>
                             <button onClick={async () => { if (currentUser?.role !== 'jefe') return; const record = await db.vacacionesCliente.get(v.id); if (record && record.empleadoId && String(record.empresaId || '') === String(activeEmpresaId || '') && empleadosDBTodos.some(emp => emp.id === record.empleadoId && String(emp.empresaId || '') === String(activeEmpresaId || ''))) await db.vacacionesCliente.update(v.id, { estado: 'rechazado' }) }} style={{ background: 'rgba(239,68,68,0.1)', color: '#ef4444', border: '1px solid rgba(239,68,68,0.3)', padding: '8px 16px', borderRadius: 7, fontSize: 12, fontWeight: 700, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 6 }}><XCircle size={14} /> {r.denegar}</button>
@@ -1427,7 +1427,7 @@ export default function RecursosHumanos() {
                         <div style={{ color: item.estado === 'aprobado' ? '#22c55e' : item.estado === 'rechazado' ? '#ef4444' : '#f59e0b', fontSize: 10, marginTop: 4 }}>ESTADO: {item.estado.toUpperCase()}</div>
                       </div>
                       <div style={{ display: 'flex', gap: 6 }}>
-                        {item.estado === 'pendiente' && <>
+                        {item.estado === 'pendiente' && currentUser?.role === 'jefe' && <>
                           <button onClick={async () => { const row = await db.asistenciaNovedades.get(item.id!); if (currentUser?.role === 'jefe' && row && String(row.empresaId) === String(activeEmpresaId || '') && empleadosDBTodos.some(emp => emp.id === row.empleadoId && String(emp.empresaId || '') === String(activeEmpresaId || ''))) await db.asistenciaNovedades.update(item.id!, { estado: 'aprobado', aprobadoPor: currentUser!.id, actualizadoEn: new Date().toISOString() }) }} style={{ ...IS, width: 'auto', color: '#22c55e', cursor: 'pointer' }}>Aprobar</button>
                           <button onClick={async () => { const row = await db.asistenciaNovedades.get(item.id!); if (currentUser?.role === 'jefe' && row && String(row.empresaId) === String(activeEmpresaId || '') && empleadosDBTodos.some(emp => emp.id === row.empleadoId && String(emp.empresaId || '') === String(activeEmpresaId || ''))) await db.asistenciaNovedades.update(item.id!, { estado: 'rechazado', actualizadoEn: new Date().toISOString() }) }} style={{ ...IS, width: 'auto', color: '#ef4444', cursor: 'pointer' }}>Rechazar</button>
                         </>}
