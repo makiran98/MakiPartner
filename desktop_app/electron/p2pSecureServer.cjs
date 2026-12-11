@@ -160,6 +160,16 @@ function validateInviteToken(token) {
  * Obtiene los permisos de un usuario
  * Por defecto: solo puede leer, no subir ni borrar
  */
+function authorizeFileOperation(clientId, operation, subdir = '') {
+  const client = clients.get(clientId)
+  if (!client || !['download', 'upload'].includes(operation) || !activeFolderPath) return false
+  const permissions = getUserPermissions(client.userId)
+  const allowed = operation === 'download' ? permissions.canDownload : permissions.canUpload
+  if (!allowed || !isFolderAllowed(permissions.allowedFolders, subdir)) return false
+  const target = path.resolve(activeFolderPath, String(subdir || ''))
+  return isPathSafelyInside(activeFolderPath, target)
+}
+
 function getUserPermissions(userId) {
   return userPermissions.get(userId) || {
     canDownload: false,
@@ -1026,6 +1036,7 @@ module.exports = {
   setActiveFolderPath,
   setUserPermissions,
   getUserPermissions,
+  authorizeFileOperation,
   getServerInfo,
   rotateToken,
   authorizeDevice,
