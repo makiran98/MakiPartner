@@ -41,7 +41,7 @@ function sendToWindow(channel, ...args) {
 
 // ─── Módulos locales ─────────────────────────────────────────────────────────
 const db = require('./database.cjs')
-const { createSessionRegistry, bindSessionLifecycle } = require('./authSession.cjs')
+const { createSessionRegistry, bindSessionLifecycle, registerMainFrameHandler } = require('./authSession.cjs')
 const authSessions = createSessionRegistry()
 const chat = require('./chatServer.cjs')
 const p2p = require('./p2pSecureServer.cjs')
@@ -180,12 +180,12 @@ function setupAutoUpdater() {
 }
 
 function setupDatabaseIPC() {
-  ipcMain.handle('db:unlock', (_, password) => db.initDatabase(global._makiApp, password))
+  registerMainFrameHandler(ipcMain, 'db:unlock', (_, password) => db.initDatabase(global._makiApp, password))
 
   // ── Usuarios ──
-  ipcMain.handle('db:getUsers', () => db.getUsers())
-  ipcMain.handle('db:getUserByEmail', (_, email) => db.getUserByEmail(email))
-  ipcMain.handle('auth:loginLocal', (event, credentials) => {
+  registerMainFrameHandler(ipcMain, 'db:getUsers', () => db.getUsers())
+  registerMainFrameHandler(ipcMain, 'db:getUserByEmail', (_, email) => db.getUserByEmail(email))
+  registerMainFrameHandler(ipcMain, 'auth:loginLocal', (event, credentials) => {
     if (!credentials || typeof credentials !== 'object') return { ok: false, reason: 'INVALID_CREDENTIALS' }
     if (event.senderFrame !== event.sender.mainFrame) return { ok: false, reason: 'UNTRUSTED_FRAME' }
     const result = db.authenticateLocalUser(credentials.email, credentials.secret, credentials.mode)
@@ -194,56 +194,56 @@ function setupDatabaseIPC() {
     bindSessionLifecycle(event.sender, authSessions, event.sender.id)
     return { ok: true, user: result.user }
   })
-  ipcMain.handle('auth:getSession', (event) => {
+  registerMainFrameHandler(ipcMain, 'auth:getSession', (event) => {
     if (event.senderFrame !== event.sender.mainFrame) return null
     return authSessions.get(event.sender.id)
   })
-  ipcMain.handle('auth:logout', (event) => {
+  registerMainFrameHandler(ipcMain, 'auth:logout', (event) => {
     if (event.senderFrame !== event.sender.mainFrame) return false
     authSessions.revoke(event.sender.id)
     return true
   })
-  ipcMain.handle('db:getUserById', (_, id) => db.getUserById(id))
-  ipcMain.handle('db:addUser', (_, user) => db.addUser(user))
-  ipcMain.handle('db:updateUser', (_, id, data) => db.updateUser(id, data))
-  ipcMain.handle('db:deleteUser', (_, id) => db.deleteUser(id))
+  registerMainFrameHandler(ipcMain, 'db:getUserById', (_, id) => db.getUserById(id))
+  registerMainFrameHandler(ipcMain, 'db:addUser', (_, user) => db.addUser(user))
+  registerMainFrameHandler(ipcMain, 'db:updateUser', (_, id, data) => db.updateUser(id, data))
+  registerMainFrameHandler(ipcMain, 'db:deleteUser', (_, id) => db.deleteUser(id))
 
   // ── Mensajes ──
-  ipcMain.handle('db:getMessages', (_, limit) => db.getMessages(limit))
-  ipcMain.handle('db:getMessagesBetween', (_, id1, id2, limit) => db.getMessagesBetween(id1, id2, limit))
-  ipcMain.handle('db:saveMessage', (_, msg) => db.saveMessage(msg))
-  ipcMain.handle('db:markMessageRead', (_, msgId) => db.markMessageRead(msgId))
+  registerMainFrameHandler(ipcMain, 'db:getMessages', (_, limit) => db.getMessages(limit))
+  registerMainFrameHandler(ipcMain, 'db:getMessagesBetween', (_, id1, id2, limit) => db.getMessagesBetween(id1, id2, limit))
+  registerMainFrameHandler(ipcMain, 'db:saveMessage', (_, msg) => db.saveMessage(msg))
+  registerMainFrameHandler(ipcMain, 'db:markMessageRead', (_, msgId) => db.markMessageRead(msgId))
 
   // ── Empresas ──
-  ipcMain.handle('db:getEmpresas', () => db.getEmpresas())
-  ipcMain.handle('db:addEmpresa', (_, emp) => db.addEmpresa(emp))
-  ipcMain.handle('db:updateEmpresa', (_, id, data) => db.updateEmpresa(id, data))
-  ipcMain.handle('db:bloquearEmpresa', (_, id) => db.bloquearEmpresa(id))
-  ipcMain.handle('db:desbloquearEmpresa', (_, id) => db.desbloquearEmpresa(id))
+  registerMainFrameHandler(ipcMain, 'db:getEmpresas', () => db.getEmpresas())
+  registerMainFrameHandler(ipcMain, 'db:addEmpresa', (_, emp) => db.addEmpresa(emp))
+  registerMainFrameHandler(ipcMain, 'db:updateEmpresa', (_, id, data) => db.updateEmpresa(id, data))
+  registerMainFrameHandler(ipcMain, 'db:bloquearEmpresa', (_, id) => db.bloquearEmpresa(id))
+  registerMainFrameHandler(ipcMain, 'db:desbloquearEmpresa', (_, id) => db.desbloquearEmpresa(id))
 
   // ── Inventario ──
-  ipcMain.handle('db:getInventario', () => db.getInventario())
-  ipcMain.handle('db:addInventarioItem', (_, item) => db.addInventarioItem(item))
-  ipcMain.handle('db:updateInventarioItem', (_, id, data) => db.updateInventarioItem(id, data))
+  registerMainFrameHandler(ipcMain, 'db:getInventario', () => db.getInventario())
+  registerMainFrameHandler(ipcMain, 'db:addInventarioItem', (_, item) => db.addInventarioItem(item))
+  registerMainFrameHandler(ipcMain, 'db:updateInventarioItem', (_, id, data) => db.updateInventarioItem(id, data))
 
   // ── Documentos ──
-  ipcMain.handle('db:getDocumentos', () => db.getDocumentos())
-  ipcMain.handle('db:saveDocumento', (_, doc) => db.saveDocumento(doc))
+  registerMainFrameHandler(ipcMain, 'db:getDocumentos', () => db.getDocumentos())
+  registerMainFrameHandler(ipcMain, 'db:saveDocumento', (_, doc) => db.saveDocumento(doc))
 
   // ── Auditoría ──
-  ipcMain.handle('db:logAudit', (_, userId, userName, accion, modulo, detalle) =>
+  registerMainFrameHandler(ipcMain, 'db:logAudit', (_, userId, userName, accion, modulo, detalle) =>
     db.logAudit(userId, userName, accion, modulo, detalle))
-  ipcMain.handle('db:getAuditLog', (_, limit) => db.getAuditLog(limit))
+  registerMainFrameHandler(ipcMain, 'db:getAuditLog', (_, limit) => db.getAuditLog(limit))
 
   // ── Configuración ──
-  ipcMain.handle('db:getConfig', (_, key) => db.getConfig(key))
-  ipcMain.handle('db:setConfig', (_, key, value) => db.setConfig(key, value))
+  registerMainFrameHandler(ipcMain, 'db:getConfig', (_, key) => db.getConfig(key))
+  registerMainFrameHandler(ipcMain, 'db:setConfig', (_, key, value) => db.setConfig(key, value))
 
   // ── Respaldo de Base de Datos ──
-  ipcMain.handle('db:exportBackup', () => db.exportBackup(null, dialog))
-  ipcMain.handle('db:importBackup', () => db.importBackup(null, dialog))
-  ipcMain.handle('db:exportFullJSON', () => db.exportFullJSON())
-  ipcMain.handle('db:createFullBackup', (_, dexieBytes, sqlitePassword, backupPassword) =>
+  registerMainFrameHandler(ipcMain, 'db:exportBackup', () => db.exportBackup(null, dialog))
+  registerMainFrameHandler(ipcMain, 'db:importBackup', () => db.importBackup(null, dialog))
+  registerMainFrameHandler(ipcMain, 'db:exportFullJSON', () => db.exportFullJSON())
+  registerMainFrameHandler(ipcMain, 'db:createFullBackup', (_, dexieBytes, sqlitePassword, backupPassword) =>
     db.createFullBackup(dexieBytes, sqlitePassword, backupPassword, dialog, app.getVersion()))
 }
 
@@ -462,7 +462,7 @@ async function readDirRobust(targetPath, page = 0) {
 // ─── IPC Handlers — Carpeta Compartida (File Server Automático) ───────────────
 function setupFolderIPC() {
   // El Jefe elige UNA CARPETA o la RAÍZ DE UN DISCO — el diálogo no restringe nada
-  ipcMain.handle('folder:pickAndServe', async () => {
+  registerMainFrameHandler(ipcMain, 'folder:pickAndServe', async () => {
     const result = await dialog.showOpenDialog(mainWindow, {
       title: 'Selecciona carpeta o disco a compartir',
       properties: ['openDirectory'],
@@ -478,7 +478,7 @@ function setupFolderIPC() {
   })
 
   // Leer la carpeta activa — soporta paginación para discos con miles de archivos
-  ipcMain.handle('folder:getActive', async (_event, page = 0) => {
+  registerMainFrameHandler(ipcMain, 'folder:getActive', async (_event, page = 0) => {
     if (!activeFolderPath) return null
     const result = await readDirRobust(activeFolderPath, page)
     const folderName = path.basename(activeFolderPath) || activeFolderPath.replace(/\\/g, '').replace(/\//g, '') || 'Disco'
@@ -486,7 +486,7 @@ function setupFolderIPC() {
   })
 
   // ─── Leer subcarpeta por ruta relativa — soporta paginación también
-  ipcMain.handle('folder:getSubdir', async (_event, subPath, page = 0) => {
+  registerMainFrameHandler(ipcMain, 'folder:getSubdir', async (_event, subPath, page = 0) => {
     if (!activeFolderPath) return null
     let parts = (subPath || '').split(/[\/\\]/).filter(Boolean)
     const rootBase = path.basename(activeFolderPath).toLowerCase()
@@ -503,7 +503,7 @@ function setupFolderIPC() {
   })
 
   // ─── Abrir archivo local con el programa predeterminado de Windows (Jefe) ───
-  ipcMain.handle('folder:openFile', async (_event, subPath, fileName) => {
+  registerMainFrameHandler(ipcMain, 'folder:openFile', async (_event, subPath, fileName) => {
     if (!activeFolderPath) return { ok: false, error: 'No hay carpeta compartida vinculada.' }
     let parts = (subPath || '').split(/[\/\\]/).filter(Boolean)
     const rootBase = path.basename(activeFolderPath).toLowerCase()
@@ -523,7 +523,7 @@ function setupFolderIPC() {
   })
 
   // ─── Obtener Data URL para previsualizar imágenes/PDFs locales (Jefe) ─────────
-  ipcMain.handle('folder:getPreviewDataUrl', async (_event, subPath, fileName) => {
+  registerMainFrameHandler(ipcMain, 'folder:getPreviewDataUrl', async (_event, subPath, fileName) => {
     if (!activeFolderPath) return { ok: false, error: 'No hay carpeta compartida vinculada.' }
     let parts = (subPath || '').split(/[\/\\]/).filter(Boolean)
     const rootBase = path.basename(activeFolderPath).toLowerCase()
@@ -556,7 +556,7 @@ function setupFolderIPC() {
   })
 
   // ─── Leer archivo completo como buffer binario (para transferencia P2P / WebRTC) ──
-  ipcMain.handle('folder:readFileBuffer', async (_event, subPath, fileName) => {
+  registerMainFrameHandler(ipcMain, 'folder:readFileBuffer', async (_event, subPath, fileName) => {
     if (!activeFolderPath) return { ok: false, error: 'No hay carpeta compartida vinculada.' }
     let parts = (subPath || '').split(/[\/\\]/).filter(Boolean)
     const rootBase = path.basename(activeFolderPath).toLowerCase()
@@ -578,7 +578,7 @@ function setupFolderIPC() {
   })
 
   // ─── Guardar archivo subido por el empleado en la carpeta activa ──────────────
-  ipcMain.handle('folder:saveUploadedFile', async (_event, subPath, fileName, arrayBuffer) => {
+  registerMainFrameHandler(ipcMain, 'folder:saveUploadedFile', async (_event, subPath, fileName, arrayBuffer) => {
     if (!activeFolderPath) return { ok: false, error: 'No hay carpeta compartida vinculada.' }
     try {
       const safeName = validateUploadFileName(fileName)
