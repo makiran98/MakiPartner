@@ -121,11 +121,13 @@ function classifyByName(file: ScannedFile): FileClassification {
 
   if (file.ext === '.pdf') {
     if (n.includes('contrato') || n.includes('contract')) return 'pdf_contrato'
-    return 'pdf_factura'
+    if (n.includes('factura') || n.includes('gasto') || n.includes('compra') || n.includes('ticket') || n.includes('ride')) return 'pdf_factura'
+    return 'desconocido'
   }
   if (file.ext === '.xlsx' || file.ext === '.xls') {
     if (n.includes('banco') || n.includes('estado') || n.includes('cuenta') || n.includes('bank')) return 'excel_banco'
-    return 'excel_contabilidad'
+    if (n.includes('mayor') || n.includes('contable') || n.includes('balance') || n.includes('diario')) return 'excel_contabilidad'
+    return 'desconocido'
   }
   if (file.ext === '.csv') return 'csv_datos'
 
