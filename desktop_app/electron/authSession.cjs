@@ -55,6 +55,12 @@ function createSessionRegistry(options = {}) {
 }
 
 /**
+ * Evita registrar listeners duplicados cuando el usuario vuelve a autenticarse
+ * en el mismo WebContents sin navegar.
+ */
+const sessionLifecycleBindings = new WeakMap()
+
+/**
  * Revoca la sesión cuando navega el frame principal o se destruye la ventana.
  * Las navegaciones de subframes no consumen el listener de navegación principal.
  */
@@ -65,25 +71,30 @@ function bindSessionLifecycle(webContents, sessions, webContentsId) {
     throw new TypeError('Dependencias de ciclo de vida inválidas')
   }
 
+  const previousCleanup = sessionLifecycleBindings.get(webContents)
+  if (previousCleanup) previousCleanup()
+
+  let active = true
+  const cleanup = () => {
+    if (!active) return
+    active = false
+    webContents.removeListener('did-start-navigation', onMainFrameNavigation)
+    webContents.removeListener('destroyed', onDestroyed)
+    if (sessionLifecycleBindings.get(webContents) === cleanup) {
+      sessionLifecycleBindings.delete(webContents)
+    }
+    sessions.revoke(webContentsId)
+  }
   const onMainFrameNavigation = (_event, _url, _isInPlace, isMainFrame) => {
-    if (!isMainFrame) return
-    webContents.removeListener('did-start-navigation', onMainFrameNavigation)
-    sessions.revoke(webContentsId)
+    if (isMainFrame) cleanup()
   }
-  const onDestroyed = () => {
-    webContents.removeListener('did-start-navigation', onMainFrameNavigation)
-    sessions.revoke(webContentsId)
-  }
+  const onDestroyed = () => cleanup()
 
   webContents.on('did-start-navigation', onMainFrameNavigation)
   webContents.once('destroyed', onDestroyed)
-  return () => {
-    webContents.removeListener('did-start-navigation', onMainFrameNavigation)
-    webContents.removeListener('destroyed', onDestroyed)
-    sessions.revoke(webContentsId)
-  }
+  sessionLifecycleBindings.set(webContents, cleanup)
+  return cleanup
 }
-
 
 /**
  * Registra un IPC que solo acepta invocaciones del frame principal.
