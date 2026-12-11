@@ -75,11 +75,16 @@ function extraerDatosDeTexto(texto: string): Partial<Record<string, string>> {
 
 const fmt = (valor: number) => `${valor.toLocaleString('es-EC', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
 
-function fechaOCRISO(value:string):string {
-  const raw=value.trim()
-  if(/^\d{4}-\d{2}-\d{2}$/.test(raw)) return raw
-  const match=raw.match(/^(\d{1,2})[/-](\d{1,2})[/-](\d{4})$/)
-  if(match){const day=Number(match[1]),month=Number(match[2]),year=Number(match[3]);const date=new Date(Date.UTC(year,month-1,day));if(date.getUTCFullYear()!==year||date.getUTCMonth()!==month-1||date.getUTCDate()!==day)throw new Error('La fecha OCR no es válida.');return year+'-'+String(month).padStart(2,'0')+'-'+String(day).padStart(2,'0')}
+function fechaOCRISO(value: string): string {
+  const raw = value.trim()
+  if (/^\d{4}-\d{2}-\d{2}$/.test(raw)) return raw
+  const match = raw.match(/^(\d{1,2})[/-](\d{1,2})[/-](\d{4})$/)
+  if (match) {
+    const day = Number(match[1]), month = Number(match[2]), year = Number(match[3])
+    const date = new Date(Date.UTC(year, month - 1, day))
+    if (date.getUTCFullYear() !== year || date.getUTCMonth() !== month - 1 || date.getUTCDate() !== day) throw new Error('La fecha OCR no es válida.')
+    return year + '-' + String(month).padStart(2, '0') + '-' + String(day).padStart(2, '0')
+  }
   throw new Error('La fecha OCR debe revisarse antes de enviarla al inventario.')
 }
 
@@ -295,7 +300,7 @@ export default function OCRFacturas() {
       }
 
       // La cabecera OCR se envía a la bandeja de inventario, pero no genera stock.
-      // El usuario deberá asociar manualmente cada línea a un producto y confirmar cantidades.
+      // El usuario debe asociar manualmente cada línea a un producto y confirmar cantidades.
       await db.inventarioFacturasOCR.put({
         id: 'ocrinv-' + facturaActiva.id,
         empresaId: activeEmpresaId,
