@@ -27,11 +27,15 @@ describe('políticas P2P', () => {
   it('solo acepta mutaciones para las tablas contables y de negocio compartidas', () => {
     expect(isValidSyncMutation({ table: 'asientosContables', action: 'put', key: 1, obj: { id: 1 } })).toBe(true);
     expect(isValidSyncMutation({ table: 'cuentasContables', action: 'delete', key: 2 })).toBe(true);
-    expect(isValidSyncMutation({ table: 'asistenciaNovedades', action: 'put', key: 'n-1', obj: { id: 'n-1', empresaId: '10', empleadoId: 2 } })).toBe(false);
+    for (const table of ['empleadosCliente', 'vacacionesCliente', 'referenciasCliente', 'asistenciaNovedades']) {
+      expect(isValidSyncMutation({ table, action: 'put', key: 'sensitive-1', obj: { id: 'sensitive-1', empresaId: '10', empleadoId: 2, identificacion: 'fixture', numeroCuentaBancaria: 'fixture' } })).toBe(false);
+      expect(isValidSyncMutation({ table, action: 'delete', key: 'sensitive-1' })).toBe(false);
+      expect(SYNCABLE_TABLES.has(table)).toBe(false);
+    }
     expect(isValidSyncMutation({ table: 'miembrosEquipo', action: 'put', key: 1, obj: { id: 1 } })).toBe(false);
     expect(isValidSyncMutation({ table: 'asientosContables', action: 'drop', key: 1 })).toBe(false);
     expect(isValidSyncMutation({ table: 'asientosContables', action: 'put', key: 1, obj: [] })).toBe(false);
-    expect(SYNCABLE_TABLES.size).toBe(18);
+    expect(SYNCABLE_TABLES.size).toBe(15);
     expect(SYNCABLE_TABLES.has('inventarioProductos')).toBe(true);
     expect(SYNCABLE_TABLES.has('inventarioBodegas')).toBe(true);
     expect(SYNCABLE_TABLES.has('inventarioMovimientos')).toBe(true);
