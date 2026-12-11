@@ -168,6 +168,12 @@ export default function CalendarioFiscal() {
   const [sriFile, setSriFile] = useState<File | null>(null)
   const [sriScanning, setSriScanning] = useState(false)
   const [sriResult, setSriResult] = useState<{ msg: string; events: string[] } | null>(null)
+  const [sriImportedRows, setSriImportedRows] = useState<Array<{
+    obligacion: string
+    sugerenciaResponsabilidad: string
+    responsabilidadConfirmada?: string
+    estadoAsociacion: string
+  }>>([])
   const [sriDrag, setSriDrag] = useState(false)
   const sriInputRef = useRef<HTMLInputElement>(null)
 
@@ -234,7 +240,7 @@ export default function CalendarioFiscal() {
           filas: imported.filas,
           advertencias: imported.advertencias
         }
-        await db.normativasFiscales.put({
+        setSriImportedRows(imported.filas)\n        await db.normativasFiscales.put({
           id,
           pais: config.pais,
           anio: currentYear,
@@ -293,6 +299,32 @@ export default function CalendarioFiscal() {
       setSriResult({ msg: `⚠ Error: ${err.message || 'Error'}`, events: [] })
     } finally {
       setSriScanning(false)
+    }
+  }
+
+  const guardarAsociacionSRI = async (index: number, responsabilidad: string) => {
+    const id = `${config.pais}-${currentYear}`
+    const normativa = await db.normativasFiscales.get(id)
+    if (!normativa?.reglas) return
+    try {
+      const reglas = JSON.parse(normativa.reglas)
+      if (!Array.isArray(reglas.filas) || !reglas.filas[index]) return
+      reglas.filas[index] = {
+        ...reglas.filas[index],
+        responsabilidadConfirmada: responsabilidad || undefined,
+        estadoAsociacion: responsabilidad ? 'confirmada' : 'pendiente_revision',
+        confirmadaEn: responsabilidad ? new Date().toISOString() : undefined
+      }
+      await db.normativasFiscales.put({ ...normativa, reglas: JSON.stringify(reglas) })
+      setSriImportedRows(reglas.filas)
+      setSriResult(previous => previous ? {
+        ...previous,
+        msg: responsabilidad
+          ? 'Asociación guardada para revisión. Todavía no se activó ninguna obligación en las empresas.'
+          : 'La asociación volvió a quedar pendiente de revisión.'
+      } : previous)
+    } catch {
+      setSriResult(previous => previous ? { ...previous, msg: 'No se pudo guardar la asociación. La fila sigue pendiente de revisión.' } : previous)
     }
   }
 
@@ -615,6 +647,43 @@ export default function CalendarioFiscal() {
                       </div>
                     ))}
                   </div>
+                  {sriImportedRows.length > 0 && (
+                    <div style={{ marginTop: 14, borderTop: '1px solid rgba(255,255,255,0.08)', paddingTop: 12 }}>
+                      <div style={{ color: '#fff', fontSize: 12, fontWeight: 700, marginBottom: 8 }}>
+                        Revisión de asociaciones ({sriImportedRows.filter(row => row.estadoAsociacion === 'confirmada').length}/{sriImportedRows.length} confirmadas)
+                      </div>
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: 8, maxHeight: 260, overflowY: 'auto' }}>
+                        {sriImportedRows.map((row, index) => (
+                          <div key={index} style={{ display: 'grid', gridTemplateColumns: 'minmax(0,1fr) 170px auto', alignItems: 'center', gap: 8, background: 'rgba(0,0,0,0.2)', borderRadius: 7, padding: 8 }}>
+                            <div style={{ minWidth: 0 }}>
+                              <div style={{ color: '#e5e7eb', fontSize: 11, fontWeight: 600 }}>{row.obligacion}</div>
+                              <div style={{ color: '#9ca3af', fontSize: 10 }}>{row.estadoAsociacion === 'confirmada' ? 'Asociación confirmada y guardada' : 'Sugerencia pendiente de confirmar'}</div>
+                            </div>
+                            <select
+                              aria-label={`Responsabilidad para ${row.obligacion}`}
+                              value={row.responsabilidadConfirmada || ''}
+                              onChange={event => guardarAsociacionSRI(index, event.target.value)}
+                              style={{ background: '#151827', color: '#e5e7eb', border: '1px solid rgba(255,255,255,0.15)', borderRadius: 6, padding: '6px', fontSize: 10, minWidth: 0 }}
+                            >
+                              <option value="">Pendiente</option>
+                              <option value="iva">IVA</option>
+                              <option value="retenciones">Retenciones</option>
+                              <option value="ats">ATS</option>
+                              <option value="impuestoRenta">Impuesto a la Renta</option>
+                              <option value="iessPatronal">IESS patronal</option>
+                              <option value="sin_asociacion">No asociar</option>
+                            </select>
+                            <span style={{ color: row.estadoAsociacion === 'confirmada' ? '#22c55e' : '#f59e0b', fontSize: 10 }}>
+                              {row.estadoAsociacion === 'confirmada' ? 'Guardado' : 'Revisar'}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                      <div style={{ color: '#9ca3af', fontSize: 10, marginTop: 8 }}>
+                        Estas confirmaciones solo clasifican las filas del archivo. No modifican las responsabilidades ni generan vencimientos de ninguna empresa.
+                      </div>
+                    </div>
+                  )}
                 </div>
               )}
 
