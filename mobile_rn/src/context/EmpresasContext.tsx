@@ -22,6 +22,18 @@ export interface Empresa {
   ultimaActividad: string
   fechaInicio: string
   is_locked?: number
+  responsabilidadesTributarias?: {
+    iva?: { estado: 'pendiente' | 'aplica' | 'no_aplica'; periodicidad: 'mensual' | 'semestral' | 'ninguna' }
+    retenciones?: 'pendiente' | 'aplica' | 'no_aplica'
+    impuestoRenta?: 'pendiente' | 'aplica' | 'no_aplica'
+    ats?: 'pendiente' | 'aplica' | 'no_aplica'
+    iessPatronal?: 'pendiente' | 'aplica' | 'no_aplica'
+    decimos?: 'pendiente' | 'aplica' | 'no_aplica'
+  }
+  esContribuyenteEspecial?: boolean | null
+  esAgenteRetencion?: boolean | null
+  esSectorPublico?: boolean | null
+  domicilioGalapagos?: boolean | null
 }
 
 interface EmpresasContextType {
@@ -84,6 +96,13 @@ export function EmpresasProvider({ children }: { children: ReactNode }) {
             ultimaActividad: f.ultimaActividad?.stringValue || '',
             fechaInicio: f.fechaInicio?.stringValue || new Date().toISOString().split('T')[0],
             is_locked: Number(f.is_locked?.integerValue || 0),
+            responsabilidadesTributarias: (() => {
+              try { return f.responsabilidadesTributarias?.stringValue ? JSON.parse(f.responsabilidadesTributarias.stringValue) : undefined } catch { return undefined }
+            })(),
+            esContribuyenteEspecial: f.esContribuyenteEspecial?.nullValue === null ? null : f.esContribuyenteEspecial?.booleanValue ?? null,
+            esAgenteRetencion: f.esAgenteRetencion?.nullValue === null ? null : f.esAgenteRetencion?.booleanValue ?? null,
+            esSectorPublico: f.esSectorPublico?.nullValue === null ? null : f.esSectorPublico?.booleanValue ?? null,
+            domicilioGalapagos: f.domicilioGalapagos?.nullValue === null ? null : f.domicilioGalapagos?.booleanValue ?? null,
           }
         })
         setEmpresas(parsed)
@@ -134,6 +153,11 @@ export function EmpresasProvider({ children }: { children: ReactNode }) {
             ultimaActividad: { stringValue: nueva.ultimaActividad },
             fechaInicio: { stringValue: nueva.fechaInicio },
             is_locked: { integerValue: '0' },
+            responsabilidadesTributarias: { stringValue: JSON.stringify(nueva.responsabilidadesTributarias ?? null) },
+            esContribuyenteEspecial: nueva.esContribuyenteEspecial == null ? { nullValue: null } : { booleanValue: nueva.esContribuyenteEspecial },
+            esAgenteRetencion: nueva.esAgenteRetencion == null ? { nullValue: null } : { booleanValue: nueva.esAgenteRetencion },
+            esSectorPublico: nueva.esSectorPublico == null ? { nullValue: null } : { booleanValue: nueva.esSectorPublico },
+            domicilioGalapagos: nueva.domicilioGalapagos == null ? { nullValue: null } : { booleanValue: nueva.domicilioGalapagos },
             _fromMobile: { booleanValue: true },
             _mobileUserId: { stringValue: currentUser?.id || '' },
             _mobileUserName: { stringValue: currentUser?.nombre || '' },
@@ -175,6 +199,11 @@ export function EmpresasProvider({ children }: { children: ReactNode }) {
             ultimaActividad: { stringValue: e.ultimaActividad },
             fechaInicio: { stringValue: e.fechaInicio },
             is_locked: { integerValue: String(e.is_locked || 0) },
+            responsabilidadesTributarias: { stringValue: JSON.stringify(e.responsabilidadesTributarias ?? null) },
+            esContribuyenteEspecial: e.esContribuyenteEspecial == null ? { nullValue: null } : { booleanValue: e.esContribuyenteEspecial },
+            esAgenteRetencion: e.esAgenteRetencion == null ? { nullValue: null } : { booleanValue: e.esAgenteRetencion },
+            esSectorPublico: e.esSectorPublico == null ? { nullValue: null } : { booleanValue: e.esSectorPublico },
+            domicilioGalapagos: e.domicilioGalapagos == null ? { nullValue: null } : { booleanValue: e.domicilioGalapagos },
             _fromMobile: { booleanValue: true },
             _mobileUserId: { stringValue: currentUser?.id || '' },
           }
