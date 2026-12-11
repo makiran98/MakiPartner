@@ -147,3 +147,10 @@ El módulo ya existe, pero la etiqueta histórica de «completo» no equivale a 
 - Las novedades rechazadas y las que están completamente fuera del período no bloquean.
 - Se añaden pruebas para estados, tipos, límites mensuales y períodos inválidos.
 - Este cambio no habilita pagos ni liquidaciones completas: prorrateos, horas extra, ausencias, vacaciones, fondos de reserva, utilidades, finiquitos y aprobaciones siguen sujetos a implementación y validación legal.
+
+## Revisión adicional de permisos y CI — 11-12-2026
+
+- El panel de liquidación, generación de borrador contable y exportación bancaria queda protegido explícitamente para el rol jefe: se bloquea la carga de nómina y cada acción sensible si el rol no corresponde, además de ocultar el panel con un mensaje de acceso restringido.
+- Se corrigieron los filtros de CI del workflow contable: se eliminaron entradas de rutas duplicadas y se añadieron los seis archivos de perfil laboral, auditoría y control de período de nómina al filtro de pull_request. Esto evita que cambios en esos servicios pasen inadvertidos para la validación.
+- En el HEAD de esta revisión, la ejecución de CI está en curso; no se declara aprobada hasta que terminen todos los jobs.
+- Se confirmó que la carpeta compartida de Archivero está diseñada para intercambio P2P general y no impone permisos por empresa/empleado en lectura y descarga. Por seguridad, RRHH no debe guardar contratos ni documentos personales allí hasta disponer de un almacén privado y autorización validada en el proceso principal de Electron. El selector de archivos actual solo persiste el nombre y no debe presentarse como carga exitosa.
