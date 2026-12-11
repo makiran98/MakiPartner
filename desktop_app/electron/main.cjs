@@ -87,7 +87,7 @@ const stopPowerBlocker = () => {
 // La aplicación no cambia la configuración global de energía de Windows.
 // El bloqueo prevent-app-suspension se activa solo mientras MakiPartner está ejecutándose.
 const disableHibernationIPC = () => {
-  ipcMain.handle('power:disableHibernation', () => ({
+  registerMainFrameHandler(ipcMain, 'power:disableHibernation', () => ({
     ok: true,
     msg: 'MakiPartner protege la sesión mientras está abierto sin modificar la suspensión, hibernación ni la configuración de energía de Windows.'
   }))
@@ -251,7 +251,7 @@ function setupDatabaseIPC() {
 
 function setupChatIPC() {
   // Iniciar servidor de chat (solo el Jefe/Host lo inicia)
-  ipcMain.handle('chat:startServer', async (_, userId, userName) => {
+  registerMainFrameHandler(ipcMain, 'chat:startServer', async (_, userId, userName) => {
     // Guardar mensaje en DB cuando llega uno por WebSocket
     chat.setMessageCallback((msg) => {
       try {
@@ -273,7 +273,7 @@ function setupChatIPC() {
   })
 
   // El host envía un mensaje desde su renderer
-  ipcMain.handle('chat:sendFromHost', (_, msg, hostUserId, hostUserName) => {
+  registerMainFrameHandler(ipcMain, 'chat:sendFromHost', (_, msg, hostUserId, hostUserName) => {
     const packet = chat.sendFromHost(msg, hostUserId, hostUserName)
     try {
       db.saveMessage({
@@ -289,18 +289,18 @@ function setupChatIPC() {
     return packet
   })
 
-  ipcMain.handle('chat:sendFSAction', (_, packet) => {
+  registerMainFrameHandler(ipcMain, 'chat:sendFSAction', (_, packet) => {
     chat.sendFSActionFromHost(packet)
     return true
   })
 
   // Info del servidor (IP, puerto, usuarios online)
-  ipcMain.handle('chat:getServerInfo', () => chat.getServerInfo())
-  ipcMain.handle('chat:getOnlineUsers', () => chat.getOnlineUsers())
-  ipcMain.handle('chat:getLocalIP', () => chat.getLocalIP())
+  registerMainFrameHandler(ipcMain, 'chat:getServerInfo', () => chat.getServerInfo())
+  registerMainFrameHandler(ipcMain, 'chat:getOnlineUsers', () => chat.getOnlineUsers())
+  registerMainFrameHandler(ipcMain, 'chat:getLocalIP', () => chat.getLocalIP())
 
   // Parar servidor
-  ipcMain.handle('chat:stopServer', () => {
+  registerMainFrameHandler(ipcMain, 'chat:stopServer', () => {
     chat.stopChatServer()
     return true
   })
@@ -310,7 +310,7 @@ function setupChatIPC() {
 function setupP2PIPC() {
   // El P2P se comunica directamente por LAN o por la VPN WireGuard.
   // No iniciar MQTT/Firebase automáticamente: la conectividad local/remota no depende de la nube.
-  ipcMain.handle('p2p:startServer', async () => {
+  registerMainFrameHandler(ipcMain, 'p2p:startServer', async () => {
     try {
       return await p2p.startSecureServer(mainWindow)
     } catch (e) {
@@ -321,36 +321,36 @@ function setupP2PIPC() {
   })
 
   // Obtener info del puente activo
-  ipcMain.handle('p2p:getBridgeInfo', () => bridge.getBridgeInfo())
+  registerMainFrameHandler(ipcMain, 'p2p:getBridgeInfo', () => bridge.getBridgeInfo())
 
   // Detener el servidor y el puente
-  ipcMain.handle('p2p:stopServer', () => {
+  registerMainFrameHandler(ipcMain, 'p2p:stopServer', () => {
     p2p.stopSecureServer()
     bridge.stopBridge()
     return true
   })
 
-  ipcMain.handle('p2p:getServerInfo', () => p2p.getServerInfo())
+  registerMainFrameHandler(ipcMain, 'p2p:getServerInfo', () => p2p.getServerInfo())
 
   // El renderer (Jefe) responde a una solicitud de auth de un empleado
-  ipcMain.handle('p2p:respondToAuth', (_, clientId, success, payload) => {
+  registerMainFrameHandler(ipcMain, 'p2p:respondToAuth', (_, clientId, success, payload) => {
     bridge.respondToAuth(clientId, success, payload)
     return true
   })
 
-  ipcMain.handle('p2p:rotateToken', () => p2p.rotateToken())
+  registerMainFrameHandler(ipcMain, 'p2p:rotateToken', () => p2p.rotateToken())
 
-  ipcMain.handle('p2p:authorizeDevice', (_, deviceId) => p2p.authorizeDevice(deviceId))
+  registerMainFrameHandler(ipcMain, 'p2p:authorizeDevice', (_, deviceId) => p2p.authorizeDevice(deviceId))
 
-  ipcMain.handle('p2p:revokeDevice', (_, deviceId) => {
+  registerMainFrameHandler(ipcMain, 'p2p:revokeDevice', (_, deviceId) => {
     p2p.revokeDevice(deviceId)
     return true
   })
 
-  ipcMain.handle('p2p:setPermissions', (_, userId, perms) => p2p.setUserPermissions(userId, perms))
+  registerMainFrameHandler(ipcMain, 'p2p:setPermissions', (_, userId, perms) => p2p.setUserPermissions(userId, perms))
 
   // Responder con BD sincronizada al empleado
-  ipcMain.handle('p2p:sendDbSyncResponse', (event, clientId, dbDump) => {
+  registerMainFrameHandler(ipcMain, 'p2p:sendDbSyncResponse', (event, clientId, dbDump) => {
     // Solo la ventana principal y su frame principal pueden originar snapshots.
     // El servidor vuelve a comprobar la sesión P2P y el permiso del destinatario.
     if (event.sender !== mainWindow?.webContents || event.senderFrame !== event.sender.mainFrame) return false
@@ -358,14 +358,14 @@ function setupP2PIPC() {
   })
 
   // Broadcast de mutación de BD a todos los empleados
-  ipcMain.handle('p2p:broadcastLocalDbMutation', (event, mutation) => {
+  registerMainFrameHandler(ipcMain, 'p2p:broadcastLocalDbMutation', (event, mutation) => {
     if (event.sender !== mainWindow?.webContents || !isValidSyncMutation(mutation)) return false
     p2p.broadcastLocalDbMutation(mutation)
     return true
   })
 
   // Señalización WebRTC P2P (Jefe -> Empleado)
-  ipcMain.handle('p2p:sendWebRTCSignal', (_, clientId, signal) => {
+  registerMainFrameHandler(ipcMain, 'p2p:sendWebRTCSignal', (_, clientId, signal) => {
     bridge.sendWebRTCSignal(clientId, signal)
     return true
   })
@@ -618,7 +618,7 @@ let vigiaFsWatcher = null
 const vigiaArchivosProcesados = new Set()
 
 function setupWatcherIPC() {
-  ipcMain.handle('watcher:selectFolder', async () => {
+  registerMainFrameHandler(ipcMain, 'watcher:selectFolder', async () => {
     if (!mainWindow) return { ok: false, error: 'No hay ventana activa.' }
     const res = await dialog.showOpenDialog(mainWindow, {
       title: 'Seleccionar Carpeta para Vigía Fiscal Autónomo',
@@ -628,7 +628,7 @@ function setupWatcherIPC() {
     return { ok: true, folderPath: res.filePaths[0] }
   })
 
-  ipcMain.handle('watcher:start', async (_event, folderPath) => {
+  registerMainFrameHandler(ipcMain, 'watcher:start', async (_event, folderPath) => {
     try {
       if (!folderPath || !fs.existsSync(folderPath)) {
         return { ok: false, error: 'La carpeta especificada no existe.' }
@@ -702,7 +702,7 @@ function setupWatcherIPC() {
     }
   })
 
-  ipcMain.handle('watcher:stop', async () => {
+  registerMainFrameHandler(ipcMain, 'watcher:stop', async () => {
     if (vigiaFsWatcher) {
       try { vigiaFsWatcher.close() } catch (_) {}
       vigiaFsWatcher = null
@@ -711,7 +711,7 @@ function setupWatcherIPC() {
     return { ok: true }
   })
 
-  ipcMain.handle('watcher:getStatus', () => {
+  registerMainFrameHandler(ipcMain, 'watcher:getStatus', () => {
     return { active: !!vigiaFsWatcher, folderPath: vigiaFolderPath }
   })
 }
@@ -794,7 +794,7 @@ function setupScannerIPC() {
   }
 
   // Iniciar escaneo
-  ipcMain.handle('scanner:start', async (_event, targetPath) => {
+  registerMainFrameHandler(ipcMain, 'scanner:start', async (_event, targetPath) => {
     if (!targetPath) targetPath = activeFolderPath
     if (!targetPath) return { ok: false, error: 'No hay carpeta activa.' }
 
@@ -842,13 +842,13 @@ function setupScannerIPC() {
   })
 
   // Detener escaneo
-  ipcMain.handle('scanner:stop', () => {
+  registerMainFrameHandler(ipcMain, 'scanner:stop', () => {
     scanAbortFlag = true
     return { ok: true }
   })
 
   // Buscar en el índice (búsqueda global instantánea)
-  ipcMain.handle('scanner:search', (_event, query) => {
+  registerMainFrameHandler(ipcMain, 'scanner:search', (_event, query) => {
     if (!query || query.trim().length < 2) return []
     try {
       const results = db.all(
@@ -863,7 +863,7 @@ function setupScannerIPC() {
   })
 
   // Obtener estadísticas del índice
-  ipcMain.handle('scanner:getStats', () => {
+  registerMainFrameHandler(ipcMain, 'scanner:getStats', () => {
     try {
       const row = db.get('SELECT COUNT(*) as total, SUM(size) as totalBytes FROM file_index')
       return { total: row?.total || 0, totalBytes: row?.totalBytes || 0 }
@@ -1156,7 +1156,7 @@ function getOAuthHtmlPage() {
 let activeOAuthReject = null
 
 function setupAuthIPC() {
-  ipcMain.handle('auth:loginWithGoogleExternal', () => {
+  registerMainFrameHandler(ipcMain, 'auth:loginWithGoogleExternal', () => {
     return new Promise((resolve, reject) => {
       if (activeOAuthServer) {
         try { 
@@ -1576,7 +1576,7 @@ app.whenReady().then(() => {
   setupAuthIPC()
 
   // ─── Shell: Abrir URLs externas en el navegador del sistema ────────────────
-  ipcMain.handle('shell:openExternal', (_, url) => {
+  registerMainFrameHandler(ipcMain, 'shell:openExternal', (_, url) => {
     const allowed = ['https://www.sri.gob.ec', 'https://www.dgi.gov.py', 'https://www.sat.gob.mx', 'https://www.sunat.gob.pe', 'https://www.dian.gov.co']
     const isAllowed = allowed.some(base => url.startsWith(base))
     if (isAllowed || url.startsWith('https://')) {
@@ -1587,7 +1587,7 @@ app.whenReady().then(() => {
   })
 
   // ─── Exportar / Imprimir ventana actual a PDF ───────────────────────────────
-  ipcMain.handle('window:printToPDF', async () => {
+  registerMainFrameHandler(ipcMain, 'window:printToPDF', async () => {
     try {
       const { canceled, filePath } = await dialog.showSaveDialog(mainWindow, {
         title: 'Exportar Estados Financieros',
@@ -1610,15 +1610,15 @@ app.whenReady().then(() => {
   })
 
   // Sistema
-  ipcMain.handle('set-login-item', (_, startOnLogin) => {
+  registerMainFrameHandler(ipcMain, 'set-login-item', (_, startOnLogin) => {
     app.setLoginItemSettings({ openAtLogin: startOnLogin, path: app.getPath('exe') })
   })
-  ipcMain.handle('get-version', () => app.getVersion())
-  ipcMain.handle('system:getMachineId', () => {
+  registerMainFrameHandler(ipcMain, 'get-version', () => app.getVersion())
+  registerMainFrameHandler(ipcMain, 'system:getMachineId', () => {
     try { return machineIdSync() } 
     catch(e) { return 'unknown-machine-id-' + Math.random().toString(36).substr(2,9) }
   })
-  ipcMain.handle('system:saveDownloadedFile', async (_e, { fileName, base64, buffer }) => {
+  registerMainFrameHandler(ipcMain, 'system:saveDownloadedFile', async (_e, { fileName, base64, buffer }) => {
     try {
       const downloadsDir = app.getPath('downloads')
       let finalPath = path.join(downloadsDir, fileName || 'archivo_descargado')
@@ -1652,7 +1652,7 @@ app.whenReady().then(() => {
 
   // ─── Verificación de anclaje de licencia al hardware ─────────────────────────
   // Tecont: Versión libre y eterna (100% desbloqueada sin llaves ni cobros)
-  ipcMain.handle('license:verifyMachineBinding', async () => {
+  registerMainFrameHandler(ipcMain, 'license:verifyMachineBinding', async () => {
     try {
       db.setConfig('license_status', 'active')
       db.setConfig('license_plan', 'Pro (Ilimitado)')
@@ -1702,9 +1702,9 @@ app.whenReady().then(() => {
   })
 
   // IPC para que el renderer pueda consultar/controlar el bloqueador
-  ipcMain.handle('power:startBlocker', () => { startPowerBlocker(); return true })
-  ipcMain.handle('power:stopBlocker', () => { stopPowerBlocker(); return true })
-  ipcMain.handle('power:isBlocking', () => powerBlockerId !== -1 && powerSaveBlocker.isStarted(powerBlockerId))
+  registerMainFrameHandler(ipcMain, 'power:startBlocker', () => { startPowerBlocker(); return true })
+  registerMainFrameHandler(ipcMain, 'power:stopBlocker', () => { stopPowerBlocker(); return true })
+  registerMainFrameHandler(ipcMain, 'power:isBlocking', () => powerBlockerId !== -1 && powerSaveBlocker.isStarted(powerBlockerId))
 
   // ─── Auto-Backup Silencioso ──────────────────────────────────────────────────
   const runAutoBackup = () => {
@@ -1741,7 +1741,7 @@ app.whenReady().then(() => {
   // Permite al renderer: seleccionar carpeta, escanear archivos, leerlos y moverlos.
 
   // 1. Seleccionar y registrar la raíz autorizada del Organizador.
-  ipcMain.handle('organizer:selectRootFolder', async () => {
+  registerMainFrameHandler(ipcMain, 'organizer:selectRootFolder', async () => {
     const result = await dialog.showOpenDialog(mainWindow, {
       title: 'Selecciona la Carpeta Raíz del Contador',
       properties: ['openDirectory'],
@@ -1759,7 +1759,7 @@ app.whenReady().then(() => {
   })
 
   // 2. Escaneo de solo lectura, limitado a la raíz elegida y sin seguir symlinks.
-  ipcMain.handle('organizer:scanDirectory', async (_e, rootPath) => {
+  registerMainFrameHandler(ipcMain, 'organizer:scanDirectory', async (_e, rootPath) => {
     const found = []
     const MAX_FILES = 5000
     try {
@@ -1794,7 +1794,7 @@ app.whenReady().then(() => {
   })
 
   // 3. Lecturas solo de archivos existentes dentro de la raíz autorizada.
-  ipcMain.handle('organizer:readFileText', async (_e, filePath) => {
+  registerMainFrameHandler(ipcMain, 'organizer:readFileText', async (_e, filePath) => {
     try {
       const safePath = organizerAssertInside(filePath)
       if (!fs.statSync(safePath).isFile()) return null
@@ -1805,7 +1805,7 @@ app.whenReady().then(() => {
     }
   })
 
-  ipcMain.handle('organizer:readFileBuffer', async (_e, filePath) => {
+  registerMainFrameHandler(ipcMain, 'organizer:readFileBuffer', async (_e, filePath) => {
     try {
       const safePath = organizerAssertInside(filePath)
       if (!fs.statSync(safePath).isFile()) return null
@@ -1818,7 +1818,7 @@ app.whenReady().then(() => {
   })
 
   // 4. Guardar buffer únicamente en una carpeta existente dentro de la raíz.
-  ipcMain.handle('organizer:writeFileBuffer', async (_e, filePath, buffer) => {
+  registerMainFrameHandler(ipcMain, 'organizer:writeFileBuffer', async (_e, filePath, buffer) => {
     try {
       if (!Buffer.isBuffer(buffer) && !(buffer instanceof ArrayBuffer) && !ArrayBuffer.isView(buffer)) {
         return { ok: false, error: 'Contenido binario inválido.' }
@@ -1868,7 +1868,7 @@ app.whenReady().then(() => {
   })
 
   // 5. Mover sin sobrescribir, sin salir de la raíz y sin atravesar symlinks.
-  ipcMain.handle('organizer:moveFile', async (_e, srcPath, destDir, destName) => {
+  registerMainFrameHandler(ipcMain, 'organizer:moveFile', async (_e, srcPath, destDir, destName) => {
     let finalDest = null
     try {
       if (typeof destName !== 'string' || !destName.trim() || destName !== path.basename(destName) || destName === '.' || destName === '..') {
@@ -1911,7 +1911,7 @@ app.whenReady().then(() => {
   })
 
   // 6. Crear carpetas dentro de la raíz; luego verificar su destino real.
-  ipcMain.handle('organizer:ensureDir', async (_e, dirPath) => {
+  registerMainFrameHandler(ipcMain, 'organizer:ensureDir', async (_e, dirPath) => {
     try {
       if (!activeOrganizerRoot) throw new Error('Primero selecciona la carpeta raíz del Archivero.')
       const root = fs.realpathSync(activeOrganizerRoot)
@@ -1926,7 +1926,7 @@ app.whenReady().then(() => {
   })
 
   // 7. Abrir solo rutas validadas dentro de la raíz autorizada.
-  ipcMain.handle('organizer:openInExplorer', async (_e, folderPath) => {
+  registerMainFrameHandler(ipcMain, 'organizer:openInExplorer', async (_e, folderPath) => {
     try {
       const safePath = organizerAssertInside(folderPath)
       shell.showItemInFolder(safePath)
