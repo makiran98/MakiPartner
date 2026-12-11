@@ -152,6 +152,7 @@ function NominaLocalizada({ pais }: { pais: string }) {
       <div style={{ background: 'rgba(0,170,255,0.05)', border: '1px solid rgba(0,170,255,0.15)', borderRadius: 12, padding: 20 }}>
         <div style={{ color: '#9ca3af', fontSize: 12, marginBottom: 8 }}>CALCULADORA DE BENEFICIOS SOCIALES</div>
         <h2 style={{ color: '#fff', fontWeight: 800, fontSize: 17, margin: '0 0 16px' }}>{pc.titulo}</h2>
+        <div style={{ color: '#fbbf24', fontSize: 11, lineHeight: 1.5, marginBottom: 14 }}>Cálculo orientativo. No constituye liquidación laboral ni debe utilizarse para pagar o contabilizar. Los perfiles distintos de Ecuador son referencias aproximadas y no están validados como motor legal del módulo.</div>
         <div style={{ display: 'flex', gap: 12, alignItems: 'center' }}>
           <div style={{ flex: 1 }}>
             <label style={{ display: 'block', color: '#9ca3af', fontSize: 11, marginBottom: 6 }}>SALARIO MENSUAL BRUTO ({pc.moneda})</label>
