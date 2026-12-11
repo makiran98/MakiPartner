@@ -10,7 +10,8 @@ import {
   CARPETAS_INFO,
   formatFileSize,
   getArchivosPorEmpresa,
-  subirArchivoDesdeMovil
+  subirArchivoDesdeMovil,
+  sincronizarPendientesArchivero
 } from '../services/archiveroService';
 
 interface ArchiveroScreenProps {
@@ -71,6 +72,26 @@ export const ArchiveroScreen: React.FC<ArchiveroScreenProps> = ({
     return () => { active = false; };
   }, [selectedEmpresaId, user.despachoCode, selectedEmpresa?.id]);
 
+  // Al recuperar conexión, sincroniza la cola local y refresca el catálogo.
+  useEffect(() => {
+    let active = true;
+    const handleOnline = async () => {
+      try {
+        await sincronizarPendientesArchivero(user.despachoCode);
+        if (!active || !selectedEmpresa) return;
+        const docs = await getArchivosPorEmpresa(user.despachoCode, selectedEmpresa.id, selectedEmpresa.razonSocial);
+        if (active) setArchivos(docs);
+      } catch (error) {
+        if (active) setLoadError(error instanceof Error ? error.message : 'No se pudo sincronizar la cola local.');
+      }
+    };
+    window.addEventListener('online', handleOnline);
+    return () => {
+      active = false;
+      window.removeEventListener('online', handleOnline);
+    };
+  }, [user.despachoCode, selectedEmpresa?.id]);
+
   // Filtrado
   const filteredArchivos = archivos.filter(arch => {
     const matchCarpeta = selectedCarpeta === 'todos' || arch.carpeta === selectedCarpeta;
@@ -111,6 +132,7 @@ export const ArchiveroScreen: React.FC<ArchiveroScreenProps> = ({
         user.displayName
       );
       setArchivos(prev => [nuevo, ...prev]);
+      if (nuevo.origen === 'disco_duro') setLoadError('Archivo guardado en este dispositivo. Se sincronizará cuando vuelva la conexión.');
       setShowUploadModal(false);
     } catch (err: any) {
       alert('Error subiendo archivo: ' + err.message);
