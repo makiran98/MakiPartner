@@ -212,6 +212,11 @@ export function startWebRTCHostListener(): () => void {
                 const upload = session!.activeUpload
                 if (upload && upload.reqId === reqId) {
                   session!.activeUpload = null
+                  const stillPermitted = await electronP2P.authorizeFileOperation(clientId, 'upload', upload.subdir)
+                  if (!stillPermitted) {
+                    dc.send(JSON.stringify({ type: 'upload_ack', reqId, ok: false, error: 'El permiso de subida fue revocado durante la transferencia.' }))
+                    return
+                  }
                   if (upload.receivedBytes !== upload.totalBytes) {
                     dc.send(JSON.stringify({ type: 'upload_ack', reqId, ok: false, error: 'La transferencia llegó incompleta; no se guardó el archivo.' }))
                     return
