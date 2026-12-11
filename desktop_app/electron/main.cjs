@@ -8,6 +8,7 @@ const { app, BrowserWindow, Tray, Menu, nativeImage, ipcMain, dialog, protocol, 
 const path = require('path')
 const fs = require('fs')
 const { normalizeUploadSubPath, validateUploadFileName, validateUploadBuffer } = require('./secureUpload.cjs')
+const { isValidSyncMutation } = require('./p2pPolicy.cjs')
 const http = require('http')
 const { pathToFileURL } = require('url')
 const { exec } = require('child_process')
@@ -360,7 +361,8 @@ function setupP2PIPC() {
   })
 
   // Broadcast de mutación de BD a todos los empleados
-  ipcMain.handle('p2p:broadcastLocalDbMutation', (_, mutation) => {
+  ipcMain.handle('p2p:broadcastLocalDbMutation', (event, mutation) => {
+    if (event.sender !== mainWindow?.webContents || !isValidSyncMutation(mutation)) return false
     p2p.broadcastLocalDbMutation(mutation)
     return true
   })
