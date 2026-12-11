@@ -132,7 +132,7 @@ export const CalendarScreen: React.FC<CalendarScreenProps> = ({
       setLoadingSRI(true);
       setSriResult(null);
       const generados = generarVencimientosSRI(
-        empresas.map(e => ({ id: e.id, razonSocial: e.razonSocial, ruc: e.ruc, responsabilidadesTributarias: e.responsabilidadesTributarias, esContribuyenteEspecial: e.esContribuyenteEspecial, esSectorPublico: e.esSectorPublico, domicilioGalapagos: e.domicilioGalapagos, tipoContribuyente: e.tipoContribuyente, categoriaNegocio: e.categoriaNegocio, tipo: e.tipo, regimen: e.regimen, feriadosLocales: e.feriadosLocales, provincia: e.provincia, canton: e.canton }))
+        empresas.map(e => ({ id: e.id, razonSocial: e.razonSocial, ruc: e.ruc, responsabilidadesTributarias: e.responsabilidadesTributarias, esContribuyenteEspecial: e.esContribuyenteEspecial, esSectorPublico: e.esSectorPublico, domicilioGalapagos: e.domicilioGalapagos, tipoContribuyente: e.tipoContribuyente, categoriaNegocio: e.categoriaNegocio, tipo: e.tipo, regimen: e.regimen, feriadosLocales: e.feriadosLocales, fuenteFeriadosLocales: e.fuenteFeriadosLocales, provincia: e.provincia, canton: e.canton }))
       );
 
       await saveBatchVencimientos(user.despachoCode, generados as any);
