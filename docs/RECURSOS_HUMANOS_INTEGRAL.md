@@ -137,3 +137,13 @@ El módulo ya existe, pero la etiqueta histórica de «completo» no equivale a 
 - El test de validación se adaptó al estándar ESM de Vitest (`.test.ts` + `createRequire` para probar el helper CommonJS), tras detectar y corregir un fallo de importación en CI.
 
 - Se aplica el mismo límite de 50 MiB a descargas WebRTC: el host no transmite archivos vacíos o demasiado grandes; el cliente valida el tamaño anunciado, limita los bytes recibidos y rechaza descargas incompletas o excedidas.
+
+
+## Ajuste de nómina por novedades — 11-12-2026
+
+- Se separa la detección de novedades que bloquean nómina en `rrhhPayrollPeriod.ts`, con validación del rango del período y cruce de fechas inclusivo.
+- Una marcación de asistencia **aprobada** es informativa y deja de bloquear el cálculo, porque no altera por sí sola la remuneración.
+- Las solicitudes pendientes y las novedades aprobadas de ausencia, permiso, horas extra o vacaciones continúan bloqueando el cierre: el motor aún no calcula su impacto legal y no debe ignorarlo.
+- Las novedades rechazadas y las que están completamente fuera del período no bloquean.
+- Se añaden pruebas para estados, tipos, límites mensuales y períodos inválidos.
+- Este cambio no habilita pagos ni liquidaciones completas: prorrateos, horas extra, ausencias, vacaciones, fondos de reserva, utilidades, finiquitos y aprobaciones siguen sujetos a implementación y validación legal.
