@@ -12,14 +12,14 @@ describe('backupContainer', () => {
     const backup = createBackupContainer({
       ...components,
       appVersion: '1.1.0',
-      dexieSchemaVersion: 16
+      dexieSchemaVersion: 17
     }, password)
 
     const restored = openBackupContainer(backup, password)
     expect(restored.sqlite.equals(components.sqlite)).toBe(true)
     expect(restored.dexie.equals(components.dexie)).toBe(true)
     expect(restored.manifest.format).toBe('MakiPartnerBackup')
-    expect(restored.manifest.dexieSchemaVersion).toBe(16)
+    expect(restored.manifest.dexieSchemaVersion).toBe(17)
   })
 
   it('usa componentes binarios sin expansión base64', () => {
