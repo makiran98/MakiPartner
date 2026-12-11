@@ -27,6 +27,7 @@ describe('políticas P2P', () => {
   it('solo acepta mutaciones para las tablas contables y de negocio compartidas', () => {
     expect(isValidSyncMutation({ table: 'asientosContables', action: 'put', key: 1, obj: { id: 1 } })).toBe(true);
     expect(isValidSyncMutation({ table: 'cuentasContables', action: 'delete', key: 2 })).toBe(true);
+    expect(isValidSyncMutation({ table: 'asistenciaNovedades', action: 'put', key: 'n-1', obj: { id: 'n-1', empresaId: '10', empleadoId: 2 } })).toBe(true);
     expect(isValidSyncMutation({ table: 'miembrosEquipo', action: 'put', key: 1, obj: { id: 1 } })).toBe(false);
     expect(isValidSyncMutation({ table: 'asientosContables', action: 'drop', key: 1 })).toBe(false);
     expect(isValidSyncMutation({ table: 'asientosContables', action: 'put', key: 1, obj: [] })).toBe(false);
