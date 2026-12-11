@@ -17,10 +17,10 @@ export function parsearSalarioNomina(valor: string | undefined): number {
   let texto = original
     .replace(/USD|COP|PEN|US\\$|S\\//gi, '')
     .replace(/[$\\s]/g, '')
+  if (texto.startsWith('-')) throw new Error('El salario no puede ser negativo.')
   if (!/^[0-9.,]+$/.test(texto)) {
     throw new Error(`El salario "${original}" no tiene un formato numérico válido.`)
   }
-  if (texto.startsWith('-')) throw new Error('El salario no puede ser negativo.')
 
   const coma = texto.lastIndexOf(',')
   const punto = texto.lastIndexOf('.')
