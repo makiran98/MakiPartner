@@ -1075,7 +1075,7 @@ export default function RecursosHumanos() {
         const todos = await db.empleadosCliente.toArray()
         const existe = todos.find(e => e.email?.toLowerCase() === u.email.toLowerCase())
         if (!existe) {
-          const nuevoEmpleadoId = await db.empleadosCliente.add({
+          await db.empleadosCliente.add({
             nombre: u.nombre,
             rol: u.role.replace('empleado_', '').replace(/_/g, ' ').toUpperCase(),
             departamento: 'Por Asignar',
@@ -1183,7 +1183,7 @@ export default function RecursosHumanos() {
           pin: data.pinAcceso
         })
       }
-      await db.empleadosCliente.add({
+      const nuevoEmpleadoId = await db.empleadosCliente.add({
         nombre: data.nombre || 'Nuevo',
         rol: data.rol || '-',
         departamento: data.departamento || '-',
