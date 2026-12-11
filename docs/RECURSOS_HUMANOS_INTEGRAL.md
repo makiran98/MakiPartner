@@ -229,7 +229,7 @@ Se excluyeron las tres tablas, junto con `asistenciaNovedades`, tanto de `TABLES
 
 ## Endurecimiento de IPC de base de datos y carpeta — 11-12-2026
 
-- Los 47 handlers registrados mediante `ipcMain.handle` en `main.cjs` pasan por `registerMainFrameHandler`, que rechaza invocaciones de subframes y permite únicamente el frame principal del WebContents. Esto incluye canales de base de datos, carpeta, chat, P2P, watcher, escáner, organizador y utilidades del sistema.
+- Los 86 handlers registrados mediante `ipcMain.handle` en `main.cjs` pasan por `registerMainFrameHandler`, que rechaza invocaciones de subframes y permite únicamente el frame principal del WebContents. Esto incluye canales de base de datos, carpeta, chat, P2P, watcher, escáner, organizador y utilidades del sistema.
 - Los canales basados en `ipcMain.on` no forman parte de este wrapper y requieren validación específica del emisor en su propio handler.
 - Se añadieron pruebas unitarias para aceptar el frame principal y rechazar iframes o emisores sin frame válido.
 - Alcance importante: esta barrera valida el origen del IPC dentro de Electron, pero NO autentica al usuario ni sustituye permisos por rol, empresa o empleado. No debe interpretarse como cierre del acceso no autenticado a SQLite ni como autorización de expedientes laborales.
