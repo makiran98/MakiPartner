@@ -631,6 +631,15 @@ interface Empleado {
   identificacion?: string; codigoBanco?: string
   tipoCuentaBancaria?: 'AHO' | 'CTE'; numeroCuentaBancaria?: string
   contratoNombre?: string
+  fechaIngreso?: string; fechaSalida?: string
+  tipoContrato?: 'indefinido' | 'plazo_fijo' | 'ocasional' | 'jornada_parcial' | 'obra' | 'servicios' | 'otro'
+  jornada?: 'completa' | 'parcial' | 'por_horas' | 'otra'
+  horasSemanales?: number
+  afiliacionIess?: 'afiliado' | 'pendiente' | 'no_aplica'
+  regionLaboral?: 'sierra' | 'costa' | 'galapagos' | 'amazonia'
+  decimoTerceroModalidad?: 'mensualizado' | 'acumulado'
+  decimoCuartoModalidad?: 'mensualizado' | 'acumulado'
+  fondoReservaModalidad?: 'mensualizado' | 'acumulado' | 'no_corresponde'
 }
 
 interface Vacacion {
@@ -807,6 +816,22 @@ function ModalEditarEmpleado({ emp, empresas, onSave, onClose }: { emp: Empleado
               <input type="file" accept=".pdf,.doc,.docx" style={{ display: 'none' }} onChange={e => { if (e.target.files?.[0]) set('contratoNombre', e.target.files[0].name) }} />
             </label>
           </div>
+          <div style={{ borderTop: '1px solid rgba(255,255,255,0.08)', paddingTop: 14 }}>
+            <div style={{ color: '#00aaff', fontSize: 12, fontWeight: 800, marginBottom: 10 }}>EXPEDIENTE LABORAL — ECUADOR</div>
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
+              <div><label style={LS}>Fecha de ingreso</label><input type="date" style={IS} value={form.fechaIngreso || ''} onChange={e => set('fechaIngreso', e.target.value)} /></div>
+              <div><label style={LS}>Fecha de salida</label><input type="date" style={IS} value={form.fechaSalida || ''} min={form.fechaIngreso || undefined} onChange={e => set('fechaSalida', e.target.value)} /></div>
+              <div><label style={LS}>Tipo de contrato</label><select style={IS} value={form.tipoContrato || ''} onChange={e => set('tipoContrato', e.target.value)}><option value="">Pendiente de confirmar</option><option value="indefinido">Indefinido</option><option value="plazo_fijo">Plazo fijo</option><option value="ocasional">Ocasional</option><option value="jornada_parcial">Jornada parcial</option><option value="obra">Por obra</option><option value="servicios">Servicios</option><option value="otro">Otro</option></select></div>
+              <div><label style={LS}>Jornada</label><select style={IS} value={form.jornada || ''} onChange={e => set('jornada', e.target.value)}><option value="">Pendiente de confirmar</option><option value="completa">Completa</option><option value="parcial">Parcial</option><option value="por_horas">Por horas</option><option value="otra">Otra</option></select></div>
+              <div><label style={LS}>Horas semanales</label><input type="number" min="1" max="168" style={IS} value={form.horasSemanales ?? ''} onChange={e => set('horasSemanales', e.target.value === '' ? undefined : Number(e.target.value))} /></div>
+              <div><label style={LS}>Afiliación IESS</label><select style={IS} value={form.afiliacionIess || ''} onChange={e => set('afiliacionIess', e.target.value)}><option value="">Pendiente</option><option value="afiliado">Afiliado</option><option value="pendiente">En trámite</option><option value="no_aplica">No aplica (confirmar)</option></select></div>
+              <div><label style={LS}>Región laboral</label><select style={IS} value={form.regionLaboral || ''} onChange={e => set('regionLaboral', e.target.value)}><option value="">Pendiente</option><option value="sierra">Sierra</option><option value="costa">Costa</option><option value="amazonia">Amazonía</option><option value="galapagos">Galápagos</option></select></div>
+              <div><label style={LS}>Décimo tercero</label><select style={IS} value={form.decimoTerceroModalidad || ''} onChange={e => set('decimoTerceroModalidad', e.target.value)}><option value="">Pendiente</option><option value="mensualizado">Mensualizado</option><option value="acumulado">Acumulado</option></select></div>
+              <div><label style={LS}>Décimo cuarto</label><select style={IS} value={form.decimoCuartoModalidad || ''} onChange={e => set('decimoCuartoModalidad', e.target.value)}><option value="">Pendiente</option><option value="mensualizado">Mensualizado</option><option value="acumulado">Acumulado</option></select></div>
+              <div><label style={LS}>Fondo de reserva</label><select style={IS} value={form.fondoReservaModalidad || ''} onChange={e => set('fondoReservaModalidad', e.target.value)}><option value="">Pendiente</option><option value="mensualizado">Mensualizado</option><option value="acumulado">Acumulado</option><option value="no_corresponde">No corresponde (validar)</option></select></div>
+            </div>
+            <div style={{ color: '#fbbf24', fontSize: 10, marginTop: 8 }}>Los campos vacíos permanecen pendientes; no se infieren datos de empleados históricos.</div>
+          </div>
           <button onClick={() => onSave(form)} style={{ width: '100%', padding: '12px', background: 'linear-gradient(90deg, #00aaff, #0055ff)', color: '#000', border: 'none', borderRadius: 8, fontSize: 13, fontWeight: 700, cursor: 'pointer', marginTop: 4 }}>
             <Check size={15} style={{ display: 'inline', marginRight: 6 }} />{r.guardar}
           </button>
@@ -889,6 +914,21 @@ function ModalNuevo({ tab, empleadosNombres, empresas, empresaInicialId, onSave,
                     <Upload size={15} style={{ color: '#00aaff' }} /><span>{form.contratoNombre ? form.contratoNombre.substring(0,10)+'...' : r.seleccionarArchivo}</span>
                     <input type="file" accept=".pdf,.doc,.docx" style={{ display: 'none' }} onChange={e => { if (e.target.files?.[0]) set('contratoNombre', e.target.files[0].name) }} />
                   </label>
+                </div>
+              </div>
+              <div style={{ borderTop: '1px solid rgba(255,255,255,0.08)', paddingTop: 14 }}>
+                <div style={{ color: '#00aaff', fontSize: 12, fontWeight: 800, marginBottom: 10 }}>EXPEDIENTE LABORAL — ECUADOR</div>
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
+                  <div><label style={LS}>Fecha de ingreso</label><input type="date" style={IS} onChange={e => set('fechaIngreso', e.target.value)} /></div>
+                  <div><label style={LS}>Fecha de salida</label><input type="date" style={IS} onChange={e => set('fechaSalida', e.target.value)} /></div>
+                  <div><label style={LS}>Tipo de contrato</label><select style={IS} onChange={e => set('tipoContrato', e.target.value)}><option value="">Pendiente de confirmar</option><option value="indefinido">Indefinido</option><option value="plazo_fijo">Plazo fijo</option><option value="ocasional">Ocasional</option><option value="jornada_parcial">Jornada parcial</option><option value="obra">Por obra</option><option value="servicios">Servicios</option><option value="otro">Otro</option></select></div>
+                  <div><label style={LS}>Jornada</label><select style={IS} onChange={e => set('jornada', e.target.value)}><option value="">Pendiente de confirmar</option><option value="completa">Completa</option><option value="parcial">Parcial</option><option value="por_horas">Por horas</option><option value="otra">Otra</option></select></div>
+                  <div><label style={LS}>Horas semanales</label><input type="number" min="1" max="168" style={IS} onChange={e => set('horasSemanales', e.target.value === '' ? undefined : Number(e.target.value))} /></div>
+                  <div><label style={LS}>Afiliación IESS</label><select style={IS} onChange={e => set('afiliacionIess', e.target.value)}><option value="">Pendiente</option><option value="afiliado">Afiliado</option><option value="pendiente">En trámite</option><option value="no_aplica">No aplica (confirmar)</option></select></div>
+                  <div><label style={LS}>Región laboral</label><select style={IS} onChange={e => set('regionLaboral', e.target.value)}><option value="">Pendiente</option><option value="sierra">Sierra</option><option value="costa">Costa</option><option value="amazonia">Amazonía</option><option value="galapagos">Galápagos</option></select></div>
+                  <div><label style={LS}>Décimo tercero</label><select style={IS} onChange={e => set('decimoTerceroModalidad', e.target.value)}><option value="">Pendiente</option><option value="mensualizado">Mensualizado</option><option value="acumulado">Acumulado</option></select></div>
+                  <div><label style={LS}>Décimo cuarto</label><select style={IS} onChange={e => set('decimoCuartoModalidad', e.target.value)}><option value="">Pendiente</option><option value="mensualizado">Mensualizado</option><option value="acumulado">Acumulado</option></select></div>
+                  <div><label style={LS}>Fondo de reserva</label><select style={IS} onChange={e => set('fondoReservaModalidad', e.target.value)}><option value="">Pendiente</option><option value="mensualizado">Mensualizado</option><option value="acumulado">Acumulado</option><option value="no_corresponde">No corresponde (validar)</option></select></div>
                 </div>
               </div>
               <div>
@@ -1072,7 +1112,17 @@ export default function RecursosHumanos() {
         tipoCuentaBancaria: data.tipoCuentaBancaria,
         numeroCuentaBancaria: data.numeroCuentaBancaria,
         telefono: data.telefono,
-        contratoNombre: data.contratoNombre
+        contratoNombre: data.contratoNombre,
+        fechaIngreso: data.fechaIngreso || undefined,
+        fechaSalida: data.fechaSalida || undefined,
+        tipoContrato: data.tipoContrato || undefined,
+        jornada: data.jornada || undefined,
+        horasSemanales: data.horasSemanales === '' || data.horasSemanales == null ? undefined : Number(data.horasSemanales),
+        afiliacionIess: data.afiliacionIess || undefined,
+        regionLaboral: data.regionLaboral || undefined,
+        decimoTerceroModalidad: data.decimoTerceroModalidad || undefined,
+        decimoCuartoModalidad: data.decimoCuartoModalidad || undefined,
+        fondoReservaModalidad: data.fondoReservaModalidad || undefined
       })
     } else if (activeTab === 'vacaciones') {
       const empleado = exigirEmpleadoDeEmpresa(empleadosDBTodos, Number(data.empleadoId), activeEmpresaId ?? undefined)
@@ -1117,6 +1167,11 @@ export default function RecursosHumanos() {
         if (!emp || String(emp.empresaId || '') !== String(activeEmpresaId || '')) return
         const vacacionesVinculadas = await db.vacacionesCliente.where('empleadoId').equals(id).count()
         const documentosVinculados = await db.referenciasCliente.where('empleadoId').equals(id).count()
+        const historicosSinEmpleado = (await db.vacacionesCliente.toArray()).some(item => !item.empleadoId) ||
+          (await db.referenciasCliente.toArray()).some(item => !item.empleadoId)
+        if (historicosSinEmpleado) {
+          throw new Error('Hay registros históricos de RRHH sin empleado asignado. No se permite borrar fichas hasta revisar y asociar esos registros manualmente.')
+        }
         if (vacacionesVinculadas || documentosVinculados) {
           throw new Error('La ficha tiene vacaciones o documentos vinculados. Desactívala para conservar la trazabilidad.')
         }
