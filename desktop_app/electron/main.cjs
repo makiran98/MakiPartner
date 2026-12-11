@@ -40,6 +40,8 @@ function sendToWindow(channel, ...args) {
 
 // ─── Módulos locales ─────────────────────────────────────────────────────────
 const db = require('./database.cjs')
+const { createSessionRegistry } = require('./authSession.cjs')
+const authSessions = createSessionRegistry()
 const chat = require('./chatServer.cjs')
 const p2p = require('./p2pSecureServer.cjs')
 const bridge = require('./mqttBridge.cjs')
@@ -182,9 +184,23 @@ function setupDatabaseIPC() {
   // ── Usuarios ──
   ipcMain.handle('db:getUsers', () => db.getUsers())
   ipcMain.handle('db:getUserByEmail', (_, email) => db.getUserByEmail(email))
-  ipcMain.handle('auth:loginLocal', (_, credentials) => {
+  ipcMain.handle('auth:loginLocal', (event, credentials) => {
     if (!credentials || typeof credentials !== 'object') return { ok: false, reason: 'INVALID_CREDENTIALS' }
-    return db.authenticateLocalUser(credentials.email, credentials.secret, credentials.mode)
+    if (event.senderFrame !== event.sender.mainFrame) return { ok: false, reason: 'UNTRUSTED_FRAME' }
+    const result = db.authenticateLocalUser(credentials.email, credentials.secret, credentials.mode)
+    if (!result?.ok || !result.user?.id || !result.user?.role) return result
+    authSessions.establish(event.sender.id, result.user)
+    event.sender.once('destroyed', () => authSessions.revoke(event.sender.id))
+    return { ok: true, user: result.user }
+  })
+  ipcMain.handle('auth:getSession', (event) => {
+    if (event.senderFrame !== event.sender.mainFrame) return null
+    return authSessions.get(event.sender.id)
+  })
+  ipcMain.handle('auth:logout', (event) => {
+    if (event.senderFrame !== event.sender.mainFrame) return false
+    authSessions.revoke(event.sender.id)
+    return true
   })
   ipcMain.handle('db:getUserById', (_, id) => db.getUserById(id))
   ipcMain.handle('db:addUser', (_, user) => db.addUser(user))
