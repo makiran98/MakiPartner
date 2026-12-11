@@ -20,7 +20,6 @@ describe('política de sincronización local-first', () => {
     expect(TABLES_TO_SYNC).toContain('inventarioFacturasOCR');
     expect(TABLES_TO_SYNC).toContain('vacacionesCliente');
     expect(TABLES_TO_SYNC).toContain('referenciasCliente');
-    expect(TABLES_TO_SYNC).toContain('asistenciaNovedades');
   });
 
   it('no sincroniza identidad, configuración ni cola local del dispositivo', () => {
@@ -30,8 +29,10 @@ describe('política de sincronización local-first', () => {
     expect(TABLES_TO_SYNC.some(table => PROTECTED_TABLES.has(table))).toBe(false);
   });
 
-  it('mantiene sincronizada la lista de tablas del cliente con la política del servidor', () => {
+  it('mantiene sincronizada la lista del cliente con la política del servidor y excluye novedades laborales privadas', () => {
     expect(new Set(TABLES_TO_SYNC)).toEqual(SYNCABLE_TABLES);
+    expect(TABLES_TO_SYNC).not.toContain('asistenciaNovedades');
+    expect(SYNCABLE_TABLES.has('asistenciaNovedades')).toBe(false);
   });
 
   it('no repite tablas en la lista compartida', () => {
