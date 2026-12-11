@@ -74,8 +74,8 @@ function extractRucFromXmlText(xmlText: string): { ruc: string; nombre: string; 
   const rucMatch = xmlText.match(/<ruc>([\d]{13})<\/ruc>/)
   const razonMatch = xmlText.match(/<razonSocial>([^<]+)<\/razonSocial>/)
   if (rucMatch) {
-    const receptorRucMatch = xmlText.match(/<identificacionComprador>([\\d]{10,13})<\\/identificacionComprador>/i)
-    const receptorNombreMatch = xmlText.match(/<razonSocialComprador>([^<]+)<\\/razonSocialComprador>/i)
+    const receptorRucMatch = xmlText.match(/<identificacionComprador>(\d{10,13})<\/identificacionComprador>/i)
+    const receptorNombreMatch = xmlText.match(/<razonSocialComprador>([^<]+)<\/razonSocialComprador>/i)
     return {
       ruc: rucMatch[1],
       nombre: razonMatch ? razonMatch[1].trim() : `Empresa ${rucMatch[1]}`,
