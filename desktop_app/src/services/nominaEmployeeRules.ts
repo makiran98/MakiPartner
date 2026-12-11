@@ -19,7 +19,7 @@ export function parsearSalarioNomina(valor: string | undefined): number {
     .replace(/[$\s]/g, '')
   if (texto.startsWith('-')) throw new Error('El salario no puede ser negativo.')
   if (!/^[0-9.,]+$/.test(texto)) {
-    throw new Error(\`El salario "\${original}" no tiene un formato numérico válido.\`)
+    throw new Error('El salario "' + original + '" no tiene un formato numérico válido.')
   }
 
   const coma = texto.lastIndexOf(',')
@@ -42,7 +42,7 @@ export function parsearSalarioNomina(valor: string | undefined): number {
 
   const salario = Number(texto)
   if (!Number.isFinite(salario) || salario < 0) {
-    throw new Error(\`El salario "\${original}" no tiene un formato numérico válido.\`)
+    throw new Error('El salario "' + original + '" no tiene un formato numérico válido.')
   }
   return Math.round(salario * 100) / 100
 }
