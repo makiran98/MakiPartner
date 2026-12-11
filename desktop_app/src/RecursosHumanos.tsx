@@ -1037,6 +1037,10 @@ export default function RecursosHumanos() {
   // Handlers
   const handleSave = async (data: any) => {
     if (activeTab === 'empleados') {
+      if (!activeEmpresaId || String(data.empresaId || activeEmpresaId) !== String(activeEmpresaId)) {
+        window.alert('Selecciona la empresa activa para registrar el empleado.')
+        return
+      }
       const generatedEmail = data.email || `user${Date.now()}@despacho.com`
       if (data.crearAcceso) {
         await addTeamMember({
@@ -1076,6 +1080,15 @@ export default function RecursosHumanos() {
   }
 
   const handleSaveEdit = async (emp: Empleado) => {
+    const existente = await db.empleadosCliente.get(emp.id)
+    if (!existente || String(existente.empresaId || '') !== String(activeEmpresaId || '')) {
+      window.alert('No se puede editar una ficha que no pertenece a la empresa activa.')
+      return
+    }
+    if (String(emp.empresaId || '') !== String(existente.empresaId || '')) {
+      window.alert('El traslado de empleados entre empresas requiere un proceso específico; no se permite desde la edición de ficha.')
+      return
+    }
     await db.empleadosCliente.put(emp as any)
     setEditEmp(null)
     if (perfilEmp?.id === emp.id) setPerfilEmp(emp)
@@ -1083,10 +1096,24 @@ export default function RecursosHumanos() {
 
   const handleToggle = async (id: number) => {
     const emp = await db.empleadosCliente.get(id)
-    if (emp) await db.empleadosCliente.put({ ...emp, estado: emp.estado === 'Activo' ? 'Inactivo' : 'Activo' })
+    if (!emp || String(emp.empresaId || '') !== String(activeEmpresaId || '')) return
+    await db.empleadosCliente.put({ ...emp, estado: emp.estado === 'Activo' ? 'Inactivo' : 'Activo' })
   }
   const handleDelete = async (id: number) => {
-    await db.empleadosCliente.delete(id)
+    try {
+      await db.transaction('rw', db.empleadosCliente, db.vacacionesCliente, db.referenciasCliente, async () => {
+        const emp = await db.empleadosCliente.get(id)
+        if (!emp || String(emp.empresaId || '') !== String(activeEmpresaId || '')) return
+        const vacacionesVinculadas = await db.vacacionesCliente.where('empleadoId').equals(id).count()
+        const documentosVinculados = await db.referenciasCliente.where('empleadoId').equals(id).count()
+        if (vacacionesVinculadas || documentosVinculados) {
+          throw new Error('La ficha tiene vacaciones o documentos vinculados. Desactívala para conservar la trazabilidad.')
+        }
+        await db.empleadosCliente.delete(id)
+      })
+    } catch (error) {
+      window.alert(error instanceof Error ? error.message : 'No se pudo eliminar la ficha.')
+    }
   }
 
   // Filtros
