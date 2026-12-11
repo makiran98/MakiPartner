@@ -154,6 +154,32 @@ function extraerDatosComprobanteXml(xmlText: string) {
 /** Compara y registra identidades fiscales contra escaneos anteriores.
  * Conserva un registro canónico por identidad; nunca borra ni mueve duplicados.
  */
+/** Actualiza la ruta del registro canónico después de mover el mismo documento.
+ * Evita que un nuevo escaneo confunda el archivo reorganizado con un duplicado.
+ */
+async function actualizarRutaDocumentoFiscal(
+  identidadFiscal: string | undefined,
+  rutaAnterior: string,
+  rutaNueva: string
+): Promise<void> {
+  if (!identidadFiscal || !rutaNueva) return
+  const bytes = new TextEncoder().encode(identidadFiscal)
+  const digest = await crypto.subtle.digest('SHA-256', bytes)
+  const identidadFiscalHash = Array.from(new Uint8Array(digest))
+    .map((value) => value.toString(16).padStart(2, '0')).join('')
+  const anteriorNormalizada = rutaAnterior.replace(/\\/g, '/')
+  const nuevaNormalizada = rutaNueva.replace(/\\/g, '/')
+
+  await db.transaction('rw', db.archiveroDocumentos, async () => {
+    const registros = await db.archiveroDocumentos
+      .where('identidadFiscalHash').equals(identidadFiscalHash).toArray()
+    const registro = registros.find(item => item.rutaArchivo.replace(/\\/g, '/') === anteriorNormalizada)
+    if (registro?.id !== undefined) {
+      await db.archiveroDocumentos.update(registro.id, { rutaArchivo: nuevaNormalizada })
+    }
+  })
+}
+
 async function marcarDuplicadosPersistentes(archivos: ClassifiedFile[], aprobaciones: string[] = []) {
   for (const archivo of archivos) {
     if (!archivo.identidadFiscal) continue
@@ -600,6 +626,14 @@ export async function ejecutarOrganizadorMagico(
         cf.movido = true
         cf.destino = result.destPath
         archivosMovidos++
+        // Mantener el índice fiscal sincronizado con la nueva ruta física.
+        try {
+          await actualizarRutaDocumentoFiscal(cf.identidadFiscal, cf.fullPath, result.destPath || destFullPath)
+        } catch (indexError: any) {
+          const aviso = `Archivo movido, pero no se pudo actualizar su índice fiscal: ${indexError?.message || 'error desconocido'}`
+          cf.error = aviso
+          errores.push(`${cf.name}: ${aviso}`)
+        }
       } else {
         cf.error = result?.error || 'Error al mover'
         errores.push(`No se pudo mover ${cf.name}: ${cf.error}`)
