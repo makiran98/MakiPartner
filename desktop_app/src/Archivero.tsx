@@ -352,6 +352,8 @@ function TabOrganizador() {
                           <div style={{ color: '#d1d5db', fontSize: 11, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{f.name}</div>
                           {f.propuestaCuentaEstado === 'propuesta' && <div style={{ color: '#a78bfa', fontSize: 10 }}>Cuenta sugerida: {f.propuestaCuentaCodigo} · {f.propuestaCuentaNombre} (pendiente de aprobación)</div>}
                           {f.propuestaCuentaEstado === 'cuenta_no_existente' && <div style={{ color: '#f59e0b', fontSize: 10 }}>Regla coincide, pero la cuenta no existe en el plan de esta empresa.</div>}
+                          {f.numeroComprobante && <div style={{ color: '#9ca3af', fontSize: 10 }}>Comprobante: {f.numeroComprobante}{f.fechaEmision ? ' · ' + f.fechaEmision : ''}{typeof f.importeTotal === 'number' ? ' · Total: ' + f.importeTotal.toFixed(2) : ''}</div>}
+                          {f.duplicado && <div style={{ color: '#f59e0b', fontSize: 10 }}>Posible duplicado fiscal de: {f.duplicadoDe}. Revisión manual; no se elimina.</div>}
                         </div>
                         
                       </div>
