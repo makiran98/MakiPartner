@@ -47,6 +47,7 @@ export interface EmpresaCalendarioInput {
   domicilioGalapagos?: boolean | null;
   /** Fechas locales oficiales confirmadas para la jurisdicción de la empresa (YYYY-MM-DD). */
   feriadosLocales?: string[];
+  fuenteFeriadosLocales?: string;
   provincia?: string;
   canton?: string;
 }
