@@ -436,6 +436,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }
 
   const logout = async () => {
+    // Revocar primero la sesión IPC local mantenida por Electron main.
+    try { await electronDB?.logout?.() } catch (e) {
+      console.warn('[Auth] Error revocando sesión IPC local:', e)
+    }
+
     // Cerrar sesión en Firebase si existía
     try {
       await fbLogoutFirebase()
