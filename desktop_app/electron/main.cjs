@@ -1801,6 +1801,14 @@ app.whenReady().then(() => {
         fs.writeFileSync(fileDescriptor, Buffer.from(buffer))
         return { ok: true }
       } catch (writeError) {
+        if (fileDescriptor !== undefined) {
+          try {
+            fs.closeSync(fileDescriptor)
+            fileDescriptor = undefined
+          } catch (closeError) {
+            return { ok: false, error: `Falló la escritura y no se pudo cerrar el archivo: ${writeError.message}. Cierre: ${closeError.message}` }
+          }
+        }
         if (created) {
           try { fs.unlinkSync(safePath) } catch (cleanupError) {
             return { ok: false, error: `Falló la escritura y no se pudo limpiar el archivo incompleto: ${writeError.message}. Limpieza: ${cleanupError.message}` }
