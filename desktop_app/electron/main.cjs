@@ -114,6 +114,26 @@ function organizerAssertInside(candidate) {
   return actual
 }
 
+function organizerEnsureDirectoryInside(candidate) {
+  if (!activeOrganizerRoot) throw new Error('Primero selecciona la carpeta raíz del Archivero.')
+  const root = fs.realpathSync(activeOrganizerRoot)
+  const target = path.resolve(candidate)
+  if (!organizerPathInside(root, target)) throw new Error('Acceso denegado fuera de la carpeta raíz.')
+  const relative = path.relative(root, target)
+  let current = root
+  for (const segment of relative.split(path.sep).filter(Boolean)) {
+    current = path.join(current, segment)
+    try {
+      const stat = fs.lstatSync(current)
+      if (stat.isSymbolicLink() || !stat.isDirectory()) throw new Error('La ruta contiene un enlace simbólico o un elemento que no es carpeta.')
+    } catch (error) {
+      if (error.code !== 'ENOENT') throw error
+      fs.mkdirSync(current)
+    }
+  }
+  return fs.realpathSync(current)
+}
+
 // ─── Auto-Updater ─────────────────────────────────────────────────────────────
 autoUpdater.setFeedURL({
   provider: 'github',
@@ -1788,8 +1808,7 @@ app.whenReady().then(() => {
       const safeSource = organizerAssertInside(srcPath)
       if (!fs.statSync(safeSource).isFile()) throw new Error('El origen no es un archivo.')
       const requestedDir = path.resolve(destDir)
-      fs.mkdirSync(requestedDir, { recursive: true })
-      const safeDestDir = organizerAssertInside(requestedDir)
+      const safeDestDir = organizerEnsureDirectoryInside(requestedDir)
       if (!fs.statSync(safeDestDir).isDirectory()) throw new Error('El destino no es una carpeta.')
       finalDest = path.join(safeDestDir, destName)
       if (!organizerPathInside(fs.realpathSync(activeOrganizerRoot), finalDest)) throw new Error('Destino fuera de la raíz autorizada.')
@@ -1831,8 +1850,7 @@ app.whenReady().then(() => {
       const root = fs.realpathSync(activeOrganizerRoot)
       const requested = path.resolve(dirPath)
       if (!organizerPathInside(root, requested)) throw new Error('Acceso denegado fuera de la carpeta raíz.')
-      fs.mkdirSync(requested, { recursive: true })
-      const safeDir = organizerAssertInside(requested)
+      const safeDir = organizerEnsureDirectoryInside(requested)
       if (!fs.statSync(safeDir).isDirectory()) throw new Error('La ruta no es una carpeta.')
       return { ok: true }
     } catch (e) {
