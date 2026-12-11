@@ -69,17 +69,18 @@ El módulo ya existe, pero la etiqueta histórica de «completo» no equivale a 
 ## Avance de implementación en esta rama
 
 - [x] Crear rama independiente desde `main` y PR borrador #27.
-- [x] Migración Dexie 17: indexa vacaciones y referencias por empresa y empleado, sin reescribir ni asignar los históricos.
+- [x] Migración Dexie 17: indexa vacaciones y referencias por empresa y empleado, sin reescribir ni asignar los históricos; respaldo Dexie y manifiesto cifrado actualizados a la versión 17.
 - [x] Añadir reglas puras de aislamiento: solo se listan registros de la empresa activa; los históricos sin empresa quedan excluidos hasta revisión explícita.
 - [x] Nuevas vacaciones y referencias guardan `empresaId` y `empleadoId`; el selector usa ID estable y valida que el empleado pertenezca a la empresa.
 - [x] Guardar y modificar estados de vacaciones/documentos con comprobación de empresa y empleado.
 - [x] Impedir edición/traslado accidental de fichas entre empresas y borrado físico si existen vacaciones o documentos vinculados.
 - [x] Corregir SBU 2026 en la calculadora laboral de USD 460 a USD 482.
 - [x] Nómina bloquea salarios activos inválidos o ausentes y rechaza formatos no numéricos/negativos, evitando excluir colaboradores silenciosamente.
+- [x] Se eliminó el PIN predeterminado; el alta de acceso exige correo válido y PIN explícito.
 - [x] Añadir pruebas unitarias de aislamiento multiempresa, homónimos, históricos sin asignación y salarios inválidos.
 - [x] Incluir nuevos archivos RRHH en los filtros del workflow de CI.
 
-**Pendiente de validar en CI:** pruebas y compilación del HEAD de esta rama. La migración y los cambios de interfaz todavía requieren E2E en escritorio. No se han probado datos reales.
+**Pendiente de validar en CI:** la primera ronda detectó errores de sintaxis en el parser salarial y desalineación del respaldo tras subir Dexie a 17; ambos se corrigieron en commits posteriores. Falta confirmar la nueva ronda sobre el HEAD final. La migración y los cambios de interfaz todavía requieren E2E en escritorio. No se han probado datos reales.
 
 ## Reglas de seguridad y alcance
 
