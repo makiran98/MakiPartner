@@ -7,7 +7,8 @@ import { db, default as app } from '../firebase/config';
  * Requiere HTTPS, permiso del usuario y VITE_FIREBASE_VAPID_KEY configurada.
  */
 export async function registrarNotificacionesPush(despachoCode: string, uid: string): Promise<boolean> {
-  const vapidKey = import.meta.env.VITE_FIREBASE_VAPID_KEY;
+  const env = (import.meta as unknown as { env?: Record<string, string | undefined> }).env;
+  const vapidKey = env?.VITE_FIREBASE_VAPID_KEY;
   if (!despachoCode || !uid || !vapidKey) {
     console.info('[Push] Falta código de despacho, UID o clave VAPID; se mantienen alertas en primer plano.');
     return false;
