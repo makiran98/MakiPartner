@@ -130,7 +130,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           uid: fbUser.uid,
           nombre: fbUser.displayName || fbUser.email?.split('@')[0] || 'Usuario',
           email: fbUser.email || '',
-          role: 'jefe',
+          // El autorregistro no puede conceder privilegios administrativos.
+          // Un jefe debe recibir su rol mediante un proceso de alta confiable.
+          role: 'empleado_full',
           codigoDespacho: finalCode,
           avatar: fbUser.photoURL || '',
           cargo: 'Director de Despacho',
@@ -327,6 +329,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     codigoDespacho?: string
   ): Promise<boolean> => {
     try {
+      // El rol administrativo no se puede autoconceder desde el renderer.
+      // El alta de jefatura requiere invitación/provisionamiento confiable.
+      if (role === 'jefe') {
+        throw new Error('El registro de jefatura requiere una invitación administrativa.')
+      }
       const fbUser = await fbRegisterWithEmail(email, pass, nombre)
       const synced = await syncFirebaseUser(fbUser, codigoDespacho)
       if (!synced) return false
