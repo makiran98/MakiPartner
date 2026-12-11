@@ -62,15 +62,19 @@ interface ArchiveroUploadPendiente {
 
 const OFFLINE_DB = 'MakiPartnerArchiveroOffline';
 const OFFLINE_STORE = 'pendingUploads';
+const CATALOG_STORE = 'cachedCatalog';
 
 function abrirColaOffline(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
     if (typeof indexedDB === 'undefined') return reject(new Error('IndexedDB no está disponible en este dispositivo.'));
-    const request = indexedDB.open(OFFLINE_DB, 1);
+    const request = indexedDB.open(OFFLINE_DB, 2);
     request.onupgradeneeded = () => {
       const database = request.result;
       if (!database.objectStoreNames.contains(OFFLINE_STORE)) {
         database.createObjectStore(OFFLINE_STORE, { keyPath: 'id' });
+      }
+      if (!database.objectStoreNames.contains(CATALOG_STORE)) {
+        database.createObjectStore(CATALOG_STORE, { keyPath: 'key' });
       }
     };
     request.onsuccess = () => resolve(request.result);
@@ -125,6 +129,57 @@ async function eliminarPendienteOffline(id: string): Promise<void> {
   }
 }
 
+interface ArchiveroCatalogoCache {
+  key: string;
+  despachoCode: string;
+  empresaId: string;
+  archivos: ArchivoDigital[];
+  actualizadoEn: string;
+}
+
+function claveCatalogo(despachoCode: string, empresaId: string): string {
+  return `${despachoCode.toUpperCase().trim()}::${String(empresaId)}`;
+}
+
+async function guardarCatalogoLocal(
+  despachoCode: string,
+  empresaId: string,
+  archivos: ArchivoDigital[]
+): Promise<void> {
+  const database = await abrirColaOffline();
+  try {
+    await new Promise<void>((resolve, reject) => {
+      const transaction = database.transaction(CATALOG_STORE, 'readwrite');
+      transaction.objectStore(CATALOG_STORE).put({
+        key: claveCatalogo(despachoCode, empresaId),
+        despachoCode: despachoCode.toUpperCase().trim(),
+        empresaId: String(empresaId),
+        archivos,
+        actualizadoEn: new Date().toISOString(),
+      } satisfies ArchiveroCatalogoCache);
+      transaction.oncomplete = () => resolve();
+      transaction.onerror = () => reject(transaction.error || new Error('No se pudo actualizar el catálogo local.'));
+      transaction.onabort = () => reject(transaction.error || new Error('Se canceló la actualización del catálogo local.'));
+    });
+  } finally {
+    database.close();
+  }
+}
+
+async function obtenerCatalogoLocal(despachoCode: string, empresaId: string): Promise<ArchiveroCatalogoCache | null> {
+  const database = await abrirColaOffline();
+  try {
+    return await new Promise<ArchiveroCatalogoCache | null>((resolve, reject) => {
+      const request = database.transaction(CATALOG_STORE, 'readonly')
+        .objectStore(CATALOG_STORE).get(claveCatalogo(despachoCode, empresaId));
+      request.onsuccess = () => resolve((request.result as ArchiveroCatalogoCache | undefined) || null);
+      request.onerror = () => reject(request.error || new Error('No se pudo leer el catálogo local.'));
+    });
+  } finally {
+    database.close();
+  }
+}
+
 function convertirPendienteAArchivo(record: ArchiveroUploadPendiente): ArchivoDigital {
   return {
     id: record.id,
@@ -167,43 +222,60 @@ export async function getArchivosPorEmpresa(
   empresaNombre: string
 ): Promise<ArchivoDigital[]> {
   const c = (despachoCode || '').toUpperCase().trim().replace(/[^A-Z0-9_-]/g, '_');
-  if (!c || !String(empresaId || '').trim()) throw new Error('Falta identificar el despacho o la empresa.');
+  const empresa = String(empresaId || '').trim();
+  if (!c || !empresa) throw new Error('Falta identificar el despacho o la empresa.');
 
-  const colRef = collection(db, 'despachos', c, 'archivos_digitales')
-  const docs: ArchivoDigital[] = []
+  const docs: ArchivoDigital[] = [];
+  const cache = await obtenerCatalogoLocal(c, empresa).catch(error => {
+    console.warn('[Archivero] No se pudo consultar el catálogo local:', error);
+    return null;
+  });
+  let consultaRemotaCorrecta = false;
 
-  // Catálogo remoto cuando hay conexión. Sin conexión, la vista se alimenta
-  // exclusivamente de la cola local; los errores remotos online sí se propagan.
-  try {
-    const qEmpresa = query(colRef, where('empresaId', '==', String(empresaId)))
-    const snapEmpresa = await getDocs(qEmpresa)
-    snapEmpresa.forEach(d => {
-      docs.push({ id: d.id, ...d.data() } as ArchivoDigital)
-    })
+  if (typeof navigator === 'undefined' || navigator.onLine) {
+    try {
+      const colRef = collection(db, 'despachos', c, 'archivos_digitales');
+      const qEmpresa = query(colRef, where('empresaId', '==', empresa));
+      const snapEmpresa = await getDocs(qEmpresa);
+      snapEmpresa.forEach(d => docs.push({ id: d.id, ...d.data() } as ArchivoDigital));
 
-    if (String(empresaId) !== 'general') {
-      const qGen = query(colRef, where('empresaId', '==', 'general'))
-      const snapGen = await getDocs(qGen)
-      snapGen.forEach(d => {
-        if (!docs.some(existing => existing.id === d.id)) {
-          docs.push({ id: d.id, ...d.data() } as ArchivoDigital)
-        }
-      })
+      if (empresa !== 'general') {
+        const qGen = query(colRef, where('empresaId', '==', 'general'));
+        const snapGen = await getDocs(qGen);
+        snapGen.forEach(d => {
+          if (!docs.some(existing => existing.id === d.id)) {
+            docs.push({ id: d.id, ...d.data() } as ArchivoDigital);
+          }
+        });
+      }
+      consultaRemotaCorrecta = true;
+    } catch (error) {
+      // Si falla la red o Firestore, presentar el último catálogo local conocido.
+      if (!cache) throw error;
+      console.warn('[Archivero] Se mostrará el catálogo local guardado:', error);
+      docs.push(...cache.archivos);
     }
-  } catch (error) {
-    if (typeof navigator === 'undefined' || navigator.onLine) throw error
+  } else if (cache) {
+    docs.push(...cache.archivos);
+  }
+
+  if (consultaRemotaCorrecta) {
+    await guardarCatalogoLocal(c, empresa, docs).catch(error => {
+      // Un fallo de caché no debe invalidar una consulta remota correcta.
+      console.warn('[Archivero] No se pudo persistir el catálogo local:', error);
+    });
   }
 
   const localPending = await obtenerPendientesOffline(c);
   for (const record of localPending) {
-    if (record.empresaId === String(empresaId) && !docs.some(item => item.id === record.id)) {
+    if ((record.empresaId === empresa || record.empresaId === 'general') && !docs.some(item => item.id === record.id)) {
       docs.push(convertirPendienteAArchivo(record));
     }
   }
 
   return docs.sort((a, b) =>
     String(b.fechaCreacion || '').localeCompare(String(a.fechaCreacion || ''))
-  )
+  );
 }
 
 /**
