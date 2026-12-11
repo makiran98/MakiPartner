@@ -51,6 +51,14 @@ export interface ClassifiedFile extends ScannedFile {
   propuestaCuentaCodigo?: string
   propuestaCuentaNombre?: string
   propuestaCuentaEstado?: 'propuesta' | 'sin_regla' | 'cuenta_no_existente' | 'sin_empresa'
+  claveAcceso?: string
+  numeroComprobante?: string
+  fechaEmision?: string
+  importeTotal?: number
+  tipoComprobante?: 'factura' | 'retencion'
+  identidadFiscal?: string
+  duplicado?: boolean
+  duplicadoDe?: string
 }
 
 export interface OrganizerProgress {
@@ -107,6 +115,51 @@ async function proponerCuentaProveedor(
     propuestaCuentaCodigo: cuenta.codigo,
     propuestaCuentaNombre: cuenta.nombre,
     propuestaCuentaEstado: 'propuesta',
+  }
+}
+
+/** Extrae campos fiscales estructurados del XML SRI sin ejecutar contenido ni crear registros. */
+function extraerDatosComprobanteXml(xmlText: string) {
+  const get = (tag: string) => {
+    const match = xmlText.match(new RegExp('<(?:[\\w.-]+:)?' + tag + '>([\\s\\S]*?)<\\/(?:[\\w.-]+:)?' + tag + '>', 'i'))
+    return match?.[1]?.replace(/<!\\[CDATA\\[|\\]\\]>/g, '').trim() || undefined
+  }
+  const claveAcceso = get('claveAcceso')?.replace(/\\s/g, '')
+  const estab = get('estab')
+  const ptoEmi = get('ptoEmi')
+  const secuencial = get('secuencial')
+  const codDoc = get('codDoc')
+  const ruc = get('ruc')
+  const fechaEmision = get('fechaEmision')
+  const totalRaw = get('importeTotal')
+  const importeTotal = totalRaw && /^\\d+(?:[.,]\\d{1,2})?$/.test(totalRaw)
+    ? Number(totalRaw.replace(',', '.')) : undefined
+  const numeroComprobante = estab && ptoEmi && secuencial
+    ? [estab, ptoEmi, secuencial].join('-') : undefined
+  const tipoComprobante = codDoc === '01' ? 'factura' : codDoc === '07' ? 'retencion' : undefined
+  // La clave de acceso es el identificador fiscal preferido. El fallback exige
+  // emisor + tipo + establecimiento + punto de emisión + secuencial completos.
+  const identidadFiscal = claveAcceso && /^\\d{49}$/.test(claveAcceso)
+    ? 'SRI:' + claveAcceso
+    : ruc && codDoc && numeroComprobante
+      ? ['SRI', ruc, codDoc, numeroComprobante].join(':') : undefined
+  return { claveAcceso, numeroComprobante, fechaEmision, importeTotal, tipoComprobante, identidadFiscal }
+}
+
+function marcarDuplicadosDelEscaneo(archivos: ClassifiedFile[]) {
+  const vistos = new Map<string, string>()
+  for (const archivo of archivos) {
+    if (!archivo.identidadFiscal) continue
+    const anterior = vistos.get(archivo.identidadFiscal)
+    if (anterior) {
+      archivo.duplicado = true
+      archivo.duplicadoDe = anterior
+      archivo.error = archivo.error
+        ? archivo.error + ' Coincidencia fiscal duplicada dentro del escaneo.'
+        : 'Coincidencia fiscal duplicada dentro del escaneo.'
+    } else {
+      vistos.set(archivo.identidadFiscal, archivo.name)
+    }
   }
 }
 
@@ -275,6 +328,8 @@ export async function ejecutarOrganizadorMagico(
 
           cf.classification = classifyXmlContent(xmlText)
           const extracted = extractRucFromXmlText(xmlText)
+          const datosComprobante = extraerDatosComprobanteXml(xmlText)
+          Object.assign(cf, datosComprobante)
 
           if (extracted) {
             // El RUC del emisor no siempre identifica a nuestro cliente:
@@ -427,6 +482,10 @@ export async function ejecutarOrganizadorMagico(
       errores
     })
   }
+
+  // Detectar duplicados con identidad fiscal exacta dentro del lote escaneado.
+  // No elimina, fusiona ni mueve documentos por esta marca.
+  marcarDuplicadosDelEscaneo(classified)
 
   // ── FASE 4: REORGANIZACIÓN FÍSICA DE ARCHIVOS ────────────────────────────────
   if (moverArchivos && ipc) {
