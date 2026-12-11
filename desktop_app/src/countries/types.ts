@@ -32,6 +32,7 @@ export interface ClientData {
   feriadosLocales?: string[]
   provincia?: string
   canton?: string
+  feriadosLocales?: string[]
 }
 
 export type TaxEventType = 'principal' | 'social' | 'reporting' | 'income' | 'payroll' | 'custom'
