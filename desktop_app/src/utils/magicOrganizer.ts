@@ -62,6 +62,8 @@ export interface ClassifiedFile extends ScannedFile {
   duplicadoDe?: string
   confianzaExtraccion?: { ruc: number; numero: number; fecha: number; total: number }
   requiereRevision?: boolean
+  revisionAprobada?: boolean
+  asientosCoincidentesPendientes?: string[]
 }
 
 export interface OrganizerProgress {
@@ -323,7 +325,8 @@ export interface OrganizerResult {
 export async function ejecutarOrganizadorMagico(
   rootFolder: string,
   moverArchivos: boolean,
-  onProgress: (p: OrganizerProgress) => void
+  onProgress: (p: OrganizerProgress) => void,
+  aprobaciones: string[] = []
 ): Promise<OrganizerResult> {
 
   const isElectron = typeof window !== 'undefined' && (window as any).makiElectron?.organizer
@@ -530,6 +533,19 @@ export async function ejecutarOrganizadorMagico(
     })
   }
 
+  // Cotejo conservador: mismo despacho/empresa + mismo número de documento.
+  // Como el asiento histórico no almacena RUC del proveedor, solo se informa
+  // como candidato para revisión; nunca se declara duplicado contable automático.
+  for (const archivo of classified) {
+    if (!archivo.empresaId || !archivo.numeroComprobante) continue
+    const numeroNormalizado = archivo.numeroComprobante.replace(/\D/g, '')
+    const asientos = await db.asientosContables.where('empresaId').equals(archivo.empresaId)
+      .filter((asiento) => (asiento.documentoRef || '').replace(/\D/g, '') === numeroNormalizado)
+      .toArray()
+    if (asientos.length) archivo.asientosCoincidentesPendientes = asientos.map(asiento => String(asiento.id || 'sin-id'))
+    if (aprobaciones.includes(archivo.fullPath)) archivo.revisionAprobada = true
+  }
+
   // Preparar destinos propuestos sin tocar el sistema de archivos.
   for (const archivo of classified) {
     const empresaNombre = archivo.empresaNombre || '_Sin_Empresa'
@@ -551,7 +567,7 @@ export async function ejecutarOrganizadorMagico(
 
     for (let i = 0; i < classified.length; i++) {
       const cf = classified[i]
-      if (cf.error || cf.duplicado || !cf.destinoPropuesto) continue // Solo mover elementos sin alertas y con destino propuesto
+      if (cf.error || cf.duplicado || (cf.requiereRevision && !cf.revisionAprobada) || !cf.destinoPropuesto) continue // Solo mover elementos sin alertas y con destino propuesto
 
       const empresaNombre = cf.empresaNombre || '_Sin_Empresa'
       const anio = cf.anio || new Date().getFullYear().toString()
