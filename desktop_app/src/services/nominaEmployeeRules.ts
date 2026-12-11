@@ -118,8 +118,10 @@ export function calcularAportesIess(remuneracion: number): AportesIess {
 export function validarExpedientesNominaEcuador<T extends EmpleadoNominaBase>(
   empleados: T[],
   mes: number,
-  anio: number
+  anio: number,
+  salarioBasicoUnificado: number
 ): void {
+  if (!Number.isFinite(salarioBasicoUnificado) || salarioBasicoUnificado <= 0) throw new Error('El SBU del período no está configurado.')
   const inicioPeriodo = new Date(anio, mes - 1, 1)
   const finPeriodo = new Date(anio, mes, 0)
   const faltantes: string[] = []
@@ -145,12 +147,16 @@ export function validarExpedientesNominaEcuador<T extends EmpleadoNominaBase>(
       faltantes.push(nombre + ': tipo de contrato fuera del alcance de nómina automática')
       continue
     }
-    if (empleado.jornada !== 'completa' || !Number.isFinite(Number(empleado.horasSemanales)) || Number(empleado.horasSemanales) <= 0 || Number(empleado.horasSemanales) > 168) {
+    if (empleado.jornada !== 'completa' || Number(empleado.horasSemanales) !== 40) {
       faltantes.push(nombre + ': jornada parcial/por horas requiere prorrateo aún no habilitado')
       continue
     }
     if (!['sierra', 'costa', 'galapagos', 'amazonia'].includes(String(empleado.regionLaboral))) {
       faltantes.push(nombre + ': región laboral no confirmada')
+      continue
+    }
+    if (parsearSalarioNomina(empleado.salario) < salarioBasicoUnificado) {
+      faltantes.push(nombre + ': salario inferior al SBU configurado para jornada completa')
       continue
     }
     if (empleado.afiliacionIess !== 'afiliado') {
