@@ -36,6 +36,23 @@ describe('calendario fiscal Ecuador - reglas conservadoras', () => {
     expect(ajustarFechaVencimientoSRI('2027-02-28')).toBe('2027-02-26');
   });
 
+  it('traslada una fecha de vencimiento que coincide con un feriado nacional 2026', () => {
+    const feriados = obtenerFeriadosNacionalesEcuador(2026);
+    expect(ajustarFechaVencimientoSRI('2026-05-25', feriados)).toBe('2026-05-26');
+  });
+
+  it('usa los feriados nacionales y la calidad especial también en el motor compartido', () => {
+    const eventos = generarEventosEmpresa({
+      ...empresa,
+      esContribuyenteEspecial: true,
+      responsabilidades: {
+        ...RESPONSABILIDADES_PENDIENTES,
+        iva: { estado: 'aplica', periodicidad: 'mensual' }
+      }
+    }, 2026, obtenerFeriadosNacionalesEcuador(2026));
+    expect(eventos[3].fechaBase).toBe('2026-05-11');
+  });
+
   it('no asigna obligaciones si las responsabilidades no están confirmadas', () => {
     expect(generarEventosEmpresa({ ...empresa, responsabilidades: RESPONSABILIDADES_PENDIENTES }, 2026)).toEqual([]);
   });
