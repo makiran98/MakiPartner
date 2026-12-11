@@ -41,34 +41,67 @@ export async function extraerTexto(file: File): Promise<string> {
     const buffer = await file.arrayBuffer()
     const pdf = await pdfjsLib.getDocument({ data: buffer }).promise
     let text = ''
-    for (let p = 1; p <= pdf.numPages; p++) {
-      const page = await pdf.getPage(p)
-      const pageContent = await page.getTextContent()
-      const items = pageContent.items
-        .filter((item: any) => typeof item?.str === 'string' && item.str.trim() && item.transform && typeof item.transform.length === 'number' && item.transform.length >= 6)
-        .map((item: any) => ({
-          str: item.str.trim(),
-          x: Number(item.transform[4]) || 0,
-          y: Number(item.transform[5]) || 0
-        }))
-        .sort((a: any, b: any) => b.y - a.y || a.x - b.x)
+    let ocrWorker: any = null
+    try {
+      for (let p = 1; p <= pdf.numPages; p++) {
+        const page = await pdf.getPage(p)
+        const pageContent = await page.getTextContent()
+        const items = pageContent.items
+          .filter((item: any) => typeof item?.str === 'string' && item.str.trim() && item.transform && typeof item.transform.length === 'number' && item.transform.length >= 6)
+          .map((item: any) => ({
+            str: item.str.trim(),
+            x: Number(item.transform[4]) || 0,
+            y: Number(item.transform[5]) || 0
+          }))
+          .sort((a: any, b: any) => b.y - a.y || a.x - b.x)
 
-      const rows: { y: number; items: { str: string; x: number; y: number }[] }[] = []
-      for (const item of items) {
-        let row = rows.find(candidate => Math.abs(candidate.y - item.y) <= 2.5)
-        if (!row) {
-          row = { y: item.y, items: [] }
-          rows.push(row)
+        const rows: { y: number; items: { str: string; x: number; y: number }[] }[] = []
+        for (const item of items) {
+          let row = rows.find(candidate => Math.abs(candidate.y - item.y) <= 2.5)
+          if (!row) {
+            row = { y: item.y, items: [] }
+            rows.push(row)
+          }
+          row.items.push(item)
         }
-        row.items.push(item)
-      }
 
-      text += rows
-        .sort((a, b) => b.y - a.y)
-        .map(row => row.items.sort((a, b) => a.x - b.x).map(item => item.str).join(' '))
-        .join('\n') + '\n'
+        const pageText = rows
+          .sort((a, b) => b.y - a.y)
+          .map(row => row.items.sort((a, b) => a.x - b.x).map(item => item.str).join(' '))
+          .join('\n')
+
+        if (pageText.trim().length >= 20) {
+          text += pageText + '\n'
+          continue
+        }
+
+        // PDF escaneado sin capa de texto: OCR local en español e inglés.
+        try {
+          if (!ocrWorker) {
+            const Tesseract = await import('tesseract.js')
+            ocrWorker = await Tesseract.createWorker('spa+eng')
+          }
+          const baseViewport = page.getViewport({ scale: 1 })
+          const scale = Math.min(1.5, 2200 / Math.max(baseViewport.width, baseViewport.height))
+          const viewport = page.getViewport({ scale })
+          const canvas = document.createElement('canvas')
+          canvas.width = Math.ceil(viewport.width)
+          canvas.height = Math.ceil(viewport.height)
+          const context = canvas.getContext('2d')
+          if (!context) throw new Error('No se pudo crear el lienzo para OCR.')
+          await page.render({ canvas, canvasContext: context, viewport }).promise
+          const recognized = await ocrWorker.recognize(canvas)
+          text += String(recognized.data.text || '') + '\n'
+          canvas.width = 0
+          canvas.height = 0
+        } catch (ocrError) {
+          console.warn(`[OCR] No se pudo reconocer la página ${p} del PDF:`, ocrError)
+        }
+      }
+    } finally {
+      if (ocrWorker) await ocrWorker.terminate().catch(() => undefined)
     }
-    return text
+    return text.trim() ? text : 'No se pudo extraer texto del PDF.'
   }
 
   if (ext === 'docx') {
