@@ -123,3 +123,12 @@ El módulo ya existe, pero la etiqueta histórica de «completo» no equivale a 
 7. CI del HEAD final debe quedar completamente verde antes de marcar el módulo listo.
 
 **Conclusión:** el módulo ha avanzado de forma sustancial, pero no se declara al 100% ni apto para liquidaciones reales hasta resolver las limitaciones anteriores y aprobar CI/E2E.
+
+
+## Revisión de seguridad del transporte de archivos (11-12-2026)
+
+- Se endurece el IPC de Archivero: valida nombre de archivo, rechaza separadores/rutas y nombres reservados del sistema, limita el contenido a 50 MiB, normaliza rutas relativas y comprueba la ruta real del destino contra la raíz autorizada antes de escribir.
+- Las escrituras se realizan con creación exclusiva para evitar sobrescrituras por carrera; si el nombre existe, se genera una variante numerada.
+- El receptor WebRTC valida metadatos de subida, limita cada transferencia a 50 MiB, rechaza fragmentos que superen el tamaño declarado y no confirma una transferencia incompleta.
+- Se agregan pruebas unitarias para nombres, rutas y tamaño de payload, y el workflow de CI ahora se activa ante cambios en estos controles y el transporte WebRTC.
+- **Límite actual:** esta protección no equivale todavía a un expediente laboral conectado a Archivero. Falta que RRHH invoque la transferencia con una ruta empresarial controlada, guarde el identificador de almacenamiento y los metadatos del documento vinculados por empresa y empleado, y aplique permisos de lectura/descarga. No se declara adjunto cargado hasta completar esa integración.
