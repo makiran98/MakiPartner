@@ -125,7 +125,7 @@ async function proponerCuentaProveedor(
 
 /** Valida el dígito verificador módulo 11 de la clave de acceso SRI (49 dígitos). */
 export function validarClaveAccesoSRI(clave: string | undefined): boolean {
-  if (!clave || !/^\\d{49}$/.test(clave)) return false
+  if (!clave || !/^\d{49}$/.test(clave)) return false
   let suma = 0
   let peso = 2
   for (let index = 47; index >= 0; index--) {
