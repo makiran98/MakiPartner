@@ -13,6 +13,8 @@ import { useEmpresas } from './context/EmpresasContext'
 import { getActiveModule } from './localAnalyzer'
 import { useConfig } from './context/ConfigContext'
 import { useT } from './context/i18nContext'
+import { useAuth } from './context/AuthContext'
+import { escucharCambiosCalendarioMovil, publicarEmpresasCalendario, publicarEventosCalendario } from './services/firebaseCalendarSync'
 import type { TaxEventType, TaxEvent } from './countries/types'
 import type { ResponsabilidadesTributarias } from '../../shared/calendarioFiscalRules'
 
@@ -65,7 +67,8 @@ function StatCard({ title, value, icon, color }: { title: string, value: number,
 export default function CalendarioFiscal() {
   const { empresas, activeEmpresaId, setActiveEmpresaId, updateEmpresa } = useEmpresas()
   const { config } = useConfig()
-  const realClients: Client[] = empresas.map(e => ({
+  const { currentUser, firebaseUser } = useAuth()
+  const realClients: Client[] = useMemo(() => empresas.map(e => ({
     id: String(e.id),
     nombre: e.nombre,
     ruc: e.ruc,
@@ -80,7 +83,7 @@ export default function CalendarioFiscal() {
     feriadosLocales: e.feriadosLocales,
     provincia: e.provincia,
     canton: e.canton
-  }))
+  })), [empresas])
 
   const activeModule = getActiveModule(config.pais)
   const entidadTributaria = activeModule.getEntidadTributaria()
@@ -455,6 +458,35 @@ export default function CalendarioFiscal() {
     activeModule.generateEvents(realClients, currentDate, eventosDeclarados, customVencimientos, extraObligations), 
   [realClients, currentDate, eventosDeclarados, customVencimientos, extraObligations, activeModule, empresas, refreshTick])
   
+  // Sincronización bidireccional con la misma colección Firestore que consume la PWA.
+  const eventosParaSincronizar = useMemo(() => {
+    if (config.pais !== 'ecuador') return []
+    const year = new Date().getFullYear()
+    const months = Array.from({ length: 24 }, (_, index) =>
+      new Date(year + Math.floor(index / 12), index % 12, 1)
+    )
+    return months.flatMap(month =>
+      activeModule.generateEvents(realClients, month, eventosDeclarados, customVencimientos, [])
+    )
+  }, [config.pais, activeModule, realClients, eventosDeclarados, customVencimientos])
+
+  useEffect(() => {
+    if (config.pais !== 'ecuador' || !firebaseUser || !currentUser?.codigoDespacho) return
+    return escucharCambiosCalendarioMovil(currentUser.codigoDespacho)
+  }, [config.pais, firebaseUser?.uid, currentUser?.codigoDespacho])
+
+  useEffect(() => {
+    if (config.pais !== 'ecuador' || !firebaseUser || !currentUser?.codigoDespacho) return
+    publicarEmpresasCalendario(currentUser.codigoDespacho, empresas)
+      .catch(error => console.warn('[FiscalSync] No se pudieron publicar empresas:', error))
+  }, [config.pais, firebaseUser?.uid, currentUser?.codigoDespacho, empresas])
+
+  useEffect(() => {
+    if (config.pais !== 'ecuador' || !firebaseUser || !currentUser?.codigoDespacho) return
+    publicarEventosCalendario(currentUser.codigoDespacho, eventosParaSincronizar)
+      .catch(error => console.warn('[FiscalSync] No se pudieron publicar vencimientos:', error))
+  }, [config.pais, firebaseUser?.uid, currentUser?.codigoDespacho, eventosParaSincronizar])
+
   const events = allEvents.filter(e => {
     if (filterType !== 'all' && e.type !== filterType) return false
     if (filterClient !== 'all' && e.client.id !== filterClient) return false
