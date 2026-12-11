@@ -595,6 +595,20 @@ export async function uploadFileWebRTC(
   subdir: string,
   onProgress?: (pct: number) => void
 ): Promise<{ ok: boolean; fileName: string }> {
+  if (!(file instanceof File)) throw new Error('Selecciona un archivo válido.')
+  if (file.size <= 0 || file.size > MAX_FILE_TRANSFER_BYTES) {
+    throw new Error('El archivo debe pesar entre 1 byte y 50 MB.')
+  }
+  if (!file.name || file.name.length > 180 || file.name !== file.name.trim() ||
+      /[\\/\\<>:"|?*\\x00-\\x1f]/.test(file.name) || file.name === '.' ||
+      file.name === '..' || /[. ]$/.test(file.name)) {
+    throw new Error('El nombre del archivo contiene caracteres no permitidos.')
+  }
+  if (typeof subdir !== 'string' || subdir.length > 1024 ||
+      /^[\\/\\]/.test(subdir) ||
+      subdir.split(/[\\/\\]+/).some(part => part === '.' || part === '..')) {
+    throw new Error('La carpeta de destino no es válida.')
+  }
   const dc = await getWebRTCDataChannel(clientId, sendSignalFn)
   const reqId = 'up_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6)
 
