@@ -1043,6 +1043,9 @@ export default function RecursosHumanos() {
 
   const { team, addTeamMember, currentUser } = useAuth()
   const { activeEmpresaId, empresas } = useEmpresas()
+  useEffect(() => {
+    if (currentUser?.role !== 'jefe' && activeTab !== 'vacaciones' && activeTab !== 'asistencia') setActiveTab('vacaciones')
+  }, [currentUser?.role, activeTab])
   const empleadosDBTodos = useLiveQuery(() => db.empleadosCliente.toArray()) as Empleado[] || []
   // Mostrar la empresa activa y empleados históricos sin asignación para
   // poder vincularlos manualmente. No mezclar fichas de otras empresas.
