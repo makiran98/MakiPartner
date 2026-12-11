@@ -40,12 +40,14 @@ export const EmpresaSchema = z.object({
   esAgenteRetencion: z.boolean().nullable().optional(),
   esSectorPublico: z.boolean().nullable().optional(),
   domicilioGalapagos: z.boolean().nullable().optional(),
+  feriadosLocales: z.array(z.string().regex(isoDateRegex)).optional().default([]),
   responsabilidadesTributarias: z.object({
     iva: z.object({
       estado: z.enum(['pendiente', 'aplica', 'no_aplica']).default('pendiente'),
       periodicidad: z.enum(['mensual', 'semestral', 'ninguna']).default('ninguna')
     }).default({ estado: 'pendiente', periodicidad: 'ninguna' }),
     retenciones: z.enum(['pendiente', 'aplica', 'no_aplica']).default('pendiente'),
+    ice: z.enum(['pendiente', 'aplica', 'no_aplica']).default('pendiente'),
     impuestoRenta: z.enum(['pendiente', 'aplica', 'no_aplica']).default('pendiente'),
     ats: z.enum(['pendiente', 'aplica', 'no_aplica']).default('pendiente'),
     iessPatronal: z.enum(['pendiente', 'aplica', 'no_aplica']).default('pendiente'),
