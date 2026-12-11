@@ -96,7 +96,7 @@ El módulo ya existe, pero la etiqueta histórica de «completo» no equivale a 
 - La ficha de empleado ahora admite fechas de ingreso/salida, tipo de contrato, jornada, horas semanales, estado de afiliación IESS, región laboral y modalidades de décimos/fondo de reserva. Los campos quedan opcionales para preservar compatibilidad y los históricos no se completan por inferencia.
 - La eliminación de fichas se bloquea si existen solicitudes/documentos históricos sin empleado asociado, además de los registros vinculados conocidos.
 - Se añade la tabla cifrada `asistenciaNovedades` (Dexie 18), con empresa, empleado, tipo, rango de fechas, horas, motivo, estado y trazabilidad de aprobación. Se incorpora a respaldo, manifiesto, sincronización P2P y lista permitida del servidor.
-- Se agregan reglas puras para validar novedades y resumir únicamente novedades aprobadas. No calculan recargos legales ni se conectan todavía a la liquidación mensual: esa conexión queda bloqueada hasta parametrizar y validar reglas laborales oficiales y la interfaz de aprobación.
+- Se agregan reglas puras para validar novedades, impedir solapamientos de ausencias/permisos/vacaciones y resumir únicamente novedades aprobadas. No calculan recargos legales ni se conectan todavía a la liquidación mensual: esa conexión queda bloqueada hasta parametrizar y validar reglas laborales oficiales y la interfaz de aprobación.
 
 
 ## Estado actualizado de implementación
@@ -105,7 +105,7 @@ El módulo ya existe, pero la etiqueta histórica de «completo» no equivale a 
 - Dexie 17: aislamiento por empresa/empleado de vacaciones y referencias; registros históricos sin asociación conservados sin inferencia.
 - Expediente laboral extendido con fecha de ingreso/salida, contrato, jornada, horas semanales, afiliación IESS, región y modalidades de décimos/fondo de reserva. Validación de fechas y rango de horas.
 - Protección de baja física: se conserva la ficha cuando existen vacaciones, referencias, novedades o históricos huérfanos; se recomienda baja lógica.
-- Dexie 18: tabla cifrada `asistenciaNovedades`, con captura, revisión y aprobación por empresa/empleado. Las aprobaciones quedan restringidas al rol jefe y se comprueba nuevamente la pertenencia antes de mutar.
+- Dexie 18: tabla cifrada `asistenciaNovedades`, con captura, revisión y aprobación por empresa/empleado. Los empleados solo pueden registrar sus propias solicitudes de vacaciones/novedades y consultar sus registros; el rol jefe administra expedientes y aprueba. Se comprueba nuevamente la pertenencia antes de mutar.
 - Sincronización P2P, cifrado Dexie y respaldos/manifiesto alineados a la versión 18; pruebas de lista permitida.
 - Reglas puras para validar rangos, horas y motivos de novedades, y resumir solo novedades aprobadas.
 - Nómina Ecuador bloquea perfiles incompletos, jornadas parciales, ingresos/salidas que requieren prorrateo, modalidades mensualizadas aún no soportadas, elegibilidad de fondo de reserva y novedades no rechazadas del período. También se impide el asiento automático.
