@@ -19,14 +19,20 @@ describe('nominaEmployeeRules', () => {
     ], 10)).toThrow(/sin empresa asignada/i)
   })
 
-  it('no cuenta postulantes, inactivos ni empleados sin salario definido', () => {
+  it('excluye postulantes e inactivos del período', () => {
     const result = obtenerEmpleadosDeEmpresa([
       { nombre: 'Activo', empresaId: '10', estado: 'Activo', salario: '800' },
       { nombre: 'Postulante', empresaId: '10', estado: 'Postulante', salario: '900' },
       { nombre: 'Inactivo', empresaId: '10', estado: 'Inactivo', salario: '1000' },
-      { nombre: 'Sin salario', empresaId: '10', estado: 'Activo', salario: 'Por definir' },
     ], 10)
     expect(result.map(e => e.nombre)).toEqual(['Activo'])
+  })
+
+  it('bloquea nómina si un empleado activo de la empresa no tiene salario', () => {
+    expect(() => obtenerEmpleadosDeEmpresa([
+      { nombre: 'Activo', empresaId: '10', estado: 'Activo', salario: '800' },
+      { nombre: 'Sin salario', empresaId: '10', estado: 'Activo', salario: 'Por definir' },
+    ], 10)).toThrow(/sin salario válido/i)
   })
 
   it('lee sueldos con símbolos de moneda y separadores locales', () => {
@@ -35,6 +41,8 @@ describe('nominaEmployeeRules', () => {
     expect(parsearSalarioNomina('S/ 2.500')).toBe(2500)
     expect(parsearSalarioNomina('800')).toBe(800)
     expect(parsearSalarioNomina('Por definir')).toBe(0)
+    expect(() => parsearSalarioNomina('-800')).toThrow(/salario/i)
+    expect(() => parsearSalarioNomina('800abc')).toThrow(/formato numérico/i)
   })
 })
 
