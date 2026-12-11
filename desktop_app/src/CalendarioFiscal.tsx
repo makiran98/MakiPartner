@@ -31,6 +31,7 @@ interface Client {
   esSectorPublico?: boolean | null
   domicilioGalapagos?: boolean | null
   feriadosLocales?: string[]
+  fuenteFeriadosLocales?: string
   provincia?: string
   canton?: string
 }
@@ -81,6 +82,7 @@ export default function CalendarioFiscal() {
     esSectorPublico: e.esSectorPublico,
     domicilioGalapagos: e.domicilioGalapagos,
     feriadosLocales: e.feriadosLocales,
+    fuenteFeriadosLocales: e.fuenteFeriadosLocales,
     provincia: e.provincia,
     canton: e.canton
   })), [empresas])
