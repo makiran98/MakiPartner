@@ -40,6 +40,7 @@ import { ErrorBoundary } from './components/ErrorBoundary'
 import SeniorAgentPanel from './components/SeniorAgentPanel'
 import { iniciarScheduler } from './services/agentScheduler'
 import { db } from './db/database'
+import { buildSriTaxEvents, type SriCalendarRule } from './services/sriTaxCalendar'
 import { registrarBorradorEscaneoMovil } from './services/mobileInvoiceAccounting'
 
 // ─── Tipos ─────────────────────────────────────────────────────────────────
@@ -421,35 +422,90 @@ function App() {
       })
     })
 
-    // 6. Sincronizar vencimientos tributarios hacia la nube
+    // 6. Sincronizar vencimientos tributarios calculados hacia la nube/móvil.
     const syncDeadlines = async () => {
       try {
-        const eventos = await db.eventosFiscales.toArray()
-        if (eventos && eventos.length > 0) {
-          const deadlines = eventos.slice(0, 100).map((ev: any) => ({
-            id: ev.id || `venc_${Date.now()}`,
-            title: ev.titulo || ev.title || '',
-            date: ev.fecha || ev.date || '',
-            clientNombre: ev.clientesIds?.join(', ') || 'Todos',
+        const registrosEstado = await db.eventosFiscales.toArray()
+        let deadlines: Array<{
+          id: string
+          title: string
+          date: string
+          clientNombre: string
+          clientRuc: string
+          type: string
+          status: string
+        }> = []
+
+        if (config.pais === 'ecuador') {
+          const year = new Date().getFullYear()
+          const normativa = await db.normativasFiscales.get(`ecuador-${year}`)
+          let rules: SriCalendarRule[] = []
+          try {
+            const parsed = normativa?.reglas ? JSON.parse(normativa.reglas) : null
+            if (parsed?.format === 'sri-calendar-v1' && Array.isArray(parsed.rules)) {
+              rules = parsed.rules as SriCalendarRule[]
+            }
+          } catch {
+            rules = []
+          }
+
+          if (rules.length > 0) {
+            const doneIds = registrosEstado
+              .filter((row: any) => row.estado === 'declarado')
+              .map(row => row.id!)
+            const companies = empresas.map(company => ({
+              id: String(company.id),
+              nombre: company.nombre,
+              ruc: company.ruc,
+              tipo: /persona natural/i.test(company.categoriaNegocio || company.tipo) ? 'persona_natural' as const : 'sociedad' as const,
+              categoriaNegocio: company.categoriaNegocio,
+              regimen: company.regimen
+            }))
+            const now = new Date()
+            const months = Array.from({ length: 12 }, (_, index) =>
+              new Date(now.getFullYear(), now.getMonth() + index, 1)
+            )
+            const generated = months.flatMap(month =>
+              buildSriTaxEvents(rules, companies, month, doneIds)
+            )
+            deadlines = generated.slice(0, 100).map(event => ({
+              id: event.id,
+              title: event.title,
+              date: `${event.date.getFullYear()}-${String(event.date.getMonth() + 1).padStart(2, '0')}-${String(event.date.getDate()).padStart(2, '0')}`,
+              clientNombre: event.client.nombre,
+              clientRuc: event.client.ruc,
+              type: event.type,
+              status: event.status
+            }))
+          }
+        } else {
+          deadlines = registrosEstado.slice(0, 100).map((event: any) => ({
+            id: event.id || `venc_${Date.now()}`,
+            title: event.titulo || event.title || '',
+            date: event.fecha || event.date || '',
+            clientNombre: event.clientesIds?.join(', ') || 'Todos',
             clientRuc: '',
-            type: ev.tipo || 'general',
-            status: 'pendiente'
+            type: event.tipo || 'general',
+            status: event.estado || 'pendiente'
           }))
-          await syncDeadlinesToCloud(codigo, deadlines)
         }
+
+        if (deadlines.length > 0) await syncDeadlinesToCloud(codigo, deadlines)
       } catch (e) {
         console.warn('[App] Error sincronizando vencimientos fiscales:', e)
       }
     }
     syncDeadlines()
+    window.addEventListener('calendario_fiscal_refresh', syncDeadlines)
 
     return () => {
       if (unsubScans) unsubScans()
       if (unsubLotes) unsubLotes()
       if (unsubConcil) unsubConcil()
       if (unsubEmp) unsubEmp()
+      window.removeEventListener('calendario_fiscal_refresh', syncDeadlines)
     }
-  }, [currentUser?.codigoDespacho, empresas, addNotif])
+  }, [currentUser?.codigoDespacho, empresas, addNotif, config.pais]
 
 
   const [showMobilePairing, setShowMobilePairing] = useState(false)

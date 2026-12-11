@@ -14,12 +14,15 @@ import { getActiveModule } from './localAnalyzer'
 import { useConfig } from './context/ConfigContext'
 import { useT } from './context/i18nContext'
 import type { TaxEventType, TaxEvent } from './countries/types'
+import { buildSriTaxEvents, parseSriCalendarFile, type SriCalendarImportPreview, type SriCalendarRule } from './services/sriTaxCalendar'
 
 interface Client {
   id: string
   nombre: string
   ruc: string
   tipo: 'sociedad' | 'persona_natural'
+  categoriaNegocio?: string
+  regimen?: string
 }
 
 // TYPE_COLORS is generic; labels are overridden per-country below
@@ -58,7 +61,9 @@ export default function CalendarioFiscal() {
     id: String(e.id),
     nombre: e.nombre,
     ruc: e.ruc,
-    tipo: e.tipo === 'Persona Natural' ? 'persona_natural' : 'sociedad'
+    tipo: e.tipo === 'Persona Natural' ? 'persona_natural' : 'sociedad',
+    categoriaNegocio: e.categoriaNegocio,
+    regimen: e.regimen
   }))
 
   const activeModule = getActiveModule(config.pais)
@@ -148,7 +153,8 @@ export default function CalendarioFiscal() {
     const norm = await db.normativasFiscales.get(`${config.pais}-${currentYear}`);
     if (norm && norm.reglas) {
       try {
-        setCustomVencimientos(JSON.parse(norm.reglas));
+        const parsed = JSON.parse(norm.reglas);
+        setCustomVencimientos(parsed && typeof parsed === 'object' && !Array.isArray(parsed) && !('format' in parsed) ? parsed : null);
       } catch (e) {
         setCustomVencimientos(null);
       }
@@ -163,6 +169,7 @@ export default function CalendarioFiscal() {
   const [sriFile, setSriFile] = useState<File | null>(null)
   const [sriScanning, setSriScanning] = useState(false)
   const [sriResult, setSriResult] = useState<{ msg: string; events: string[] } | null>(null)
+  const [sriPreview, setSriPreview] = useState<SriCalendarImportPreview | null>(null)
   const [sriDrag, setSriDrag] = useState(false)
   const sriInputRef = useRef<HTMLInputElement>(null)
 
@@ -175,6 +182,21 @@ export default function CalendarioFiscal() {
     () => db.normativasFiscales.where('pais').equals(config.pais).toArray(),
     [config.pais]
   ) ?? []
+
+  // Reglas estructuradas confirmadas del calendario oficial SRI.
+  const reglasSRIImportadas = useLiveQuery(async () => {
+    if (config.pais !== 'ecuador') return []
+    const normativa = await db.normativasFiscales.get(`ecuador-${currentYear}`)
+    if (!normativa?.reglas) return []
+    try {
+      const parsed = JSON.parse(normativa.reglas)
+      return parsed?.format === 'sri-calendar-v1' && Array.isArray(parsed.rules)
+        ? parsed.rules as SriCalendarRule[]
+        : []
+    } catch {
+      return []
+    }
+  }, [config.pais, currentYear]) ?? []
 
   const abrirPdf = (blob: Blob, nombre: string) => {
     if (pdfViewerUrl) URL.revokeObjectURL(pdfViewerUrl)
@@ -189,6 +211,15 @@ export default function CalendarioFiscal() {
     setPdfViewerNombre('')
   }
 
+  const descargarFuente = (blob: Blob, nombre: string) => {
+    const url = URL.createObjectURL(blob)
+    const link = document.createElement('a')
+    link.href = url
+    link.download = nombre
+    link.click()
+    URL.revokeObjectURL(url)
+  }
+
   const eliminarNormativa = async (id: string) => {
     await db.normativasFiscales.delete(id)
     cerrarPdf()
@@ -199,102 +230,71 @@ export default function CalendarioFiscal() {
   const handleSriFile = async (file: File) => {
     setSriFile(file)
     setSriResult(null)
+    setSriPreview(null)
     setSriScanning(true)
 
     try {
-      const { extraerTexto } = await import('./localAnalyzer')
-      const rawText = await extraerTexto(file)
-      const textUpper = rawText.toUpperCase()
-
-      // Buscar fechas
-      const dateRegex = /(\d{1,2}[/-]\d{1,2}[/-]\d{2,4}|\d{4}[/-]\d{1,2}[/-]\d{1,2})/g
-      const foundDates = [...new Set(rawText.match(dateRegex) || [])]
-
-      // Detectar obligaciones
-      const obligaciones: string[] = []
-      const checks = [
-        { keys: ['IVA', 'IMPUESTO AL VALOR', 'FORMULARIO 104', 'IGV', 'PDT 621', 'SALES TAX'], label: 'Impuesto Principal' },
-        { keys: ['IESS', 'PLANILLA', 'SEGURO SOCIAL', 'ESSALUD', 'PILA'], label: 'Seguridad Social' },
-        { keys: ['IMPUESTO A LA RENTA', 'RENTA ANUAL', 'FORMULARIO 101', 'FORMULARIO 102', '1040'], label: 'Impuesto a la Renta' }
-      ]
-      checks.forEach(({ keys, label }) => {
-        if (keys.some(k => textUpper.includes(k))) obligaciones.push(label)
-      })
-
-      // Reglas tabla de vencimientos
-      const ruleRegex = /(?:dígito|digito)?\s*(\d)\s*(?:-|al|hasta)?\s*(\d{1,2})\b/gi
-      let match;
-      const newRules: Record<number, number> = {}
-      while ((match = ruleRegex.exec(rawText)) !== null) {
-         const digit = parseInt(match[1])
-         const day = parseInt(match[2])
-         if (day >= 1 && day <= 31 && digit >= 0 && digit <= 9) {
-             newRules[digit] = day
-         }
+      if (config.pais !== 'ecuador') {
+        setSriResult({ msg: 'La importación de calendario SRI sólo está habilitada para Ecuador. Cambia el país en Configuración.', events: [] })
+        return
       }
 
-      let msgBase = ''
-      let isTableUpdated = false
-      if (Object.keys(newRules).length > 3) {
-         setCustomVencimientos(newRules)
-         msgBase = `¡Nueva tabla de vencimientos ${entidadTributaria} detectada y aplicada para ${Object.keys(newRules).length} dígitos!`
-         isTableUpdated = true
+      const preview = await parseSriCalendarFile(file, currentYear)
+      setSriPreview(preview)
+      if (preview.rules.length > 0) {
+        setSriResult({
+          msg: `Vista previa: ${preview.rules.length} obligaciones estructuradas. Todavía no se aplicaron al calendario; revisa y confirma la importación.`,
+          events: preview.rules.slice(0, 8).map(rule => `${rule.obligation} · ${rule.frequency} · ${rule.taxpayerType}`)
+        })
+      } else {
+        setSriResult({ msg: preview.errors[0] || 'No se detectaron obligaciones importables.', events: [] })
       }
 
-      // ── Siempre guardar el archivo original en Dexie para visualización ──
-      // Si se extrajeron reglas, se sobreescriben; si no, se conserva reglas previas
-      const normativaExistente = await db.normativasFiscales.get(`${config.pais}-${currentYear}`)
-      await db.normativasFiscales.put({
-        id: `${config.pais}-${currentYear}`,
-        pais: config.pais,
-        anio: currentYear,
-        reglas: isTableUpdated ? JSON.stringify(newRules) : (normativaExistente?.reglas || '{}'),
-        fechaImportacion: new Date().toISOString(),
-        pdfBlob: file,
-        pdfNombre: file.name
-      })
-
-      const extra: {title: string, date: Date}[] = []
-      if (!isTableUpdated && foundDates.length > 0 && obligaciones.length > 0) {
-         const dStr = foundDates[0]
-         const parts = dStr.split(/[/-]/)
-         let dateObj = new Date()
-         if (parts[0].length === 4) {
-           dateObj = new Date(parseInt(parts[0]), parseInt(parts[1])-1, parseInt(parts[2]))
-         } else {
-           dateObj = new Date(parseInt(parts[2].length===2 ? '20'+parts[2] : parts[2]), parseInt(parts[1])-1, parseInt(parts[0]))
-         }
-
-         obligaciones.forEach(obl => {
-            extra.push({ title: `Resolución: ${obl}`, date: dateObj })
-         })
-         setExtraObligations(prev => [...prev, ...extra])
-         msgBase = `Resolución identificada. Nuevas obligaciones especiales añadidas.`
+      // El PDF se conserva como respaldo, pero no se aplican reglas extraídas por OCR heurístico.
+      if (file.name.toLowerCase().endsWith('.pdf')) {
+        const id = `ecuador-${currentYear}`
+        const existing = await db.normativasFiscales.get(id)
+        await db.normativasFiscales.put({
+          id, pais: 'ecuador', anio: currentYear,
+          reglas: existing?.reglas || '{}',
+          fechaImportacion: new Date().toISOString(),
+          pdfBlob: file, pdfNombre: file.name, archivoBlob: file, archivoNombre: file.name
+        })
       }
-
-      if (!isTableUpdated && extra.length === 0) {
-        if (obligaciones.length === 0 && foundDates.length === 0) {
-          msgBase = `Documento guardado. No se detectaron reglas automáticas de ${entidadTributaria} — puedes consultarlo en "Ver PDFs".`
-        } else {
-          msgBase = `Fechas encontradas: ${foundDates.slice(0,3).join(', ')}`
-        }
-      }
-
-      setSriResult({ 
-        msg: msgBase, 
-        events: [...obligaciones, ...(isTableUpdated ? ['Tabla base actualizada.'] : [])] 
-      })
-
     } catch (err: any) {
-      setSriResult({ msg: `⚠ Error: ${err.message || 'Error'}`, events: [] })
+      setSriResult({ msg: `No se pudo leer el archivo: ${err.message || 'Error desconocido'}`, events: [] })
     } finally {
       setSriScanning(false)
     }
   }
 
+  const confirmarImportacionSri = async () => {
+    if (!sriPreview || sriPreview.rules.length === 0 || !sriFile) return
+    try {
+      const id = `ecuador-${currentYear}`
+      await db.normativasFiscales.put({
+        id, pais: 'ecuador', anio: currentYear,
+        reglas: JSON.stringify({ format: 'sri-calendar-v1', rules: sriPreview.rules }),
+        fechaImportacion: new Date().toISOString(),
+        ...(sriFile.name.toLowerCase().endsWith('.pdf') ? { pdfBlob: sriFile, pdfNombre: sriFile.name } : {}),
+        archivoBlob: sriFile, archivoNombre: sriFile.name
+      })
+      setSriResult({
+        msg: `Fuente SRI guardada: ${sriPreview.rules.length} reglas. La fuente y su base legal quedan registradas. El calendario muestra las obligaciones que coinciden con el tipo y régimen guardados en Mis Empresas; revisa feriados y excepciones antes de presentar.`,
+        events: sriPreview.rules.slice(0, 8).map(rule => rule.obligation)
+      })
+      setSriPreview(null)
+      window.dispatchEvent(new CustomEvent('calendario_fiscal_refresh'))
+    } catch (err: any) {
+      setSriResult({ msg: `No se pudo guardar la fuente: ${err.message || 'Error'}`, events: [] })
+    }
+  }
+
   const allEvents = useMemo(() => 
-    activeModule.generateEvents(realClients, currentDate, eventosDeclarados, customVencimientos, extraObligations), 
-  [realClients, currentDate, eventosDeclarados, customVencimientos, extraObligations, activeModule, empresas, refreshTick])
+    config.pais === 'ecuador'
+      ? buildSriTaxEvents(reglasSRIImportadas, realClients, currentDate, eventosDeclarados)
+      : activeModule.generateEvents(realClients, currentDate, eventosDeclarados, customVencimientos, extraObligations),
+  [config.pais, reglasSRIImportadas, realClients, currentDate, eventosDeclarados, customVencimientos, extraObligations, activeModule, empresas, refreshTick])
   
   const events = allEvents.filter(e => {
     if (filterType !== 'all' && e.type !== filterType) return false
@@ -328,19 +328,24 @@ export default function CalendarioFiscal() {
   const handleToggleEvent = async (id: string) => {
     const existente = await db.eventosFiscales.get(id)
     if (existente) {
+      // Se elimina sólo la marca de declaración; la regla importada permanece intacta.
       await db.eventosFiscales.delete(id)
-    } else {
-      await db.eventosFiscales.add({
+    } else if (selectedEvent) {
+      await db.eventosFiscales.put({
         id,
-        fecha: new Date().toISOString().slice(0, 10),
-        titulo: id, // el id contiene info del evento
-        tipo: 'custom',
-        descripcion: 'Declarado',
-        clientesIds: ['all'],
-        declaradoPor: {}
-      })
+        fecha: selectedEvent.date.toISOString().slice(0, 10),
+        titulo: selectedEvent.title,
+        tipo: 'declaracion_estado',
+        descripcion: 'Marcado como declarado por el usuario.',
+        clientesIds: [selectedEvent.client.id],
+        declaradoPor: { [selectedEvent.client.id]: true },
+        empresaId: selectedEvent.client.id,
+        estado: 'declarado',
+        sriFuenteVerificada: config.pais === 'ecuador'
+      } as any)
     }
     setSelectedEvent(null)
+    window.dispatchEvent(new CustomEvent('calendario_fiscal_refresh'))
   }
 
   // ─── Sincronización con Google Calendar ────────────────────────────────────
@@ -482,6 +487,12 @@ export default function CalendarioFiscal() {
         </motion.div>
       )}
 
+      {config.pais === 'ecuador' && reglasSRIImportadas.length === 0 && (
+        <div style={{ background: 'rgba(245,158,11,0.08)', border: '1px solid rgba(245,158,11,0.3)', borderRadius: 10, padding: '12px 16px', color: '#fbbf24', fontSize: 12 }}>
+          No hay un calendario SRI estructurado confirmado para {currentYear}. Importa el archivo oficial desde “Importar normativa” para activar los vencimientos por empresa. No se muestran obligaciones genéricas inferidas.
+        </div>
+      )}
+
       {/* ─── Banner de Notificaciones Proactivas de Fechas Próximas ─────────────── */}
       {urgentEvents.filter(ev => !notifDismissed[ev.id]).length > 0 && (
         <motion.div
@@ -610,6 +621,37 @@ export default function CalendarioFiscal() {
                 </div>
               )}
 
+              {sriPreview && (
+                <div style={{ marginTop: 14, background: 'rgba(0,0,0,0.22)', border: '1px solid rgba(0,170,255,0.22)', borderRadius: 10, padding: 14 }}>
+                  <div style={{ color: '#fff', fontSize: 12, fontWeight: 800, marginBottom: 8 }}>
+                    Vista previa del calendario oficial · {sriPreview.rules.length} filas válidas
+                  </div>
+                  {sriPreview.errors.map((error, index) => (
+                    <div key={`error-${index}`} style={{ color: '#ff8585', fontSize: 11, marginBottom: 5 }}>Error: {error}</div>
+                  ))}
+                  {sriPreview.warnings.slice(0, 5).map((warning, index) => (
+                    <div key={`warning-${index}`} style={{ color: '#fbbf24', fontSize: 11, marginBottom: 4 }}>{warning}</div>
+                  ))}
+                  <div style={{ maxHeight: 180, overflowY: 'auto', margin: '10px 0' }}>
+                    {sriPreview.rules.slice(0, 20).map(rule => (
+                      <div key={rule.id} style={{ display: 'grid', gridTemplateColumns: '1.3fr 0.8fr 1fr', gap: 8, borderBottom: '1px solid rgba(255,255,255,0.06)', padding: '6px 0', color: '#d1d5db', fontSize: 10 }}>
+                        <span>{rule.obligation}</span>
+                        <span>{rule.frequency}</span>
+                        <span>{rule.taxpayerType}</span>
+                      </div>
+                    ))}
+                  </div>
+                  <div style={{ color: '#fbbf24', fontSize: 10, marginBottom: 10 }}>
+                    Confirmar guarda la fuente oficial y sus reglas. No asigna obligaciones a empresas sin validar su régimen y tipo de contribuyente.
+                  </div>
+                  {sriPreview.rules.length > 0 && (
+                    <button onClick={confirmarImportacionSri} style={{ ...btnStyle, background: 'rgba(34,197,94,0.12)', borderColor: 'rgba(34,197,94,0.35)', color: '#4ade80' }}>
+                      <CheckCircle2 size={14} /> Confirmar importación de fuente
+                    </button>
+                  )}
+                </div>
+              )}
+
               {/* ── Panel: Documentos Importados ── */}
               {normativasGuardadas.length > 0 && (
                 <div style={{ marginTop: 16, borderTop: '1px solid rgba(255,255,255,0.06)', paddingTop: 16 }}>
@@ -627,7 +669,7 @@ export default function CalendarioFiscal() {
                           <FileText size={16} style={{ color: '#00aaff', flexShrink: 0 }} />
                           <div>
                             <div style={{ color: '#fff', fontSize: 12, fontWeight: 600, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: 220 }}>
-                              {norm.pdfNombre || `Normativa ${norm.pais} ${norm.anio}`}
+                              {norm.archivoNombre || norm.pdfNombre || `Normativa ${norm.pais} ${norm.anio}`}
                             </div>
                             <div style={{ color: '#6b7280', fontSize: 10 }}>
                               Importado: {new Date(norm.fechaImportacion).toLocaleDateString('es-EC')} · Año {norm.anio}
@@ -635,6 +677,14 @@ export default function CalendarioFiscal() {
                           </div>
                         </div>
                         <div style={{ display: 'flex', gap: 6, flexShrink: 0 }}>
+                          {norm.archivoBlob && !norm.pdfBlob && (
+                            <button
+                              onClick={() => descargarFuente(norm.archivoBlob!, norm.archivoNombre || norm.pdfNombre || 'calendario-sri')}
+                              style={{ background: 'rgba(34,197,94,0.12)', border: '1px solid rgba(34,197,94,0.3)', color: '#4ade80', padding: '4px 10px', borderRadius: 6, fontSize: 11, fontWeight: 700, cursor: 'pointer' }}
+                            >
+                              Descargar fuente
+                            </button>
+                          )}
                           {norm.pdfBlob && (
                             <button
                               onClick={() => abrirPdf(norm.pdfBlob!, norm.pdfNombre || 'documento.pdf')}
@@ -835,6 +885,11 @@ export default function CalendarioFiscal() {
                 <div>
                   <div style={{ color: '#9ca3af', fontSize: 11, textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: 4 }}>{cal.obligacion}</div>
                   <div style={{ color: TYPE_COLORS[selectedEvent.type].text, fontSize: 14, fontWeight: 600 }}>{selectedEvent.title}</div>
+                  {selectedEvent.description && (
+                    <div style={{ color: '#cbd5e1', fontSize: 12, lineHeight: 1.55, marginTop: 8 }}>
+                      {selectedEvent.description}
+                    </div>
+                  )}
                 </div>
                 <div style={{ display: 'flex', gap: 20 }}>
                   <div style={{ flex: 1, background: 'rgba(255,255,255,0.03)', padding: 12, borderRadius: 8 }}>

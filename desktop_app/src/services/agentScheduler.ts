@@ -4,7 +4,7 @@
  * de todas las empresas y emite notificaciones sin que el contador las pida.
  */
 import { db } from '../db/database'
-import { getDiaVencimientoSRI } from './fiscalAdvisor'
+import { buildSriTaxEvents, type SriCalendarRule } from './sriTaxCalendar'
 import { isPilotoAutomatico } from './autonomousBuzon'
 import { generarAsientoContableNomina } from './nominaAsientoGenerator'
 
@@ -102,42 +102,63 @@ export async function ejecutarRevisionDiaria(
         totalBorrador += borradores.length
       }
 
-      // 2. Verificar vencimiento SRI / Tributario
-      const diaVenc = getDiaVencimientoSRI(empresa.ruc || '0000000001')
-      const fechaVenc = new Date(anio, mes - 1, diaVenc)
-      const diffDias = Math.ceil((fechaVenc.getTime() - hoy.getTime()) / (1000 * 60 * 60 * 24))
+      // 2. Alertas sólo desde reglas oficiales SRI confirmadas.
+      const normativaSRI = await db.normativasFiscales.get(`ecuador-${anio}`)
+      let reglasSRI: SriCalendarRule[] = []
+      try {
+        const parsed = normativaSRI?.reglas ? JSON.parse(normativaSRI.reglas) : null
+        if (parsed?.format === 'sri-calendar-v1' && Array.isArray(parsed.rules)) {
+          reglasSRI = parsed.rules as SriCalendarRule[]
+        }
+      } catch {
+        reglasSRI = []
+      }
 
-      if (diffDias < 0 && diffDias >= -15) {
-        empresasEnRiesgo.push(empresa.nombre)
-        addNotif({
-          type: 'alerta',
-          title: `⚠️ Declaración VENCIDA (${Math.abs(diffDias)}d) — ${empresa.nombre}`,
-          message: `El plazo para el RUC ${empresa.ruc} venció el día ${diaVenc}. Presenta la declaración para evitar multas.`,
-          icon: '🚨',
-          empresaId: eid,
-          empresaNombre: empresa.nombre,
-        })
-        await dispararNotificacionOS(
-          `⚠️ VENCIDA: Declaración fiscal — ${empresa.nombre}`,
-          `RUC ${empresa.ruc} venció el día ${diaVenc}. Requiere presentación urgente en Tecont.`,
-          'alta'
-        )
-      } else if (diffDias >= 0 && diffDias <= 7) {
-        empresasEnRiesgo.push(empresa.nombre)
-        addNotif({
-          type: 'alerta',
-          title: `⏰ SRI vence en ${diffDias === 0 ? 'HOY' : `${diffDias} días`} — ${empresa.nombre}`,
-          message: `La declaración del RUC ${empresa.ruc} vence el día ${diaVenc}. Cierra los libros y presenta el formulario 104/103.`,
-          icon: '🔔',
-          empresaId: eid,
-          empresaNombre: empresa.nombre,
-        })
-        // 🔔 OS Notification — alta urgencia si vence en ≤ 3 días
-        await dispararNotificacionOS(
-          `SRI vence en ${diffDias === 0 ? 'HOY' : `${diffDias} día(s)`} — ${empresa.nombre}`,
-          `RUC ${empresa.ruc}: presentar Formulario 104/103 antes del día ${diaVenc}. Abre Tecont para cerrar los libros.`,
-          diffDias <= 3 ? 'alta' : 'normal'
-        )
+      if (reglasSRI.length > 0) {
+        const empresasCalendario = empresas.map(item => ({
+          id: String(item.id),
+          nombre: item.nombre,
+          ruc: item.ruc,
+          tipo: /persona natural/i.test(item.categoriaNegocio || item.tipo) ? 'persona_natural' as const : 'sociedad' as const,
+          categoriaNegocio: item.categoriaNegocio,
+          regimen: item.regimen
+        }))
+        const mesesARevisar = [
+          new Date(anio, hoy.getMonth(), 1),
+          new Date(anio, hoy.getMonth() + 1, 1)
+        ]
+        const eventosSRI = mesesARevisar.flatMap(mes =>
+          buildSriTaxEvents(reglasSRI, empresasCalendario, mes)
+        ).filter(event => event.client.id === eid)
+
+        for (const event of eventosSRI) {
+          const diffDias = event.daysLeft
+          if (diffDias < -15 || diffDias > 7) continue
+          const estadoDeclaracion = await db.eventosFiscales.get(event.id)
+          if ((estadoDeclaracion as any)?.estado === 'declarado') continue
+
+          empresasEnRiesgo.push(empresa.nombre)
+          const threshold = diffDias < 0 ? 'overdue' : diffDias === 0 ? 'today' : diffDias <= 3 ? '3d' : '7d'
+          const alertKey = `maki_sri_alert_${event.id}_${threshold}_${event.date.toISOString().slice(0, 10)}`
+          if (localStorage.getItem(alertKey)) continue
+          localStorage.setItem(alertKey, new Date().toISOString())
+
+          const title = diffDias < 0
+            ? `Obligación vencida — ${empresa.nombre}`
+            : diffDias === 0
+              ? `Vence hoy — ${empresa.nombre}`
+              : `Vence en ${diffDias} días — ${empresa.nombre}`
+          const message = `${event.title}. RUC ${empresa.ruc}. Fecha límite: ${event.date.toLocaleDateString('es-EC')}. ${event.description || ''}`
+          addNotif({
+            type: 'alerta',
+            title,
+            message,
+            icon: diffDias < 0 ? '🚨' : '🔔',
+            empresaId: eid,
+            empresaNombre: empresa.nombre,
+          })
+          await dispararNotificacionOS(title, message, diffDias <= 3 ? 'alta' : 'normal')
+        }
       }
 
       // 3. Verificar si hay asientos del mes actual
@@ -241,14 +262,21 @@ export async function ejecutarRevisionDiaria(
  */
 export function iniciarScheduler(addNotif: (n: NotifAgente) => void): void {
   setTimeout(async () => {
-    // 1. Auto-sembrar el calendario fiscal para el año en curso (todos los vencimientos)
+    // Compatibilidad con la API heredada: el sembrador ya no genera obligaciones inferidas.
     try {
       const { sembrarCalendarioTodasEmpresas } = await import('./calendarioAutoSeeder')
       await sembrarCalendarioTodasEmpresas(new Date().getFullYear())
     } catch (e) {
-      console.warn('[agentScheduler] Error sembrando calendario:', e)
+      console.warn('[agentScheduler] Error inicializando calendario:', e)
     }
-    // 2. Ejecutar revisión diaria de alertas
     ejecutarRevisionDiaria(addNotif).catch(console.warn)
   }, 3000)
+
+  // Recalcular alertas después de importar una fuente SRI o actualizar una empresa.
+  window.addEventListener('calendario_fiscal_refresh', () => {
+    ejecutarRevisionDiaria(addNotif, true).catch(console.warn)
+  })
+  window.addEventListener('maki_calendario_actualizado', () => {
+    ejecutarRevisionDiaria(addNotif, true).catch(console.warn)
+  })
 }
