@@ -1188,18 +1188,19 @@ export default function RecursosHumanos() {
   }
   const handleDelete = async (id: number) => {
     try {
-      await db.transaction('rw', db.empleadosCliente, db.vacacionesCliente, db.referenciasCliente, async () => {
+      await db.transaction('rw', db.empleadosCliente, db.vacacionesCliente, db.referenciasCliente, db.asistenciaNovedades, async () => {
         const emp = await db.empleadosCliente.get(id)
         if (!emp || String(emp.empresaId || '') !== String(activeEmpresaId || '')) return
         const vacacionesVinculadas = await db.vacacionesCliente.where('empleadoId').equals(id).count()
         const documentosVinculados = await db.referenciasCliente.where('empleadoId').equals(id).count()
+        const novedadesVinculadas = await db.asistenciaNovedades.where('empleadoId').equals(id).count()
         const historicosSinEmpleado = (await db.vacacionesCliente.toArray()).some(item => !item.empleadoId) ||
           (await db.referenciasCliente.toArray()).some(item => !item.empleadoId)
         if (historicosSinEmpleado) {
           throw new Error('Hay registros históricos de RRHH sin empleado asignado. No se permite borrar fichas hasta revisar y asociar esos registros manualmente.')
         }
-        if (vacacionesVinculadas || documentosVinculados) {
-          throw new Error('La ficha tiene vacaciones o documentos vinculados. Desactívala para conservar la trazabilidad.')
+        if (vacacionesVinculadas || documentosVinculados || novedadesVinculadas) {
+          throw new Error('La ficha tiene vacaciones, documentos o novedades de asistencia vinculados. Desactívala para conservar la trazabilidad.')
         }
         await db.empleadosCliente.delete(id)
       })
