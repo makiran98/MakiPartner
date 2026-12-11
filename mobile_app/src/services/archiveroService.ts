@@ -283,15 +283,26 @@ export async function sincronizarPendientesArchivero(despachoCode: string): Prom
   if (typeof navigator !== 'undefined' && !navigator.onLine) return 0
   const pendientes = await obtenerPendientesOffline(despachoCode)
   let sincronizados = 0
+  const fallidos: string[] = []
   for (const record of pendientes) {
-    const file = new File([record.blob], record.nombre, { type: record.tipo })
-    await subirArchivoDesdeMovil(
-      record.despachoCode, record.empresaId, record.empresaNombre,
-      record.carpeta, file, record.usuarioNombre,
-      { fileId: record.id, conservarPendienteSiFalla: true }
-    )
-    await eliminarPendienteOffline(record.id)
-    sincronizados++
+    try {
+      const file = new File([record.blob], record.nombre, { type: record.tipo })
+      await subirArchivoDesdeMovil(
+        record.despachoCode, record.empresaId, record.empresaNombre,
+        record.carpeta, file, record.usuarioNombre,
+        { fileId: record.id, conservarPendienteSiFalla: true }
+      )
+      await eliminarPendienteOffline(record.id)
+      sincronizados++
+    } catch (error) {
+      // Un archivo defectuoso o un fallo temporal no debe bloquear los demás.
+      // El registro fallido permanece en IndexedDB para un próximo reintento.
+      fallidos.push(record.nombre)
+      console.warn('[Archivero] No se pudo sincronizar:', record.nombre, error)
+    }
+  }
+  if (fallidos.length) {
+    throw new Error(`${sincronizados} archivo(s) sincronizado(s); ${fallidos.length} pendiente(s) siguen guardados localmente: ${fallidos.join(', ')}.`)
   }
   return sincronizados
 }
