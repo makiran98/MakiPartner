@@ -65,7 +65,7 @@ describe('validarExpedientesNominaEcuador', () => {
     empresaId: '10',
     estado: 'Activo',
     salario: '800',
-    fechaIngreso: '2025-06-01',
+    fechaIngreso: '2026-01-01',
     tipoContrato: 'indefinido',
     jornada: 'completa',
     horasSemanales: 40,
