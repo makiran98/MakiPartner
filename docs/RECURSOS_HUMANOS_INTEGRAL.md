@@ -189,3 +189,7 @@ La siguiente implementación debe unificar los tres modos de autenticación con 
 El almacén de expedientes debe ser privado, separado del Archivero compartido. Cada alta, lectura, descarga y eliminación debe comprobar en main rol, empresa y empleado usando relaciones consultadas desde una fuente confiable; nunca confiar en los identificadores enviados por el renderer. Deben añadirse pruebas negativas para renderer sin sesión, sesión revocada, rol insuficiente, empleado ajeno y empresa cruzada.
 
 **Estado:** brecha confirmada; no se habilitan adjuntos RRHH ni se considera suficiente la autenticación visual de React. Se requiere diseñar y probar la identidad unificada antes de conectar almacenamiento privado.
+
+## Protección de datos laborales en sincronización P2P
+
+La auditoría detectó que la allowlist general de sincronización P2P incluía la tabla `asistenciaNovedades`, con registros vinculados a empresa y empleado. Se retiró de la allowlist y se actualizó la prueba para exigir su rechazo. Esto evita que las novedades de asistencia se propaguen por el canal general de sincronización sin autorización específica. La tabla permanece disponible para el módulo local; no se elimina ni se alteran registros existentes. Antes de habilitar sincronización de datos RRHH deberá existir un canal privado con identidad autenticada, autorización por empresa/empleado y pruebas de acceso cruzado.
