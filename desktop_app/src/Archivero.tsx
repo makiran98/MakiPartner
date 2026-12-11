@@ -348,7 +348,11 @@ function TabOrganizador() {
                     {company.files.slice(0, 20).map((f: ClassifiedFile, i: number) => (
                       <div key={i} style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '5px 8px', background: 'rgba(255,255,255,0.02)', borderRadius: 6 }}>
                         <span style={{ fontSize: 14 }}>{CLASSIFICATION_ICON[f.classification] || '📦'}</span>
-                        <span style={{ flex: 1, color: '#d1d5db', fontSize: 11, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{f.name}</span>
+                        <div style={{ flex: 1, minWidth: 0 }}>
+                          <div style={{ color: '#d1d5db', fontSize: 11, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{f.name}</div>
+                          {f.propuestaCuentaEstado === 'propuesta' && <div style={{ color: '#a78bfa', fontSize: 10 }}>Cuenta sugerida: {f.propuestaCuentaCodigo} · {f.propuestaCuentaNombre} (pendiente de aprobación)</div>}
+                          {f.propuestaCuentaEstado === 'cuenta_no_existente' && <div style={{ color: '#f59e0b', fontSize: 10 }}>Regla coincide, pero la cuenta no existe en el plan de esta empresa.</div>}
+                        </div>
                         
                       </div>
                     ))}
