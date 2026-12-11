@@ -216,3 +216,12 @@ Se excluyeron las tres tablas, junto con `asistenciaNovedades`, tanto de `TABLES
 - Google, correo y registro propagan el resultado fallido de la sincronización del perfil en lugar de informar un login exitoso.
 - El workflow de validación contable incluye AuthContext.tsx en sus filtros push y pull_request para que estos cambios activen CI.
 - Alcance pendiente: el rol de Firestore todavía se consume desde el renderer y no está verificado por Electron main. Esto elimina una elevación accidental por fallback, pero no sustituye la verificación de token/rol confiable en el proceso principal. No declarar la autorización Firebase/P2P como resuelta.
+
+
+## Corrección del ciclo de vida de sesión IPC — 11-12-2026
+
+- Se corrigió la revocación de sesión ante navegación: el listener permanece activo después de navegaciones de subframes y revoca únicamente cuando inicia una navegación del frame principal.
+- El listener también revoca al destruirse el WebContents y limpia la suscripción de navegación.
+- Se añadieron pruebas para navegación de subframe seguida de navegación principal y para destrucción de ventana.
+- El workflow contable incluye el helper y sus pruebas en los filtros de push y pull_request.
+- Esta corrección fortalece la sesión local existente; no integra todavía Firebase/Google ni P2P como identidades verificadas en Electron main y no protege automáticamente los IPC de base de datos/Archivero. No habilita adjuntos RRHH.
