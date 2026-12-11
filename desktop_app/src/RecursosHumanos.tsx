@@ -1092,7 +1092,7 @@ export default function RecursosHumanos() {
   // Handlers
   const handleSave = async (data: any) => {
     try {
-    if (currentUser?.role !== 'jefe') throw new Error('Solo el jefe de la empresa puede gestionar expedientes y novedades de Recursos Humanos.')
+    if (currentUser?.role !== 'jefe' && !['vacaciones', 'asistencia'].includes(activeTab)) throw new Error('Tu rol solo permite registrar tus propias solicitudes de vacaciones y novedades de asistencia.')
     if (activeTab === 'empleados') {
       validarPerfilLaboralBasico({ fechaIngreso: data.fechaIngreso || undefined, fechaSalida: data.fechaSalida || undefined, horasSemanales: data.horasSemanales === '' || data.horasSemanales == null ? undefined : Number(data.horasSemanales) })
       if (!activeEmpresaId || String(data.empresaId || activeEmpresaId) !== String(activeEmpresaId)) {
@@ -1142,12 +1142,14 @@ export default function RecursosHumanos() {
         fondoReservaModalidad: data.fondoReservaModalidad || undefined
       })
     } else if (activeTab === 'vacaciones') {
-      const empleado = exigirEmpleadoDeEmpresa(empleadosDBTodos, Number(data.empleadoId), activeEmpresaId ?? undefined)
+      const empleadoPropio = currentUser?.role === 'jefe' ? undefined : empleadosDBTodos.find(emp => emp.email?.toLowerCase() === currentUser?.email.toLowerCase() && String(emp.empresaId || '') === String(activeEmpresaId || ''))
+      const empleado = exigirEmpleadoDeEmpresa(empleadosDBTodos, currentUser?.role === 'jefe' ? Number(data.empleadoId) : empleadoPropio?.id, activeEmpresaId ?? undefined)
       const dias = Number(data.dias)
       if (!Number.isInteger(dias) || dias < 1 || dias > 365) throw new Error('Los días de vacaciones deben ser un número entero entre 1 y 365.')
       await db.vacacionesCliente.add({ empresaId: String(activeEmpresaId), empleadoId: Number(empleado.id), empleado: empleado.nombre, fechas: data.fechas || '-', dias, estado: 'pendiente' })
     } else if (activeTab === 'asistencia') {
-      const empleado = exigirEmpleadoDeEmpresa(empleadosDBTodos, Number(data.empleadoId), activeEmpresaId ?? undefined)
+      const empleadoPropio = currentUser?.role === 'jefe' ? undefined : empleadosDBTodos.find(emp => emp.email?.toLowerCase() === currentUser?.email.toLowerCase() && String(emp.empresaId || '') === String(activeEmpresaId || ''))
+      const empleado = exigirEmpleadoDeEmpresa(empleadosDBTodos, currentUser?.role === 'jefe' ? Number(data.empleadoId) : empleadoPropio?.id, activeEmpresaId ?? undefined)
       const entrada = validarNovedadRrhh({ empresaId: String(activeEmpresaId), empleadoId: Number(empleado.id), tipo: data.tipo || 'asistencia', fechaInicio: String(data.fechaInicio || ''), fechaFin: String(data.fechaFin || ''), horas: Number(data.horas || 0), motivo: String(data.motivo || '') })
       const existentes = await db.asistenciaNovedades.where('empresaId').equals(String(activeEmpresaId)).toArray()
       validarSinSolapamientoNovedad(entrada, existentes)
@@ -1221,7 +1223,7 @@ export default function RecursosHumanos() {
   const vacFilt = vacaciones.filter(v => v.empleado.toLowerCase().includes(b))
   const refFilt = referencias.filter(r => r.empleado.toLowerCase().includes(b) || r.doc.toLowerCase().includes(b))
 
-  const empleadosNombres = empleados.map(e => ({ id: e.id, nombre: e.nombre, departamento: e.departamento }))
+  const empleadosNombres = empleados.filter(e => currentUser?.role === 'jefe' || e.email?.toLowerCase() === currentUser?.email.toLowerCase()).map(e => ({ id: e.id, nombre: e.nombre, departamento: e.departamento }))
 
   return (
     <div style={{ flex: 1, display: 'flex', width: '100%', background: '#0a0c10', position: 'relative', minHeight: 0 }}>
@@ -1235,7 +1237,7 @@ export default function RecursosHumanos() {
       {/* Sidebar RRHH */}
       <div style={{ width: 220, borderRight: '1px solid rgba(255,255,255,0.07)', background: 'rgba(15,17,26,0.5)', padding: '24px 14px', display: 'flex', flexDirection: 'column', gap: 6 }}>
         <div style={{ color: '#9ca3af', fontSize: 11, fontWeight: 700, letterSpacing: '0.15em', marginBottom: 12, paddingLeft: 14 }}>{r.titulo.toUpperCase()}</div>
-        {TABS.map(tab => (
+        {(currentUser?.role === 'jefe' ? TABS : TABS.filter(tab => tab.id === 'vacaciones' || tab.id === 'asistencia')).map(tab => (
           <TabButton key={tab.id} active={activeTab === tab.id} icon={tab.icon} label={tab.label} onClick={() => setActiveTab(tab.id as RRHHTab)} />
         ))}
         {/* Stats */}
