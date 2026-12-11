@@ -71,7 +71,7 @@ export function obtenerNovenoDigito(ruc: string): string | null {
 export function obtenerFechaBaseRuc(year: number, month: number, ruc: string): string | null {
   const digit = obtenerNovenoDigito(ruc);
   if (!digit || month < 1 || month > 12) return null;
-  const day = digit === '0' ? 28 : Number(digit) * 2 + 8;
+  const day = digit === '0' ? 28 : (digit === '0' ? 28 : Number(digit) * 2 + 8);
   const lastDay = new Date(Date.UTC(year, month, 0)).getUTCDate();
   return iso(year, month, Math.min(day, lastDay));
 }
