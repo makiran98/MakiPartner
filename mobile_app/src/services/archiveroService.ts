@@ -72,7 +72,8 @@ export async function getArchivosPorEmpresa(
   empresaId: string,
   empresaNombre: string
 ): Promise<ArchivoDigital[]> {
-  const c = (despachoCode || 'DEMO').toUpperCase().trim().replace(/[^A-Z0-9_-]/g, '_');
+  const c = (despachoCode || '').toUpperCase().trim().replace(/[^A-Z0-9_-]/g, '_');
+  if (!c || !String(empresaId || '').trim()) throw new Error('Falta identificar el despacho o la empresa.');
 
   const colRef = collection(db, 'despachos', c, 'archivos_digitales')
   const docs: ArchivoDigital[] = []
@@ -112,7 +113,7 @@ export async function subirArchivoDesdeMovil(
 ): Promise<ArchivoDigital> {
   const c = (despachoCode || '').toUpperCase().trim().replace(/[^A-Z0-9_-]/g, '_')
   const empresaKey = String(empresaId || '').trim().replace(/[^A-Za-z0-9_-]/g, '_')
-  const safeName = String(file?.name || '').trim().replace(/[\\/\\\\\\0-\\x1f]/g, '_')
+  const safeName = String(file?.name || '').trim().replace(/[\/\\]/g, '_').replace(/[\u0000-\u001f]/g, '_')
   if (!c || !empresaKey || !safeName || safeName.length > 180) {
     throw new Error('Despacho, empresa o nombre de archivo inválido.')
   }
