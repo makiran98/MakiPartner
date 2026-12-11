@@ -250,3 +250,11 @@ Se excluyeron las tres tablas, junto con `asistenciaNovedades`, tanto de `TABLES
 - El registro por correo rechaza la solicitud de rol `jefe` desde el renderer. La política se centraliza en `firebaseRegistrationPolicy.ts` y tiene pruebas para impedir autoasignación administrativa y rechazar roles vacíos.
 - Esto cierra una vía directa de elevación de privilegios en el alta pública, pero no sustituye reglas de Firestore ni un backend de aprovisionamiento. La asignación legítima de jefatura debe implementarse mediante invitación/provisión confiable antes de habilitar ese flujo.
 - Pendiente: verificar ID tokens Firebase en Electron main y obtener rol/empresa desde una fuente confiable; no aceptar esos atributos enviados por renderer.
+
+
+## Normalización de roles en autorregistro Firebase — 11-12-2026
+
+- La política de autorregistro normaliza espacios y mayúsculas/minúsculas antes de evaluar el rol solicitado.
+- Se rechazan variantes como `Jefe` y ` JEFE `, además del valor canónico `jefe`, para evitar que una representación no normalizada eluda la comprobación del renderer.
+- Se amplían las pruebas unitarias para cubrir estas variantes.
+- Este control es una defensa adicional en cliente; no reemplaza reglas de Firestore ni validación de identidad/rol en backend o Electron main.
