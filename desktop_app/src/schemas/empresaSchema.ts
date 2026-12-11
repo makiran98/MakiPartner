@@ -36,6 +36,10 @@ export const EmpresaSchema = z.object({
   ultimaActividad: z.string().optional().default('Ahora'),
   regimen: z.string().optional().default('Régimen General'),
   obligadoContabilidad: z.boolean().optional().default(false),
+  esContribuyenteEspecial: z.boolean().nullable().optional(),
+  esAgenteRetencion: z.boolean().nullable().optional(),
+  esSectorPublico: z.boolean().nullable().optional(),
+  domicilioGalapagos: z.boolean().nullable().optional(),
   responsabilidadesTributarias: z.object({
     iva: z.object({
       estado: z.enum(['pendiente', 'aplica', 'no_aplica']).default('pendiente'),
