@@ -47,7 +47,8 @@ export const EcuadorModule: CountryModule = {
         const [dueYear, dueMonth, dueDay] = fechaAjustada.split('-').map(Number)
         const dueDate = new Date(dueYear, dueMonth - 1, dueDay)
         const diffDays = Math.ceil((dueDate.getTime() - today.getTime()) / 86400000)
-        const type: TaxEventType = item.obligacion === 'iva' || item.obligacion === 'impuestoRenta' ? 'principal'
+        const type: TaxEventType = item.obligacion === 'iva' ? 'principal'
+          : item.obligacion === 'impuestoRenta' ? 'income'
           : item.obligacion === 'ats' ? 'reporting' : 'payroll'
         const title = item.obligacion === 'iva' ? `IVA · ${item.periodo}`
           : item.obligacion === 'ats' ? `ATS · ${item.periodo}`
