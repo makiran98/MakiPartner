@@ -25,6 +25,7 @@ import {
   type BancoSoporteCash
 } from './services/cashManagementGenerator'
 import { calcularAportesIess } from './services/nominaEmployeeRules'
+import { exigirEmpleadoDeEmpresa, filtrarRegistrosRrhhPorEmpresa } from './services/rrhhScope'
 
 // ─── Panel de Nómina Localizada ────────────────────────────────────────────────
 function NominaLocalizada({ pais }: { pais: string }) {
@@ -633,11 +634,11 @@ interface Empleado {
 }
 
 interface Vacacion {
-  id: number; empleado: string; fechas: string; dias: number; estado: string
+  id: number; empresaId?: string; empleadoId?: number; empleado: string; fechas: string; dias: number; estado: string
 }
 
 interface Referencia {
-  id: number; empleado: string; doc: string; estado: string; fecha: string; archNombre?: string
+  id: number; empresaId?: string; empleadoId?: number; empleado: string; doc: string; estado: string; fecha: string; archNombre?: string
 }
 
 // ─── Data ─────────────────────────────────────────────────────────────────────
@@ -816,7 +817,7 @@ function ModalEditarEmpleado({ emp, empresas, onSave, onClose }: { emp: Empleado
 }
 
 // ─── Modal Nuevo Registro ──────────────────────────────────────────────────────
-function ModalNuevo({ tab, empleadosNombres, empresas, empresaInicialId, onSave, onClose }: { tab: RRHHTab; empleadosNombres: string[]; empresas: Array<{ id?: string | number; nombre: string }>; empresaInicialId: string; onSave: (data: any) => void; onClose: () => void }) {
+function ModalNuevo({ tab, empleadosNombres, empresas, empresaInicialId, onSave, onClose }: { tab: RRHHTab; empleadosNombres: Array<{ id: number; nombre: string; departamento?: string }>; empresas: Array<{ id?: string | number; nombre: string }>; empresaInicialId: string; onSave: (data: any) => void; onClose: () => void }) {
   const t = useT()
   const r = t.rrhh
   const [form, setForm] = useState<any>({ estado: 'Faltante', fase: 'postulantes', estado_emp: 'Activo', empresaId: empresaInicialId })
@@ -914,7 +915,7 @@ function ModalNuevo({ tab, empleadosNombres, empresas, empresaInicialId, onSave,
                 <label style={LS}>{r.empleado} *</label>
                 <select style={{ ...IS, cursor: 'pointer' }} onChange={e => set('empleado', e.target.value)}>
                   <option value="">— Seleccionar —</option>
-                  {empleadosNombres.map(n => <option key={n} value={n}>{n}</option>)}
+                  {empleadosNombres.map(emp => <option key={emp.id} value={String(emp.id)}>{emp.nombre}{emp.departamento ? ` — ${emp.departamento}` : ''}</option>)}
                 </select>
               </div>
               <div><label style={LS}>{r.rangofechas}</label><input style={IS} placeholder="Ej. 15 Sep - 25 Sep 2026" onChange={e => set('fechas', e.target.value)} /></div>
@@ -926,9 +927,9 @@ function ModalNuevo({ tab, empleadosNombres, empresas, empresaInicialId, onSave,
             <>
               <div>
                 <label style={LS}>{r.empleado} *</label>
-                <select style={{ ...IS, cursor: 'pointer' }} onChange={e => set('empleado', e.target.value)}>
+                <select style={{ ...IS, cursor: 'pointer' }} value={form.empleadoId ? String(form.empleadoId) : ''} onChange={e => { const emp = empleadosNombres.find(item => String(item.id) === e.target.value); set('empleadoId', emp?.id); set('empleado', emp?.nombre || '') }}>
                   <option value="">— Seleccionar —</option>
-                  {empleadosNombres.map(n => <option key={n} value={n}>{n}</option>)}
+                  {empleadosNombres.map(emp => <option key={emp.id} value={String(emp.id)}>{emp.nombre}{emp.departamento ? ` — ${emp.departamento}` : ''}</option>)}
                 </select>
               </div>
               <div><label style={LS}>{t.recursosHumanos?.tipoDoc || 'Tipo'} *</label><input style={IS} placeholder="Ej. Antecedentes Penales, Título..." onChange={e => set('doc', e.target.value)} /></div>
@@ -992,9 +993,11 @@ export default function RecursosHumanos() {
   const empleadosDBTodos = useLiveQuery(() => db.empleadosCliente.toArray()) as Empleado[] || []
   // Mostrar la empresa activa y empleados históricos sin asignación para
   // poder vincularlos manualmente. No mezclar fichas de otras empresas.
-  const empleadosDB = empleadosDBTodos.filter(emp =>
-    !activeEmpresaId || !emp.empresaId || String(emp.empresaId) === String(activeEmpresaId)
-  )
+  // No mostrar fichas sin empresa ni de otras empresas en el contexto activo.
+  // Los registros históricos sin asignación se conservan para una bandeja de migración explícita.
+  const empleadosDB = activeEmpresaId
+    ? empleadosDBTodos.filter(emp => String(emp.empresaId || '') === String(activeEmpresaId))
+    : []
   // Mapear símbolo de moneda en tiempo de renderizado
   const empleados = empleadosDB.map(emp => ({
     ...emp,
@@ -1025,8 +1028,11 @@ export default function RecursosHumanos() {
   }, [team])
 
 
-  const vacaciones = useLiveQuery(() => db.vacacionesCliente.toArray()) as Vacacion[] || []
-  const referencias = useLiveQuery(() => db.referenciasCliente.toArray()) as Referencia[] || []
+  const vacacionesTodos = useLiveQuery(() => db.vacacionesCliente.toArray()) as Vacacion[] || []
+  const referenciasTodas = useLiveQuery(() => db.referenciasCliente.toArray()) as Referencia[] || []
+  // Registros históricos sin empresa quedan fuera hasta su asociación manual.
+  const vacaciones = filtrarRegistrosRrhhPorEmpresa(vacacionesTodos, activeEmpresaId)
+  const referencias = filtrarRegistrosRrhhPorEmpresa(referenciasTodas, activeEmpresaId)
 
   // Handlers
   const handleSave = async (data: any) => {
@@ -1057,9 +1063,14 @@ export default function RecursosHumanos() {
         contratoNombre: data.contratoNombre
       })
     } else if (activeTab === 'vacaciones') {
-      await db.vacacionesCliente.add({ empleado: data.empleado || '-', fechas: data.fechas || '-', dias: parseInt(data.dias) || 1, estado: 'pendiente' })
+      const empleado = exigirEmpleadoDeEmpresa(empleadosDBTodos, Number(data.empleadoId), activeEmpresaId)
+      const dias = Number(data.dias)
+      if (!Number.isInteger(dias) || dias < 1 || dias > 365) throw new Error('Los días de vacaciones deben ser un número entero entre 1 y 365.')
+      await db.vacacionesCliente.add({ empresaId: String(activeEmpresaId), empleadoId: Number(empleado.id), empleado: empleado.nombre, fechas: data.fechas || '-', dias, estado: 'pendiente' })
     } else if (activeTab === 'referencias') {
-      await db.referenciasCliente.add({ empleado: data.empleado || '-', doc: data.doc || '-', estado: data.estado || 'Faltante', fecha: data.estado === 'Verificado' ? new Date().toLocaleDateString('es-EC') : '-', archNombre: data.archNombre })
+      const empleado = exigirEmpleadoDeEmpresa(empleadosDBTodos, Number(data.empleadoId), activeEmpresaId)
+      if (!String(data.doc || '').trim()) throw new Error('Indica el tipo de documento que se va a verificar.')
+      await db.referenciasCliente.add({ empresaId: String(activeEmpresaId), empleadoId: Number(empleado.id), empleado: empleado.nombre, doc: String(data.doc).trim(), estado: data.estado || 'Faltante', fecha: data.estado === 'Verificado' ? new Date().toLocaleDateString('es-EC') : '-', archNombre: data.archNombre })
     }
     setShowModal(false)
   }
@@ -1084,7 +1095,7 @@ export default function RecursosHumanos() {
   const vacFilt = vacaciones.filter(v => v.empleado.toLowerCase().includes(b))
   const refFilt = referencias.filter(r => r.empleado.toLowerCase().includes(b) || r.doc.toLowerCase().includes(b))
 
-  const empleadosNombres = empleados.map(e => e.nombre)
+  const empleadosNombres = empleados.map(e => ({ id: e.id, nombre: e.nombre, departamento: e.departamento }))
 
   return (
     <div style={{ flex: 1, display: 'flex', width: '100%', background: '#0a0c10', position: 'relative', minHeight: 0 }}>
