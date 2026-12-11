@@ -18,7 +18,7 @@ import {
   serverTimestamp,
   type Unsubscribe
 } from 'firebase/firestore';
-import { ref, uploadBytes, getDownloadURL } from 'firebase/storage';
+import { ref, uploadBytes, getDownloadURL, deleteObject } from 'firebase/storage';
 
 export interface ArchivoDigital {
   id: string;
@@ -74,112 +74,29 @@ export async function getArchivosPorEmpresa(
 ): Promise<ArchivoDigital[]> {
   const c = (despachoCode || 'DEMO').toUpperCase().trim().replace(/[^A-Z0-9_-]/g, '_');
 
-  try {
-    const colRef = collection(db, 'despachos', c, 'archivos_digitales');
-    const docs: ArchivoDigital[] = [];
+  const colRef = collection(db, 'despachos', c, 'archivos_digitales')
+  const docs: ArchivoDigital[] = []
 
-    // 1. Archivos específicos de la empresa
-    const qEmpresa = query(colRef, where('empresaId', '==', String(empresaId)));
-    const snapEmpresa = await getDocs(qEmpresa);
-    snapEmpresa.forEach(d => {
-      docs.push({ id: d.id, ...d.data() } as ArchivoDigital);
-    });
+  // Catálogo real: no sustituir errores o listas vacías por documentos ficticios.
+  const qEmpresa = query(colRef, where('empresaId', '==', String(empresaId)))
+  const snapEmpresa = await getDocs(qEmpresa)
+  snapEmpresa.forEach(d => {
+    docs.push({ id: d.id, ...d.data() } as ArchivoDigital)
+  })
 
-    // 2. Archivos compartidos/generales del despacho si aplica
-    if (String(empresaId) !== 'general') {
-      const qGen = query(colRef, where('empresaId', '==', 'general'));
-      const snapGen = await getDocs(qGen);
-      snapGen.forEach(d => {
-        if (!docs.some(existing => existing.id === d.id)) {
-          docs.push({ id: d.id, ...d.data() } as ArchivoDigital);
-        }
-      });
-    }
-
-    if (docs.length > 0) return docs;
-  } catch (err: any) {
-    if (err?.code === 'permission-denied') {
-      console.info('[ArchiveroService] Usando catálogo local/demo para la empresa.');
-    } else {
-      console.warn('[ArchiveroService] Firestore read fallback a demo:', err);
-    }
+  if (String(empresaId) !== 'general') {
+    const qGen = query(colRef, where('empresaId', '==', 'general'))
+    const snapGen = await getDocs(qGen)
+    snapGen.forEach(d => {
+      if (!docs.some(existing => existing.id === d.id)) {
+        docs.push({ id: d.id, ...d.data() } as ArchivoDigital)
+      }
+    })
   }
 
-  // Si aún no hay en Firestore para esta empresa, retornar catálogo de documentos modelo
-  return [
-    {
-      id: `${empresaId}-arch-1`,
-      empresaId,
-      empresaNombre,
-      nombre: `Factura_Electronica_FAC-001-0294.pdf`,
-      carpeta: 'facturas',
-      extension: 'pdf',
-      smartTag: 'factura',
-      tamanioBytes: 245000,
-      fechaCreacion: '2026-09-10',
-      estadoContable: 'contabilizado'
-    },
-    {
-      id: `${empresaId}-arch-2`,
-      empresaId,
-      empresaNombre,
-      nombre: `Factura_Autorizada_SRI_0294.xml`,
-      carpeta: 'facturas',
-      extension: 'xml',
-      smartTag: 'factura',
-      tamanioBytes: 34000,
-      fechaCreacion: '2026-09-10',
-      estadoContable: 'contabilizado'
-    },
-    {
-      id: `${empresaId}-arch-3`,
-      empresaId,
-      empresaNombre,
-      nombre: `Retencion_Fuente_SRI_RET-004-921.pdf`,
-      carpeta: 'retenciones',
-      extension: 'pdf',
-      smartTag: 'retencion',
-      tamanioBytes: 182000,
-      fechaCreacion: '2026-09-11',
-      estadoContable: 'contabilizado'
-    },
-    {
-      id: `${empresaId}-arch-4`,
-      empresaId,
-      empresaNombre,
-      nombre: `Extracto_Bancario_Pichincha_Agosto_2026.pdf`,
-      carpeta: 'extractos',
-      extension: 'pdf',
-      smartTag: 'comprobante',
-      tamanioBytes: 520000,
-      fechaCreacion: '2026-09-02',
-      estadoContable: 'conciliado'
-    },
-    {
-      id: `${empresaId}-arch-5`,
-      empresaId,
-      empresaNombre,
-      nombre: `Libro_Mayor_General_Periodo_08_2026.xlsx`,
-      carpeta: 'balances',
-      extension: 'xlsx',
-      smartTag: 'balance',
-      tamanioBytes: 890000,
-      fechaCreacion: '2026-09-03',
-      estadoContable: 'conciliado'
-    },
-    {
-      id: `${empresaId}-arch-6`,
-      empresaId,
-      empresaNombre,
-      nombre: `Reporte_Conciliacion_Agosto_2026.xlsx`,
-      carpeta: 'conciliaciones',
-      extension: 'xlsx',
-      smartTag: 'conciliacion',
-      tamanioBytes: 312000,
-      fechaCreacion: '2026-09-14',
-      estadoContable: 'conciliado'
-    }
-  ];
+  return docs.sort((a, b) =>
+    String(b.fechaCreacion || '').localeCompare(String(a.fechaCreacion || ''))
+  )
 }
 
 /**
@@ -193,35 +110,48 @@ export async function subirArchivoDesdeMovil(
   file: File,
   usuarioNombre: string
 ): Promise<ArchivoDigital> {
-  const c = (despachoCode || 'DEMO').toUpperCase().trim().replace(/[^A-Z0-9_-]/g, '_');
-  const fileId = `arch_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`;
-  const ext = detectExtension(file.name);
+  const c = (despachoCode || '').toUpperCase().trim().replace(/[^A-Z0-9_-]/g, '_')
+  const empresaKey = String(empresaId || '').trim().replace(/[^A-Za-z0-9_-]/g, '_')
+  const safeName = String(file?.name || '').trim().replace(/[\\/\\\\\\0-\\x1f]/g, '_')
+  if (!c || !empresaKey || !safeName || safeName.length > 180) {
+    throw new Error('Despacho, empresa o nombre de archivo inválido.')
+  }
+  if (!file || file.size <= 0 || file.size > 15 * 1024 * 1024) {
+    throw new Error('El archivo debe pesar entre 1 byte y 15 MB.')
+  }
 
-  // Subir a Storage
-  const storagePath = `despachos/${c}/archivero/${empresaId}/${carpeta}/${file.name}`;
-  const fileRef = ref(storage, storagePath);
-  await uploadBytes(fileRef, file);
-  const downloadUrl = await getDownloadURL(fileRef).catch(() => '');
+  const fileId = `arch_${Date.now()}_${Math.random().toString(36).substring(2, 10)}`
+  const ext = detectExtension(safeName)
+  const storagePath = `despachos/${c}/archivero/${empresaKey}/${carpeta}/${fileId}_${safeName}`
+  const fileRef = ref(storage, storagePath)
+  await uploadBytes(fileRef, file)
+  const downloadUrl = await getDownloadURL(fileRef).catch(() => '')
 
   const nuevoArchivo: ArchivoDigital = {
     id: fileId,
     empresaId,
     empresaNombre,
-    nombre: file.name,
+    nombre: safeName,
     carpeta,
     extension: ext,
     tamanioBytes: file.size,
     url: downloadUrl,
     fechaCreacion: new Date().toISOString().split('T')[0],
     subidoPor: usuarioNombre,
-    estadoContable: 'pendiente'
-  };
+    estadoContable: 'pendiente',
+    origen: 'nube',
+  }
 
-  // Registrar en Firestore
-  await setDoc(doc(db, 'despachos', c, 'archivos_digitales', fileId), {
-    ...nuevoArchivo,
-    createdAt: serverTimestamp()
-  });
+  try {
+    await setDoc(doc(db, 'despachos', c, 'archivos_digitales', fileId), {
+      ...nuevoArchivo,
+      createdAt: serverTimestamp(),
+    })
+  } catch (error) {
+    // No dejar un objeto huérfano si el índice no pudo guardarse.
+    await deleteObject(fileRef).catch(() => undefined)
+    throw error
+  }
 
   return nuevoArchivo;
 }
