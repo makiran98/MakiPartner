@@ -68,7 +68,8 @@ export default function CalendarioFiscal() {
     tipoEmpresa: e.tipo,
     regimen: e.regimen,
     esSectorPublico: e.esSectorPublico,
-    domicilioGalapagos: e.domicilioGalapagos
+    domicilioGalapagos: e.domicilioGalapagos,
+    feriadosLocales: e.feriadosLocales
   }))
 
   const activeModule = getActiveModule(config.pais)
