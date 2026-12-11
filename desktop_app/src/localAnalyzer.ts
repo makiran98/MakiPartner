@@ -99,7 +99,7 @@ export async function extraerTexto(file: File): Promise<string> {
             if (!context) throw new Error('No se pudo crear el lienzo para OCR.')
             await page.render({ canvas, canvasContext: context, viewport }).promise
             const recognized = await ocrWorker.recognize(canvas)
-            text += String(recognized.data.text || '') + '\\n'
+            text += String(recognized.data.text || '') + '\n'
           } finally {
             canvas.width = 0
             canvas.height = 0
@@ -222,7 +222,7 @@ export async function compararDocumentos(file1: File, file2: File): Promise<Resu
       { tipo: 'info', titulo: 'Diferencia de tamaño', desc: `Doc1: ${text1.length} chars | Doc2: ${text2.length} chars | Diff: ${diff}` },
       { tipo: diff === 0 ? 'success' : 'warning', titulo: 'Similitud de Contenido', desc: diff === 0 ? 'Documentos idénticos' : 'Hay variaciones estructurales' }
     ],
-    textoExtraido: text1.slice(0, 1000) + '\\n...\\n' + text2.slice(0, 1000)
+    textoExtraido: text1.slice(0, 1000) + '\n...\n' + text2.slice(0, 1000)
   }
 }
 
