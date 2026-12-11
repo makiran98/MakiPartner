@@ -1010,6 +1010,8 @@ function sendDbSyncResponse(clientId, dbDump) {
  * Retransmitir una mutación iniciada localmente por el Jefe a todos los clientes
  */
 function broadcastLocalDbMutation(mutation) {
+  // Defensa en profundidad: el host local también debe respetar la allowlist.
+  if (!isValidSyncMutation(mutation)) return false
   for (const [id, c] of clients.entries()) {
     if (getUserPermissions(c.userId).canSyncDatabase) {
       c.ws.send(JSON.stringify({
@@ -1018,6 +1020,7 @@ function broadcastLocalDbMutation(mutation) {
       }))
     }
   }
+  return true
 }
 
 module.exports = {
