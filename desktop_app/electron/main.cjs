@@ -1845,24 +1845,22 @@ app.whenReady().then(() => {
         finalDest = path.join(safeDestDir, `${base}_${counter}${ext}`)
         counter++
       }
+      // Copiar con COPYFILE_EXCL y borrar el origen solo después de verificar
+      // que la copia terminó. Evita que renameSync sobrescriba un destino creado
+      // entre existsSync() y renameSync() (TOCTOU en plataformas POSIX).
+      let copied = false
       try {
-        fs.renameSync(safeSource, finalDest)
+        fs.copyFileSync(safeSource, finalDest, fs.constants.COPYFILE_EXCL)
+        copied = true
+        fs.unlinkSync(safeSource)
         return { ok: true, destPath: finalDest }
-      } catch (renameError) {
-        let copied = false
-        try {
-          fs.copyFileSync(safeSource, finalDest, fs.constants.COPYFILE_EXCL)
-          copied = true
-          fs.unlinkSync(safeSource)
-          return { ok: true, destPath: finalDest }
-        } catch (moveError) {
-          if (copied) {
-            try { fs.unlinkSync(finalDest) } catch (rollbackError) {
-              return { ok: false, error: `No se pudo borrar el origen ni revertir la copia. Origen: ${safeSource}. Destino: ${finalDest}. Error: ${moveError.message}. Reversión: ${rollbackError.message}` }
-            }
+      } catch (moveError) {
+        if (copied) {
+          try { fs.unlinkSync(finalDest) } catch (rollbackError) {
+            return { ok: false, error: `No se pudo borrar el origen ni revertir la copia. Origen: ${safeSource}. Destino: ${finalDest}. Error: ${moveError.message}. Reversión: ${rollbackError.message}` }
           }
-          return { ok: false, error: moveError.message || renameError.message }
         }
+        return { ok: false, error: moveError.message }
       }
     } catch (e) {
       return { ok: false, error: e.message }
