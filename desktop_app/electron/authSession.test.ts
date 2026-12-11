@@ -1,9 +1,9 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { createRequire } from 'node:module'
 import { EventEmitter } from 'node:events'
 
 const require = createRequire(import.meta.url)
-const { createSessionRegistry, bindSessionLifecycle } = require('./authSession.cjs')
+const { createSessionRegistry, bindSessionLifecycle, registerMainFrameHandler } = require('./authSession.cjs')
 
 describe('authSession', () => {
   it('vincula identidad autenticada al WebContents y no acepta identidad del renderer', () => {
@@ -73,5 +73,20 @@ describe('authSession', () => {
 
     webContents.emit('destroyed')
     expect(sessions.get(22)).toBeNull()
+  })
+  it('rechaza IPC desde iframes y permite el frame principal', () => {
+    const handlers = new Map()
+    const ipcMain = { handle: (channel, handler) => handlers.set(channel, handler) }
+    const handler = vi.fn((_event, value) => value)
+    registerMainFrameHandler(ipcMain, 'test:secure', handler)
+    const invoke = handlers.get('test:secure')
+    const mainFrame = {}
+    const sender = { mainFrame }
+
+    expect(invoke({ sender, senderFrame: mainFrame }, 'ok')).toBe('ok')
+    expect(handler).toHaveBeenCalledTimes(1)
+    expect(() => invoke({ sender, senderFrame: {} }, 'denied')).toThrow('UNTRUSTED_FRAME')
+    expect(() => invoke({ sender, senderFrame: null }, 'denied')).toThrow('UNTRUSTED_FRAME')
+    expect(handler).toHaveBeenCalledTimes(1)
   })
 })
