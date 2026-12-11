@@ -101,6 +101,9 @@ export default function LoginScreen() {
         role: 'jefe',
         codigoDespacho: codigoDS,
         cargo,
+        idToken: data.idToken,
+        refreshToken: data.refreshToken,
+        tokenExpiresAt: Date.now() + Number(data.expiresIn || 3600) * 1000,
       }
       await login(user)
     } catch (err: any) {
