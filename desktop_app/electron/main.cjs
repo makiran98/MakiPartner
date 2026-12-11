@@ -1790,7 +1790,15 @@ app.whenReady().then(() => {
       if (!organizerPathInside(fs.realpathSync(activeOrganizerRoot), safePath)) {
         return { ok: false, error: 'Acceso denegado fuera de la carpeta raíz.' }
       }
-      fs.writeFileSync(safePath, Buffer.from(buffer))
+      // No seguir enlaces simbólicos en el último componente de escritura.
+      try {
+        if (fs.lstatSync(safePath).isSymbolicLink()) {
+          return { ok: false, error: 'Escritura denegada: el destino es un enlace simbólico.' }
+        }
+      } catch (statError) {
+        if (statError.code !== 'ENOENT') throw statError
+      }
+      fs.writeFileSync(safePath, Buffer.from(buffer), { flag: 'w' })
       return { ok: true }
     } catch (e) {
       console.warn('[Organizer] Escritura bloqueada:', e.message)
