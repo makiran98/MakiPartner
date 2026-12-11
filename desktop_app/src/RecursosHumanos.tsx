@@ -11,6 +11,7 @@ import {
   Calculator, Sparkles, Loader2, BookOpen, Download
 } from 'lucide-react'
 import { useAuth } from './context/AuthContext'
+import { useNotif } from './context/NotifContext'
 import { useConfig } from './context/ConfigContext'
 import { useT } from './context/i18nContext'
 import { useEmpresas } from './context/EmpresasContext'
@@ -1043,6 +1044,7 @@ export default function RecursosHumanos() {
   const [editEmp, setEditEmp] = useState<Empleado | null>(null)
 
   const { team, addTeamMember, currentUser } = useAuth()
+  const { addNotif } = useNotif()
   const { activeEmpresaId, empresas } = useEmpresas()
   useEffect(() => {
     if (currentUser && currentUser.role !== 'jefe' && activeTab !== 'vacaciones' && activeTab !== 'asistencia') setActiveTab('vacaciones')
@@ -1085,9 +1087,12 @@ export default function RecursosHumanos() {
   }, [team])
 
 
-  const vacacionesTodos = useLiveQuery(() => db.vacacionesCliente.toArray()) as Vacacion[] || []
-  const referenciasTodas = useLiveQuery(() => db.referenciasCliente.toArray()) as Referencia[] || []
-  const novedadesTodas = useLiveQuery(() => db.asistenciaNovedades.toArray()) as NovedadRrhh[] || []
+  const vacacionesTodosLive = useLiveQuery(() => db.vacacionesCliente.toArray()) as Vacacion[] | undefined
+  const referenciasTodasLive = useLiveQuery(() => db.referenciasCliente.toArray()) as Referencia[] | undefined
+  const novedadesTodasLive = useLiveQuery(() => db.asistenciaNovedades.toArray()) as NovedadRrhh[] | undefined
+  const vacacionesTodos = vacacionesTodosLive || []
+  const referenciasTodas = referenciasTodasLive || []
+  const novedadesTodas = novedadesTodasLive || []
   // Registros históricos sin empresa quedan fuera hasta su asociación manual.
   const vacaciones = filtrarRegistrosRrhhPorEmpresa(vacacionesTodos, activeEmpresaId ?? undefined)
   const referencias = filtrarRegistrosRrhhPorEmpresa(referenciasTodas, activeEmpresaId ?? undefined)
@@ -1096,6 +1101,46 @@ export default function RecursosHumanos() {
   const empleadosVisibles = currentUser?.role === 'jefe' ? empleados : empleados.filter(emp => emp.id === empleadoPropio?.id)
   const vacacionesVisibles = currentUser?.role === 'jefe' ? vacaciones : vacaciones.filter(item => item.empleadoId === empleadoPropio?.id)
   const novedadesVisibles = currentUser?.role === 'jefe' ? novedades : novedades.filter(item => item.empleadoId === empleadoPropio?.id)
+  const rrhhNotifSeen = useRef<{ initialized: boolean; vacaciones: Set<number>; novedades: Set<string>; estados: Map<string, string> }>({
+    initialized: false, vacaciones: new Set(), novedades: new Set(), estados: new Map()
+  })
+  useEffect(() => {
+    if (!vacacionesTodosLive || !novedadesTodasLive || !activeEmpresaId) return
+    const seen = rrhhNotifSeen.current
+    if (!seen.initialized) {
+      vacacionesTodos.filter(item => String(item.empresaId || '') === String(activeEmpresaId)).forEach(item => seen.vacaciones.add(item.id))
+      novedadesTodas.filter(item => String(item.empresaId || '') === String(activeEmpresaId)).forEach(item => {
+        if (item.id) seen.novedades.add(item.id)
+        if (item.id) seen.estados.set(item.id, item.estado)
+      })
+      seen.initialized = true
+      return
+    }
+    for (const item of vacacionesTodos) {
+      if (String(item.empresaId || '') !== String(activeEmpresaId) || seen.vacaciones.has(item.id)) continue
+      seen.vacaciones.add(item.id)
+      if (item.estado === 'pendiente' && (currentUser?.role === 'jefe' || item.empleadoId === empleadoPropio?.id)) {
+        addNotif({ type: 'sistema', title: 'Nueva solicitud de vacaciones', message: item.empleado + ' · ' + item.dias + ' día(s) · ' + item.fechas, icon: '🏖️' })
+      }
+    }
+    for (const item of novedadesTodas) {
+      if (String(item.empresaId || '') !== String(activeEmpresaId)) continue
+      const id = item.id || ''
+      if (id && !seen.novedades.has(id)) {
+        seen.novedades.add(id)
+        if (item.estado === 'pendiente' && (currentUser?.role === 'jefe' || item.empleadoId === empleadoPropio?.id)) {
+          addNotif({ type: 'sistema', title: 'Nueva novedad de asistencia', message: item.tipo.replace('_', ' ') + ' · ' + item.fechaInicio + ' · ' + (empleadosDBTodos.find(emp => emp.id === item.empleadoId)?.nombre || 'Empleado'), icon: '🗓️' })
+        }
+      }
+      if (id) {
+        const previous = seen.estados.get(id)
+        if (previous === 'pendiente' && item.estado !== 'pendiente' && item.empleadoId === empleadoPropio?.id) {
+          addNotif({ type: 'sistema', title: item.estado === 'aprobado' ? 'Solicitud aprobada' : 'Solicitud rechazada', message: item.tipo.replace('_', ' ') + ' · ' + item.fechaInicio, icon: item.estado === 'aprobado' ? '✅' : '⚠️' })
+        }
+        seen.estados.set(id, item.estado)
+      }
+    }
+  }, [vacacionesTodosLive, novedadesTodasLive, vacacionesTodos, novedadesTodas, activeEmpresaId, currentUser, empleadoPropio?.id, empleadosDBTodos, addNotif])
 
   // Handlers
   const handleSave = async (data: any) => {
