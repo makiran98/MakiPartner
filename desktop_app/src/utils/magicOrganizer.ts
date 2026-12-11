@@ -69,15 +69,19 @@ const MESES = [
 ]
 
 /** Extrae RUC/NIT/RFC del texto XML sin parsear el DOM (rápido) */
-function extractRucFromXmlText(xmlText: string): { ruc: string; nombre: string; esVenta: boolean } | null {
+function extractRucFromXmlText(xmlText: string): { ruc: string; nombre: string; esVenta: boolean; receptorRuc?: string; receptorNombre?: string } | null {
   // Detectar formato SRI Ecuador
   const rucMatch = xmlText.match(/<ruc>([\d]{13})<\/ruc>/)
   const razonMatch = xmlText.match(/<razonSocial>([^<]+)<\/razonSocial>/)
   if (rucMatch) {
+    const receptorRucMatch = xmlText.match(/<identificacionComprador>([\\d]{10,13})<\\/identificacionComprador>/i)
+    const receptorNombreMatch = xmlText.match(/<razonSocialComprador>([^<]+)<\\/razonSocialComprador>/i)
     return {
       ruc: rucMatch[1],
       nombre: razonMatch ? razonMatch[1].trim() : `Empresa ${rucMatch[1]}`,
-      esVenta: true // Si el RUC principal es del emisor, es venta
+      esVenta: true,
+      receptorRuc: receptorRucMatch?.[1],
+      receptorNombre: receptorNombreMatch?.[1]?.trim(),
     }
   }
 
@@ -226,9 +230,30 @@ export async function ejecutarOrganizadorMagico(
           const extracted = extractRucFromXmlText(xmlText)
 
           if (extracted) {
-            cf.empresaRuc = extracted.ruc
-            cf.empresaNombre = extracted.nombre
-            cf.esVenta = extracted.esVenta
+            // El RUC del emisor no siempre identifica a nuestro cliente:
+            // en compras el cliente es el receptor. Asociar solo si existe una
+            // coincidencia única con el catálogo local del despacho.
+            const emisorExistente = await db.empresas.where('ruc').equals(extracted.ruc).first()
+            const receptorExistente = extracted.receptorRuc
+              ? await db.empresas.where('ruc').equals(extracted.receptorRuc).first()
+              : null
+            if (emisorExistente && receptorExistente && String(emisorExistente.id) !== String(receptorExistente.id)) {
+              cf.empresaNombre = '_Sin_Empresa'
+              cf.error = 'Emisor y receptor coinciden con empresas del despacho; asignación manual requerida.'
+            } else {
+              const empresa = emisorExistente || receptorExistente
+              if (empresa) {
+                const rucEmpresa = emisorExistente ? extracted.ruc : extracted.receptorRuc!
+                cf.empresaRuc = rucEmpresa
+                cf.empresaNombre = empresa.nombre
+                cf.empresaId = String(empresa.id ?? '')
+                cf.esVenta = !!emisorExistente
+                empresasCatalog.set(rucEmpresa, { nombre: empresa.nombre, id: cf.empresaId })
+              } else {
+                cf.empresaNombre = '_Sin_Empresa'
+                cf.error = 'No se encontró coincidencia de emisor o receptor con las empresas registradas.'
+              }
+            }
 
             // Extraer año y mes de la fecha de la factura
             const fechaMatch = xmlText.match(/(\d{2}\/\d{2}\/\d{4})|(\d{4}-\d{2}-\d{2})/)
