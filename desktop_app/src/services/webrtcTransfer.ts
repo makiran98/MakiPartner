@@ -27,6 +27,7 @@ export const RTC_CONFIG: RTCConfiguration = {
 
 const CHUNK_SIZE = 64 * 1024 // 64 KB por fragmento binario
 const BUFFERED_THRESHOLD = 256 * 1024 // 256 KB límite de contrapresión (backpressure)
+const MAX_FILE_TRANSFER_BYTES = 50 * 1024 * 1024
 
 // ─── Helper de Contrapresión (Evita saturar el buffer SCTP del canal) ─────────
 async function waitForBufferedAmountLow(channel: RTCDataChannel): Promise<void> {
@@ -183,6 +184,18 @@ export function startWebRTCHostListener(): () => void {
               // Solicitud de subida de archivo por parte del empleado
               else if (req.type === 'upload_start') {
                 const { reqId, fileName, subdir, totalBytes } = req
+                const validName = typeof fileName === 'string' && fileName.length > 0 &&
+                  fileName.length <= 180 && fileName === fileName.trim() &&
+                  !/[\\/\\\\<>:"|?*\\x00-\\x1f]/.test(fileName) &&
+                  fileName !== '.' && fileName !== '..' && !/[. ]$/.test(fileName)
+                const validSize = Number.isSafeInteger(totalBytes) &&
+                  totalBytes > 0 && totalBytes <= MAX_FILE_TRANSFER_BYTES
+                if (typeof reqId !== 'string' || reqId.length > 120 || !validName || !validSize ||
+                    (subdir !== undefined && (typeof subdir !== 'string' || subdir.length > 1024 || /^[\\/\\\\]/.test(subdir) || subdir.split(/[\\/\\\\]+/).some((part: string) => part === '..' || part === '.')))) {
+                  session!.activeUpload = null
+                  dc.send(JSON.stringify({ type: 'upload_ack', reqId, ok: false, error: 'Nombre, ruta o tamaño de archivo no permitido (máximo 50 MB).' }))
+                  return
+                }
                 console.log(`[WebRTC Host] Iniciando recepción de subida: ${fileName} (${totalBytes} bytes)`)
                 session!.activeUpload = {
                   reqId,
@@ -199,8 +212,12 @@ export function startWebRTCHostListener(): () => void {
                 const { reqId } = req
                 const upload = session!.activeUpload
                 if (upload && upload.reqId === reqId) {
-                  const fullBuffer = concatArrayBuffers(upload.chunks, upload.receivedBytes)
                   session!.activeUpload = null
+                  if (upload.receivedBytes !== upload.totalBytes) {
+                    dc.send(JSON.stringify({ type: 'upload_ack', reqId, ok: false, error: 'La transferencia llegó incompleta o con tamaño inconsistente.' }))
+                    return
+                  }
+                  const fullBuffer = concatArrayBuffers(upload.chunks, upload.receivedBytes)
 
                   if (electronFolder) {
                     const saveRes = await electronFolder.saveUploadedFile(upload.subdir, upload.fileName, fullBuffer)
@@ -227,8 +244,14 @@ export function startWebRTCHostListener(): () => void {
           else if (msgEvt.data instanceof ArrayBuffer) {
             const upload = session!.activeUpload
             if (upload) {
+              const nextBytes = upload.receivedBytes + msgEvt.data.byteLength
+              if (nextBytes > upload.totalBytes || nextBytes > MAX_FILE_TRANSFER_BYTES) {
+                session!.activeUpload = null
+                dc.send(JSON.stringify({ type: 'upload_ack', reqId: upload.reqId, ok: false, error: 'La transferencia excede el tamaño declarado o el límite de 50 MB.' }))
+                return
+              }
               upload.chunks.push(msgEvt.data)
-              upload.receivedBytes += msgEvt.data.byteLength
+              upload.receivedBytes = nextBytes
             }
           }
         }
