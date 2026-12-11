@@ -190,7 +190,11 @@ function setupDatabaseIPC() {
     const result = db.authenticateLocalUser(credentials.email, credentials.secret, credentials.mode)
     if (!result?.ok || !result.user?.id || !result.user?.role) return result
     authSessions.establish(event.sender.id, result.user)
-    event.sender.once('destroyed', () => authSessions.revoke(event.sender.id))
+    const senderId = event.sender.id
+    event.sender.once('destroyed', () => authSessions.revoke(senderId))
+    event.sender.once('did-start-navigation', (_navigationEvent, _url, _inPlace, isMainFrame) => {
+      if (isMainFrame) authSessions.revoke(senderId)
+    })
     return { ok: true, user: result.user }
   })
   ipcMain.handle('auth:getSession', (event) => {
