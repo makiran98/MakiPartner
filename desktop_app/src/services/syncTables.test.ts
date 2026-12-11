@@ -20,6 +20,7 @@ describe('política de sincronización local-first', () => {
     expect(TABLES_TO_SYNC).toContain('inventarioFacturasOCR');
     expect(TABLES_TO_SYNC).toContain('vacacionesCliente');
     expect(TABLES_TO_SYNC).toContain('referenciasCliente');
+    expect(TABLES_TO_SYNC).toContain('asistenciaNovedades');
   });
 
   it('no sincroniza identidad, configuración ni cola local del dispositivo', () => {
