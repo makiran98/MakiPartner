@@ -209,3 +209,10 @@ Se excluyeron las tres tablas, junto con `asistenciaNovedades`, tanto de `TABLES
 - Se añadieron pruebas para las cuatro tablas laborales privadas (empleadosCliente, vacacionesCliente, referenciasCliente, asistenciaNovedades) y para estructuras manipuladas.
 - La sincronización P2P general sigue limitada a las 15 tablas de negocio permitidas. Los expedientes y novedades laborales continúan locales; este control no sustituye el futuro canal privado autenticado.
 - El PR permanece en borrador. La nueva CI de este último HEAD todavía no reporta ejecuciones; no se considera validado hasta ejecutar y revisar los checks.
+## Cierre seguro de autenticación Firebase — 11-12-2026
+
+- Se eliminó el fallback que convertía cualquier sesión Firebase en un usuario jefe cuando fallaba la lectura del perfil Firestore.
+- El inicio de sesión Firebase ahora exige que el perfil contenga un rol explícito; si no puede leerse o falta el rol, se limpia el estado local y se deniega el acceso de la aplicación.
+- Google, correo y registro propagan el resultado fallido de la sincronización del perfil en lugar de informar un login exitoso.
+- El workflow de validación contable incluye AuthContext.tsx en sus filtros push y pull_request para que estos cambios activen CI.
+- Alcance pendiente: el rol de Firestore todavía se consume desde el renderer y no está verificado por Electron main. Esto elimina una elevación accidental por fallback, pero no sustituye la verificación de token/rol confiable en el proceso principal. No declarar la autorización Firebase/P2P como resuelta.
