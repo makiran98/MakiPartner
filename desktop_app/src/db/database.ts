@@ -28,6 +28,8 @@ export interface EmpresaEntity {
   esAgenteRetencion?: boolean | null;
   esSectorPublico?: boolean | null;
   domicilioGalapagos?: boolean | null;
+  /** Feriados locales oficiales confirmados para esta empresa. */
+  feriadosLocales?: string[];
   is_locked?: number; // 0 = no, 1 = yes
 }
 
