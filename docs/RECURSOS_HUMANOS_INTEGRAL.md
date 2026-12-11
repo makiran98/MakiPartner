@@ -234,3 +234,11 @@ Se excluyeron las tres tablas, junto con `asistenciaNovedades`, tanto de `TABLES
 - Se añadieron pruebas unitarias para aceptar el frame principal y rechazar iframes o emisores sin frame válido.
 - Alcance importante: esta barrera valida el origen del IPC dentro de Electron, pero NO autentica al usuario ni sustituye permisos por rol, empresa o empleado. No debe interpretarse como cierre del acceso no autenticado a SQLite ni como autorización de expedientes laborales.
 - La autenticación local existente sigue vinculada a WebContents; Firebase/Google y P2P aún no tienen una identidad verificada y unificada en Electron main. Por ello no se habilitan operaciones de expedientes privados ni se declara completada la autorización RRHH.
+
+
+## Estabilidad de listeners de sesión IPC — 11-12-2026
+
+- Se evita acumular listeners de navegación/destrucción cuando una misma ventana vuelve a autenticarse sin recargarse.
+- Al sustituir el vínculo anterior se retiran sus listeners sin revocar la sesión recién establecida; la navegación del frame principal y la destrucción siguen revocando la sesión activa.
+- Se añade prueba para verificar que solo exista un listener por evento y que la nueva identidad permanezca activa hasta una navegación principal.
+- Este ajuste no añade verificación Firebase/Google ni permisos por empresa/empleado; mantiene pendiente la autorización confiable en Electron main.
