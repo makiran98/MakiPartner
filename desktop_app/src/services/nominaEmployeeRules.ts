@@ -10,29 +10,41 @@ export interface EmpleadoNominaBase {
 
 /** Convierte importes escritos en UI con símbolos o formatos locales a USD. */
 export function parsearSalarioNomina(valor: string | undefined): number {
-  let texto = String(valor || '').trim().replace(/[^0-9,.-]/g, '')
-  if (!texto) return 0
+  const original = String(valor || '').trim()
+  const normalizado = original.normalize('NFD').replace(/[\\u0300-\\u036f]/g, '').toLowerCase()
+  if (!original || ['por definir', 'no definido', 'sin asignar', '-'].includes(normalizado)) return 0
+
+  let texto = original
+    .replace(/USD|COP|PEN|US\\$|S\\//gi, '')
+    .replace(/[$\\s]/g, '')
+  if (!/^[0-9.,]+$/.test(texto)) {
+    throw new Error(`El salario "${original}" no tiene un formato numérico válido.`)
+  }
+  if (texto.startsWith('-')) throw new Error('El salario no puede ser negativo.')
 
   const coma = texto.lastIndexOf(',')
   const punto = texto.lastIndexOf('.')
   if (coma >= 0 && punto >= 0) {
     texto = coma > punto
-      ? texto.replace(/\./g, '').replace(',', '.')
+      ? texto.replace(/\\./g, '').replace(',', '.')
       : texto.replace(/,/g, '')
   } else if (coma >= 0) {
     const decimales = texto.length - coma - 1
     texto = decimales > 0 && decimales <= 2
-      ? texto.replace(/\./g, '').replace(',', '.')
+      ? texto.replace(/\\./g, '').replace(',', '.')
       : texto.replace(/,/g, '')
   } else if (punto >= 0) {
     const decimales = texto.length - punto - 1
-    if ((texto.match(/\./g) || []).length > 1 || decimales === 3) {
-      texto = texto.replace(/\./g, '')
+    if ((texto.match(/\\./g) || []).length > 1 || decimales === 3) {
+      texto = texto.replace(/\\./g, '')
     }
   }
 
   const salario = Number(texto)
-  return Number.isFinite(salario) && salario >= 0 ? Math.round(salario * 100) / 100 : 0
+  if (!Number.isFinite(salario) || salario < 0) {
+    throw new Error(`El salario "${original}" no tiene un formato numérico válido.`)
+  }
+  return Math.round(salario * 100) / 100
 }
 
 /**
@@ -51,6 +63,15 @@ export function obtenerEmpleadosDeEmpresa<T extends EmpleadoNominaBase>(
     (empleado.estado === 'Activo' || !empleado.estado) &&
     parsearSalarioNomina(empleado.salario) > 0
   )
+  const empleadosEmpresa = activosConSalario.filter(empleado => String(empleado.empresaId) === eid)
+  const activosDeEmpresa = empleados.filter(empleado =>
+    (empleado.estado === 'Activo' || !empleado.estado) && String(empleado.empresaId || '').trim() === eid
+  )
+  const sinSalario = activosDeEmpresa.filter(empleado => parsearSalarioNomina(empleado.salario) <= 0)
+  if (sinSalario.length > 0) {
+    throw new Error(`Hay ${sinSalario.length} empleado(s) activo(s) de esta empresa sin salario válido. Completa su ficha antes de calcular la nómina.`)
+  }
+
   const sinEmpresa = activosConSalario.filter(empleado => !String(empleado.empresaId || '').trim())
   if (sinEmpresa.length > 0) {
     throw new Error(
@@ -58,7 +79,7 @@ export function obtenerEmpleadosDeEmpresa<T extends EmpleadoNominaBase>(
     )
   }
 
-  return activosConSalario.filter(empleado => String(empleado.empresaId) === eid)
+  return empleadosEmpresa
 }
 
 export interface AportesIess {
