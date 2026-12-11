@@ -8,7 +8,13 @@ export interface InventoryMovement { id:string; empresaId:number; productoId:str
 export interface InventoryDocumentOperation { id:string; empresaId:number; documentoRef:string; idempotencyKey:string; tipo:'compra'|'venta'; fecha:string; payloadHash:string; movimientosIds:string[]; creadoEn:string }
 export interface InventoryDocumentLine { productoId:string; cantidad:number; bodegaId:string; costoUnitario?:number; numeroLote?:string; fechaCaducidad?:string }
 export interface InventoryMovementInput { empresaId:number; productoId:string; tipo:InventoryMovementType; cantidad:number; costoUnitario?:number; bodegaOrigenId?:string; bodegaDestinoId?:string; referencia?:string; observacion?:string; creadoPor?:string; fechaDocumento?:string; allowLotManaged?:boolean }
-const now = () => new Date().toISOString()
+// Ensure sequential local mutations remain chronologically sortable even when the OS clock
+// returns the same millisecond for multiple operations in a fast transaction.
+let lastGeneratedTimestamp = 0
+const now = () => {
+  lastGeneratedTimestamp = Math.max(Date.now(), lastGeneratedTimestamp + 1)
+  return new Date(lastGeneratedTimestamp).toISOString()
+}
 const id = (prefix:string) => prefix + '-' + (globalThis.crypto?.randomUUID?.() || Date.now().toString(36) + Math.random().toString(36).slice(2))
 const round2 = (n:number) => Math.round((n + Number.EPSILON) * 100) / 100
 const roundQuantity = (n:number) => Math.round((n + Number.EPSILON) * 10000) / 10000
