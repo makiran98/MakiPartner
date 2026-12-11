@@ -13,7 +13,6 @@
  */
 
 import { db } from '../db/database'
-import { generarAsientoDesdeFacturaXML } from './accountingEngine'
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -112,7 +111,7 @@ function classifyXmlContent(xmlText: string): FileClassification {
   if (upper.includes('FACTURA') || upper.includes('INVOICE') || upper.includes('COMPROBANTE')) return 'xml_factura'
   if (upper.includes('NOMINA') || upper.includes('PAYROLL') || upper.includes('RDEP')) return 'xml_nomina'
   if (upper.includes('RETENCION') || upper.includes('RETENTION')) return 'xml_retencion'
-  return 'xml_factura' // Default para XMLs desconocidos
+  return 'desconocido' // No asumir que un XML desconocido es una factura
 }
 
 /** Determina el tipo de archivo por nombre y extensión */
@@ -245,76 +244,22 @@ export async function ejecutarOrganizadorMagico(
               cf.mes = MESES[new Date().getMonth()]
             }
 
-            // ── FASE 3: REGISTRO EN DB ──────────────────────────────────────
-            // Verificar si la empresa ya existe en el catálogo local
-            if (!empresasCatalog.has(extracted.ruc)) {
-              // Buscar en IndexedDB
-              let existing = await db.empresas.where('ruc').equals(extracted.ruc).first()
-
-              if (!existing) {
-                // CREAR LA EMPRESA AUTOMÁTICAMENTE
-                const newId = await db.empresas.add({
-                  nombre: extracted.nombre,
-                  ruc: extracted.ruc,
-                  tipo: 'Sociedad',
-                  sector: 'General',
-                  categoriaNegocio: 'Comercial',
-                  responsable: 'Auto-registrado',
-                  email: '',
-                  telefono: '',
-                  ciudad: '',
-                  fechaInicio: cf.anio || new Date().getFullYear().toString(),
-                  estado: 'Al día',
-                  salud: 50,
-                  pendientes: 0,
-                  completados: 0,
-                  ultimaActividad: new Date().toISOString(),
-                  regimen: 'Régimen General',
-                  obligadoContabilidad: true
-                })
-                empresasCatalog.set(extracted.ruc, { nombre: extracted.nombre, id: newId.toString() })
-                cf.empresaId = newId.toString()
-              } else {
-                empresasCatalog.set(extracted.ruc, { nombre: existing.nombre, id: existing.id!.toString() })
-                cf.empresaId = existing.id!.toString()
-                cf.empresaNombre = existing.nombre // Usar nombre canónico de la DB
-              }
+            // Solo consulta el catálogo existente. El Archivero nunca crea empresas
+            // ni asientos contables durante el escaneo: primero genera una propuesta
+            // que debe revisarse y aprobarse explícitamente.
+            const existing = await db.empresas.where('ruc').equals(extracted.ruc).first()
+            if (existing) {
+              empresasCatalog.set(extracted.ruc, {
+                nombre: existing.nombre,
+                id: String(existing.id ?? ''),
+              })
+              cf.empresaId = String(existing.id ?? '')
+              cf.empresaNombre = existing.nombre
             } else {
-              const cat = empresasCatalog.get(extracted.ruc)!
-              cf.empresaId = cat.id
-              cf.empresaNombre = cat.nombre
-            }
-
-            // Generar asiento contable si es una factura XML
-            if (cf.classification === 'xml_factura' && cf.empresaId) {
-              try {
-                // Parsear XML completo para el accountingEngine
-                const parser = new DOMParser()
-                const xmlDoc = parser.parseFromString(xmlText, 'text/xml')
-                const getTag = (tag: string) => xmlDoc.getElementsByTagName(tag)[0]?.textContent?.trim() || ''
-                const getTagAny = (tags: string[]) => tags.map(t => getTag(t)).find(v => v !== '') || ''
-
-                const subtotal = parseFloat(getTagAny(['totalSinImpuestos', 'SubTotal', 'LineExtensionAmount'])) || 0
-                const total = parseFloat(getTagAny(['importeTotal', 'Total', 'PayableAmount'])) || 0
-                const impuestos = total - subtotal
-
-                await generarAsientoDesdeFacturaXML(cf.empresaId, extracted.ruc, {
-                  origen: 'sri_ecuador',
-                  emisorNombre: extracted.nombre,
-                  emisorRuc: extracted.ruc,
-                  receptorNombre: '',
-                  receptorRuc: '',
-                  numeroDoc: file.name.replace('.xml', ''),
-                  fechaEmision: `${cf.anio}-${(MESES.indexOf(cf.mes || '') + 1).toString().padStart(2, '0')}-01`,
-                  subtotal,
-                  totalImpuestos: impuestos > 0 ? impuestos : 0,
-                  total: total || subtotal,
-                  moneda: 'USD',
-                  items: [],
-                  rawXml: xmlText.substring(0, 200)
-                })
-                asientosGenerados++
-              } catch { /* Asiento falla silenciosamente, el archivo igual se organiza */ }
+              empresasCatalog.set(extracted.ruc, {
+                nombre: extracted.nombre,
+                id: '',
+              })
             }
           }
         } else {
