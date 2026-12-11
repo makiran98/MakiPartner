@@ -10,7 +10,7 @@ export interface SriCalendarRow {
   baseLegal: string
   valoresOriginales: Record<string, string>
   /** Asociación orientativa; nunca activa obligaciones automáticamente. */
-  sugerenciaResponsabilidad: 'iva' | 'retenciones' | 'ats' | 'impuestoRenta' | 'iessPatronal' | 'sin_asociacion'
+  sugerenciaResponsabilidad: 'iva' | 'retenciones' | 'ice' | 'ats' | 'impuestoRenta' | 'iessPatronal' | 'sin_asociacion'
   estadoAsociacion: 'pendiente_revision'
 }
 
@@ -43,6 +43,7 @@ export function sugerirResponsabilidadSRI(texto: string): SriCalendarRow['sugere
   const value = normalizar(texto)
   if (/\bats\b|anexo transaccional simplificado/.test(value)) return 'ats'
   if (/retencion|retenciones/.test(value)) return 'retenciones'
+  if (/impuesto a los consumos especiales|\\bice\\b|formulario 105/.test(value)) return 'ice'
   if (/impuesto al valor agregado|\biva\b/.test(value)) return 'iva'
   if (/impuesto a la renta|declaracion de impuesto a la renta|formulario 101|formulario 102/.test(value)) return 'impuestoRenta'
   if (/iess|aporte patronal|seguridad social/.test(value)) return 'iessPatronal'
