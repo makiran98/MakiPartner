@@ -163,6 +163,10 @@ export function startWebRTCHostListener(): () => void {
 
                 const buffer: ArrayBuffer = fileResult.buffer
                 const totalBytes = buffer.byteLength
+                if (!Number.isSafeInteger(totalBytes) || totalBytes <= 0 || totalBytes > MAX_FILE_TRANSFER_BYTES) {
+                  dc.send(JSON.stringify({ type: 'download_error', reqId, error: 'El archivo supera el límite permitido de 50 MB o está vacío.' }))
+                  return
+                }
 
                 // Anunciar inicio de la descarga
                 dc.send(JSON.stringify({
@@ -461,6 +465,14 @@ export async function getWebRTCDataChannel(
             if (res.type === 'download_start') {
               const pending = pendingDownloads.get(res.reqId)
               if (pending) {
+                if (!Number.isSafeInteger(res.totalBytes) || res.totalBytes <= 0 ||
+                    res.totalBytes > MAX_FILE_TRANSFER_BYTES || typeof res.fileName !== 'string' ||
+                    res.fileName.length === 0 || res.fileName.length > 180) {
+                  clearTimeout(pending.timeoutId)
+                  pendingDownloads.delete(res.reqId)
+                  pending.reject(new Error('El servidor anunció un archivo inválido o superior a 50 MB.'))
+                  return
+                }
                 pending.totalBytes = res.totalBytes
                 pending.fileName = res.fileName
                 if (pending.onProgress) pending.onProgress(0)
@@ -473,6 +485,10 @@ export async function getWebRTCDataChannel(
               if (pending) {
                 clearTimeout(pending.timeoutId)
                 pendingDownloads.delete(res.reqId)
+                if (pending.receivedBytes !== pending.totalBytes) {
+                  pending.reject(new Error('La descarga llegó incompleta o con tamaño inconsistente.'))
+                  return
+                }
                 const fullBuffer = concatArrayBuffers(pending.chunks, pending.receivedBytes)
                 if (pending.onProgress) pending.onProgress(100)
                 pending.resolve({ buffer: fullBuffer, fileName: pending.fileName })
@@ -511,8 +527,15 @@ export async function getWebRTCDataChannel(
         else if (msgEvt.data instanceof ArrayBuffer) {
           // El chunk pertenece a la descarga activa
           for (const pending of pendingDownloads.values()) {
+            const nextBytes = pending.receivedBytes + msgEvt.data.byteLength
+            if (nextBytes > pending.totalBytes || nextBytes > MAX_FILE_TRANSFER_BYTES) {
+              clearTimeout(pending.timeoutId)
+              pendingDownloads.delete([...pendingDownloads.entries()].find(([, value]) => value === pending)?.[0] || '')
+              pending.reject(new Error('La descarga excede el tamaño anunciado o el límite de 50 MB.'))
+              break
+            }
             pending.chunks.push(msgEvt.data)
-            pending.receivedBytes += msgEvt.data.byteLength
+            pending.receivedBytes = nextBytes
             if (pending.onProgress && pending.totalBytes > 0) {
               const pct = Math.min(99, Math.round((pending.receivedBytes / pending.totalBytes) * 100))
               pending.onProgress(pct)
