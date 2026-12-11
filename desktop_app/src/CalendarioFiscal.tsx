@@ -22,6 +22,7 @@ interface Client {
   ruc: string
   tipo: 'sociedad' | 'persona_natural'
   responsabilidadesTributarias?: ResponsabilidadesTributarias
+  esContribuyenteEspecial?: boolean | null
 }
 
 // TYPE_COLORS is generic; labels are overridden per-country below
