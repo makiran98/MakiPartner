@@ -23,6 +23,14 @@ interface Client {
   tipo: 'sociedad' | 'persona_natural'
   responsabilidadesTributarias?: ResponsabilidadesTributarias
   esContribuyenteEspecial?: boolean | null
+  categoriaNegocio?: string | null
+  tipoEmpresa?: string | null
+  regimen?: string | null
+  esSectorPublico?: boolean | null
+  domicilioGalapagos?: boolean | null
+  feriadosLocales?: string[]
+  provincia?: string
+  canton?: string
 }
 
 // TYPE_COLORS is generic; labels are overridden per-country below
