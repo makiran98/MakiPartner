@@ -318,7 +318,7 @@ function TabOrganizador() {
             <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 20 }}>
               <CheckCircle2 size={22} style={{ color: '#22c55e' }} />
               <div>
-                <div style={{ color: '#22c55e', fontWeight: 800, fontSize: 15 }}>Escaneo completado · sin modificar archivos</div>
+                <div style={{ color: '#22c55e', fontWeight: 800, fontSize: 15 }}>{result.archivosMovidos > 0 ? 'Reorganización ejecutada con aprobación' : 'Escaneo completado · sin modificar archivos'}</div>
                 <div style={{ color: '#6b7280', fontSize: 12 }}>{result.totalArchivos} archivos · {result.empresasCatalog.size} empresas identificadas</div>
               </div>
             </div>
