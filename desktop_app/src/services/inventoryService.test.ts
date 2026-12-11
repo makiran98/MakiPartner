@@ -69,6 +69,38 @@ describe('inventoryService', () => {
     expect(balances.find(x => x.bodegaId === b.id)?.cantidad).toBe(2)
     expect((await db.inventarioProductos.get(p.id))?.stock).toBe(4)
   })
+  it('preserves lot identity, expiry and available quantity when transferring between warehouses', async () => {
+    const p = await crearProducto({ empresaId: 1, sku: 'LOT-XFER', nombre: 'Producto por lote', categoria: '', unidad: 'u', precioVenta: 10, stockMinimo: 0 })
+    const source = await crearBodega({ empresaId: 1, nombre: 'Origen' })
+    const destination = await crearBodega({ empresaId: 1, nombre: 'Destino' })
+    await registrarMovimiento({ empresaId: 1, productoId: p.id, tipo: 'entrada', cantidad: 6, costoUnitario: 4, bodegaDestinoId: source.id, allowLotManaged: true })
+    await db.inventarioLotes.add({ id: 'lot-transfer-1', empresaId: 1, productoId: p.id, bodegaId: source.id, numeroLote: 'LOTE-2027-A', fechaCaducidad: '2027-08-31', cantidadInicial: 6, cantidadDisponible: 6, costoUnitario: 4, creadoEn: '2026-12-11T00:00:00.000Z' })
+    await registrarMovimiento({ empresaId: 1, productoId: p.id, tipo: 'transferencia', cantidad: 4, bodegaOrigenId: source.id, bodegaDestinoId: destination.id })
+    const sourceLot = await db.inventarioLotes.get('lot-transfer-1')
+    const destinationLot = await db.inventarioLotes.where('[empresaId+productoId]').equals([1, p.id]).filter(lot => lot.bodegaId === destination.id).first()
+    expect(sourceLot?.cantidadDisponible).toBe(2)
+    expect(destinationLot).toMatchObject({ numeroLote: 'LOTE-2027-A', fechaCaducidad: '2027-08-31', cantidadInicial: 4, cantidadDisponible: 4, costoUnitario: 4 })
+    expect((await db.inventarioProductos.get(p.id))?.stock).toBe(6)
+  })
+  it('allocates sale quantities by FEFO and never consumes expired lots', async () => {
+    const p = await crearProducto({ empresaId: 1, sku: 'FEFO-1', nombre: 'Producto perecible', categoria: '', unidad: 'u', precioVenta: 10, stockMinimo: 0 })
+    const warehouse = await crearBodega({ empresaId: 1, nombre: 'Frío' })
+    await registrarMovimiento({ empresaId: 1, productoId: p.id, tipo: 'entrada', cantidad: 9, costoUnitario: 2, bodegaDestinoId: warehouse.id, allowLotManaged: true })
+    await db.inventarioLotes.bulkAdd([
+      { id: 'lot-expired', empresaId: 1, productoId: p.id, bodegaId: warehouse.id, numeroLote: 'VENCIDO', fechaCaducidad: '2026-12-10', cantidadInicial: 2, cantidadDisponible: 2, costoUnitario: 2, creadoEn: '2026-12-01T00:00:00.000Z' },
+      { id: 'lot-first', empresaId: 1, productoId: p.id, bodegaId: warehouse.id, numeroLote: 'PRIMERO', fechaCaducidad: '2027-01-31', cantidadInicial: 3, cantidadDisponible: 3, costoUnitario: 2, creadoEn: '2026-12-02T00:00:00.000Z' },
+      { id: 'lot-second', empresaId: 1, productoId: p.id, bodegaId: warehouse.id, numeroLote: 'SEGUNDO', fechaCaducidad: '2027-03-31', cantidadInicial: 4, cantidadDisponible: 4, costoUnitario: 2, creadoEn: '2026-12-03T00:00:00.000Z' }
+    ])
+    const result = await registrarMovimiento({ empresaId: 1, productoId: p.id, tipo: 'salida', cantidad: 5, bodegaOrigenId: warehouse.id })
+    expect(result.lotAllocations).toEqual([
+      { loteId: 'lot-first', cantidad: 3 },
+      { loteId: 'lot-second', cantidad: 2 }
+    ])
+    expect((await db.inventarioLotes.get('lot-expired'))?.cantidadDisponible).toBe(2)
+    expect((await db.inventarioLotes.get('lot-first'))?.cantidadDisponible).toBe(0)
+    expect((await db.inventarioLotes.get('lot-second'))?.cantidadDisponible).toBe(2)
+    expect((await db.inventarioProductos.get(p.id))?.stock).toBe(4)
+  })
   it('allows zero-stock adjustment without creating negative balances', async () => {
     const p = await crearProducto({ empresaId: 1, sku: 'D1', nombre: 'Ajustable', categoria: '', unidad: 'u', precioVenta: 1, stockMinimo: 0 })
     const warehouse = await crearBodega({ empresaId: 1, nombre: 'Conteo' })
