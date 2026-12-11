@@ -30,6 +30,7 @@ export interface ClientData {
   esSectorPublico?: boolean | null
   domicilioGalapagos?: boolean | null
   feriadosLocales?: string[]
+  fuenteFeriadosLocales?: string
   provincia?: string
   canton?: string
   feriadosLocales?: string[]
