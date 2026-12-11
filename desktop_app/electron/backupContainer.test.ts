@@ -12,7 +12,7 @@ describe('backupContainer', () => {
     const backup = createBackupContainer({
       ...components,
       appVersion: '1.1.0',
-      dexieSchemaVersion: 17
+      dexieSchemaVersion: 18
     }, password)
 
     const restored = openBackupContainer(backup, password)
