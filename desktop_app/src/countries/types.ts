@@ -24,6 +24,14 @@ export interface ClientData {
   tipo: 'sociedad' | 'persona_natural'
   responsabilidadesTributarias?: ResponsabilidadesTributarias
   esContribuyenteEspecial?: boolean | null
+  categoriaNegocio?: string | null
+  tipoEmpresa?: string | null
+  regimen?: string | null
+  esSectorPublico?: boolean | null
+  domicilioGalapagos?: boolean | null
+  feriadosLocales?: string[]
+  provincia?: string
+  canton?: string
 }
 
 export type TaxEventType = 'principal' | 'social' | 'reporting' | 'income' | 'payroll' | 'custom'
