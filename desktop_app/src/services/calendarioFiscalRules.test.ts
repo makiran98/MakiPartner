@@ -52,6 +52,41 @@ describe('calendario fiscal Ecuador - reglas conservadoras', () => {
     expect(eventos.every(e => e.obligacion === 'iva')).toBe(true);
   });
 
+  it('aplica el día 11 a IVA mensual cuando la calidad de contribuyente especial está confirmada', () => {
+    const eventos = generarEventosEmpresa({
+      ...empresa,
+      esContribuyenteEspecial: true,
+      responsabilidades: {
+        ...RESPONSABILIDADES_PENDIENTES,
+        iva: { estado: 'aplica', periodicidad: 'mensual' }
+      }
+    }, 2026);
+    expect(eventos[0].fechaBase).toBe('2026-02-11');
+    expect(eventos[0].novenoDigito).toBe('5');
+  });
+
+  it('mantiene el noveno dígito si la calidad especial no está confirmada', () => {
+    const eventos = generarEventosEmpresa({
+      ...empresa,
+      esContribuyenteEspecial: null,
+      responsabilidades: {
+        ...RESPONSABILIDADES_PENDIENTES,
+        iva: { estado: 'aplica', periodicidad: 'mensual' }
+      }
+    }, 2026);
+    expect(eventos[0].fechaBase).toBe('2026-02-18');
+  });
+
+  it('aplica el día 11 también a retenciones para contribuyentes especiales', () => {
+    const eventos = generarEventosEmpresa({
+      ...empresa,
+      esContribuyenteEspecial: true,
+      responsabilidades: { ...RESPONSABILIDADES_PENDIENTES, retenciones: 'aplica' }
+    }, 2026);
+    expect(eventos[0].fechaBase).toBe('2026-02-11');
+    expect(eventos.every(e => e.obligacion === 'retenciones')).toBe(true);
+  });
+
   it('genera dos periodos IVA semestral y no los mezcla con mensual', () => {
     const eventos = generarEventosEmpresa({
       ...empresa,
