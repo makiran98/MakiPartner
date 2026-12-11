@@ -131,7 +131,7 @@ export const CalendarScreen: React.FC<CalendarScreenProps> = ({
       setLoadingSRI(true);
       setSriResult(null);
       const generados = generarVencimientosSRI(
-        empresas.map(e => ({ id: e.id, razonSocial: e.razonSocial, ruc: e.ruc, responsabilidadesTributarias: e.responsabilidadesTributarias }))
+        empresas.map(e => ({ id: e.id, razonSocial: e.razonSocial, ruc: e.ruc, responsabilidadesTributarias: e.responsabilidadesTributarias, esContribuyenteEspecial: e.esContribuyenteEspecial }))
       );
 
       await saveBatchVencimientos(user.despachoCode, generados as any);
