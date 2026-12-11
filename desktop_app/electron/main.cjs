@@ -1507,13 +1507,32 @@ function createTray() {
 app.whenReady().then(() => {
   // Configurar protocolo custom para evitar problemas de ESM en Chromium
   protocol.handle('maki', (request) => {
-    let filePath = request.url.replace('maki://app/', '')
-    if (!filePath || filePath === 'maki://app') filePath = 'index.html'
-    filePath = filePath.split('?')[0].split('#')[0] // Eliminar query params y hash
-    const targetPath = path.join(__dirname, '..', 'dist', filePath)
-    // Usar pathToFileURL para manejar barras invertidas de Windows correctamente
-    const fileUrl = pathToFileURL(targetPath).href
-    return net.fetch(fileUrl)
+    try {
+      const requestUrl = new URL(request.url)
+      if (requestUrl.protocol !== 'maki:' || requestUrl.hostname !== 'app') {
+        return new Response('Origen local no permitido.', { status: 403 })
+      }
+
+      // Decodificar la ruta una sola vez y rechazar separadores alternativos.
+      const decodedPath = decodeURIComponent(requestUrl.pathname || '/')
+      if (decodedPath.includes('\\\\') || decodedPath.includes('\\0')) {
+        return new Response('Ruta local inválida.', { status: 400 })
+      }
+
+      const distRoot = path.resolve(__dirname, '..', 'dist')
+      const relativePath = decodedPath.replace(/^\\/+/, '') || 'index.html'
+      const targetPath = path.resolve(distRoot, relativePath)
+      const relativeTarget = path.relative(distRoot, targetPath)
+      if (path.isAbsolute(relativeTarget) || relativeTarget === '..' || relativeTarget.startsWith('..' + path.sep)) {
+        return new Response('Acceso fuera de los recursos de la aplicación.', { status: 403 })
+      }
+
+      // Usar pathToFileURL para manejar barras invertidas de Windows correctamente.
+      return net.fetch(pathToFileURL(targetPath).href)
+    } catch (error) {
+      console.error('[Protocol] Solicitud de recurso local inválida:', error)
+      return new Response('No se pudo resolver el recurso local.', { status: 400 })
+    }
   })
 
   // Guardamos la referencia de app para que el handler IPC pueda usarla.
