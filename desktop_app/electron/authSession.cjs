@@ -54,4 +54,34 @@ function createSessionRegistry(options = {}) {
   return Object.freeze({ establish, get, requireRole, revoke })
 }
 
-module.exports = { createSessionRegistry }
+/**
+ * Revoca la sesión cuando navega el frame principal o se destruye la ventana.
+ * Las navegaciones de subframes no consumen el listener de navegación principal.
+ */
+function bindSessionLifecycle(webContents, sessions, webContentsId) {
+  if (!webContents || typeof webContents.on !== 'function' ||
+      typeof webContents.once !== 'function' || typeof webContents.removeListener !== 'function' ||
+      !sessions || typeof sessions.revoke !== 'function') {
+    throw new TypeError('Dependencias de ciclo de vida inválidas')
+  }
+
+  const onMainFrameNavigation = (_event, _url, _isInPlace, isMainFrame) => {
+    if (!isMainFrame) return
+    webContents.removeListener('did-start-navigation', onMainFrameNavigation)
+    sessions.revoke(webContentsId)
+  }
+  const onDestroyed = () => {
+    webContents.removeListener('did-start-navigation', onMainFrameNavigation)
+    sessions.revoke(webContentsId)
+  }
+
+  webContents.on('did-start-navigation', onMainFrameNavigation)
+  webContents.once('destroyed', onDestroyed)
+  return () => {
+    webContents.removeListener('did-start-navigation', onMainFrameNavigation)
+    webContents.removeListener('destroyed', onDestroyed)
+    sessions.revoke(webContentsId)
+  }
+}
+
+module.exports = { createSessionRegistry, bindSessionLifecycle }
