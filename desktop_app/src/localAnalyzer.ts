@@ -42,6 +42,7 @@ export async function extraerTexto(file: File): Promise<string> {
     const pdf = await pdfjsLib.getDocument({ data: buffer }).promise
     let text = ''
     let ocrWorker: any = null
+    let ocrFailedPages = 0
     try {
       for (let p = 1; p <= pdf.numPages; p++) {
         const page = await pdf.getPage(p)
@@ -95,11 +96,16 @@ export async function extraerTexto(file: File): Promise<string> {
           canvas.width = 0
           canvas.height = 0
         } catch (ocrError) {
+          ocrFailedPages++
           console.warn(`[OCR] No se pudo reconocer la página ${p} del PDF:`, ocrError)
         }
       }
     } finally {
       if (ocrWorker) await ocrWorker.terminate().catch(() => undefined)
+    }
+    if (ocrFailedPages > 0) {
+      const aviso = `[ADVERTENCIA OCR: ${ocrFailedPages} página(s) no pudieron reconocerse. Verifica conexión y disponibilidad de los modelos de idioma, o revisa el PDF manualmente.]`
+      return text.trim() ? `${text.trim()}\\n\\n${aviso}` : aviso
     }
     return text.trim() ? text : 'No se pudo extraer texto del PDF.'
   }
@@ -121,7 +127,7 @@ export async function extraerTexto(file: File): Promise<string> {
       return result.data.text
     } catch (e) {
       console.error('Error OCR en imagen:', e)
-      return 'Error al extraer texto de la imagen.'
+      return 'No se pudo ejecutar el OCR de esta imagen. Verifica la conexión inicial y la disponibilidad de los modelos de idioma spa+eng; revisa el documento manualmente.'
     }
   }
 
