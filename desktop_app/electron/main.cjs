@@ -1771,14 +1771,12 @@ app.whenReady().then(() => {
 
   // 4. Mover físicamente un archivo a la nueva ruta organizada
   ipcMain.handle('organizer:moveFile', async (_e, srcPath, destDir, destName) => {
+    let finalDest = path.join(destDir, destName)
     try {
       // Crear la carpeta de destino si no existe
       if (!fs.existsSync(destDir)) fs.mkdirSync(destDir, { recursive: true })
 
-      const destPath = path.join(destDir, destName)
-
       // Si ya existe un archivo con ese nombre, agregar sufijo numérico
-      let finalDest = destPath
       let counter = 1
       while (fs.existsSync(finalDest)) {
         const ext = path.extname(destName)
