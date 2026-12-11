@@ -35,6 +35,8 @@ export interface EmpresaCalendarioInput {
   nombre: string;
   ruc: string;
   responsabilidades?: ResponsabilidadesTributarias;
+  /** Solo cuando la calidad está verificada en el catastro/certificado SRI. */
+  esContribuyenteEspecial?: boolean | null;
 }
 
 export interface EventoCalendarioGenerado {
@@ -109,7 +111,9 @@ export function generarEventosEmpresa(
   const result: EventoCalendarioGenerado[] = [];
 
   const add = (obligacion: keyof ResponsabilidadesTributarias, periodo: string, year: number, month: number) => {
-    const baseDate = obtenerFechaBaseRuc(year, month, ruc);
+    const baseDate = empresa.esContribuyenteEspecial === true && (obligacion === 'iva' || obligacion === 'retenciones')
+      ? iso(year, month, Math.min(11, new Date(Date.UTC(year, month, 0)).getUTCDate()))
+      : obtenerFechaBaseRuc(year, month, ruc);
     if (!baseDate) return;
     const date = ajustarFechaVencimientoSRI(baseDate, feriados);
     result.push({
