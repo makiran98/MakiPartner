@@ -36,6 +36,7 @@ export function generarVencimientosSRI(
     categoriaNegocio?: string;
     tipo?: string;
     regimen?: string;
+    feriadosLocales?: string[];
   }>,
   _mesActual?: number,
   ejercicio = new Date().getFullYear()
@@ -55,7 +56,8 @@ export function generarVencimientosSRI(
       tipoEmpresa: empresa.tipo,
       regimen: empresa.regimen,
       esSectorPublico: empresa.esSectorPublico,
-      domicilioGalapagos: empresa.domicilioGalapagos
+      domicilioGalapagos: empresa.domicilioGalapagos,
+      feriadosLocales: empresa.feriadosLocales
     }, ejercicio, feriadosDisponibles).map(evento => ({
       id: evento.id,
       empresaId: evento.empresaId,
