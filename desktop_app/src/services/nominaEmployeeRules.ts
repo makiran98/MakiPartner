@@ -141,12 +141,16 @@ export function validarExpedientesNominaEcuador<T extends EmpleadoNominaBase>(
       faltantes.push(nombre + ': ' + pendientes.join(', '))
       continue
     }
-    if (empleado.tipoContrato === 'servicios' || empleado.tipoContrato === 'otro') {
+    if (!['indefinido', 'plazo_fijo', 'ocasional', 'jornada_parcial', 'obra'].includes(String(empleado.tipoContrato))) {
       faltantes.push(nombre + ': tipo de contrato fuera del alcance de nómina automática')
       continue
     }
-    if (empleado.jornada !== 'completa' || Number(empleado.horasSemanales) <= 0) {
+    if (empleado.jornada !== 'completa' || !Number.isFinite(Number(empleado.horasSemanales)) || Number(empleado.horasSemanales) <= 0 || Number(empleado.horasSemanales) > 168) {
       faltantes.push(nombre + ': jornada parcial/por horas requiere prorrateo aún no habilitado')
+      continue
+    }
+    if (!['sierra', 'costa', 'galapagos', 'amazonia'].includes(String(empleado.regionLaboral))) {
+      faltantes.push(nombre + ': región laboral no confirmada')
       continue
     }
     if (empleado.afiliacionIess !== 'afiliado') {
@@ -157,14 +161,16 @@ export function validarExpedientesNominaEcuador<T extends EmpleadoNominaBase>(
       faltantes.push(nombre + ': décimos mensualizados requieren un motor de pago distinto')
       continue
     }
-    const ingreso = new Date(String(empleado.fechaIngreso) + 'T00:00:00')
-    if (Number.isNaN(ingreso.getTime()) || ingreso > inicioPeriodo) {
+    const [iy, im, id] = String(empleado.fechaIngreso).split('-').map(Number)
+    const ingreso = new Date(iy, im - 1, id)
+    if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(String(empleado.fechaIngreso)) || ingreso.getFullYear() !== iy || ingreso.getMonth() !== im - 1 || ingreso.getDate() !== id || ingreso > inicioPeriodo) {
       faltantes.push(nombre + ': ingreso posterior al inicio del período requiere prorrateo')
       continue
     }
     if (empleado.fechaSalida) {
-      const salida = new Date(String(empleado.fechaSalida) + 'T00:00:00')
-      if (Number.isNaN(salida.getTime()) || salida <= finPeriodo) {
+      const [sy, sm, sd] = String(empleado.fechaSalida).split('-').map(Number)
+      const salida = new Date(sy, sm - 1, sd)
+      if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(String(empleado.fechaSalida)) || salida.getFullYear() !== sy || salida.getMonth() !== sm - 1 || salida.getDate() !== sd || salida <= finPeriodo) {
         faltantes.push(nombre + ': salida dentro del período requiere liquidación proporcional')
         continue
       }
