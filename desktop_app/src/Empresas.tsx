@@ -288,7 +288,7 @@ function FormularioEmpresaModal({
             </div>
             <div style={{ marginTop: 10 }}>
               <label style={labelStyle}>Feriados locales oficiales (YYYY-MM-DD, separados por coma)</label>
-              <input style={inputStyle} value={(form.feriadosLocales || []).join(', ')} onChange={ev => setForm(prev => ({ ...prev, feriadosLocales: ev.target.value.split(',').map(x => x.trim()).filter(x => /^\\d{4}-\\d{2}-\\d{2}$/.test(x)) }))} placeholder="Ej.: fechas publicadas por la autoridad competente" />
+              <input style={inputStyle} value={(form.feriadosLocales || []).join(', ')} onChange={ev => setForm(prev => ({ ...prev, feriadosLocales: ev.target.value.split(',').map(x => x.trim()).filter(x => /^\d{4}-\d{2}-\d{2}$/.test(x)) }))} placeholder="Ej.: fechas publicadas por la autoridad competente" />
               <p style={{ color: '#9ca3af', fontSize: 10, marginTop: 5 }}>Ingresa únicamente fechas locales confirmadas en una fuente oficial. Sin fechas registradas, el motor no presume feriados cantonales.</p>
             </div>
           </div>
