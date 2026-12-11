@@ -1794,10 +1794,19 @@ app.whenReady().then(() => {
       // un archivo que aparezca entre la validación de ruta y la escritura (TOCTOU).
       // La operación falla de forma segura si el destino ya existe.
       let fileDescriptor
+      let created = false
       try {
         fileDescriptor = fs.openSync(safePath, 'wx', 0o600)
+        created = true
         fs.writeFileSync(fileDescriptor, Buffer.from(buffer))
         return { ok: true }
+      } catch (writeError) {
+        if (created) {
+          try { fs.unlinkSync(safePath) } catch (cleanupError) {
+            return { ok: false, error: `Falló la escritura y no se pudo limpiar el archivo incompleto: ${writeError.message}. Limpieza: ${cleanupError.message}` }
+          }
+        }
+        throw writeError
       } finally {
         if (fileDescriptor !== undefined) fs.closeSync(fileDescriptor)
       }
