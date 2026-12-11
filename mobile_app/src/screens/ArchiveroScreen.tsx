@@ -95,7 +95,7 @@ export const ArchiveroScreen: React.FC<ArchiveroScreenProps> = ({
     if (arch.url) {
       window.open(arch.url, '_blank');
     } else {
-      alert(`Descargando copia local de: ${arch.nombre}`);
+      alert('Este documento no tiene una ubicación de descarga disponible. Solicita que se sincronice el contenido antes de descargarlo.');
     }
   };
 
