@@ -462,7 +462,7 @@ function TabReglas() {
       </div>
 
       <SectionCard title="Parámetros Fiscales" subtitle={`País activo: ${paisActual} · IVA configurado: ${tolerancias.ivaEsperadoPct}%`} icon={<Percent size={16} />} color="#00aaff">
-        <InputRow label="IVA por Defecto (%)" hint="Usado si el análisis falla.">
+        <InputRow label="IVA por Defecto (%)" hint="Valor de referencia; no se aplica automáticamente a documentos ni asientos.">
           <NumInput value={tolerancias.ivaEsperadoPct} onChange={(v: any) => setToleranacias((t: any) => ({ ...t, ivaEsperadoPct: v }))} suffix="%" />
         </InputRow>
         <InputRow label="Moneda Base" hint="Se asume esta moneda si no se detecta otra.">
@@ -471,15 +471,18 @@ function TabReglas() {
       </SectionCard>
 
       <SectionCard title="Tolerancias y Anomalías" subtitle="Controla qué se considera atípico" icon={<Sliders size={16} />} color="#f59e0b">
-        <InputRow label="Umbral Atípico (%)" hint="Montos superiores a este % del promedio se marcan.">
+        <InputRow label="Umbral Atípico (%)" hint="Parámetro guardado; su evaluación automática está pendiente de integración.">
           <NumInput value={tolerancias.toleranciaOutlierPct} onChange={(v: any) => setToleranacias((t: any) => ({ ...t, toleranciaOutlierPct: v }))} suffix="%" />
         </InputRow>
-        <InputRow label="Tolerancia de Fechas" hint="Días de diferencia permitidos en la conciliación.">
+        <InputRow label="Tolerancia de Fechas" hint="Parámetro guardado; aún no modifica la conciliación bancaria.">
           <NumInput value={tolerancias.diasToleranciaFecha} onChange={(v: any) => setToleranacias((t: any) => ({ ...t, diasToleranciaFecha: v }))} suffix="días" />
         </InputRow>
       </SectionCard>
 
       <SectionCard title="Reglas: Proveedor → Cuenta Contable" subtitle={`${reglas.filter(r => r.activa).length} reglas activas`} icon={<BookOpen size={16} />} color="#8b5cf6">
+        <p style={{ color: '#9ca3af', fontSize: 11, lineHeight: 1.5, margin: '0 0 10px' }}>
+          Estas reglas se guardan localmente. La aplicación automática al crear propuestas contables está pendiente de integración y no genera asientos por sí sola.
+        </p>
         <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
           {reglas.map(r => (
             <div key={r.id} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '10px 12px', background: r.activa ? 'rgba(139,92,246,0.06)' : 'rgba(255,255,255,0.02)', border: `1px solid ${r.activa ? 'rgba(139,92,246,0.2)' : 'rgba(255,255,255,0.06)'}`, borderRadius: 8, opacity: r.activa ? 1 : 0.5 }}>
@@ -488,13 +491,18 @@ function TabReglas() {
                 <div style={{ color: '#d1d5db', fontSize: 12, fontFamily: 'monospace' }}>{r.patron}</div>
                 <div style={{ color: '#6b7280', fontSize: 11 }}>{r.cuentaId} · {r.cuentaNombre}</div>
               </div>
-              <button onClick={() => setReglas(prev => prev.filter(x => x.id !== r.id))} style={{ background: 'rgba(255,0,60,0.08)', border: '1px solid rgba(255,0,60,0.2)', borderRadius: 6, width: 28, height: 28, display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#ff6680', cursor: 'pointer', flexShrink: 0 }}><Trash2 size={12} /></button>
+              <button onClick={() => setReglas(prev => prev.map(x => x.id === r.id ? { ...x, activa: !x.activa } : x))} title={r.activa ? 'Desactivar regla' : 'Activar regla'} style={{ background: r.activa ? 'rgba(34,197,94,0.08)' : 'rgba(255,255,255,0.04)', border: '1px solid rgba(255,255,255,0.12)', borderRadius: 6, padding: '4px 7px', color: r.activa ? '#22c55e' : '#9ca3af', cursor: 'pointer', fontSize: 10, flexShrink: 0 }}>{r.activa ? 'Activa' : 'Inactiva'}</button>
+              <button onClick={() => setReglas(prev => prev.filter(x => x.id !== r.id))} title="Eliminar regla" style={{ background: 'rgba(255,0,60,0.08)', border: '1px solid rgba(255,0,60,0.2)', borderRadius: 6, width: 28, height: 28, display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#ff6680', cursor: 'pointer', flexShrink: 0 }}><Trash2 size={12} /></button>
             </div>
           ))}
 
           {showNuevaRegla && (
             <div style={{ padding: 14, background: 'rgba(139,92,246,0.06)', border: '1px solid rgba(139,92,246,0.2)', borderRadius: 10, display: 'flex', flexDirection: 'column', gap: 10 }}>
-              <input placeholder="Patrón (regex o palabras clave)" value={nuevaRegla.patron} onChange={e => setNuevaRegla(prev => ({ ...prev, patron: e.target.value }))} style={{ background: 'rgba(255,255,255,0.05)', border: '1px solid rgba(255,255,255,0.1)', borderRadius: 8, padding: '8px 12px', color: '#fff', fontSize: 13, fontFamily: 'monospace' }} />
+              <select value={nuevaRegla.tipoBusqueda} onChange={e => setNuevaRegla(prev => ({ ...prev, tipoBusqueda: e.target.value as 'ruc' | 'nombre' }))} style={{ background: '#1a1d2d', border: '1px solid rgba(255,255,255,0.1)', borderRadius: 8, padding: '8px 12px', color: '#fff', fontSize: 13 }}>
+                <option value="nombre">Buscar por nombre de proveedor</option>
+                <option value="ruc">Buscar por RUC</option>
+              </select>
+              <input placeholder="Patrón (expresión regular)" value={nuevaRegla.patron} onChange={e => setNuevaRegla(prev => ({ ...prev, patron: e.target.value }))} style={{ background: 'rgba(255,255,255,0.05)', border: '1px solid rgba(255,255,255,0.1)', borderRadius: 8, padding: '8px 12px', color: '#fff', fontSize: 13, fontFamily: 'monospace' }} />
               <select value={nuevaRegla.cuentaId} onChange={e => setNuevaRegla(prev => ({ ...prev, cuentaId: e.target.value }))} style={{ background: '#1a1d2d', border: '1px solid rgba(255,255,255,0.1)', borderRadius: 8, padding: '8px 12px', color: '#fff', fontSize: 13 }}>
                 {PLAN_CUENTAS_BASICO.map(c => <option key={c.id} value={c.id}>{c.id} — {c.nombre}</option>)}
               </select>
