@@ -77,26 +77,27 @@ describe('validarExpedientesNominaEcuador', () => {
   }
 
   it('acepta únicamente expedientes completos y períodos sin prorrateo pendiente', () => {
-    expect(() => validarExpedientesNominaEcuador([completo], 12, 2026)).not.toThrow()
+    expect(() => validarExpedientesNominaEcuador([completo], 12, 2026, 482)).not.toThrow()
   })
 
   it('bloquea datos laborales incompletos, contratos y jornadas no soportados', () => {
-    expect(() => validarExpedientesNominaEcuador([{ ...completo, fechaIngreso: undefined }], 12, 2026)).toThrow(/fecha de ingreso/i)
-    expect(() => validarExpedientesNominaEcuador([{ ...completo, jornada: 'parcial' }], 12, 2026)).toThrow(/prorrateo/i)
-    expect(() => validarExpedientesNominaEcuador([{ ...completo, afiliacionIess: 'pendiente' }], 12, 2026)).toThrow(/IESS/i)
-    expect(() => validarExpedientesNominaEcuador([{ ...completo, regionLaboral: 'desconocida' }], 12, 2026)).toThrow(/región/i)
-    expect(() => validarExpedientesNominaEcuador([{ ...completo, horasSemanales: 200 }], 12, 2026)).toThrow(/jornada/i)
-    expect(() => validarExpedientesNominaEcuador([{ ...completo, fechaIngreso: '2026-02-30' }], 12, 2026)).toThrow(/ingreso/i)
-    expect(() => validarExpedientesNominaEcuador([{ ...completo, tipoContrato: 'servicios' }], 12, 2026)).toThrow(/fuera del alcance/i)
-    expect(() => validarExpedientesNominaEcuador([{ ...completo, decimoTerceroModalidad: 'mensualizado' }], 12, 2026)).toThrow(/décimos mensualizados/i)
+    expect(() => validarExpedientesNominaEcuador([{ ...completo, fechaIngreso: undefined }], 12, 2026, 482)).toThrow(/fecha de ingreso/i)
+    expect(() => validarExpedientesNominaEcuador([{ ...completo, jornada: 'parcial' }], 12, 2026, 482)).toThrow(/prorrateo/i)
+    expect(() => validarExpedientesNominaEcuador([{ ...completo, afiliacionIess: 'pendiente' }], 12, 2026, 482)).toThrow(/IESS/i)
+    expect(() => validarExpedientesNominaEcuador([{ ...completo, regionLaboral: 'desconocida' }], 12, 2026, 482)).toThrow(/región/i)
+    expect(() => validarExpedientesNominaEcuador([{ ...completo, horasSemanales: 200 }], 12, 2026, 482)).toThrow(/jornada/i)
+    expect(() => validarExpedientesNominaEcuador([{ ...completo, fechaIngreso: '2026-02-30' }], 12, 2026, 482)).toThrow(/ingreso/i)
+    expect(() => validarExpedientesNominaEcuador([{ ...completo, tipoContrato: 'servicios' }], 12, 2026, 482)).toThrow(/fuera del alcance/i)
+    expect(() => validarExpedientesNominaEcuador([{ ...completo, decimoTerceroModalidad: 'mensualizado' }], 12, 2026, 482)).toThrow(/décimos mensualizados/i)
   })
 
   it('bloquea ingresos o salidas dentro del período que requieren prorrateo', () => {
-    expect(() => validarExpedientesNominaEcuador([{ ...completo, fechaIngreso: '2026-12-10' }], 12, 2026)).toThrow(/ingreso posterior/i)
-    expect(() => validarExpedientesNominaEcuador([{ ...completo, fechaSalida: '2026-12-20' }], 12, 2026)).toThrow(/salida dentro/i)
+    expect(() => validarExpedientesNominaEcuador([{ ...completo, fechaIngreso: '2026-12-10' }], 12, 2026, 482)).toThrow(/ingreso posterior/i)
+    expect(() => validarExpedientesNominaEcuador([{ ...completo, fechaSalida: '2026-12-20' }], 12, 2026, 482)).toThrow(/salida dentro/i)
   })
 
-  it('bloquea empleados elegibles para fondos de reserva hasta implementar el cálculo', () => {
-    expect(() => validarExpedientesNominaEcuador([{ ...completo, fechaIngreso: '2024-01-01' }], 12, 2026)).toThrow(/fondo de reserva/i)
+  it('bloquea salarios por debajo del SBU y empleados elegibles para fondos de reserva', () => {
+    expect(() => validarExpedientesNominaEcuador([{ ...completo, salario: '450' }], 12, 2026, 482)).toThrow(/inferior al SBU/i)
+    expect(() => validarExpedientesNominaEcuador([{ ...completo, fechaIngreso: '2024-01-01' }], 12, 2026, 482)).toThrow(/fondo de reserva/i)
   })
 })
