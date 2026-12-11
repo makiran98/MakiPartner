@@ -7,11 +7,11 @@ import {
 } from 'lucide-react'
 
 // ─── Constantes Legales Ecuador 2026 ─────────────────────────────────────────
-const SBU = 460           // Salario Básico Unificado 2026
+const SBU = 482           // SBU Ecuador 2026 — Acuerdo MDT-2025-195 (vigente desde 01/01/2026)
 const IESS_PATRON = 0.1115  // 11.15%
 const IESS_IND = 0.0945     // 9.45%
 const FONDO_RES = 0.0833    // 8.33%
-const DECIMO_4TO = SBU      // $460
+const DECIMO_4TO = SBU      // $482
 
 type LaboralTab = 'rol' | 'decimos' | 'utilidades' | 'liquidacion_renuncia' | 'liquidacion_despido' | 'horas_extra' | 'fondo_reserva'
 
@@ -128,7 +128,7 @@ function RolPagos() {
           </div>
           <div>
             <label style={labelStyle}>Sueldo Base Mensual ($)</label>
-            <input type="number" placeholder="460.00" value={sueldo} onChange={e => setSueldo(e.target.value)} style={inputStyle} min={SBU} />
+            <input type="number" placeholder="482.00" value={sueldo} onChange={e => setSueldo(e.target.value)} style={inputStyle} min={SBU} />
           </div>
 
           <div style={{ height: 1, background: 'rgba(255,255,255,0.06)' }} />
@@ -253,7 +253,7 @@ function Decimos() {
         <div style={{ background: 'rgba(26,29,45,0.8)', border: '1px solid rgba(255,255,255,0.06)', borderRadius: 12, padding: 20, display: 'flex', flexDirection: 'column', gap: 12 }}>
           <div>
             <label style={labelStyle}>Sueldo mensual promedio del período ($)</label>
-            <input type="number" placeholder="460.00" value={sueldoMensual} onChange={e => setSueldoMensual(e.target.value)} style={inputStyle} />
+            <input type="number" placeholder="482.00" value={sueldoMensual} onChange={e => setSueldoMensual(e.target.value)} style={inputStyle} />
           </div>
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
             <div>
@@ -284,7 +284,7 @@ function Decimos() {
           <div style={{ color: '#9ca3af', fontSize: 11, textTransform: 'uppercase', marginBottom: 10 }}>Base Legal</div>
           <LegalTag text="Décimo Tercero: Art. 111 Código del Trabajo. Una remuneración mensual. Período: 1 dic - 30 nov. Pago: hasta el 24 de diciembre." />
           <div style={{ marginTop: 8 }} />
-          <LegalTag text="Décimo Cuarto: Art. 113 Código del Trabajo. Un Salario Básico Unificado ($460). Período regional. Puede pagarse mensualmente (acumulación)." />
+          <LegalTag text="Décimo Cuarto: Art. 113 Código del Trabajo. Un Salario Básico Unificado ($482). Período regional. Puede pagarse mensualmente (acumulación)." />
         </div>
       </div>
 
@@ -351,7 +351,7 @@ function FondoReserva() {
         <div style={{ background: 'rgba(26,29,45,0.8)', border: '1px solid rgba(255,255,255,0.06)', borderRadius: 12, padding: 20, display: 'flex', flexDirection: 'column', gap: 12 }}>
           <div>
             <label style={labelStyle}>Remuneración mensual ($)</label>
-            <input type="number" placeholder="460.00" value={sueldo} onChange={e => setSueldo(e.target.value)} style={inputStyle} />
+            <input type="number" placeholder="482.00" value={sueldo} onChange={e => setSueldo(e.target.value)} style={inputStyle} />
           </div>
           <div>
             <label style={labelStyle}>Antigüedad en la empresa (meses)</label>
@@ -534,7 +534,7 @@ function LiquidacionRenuncia() {
         <div style={{ background: 'rgba(26,29,45,0.8)', border: '1px solid rgba(255,255,255,0.06)', borderRadius: 12, padding: 20, display: 'flex', flexDirection: 'column', gap: 12 }}>
           <div>
             <label style={labelStyle}>Última Remuneración Mensual ($)</label>
-            <input type="number" placeholder="460.00" value={sueldo} onChange={e => setSueldo(e.target.value)} style={inputStyle} />
+            <input type="number" placeholder="482.00" value={sueldo} onChange={e => setSueldo(e.target.value)} style={inputStyle} />
           </div>
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
             <div>
@@ -619,7 +619,7 @@ function LiquidacionDespido() {
         <div style={{ background: 'rgba(26,29,45,0.8)', border: '1px solid rgba(255,255,255,0.06)', borderRadius: 12, padding: 20, display: 'flex', flexDirection: 'column', gap: 12 }}>
           <div>
             <label style={labelStyle}>Última Remuneración Mensual ($)</label>
-            <input type="number" placeholder="460.00" value={sueldo} onChange={e => setSueldo(e.target.value)} style={inputStyle} />
+            <input type="number" placeholder="482.00" value={sueldo} onChange={e => setSueldo(e.target.value)} style={inputStyle} />
           </div>
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
             <div>
@@ -697,7 +697,7 @@ function HorasExtras() {
         <div style={{ background: 'rgba(26,29,45,0.8)', border: '1px solid rgba(255,255,255,0.06)', borderRadius: 12, padding: 20, display: 'flex', flexDirection: 'column', gap: 12 }}>
           <div>
             <label style={labelStyle}>Sueldo mensual ($)</label>
-            <input type="number" placeholder="460.00" value={sueldo} onChange={e => setSueldo(e.target.value)} style={inputStyle} />
+            <input type="number" placeholder="482.00" value={sueldo} onChange={e => setSueldo(e.target.value)} style={inputStyle} />
           </div>
           <div>
             <label style={labelStyle}>Días trabajados en el mes (jornada ordinaria)</label>
