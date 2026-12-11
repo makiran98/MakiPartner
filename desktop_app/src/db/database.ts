@@ -64,6 +64,8 @@ export interface ActivoEstudioEntity {
 
 export interface VacacionEntity {
   id?: number;
+  empresaId?: string;
+  empleadoId?: number;
   empleado: string;
   fechas: string;
   dias: number;
@@ -72,6 +74,8 @@ export interface VacacionEntity {
 
 export interface ReferenciaEntity {
   id?: number;
+  empresaId?: string;
+  empleadoId?: number;
   empleado: string;
   doc: string;
   estado: string; // 'Verificado' | 'Faltante'
@@ -355,6 +359,13 @@ export class MakiDatabase extends Dexie {
 
     this.version(16).stores({
       inventarioFacturasOCR: 'id, empresaId, numeroComprobante, documentoRef, fecha, tipo, estado, [empresaId+numeroComprobante], &[empresaId+documentoRef]'
+    });
+
+    // Esquema versión 17: aísla solicitudes y documentos RRHH por empresa y empleado.
+    // Los registros históricos conservan empresaId/empleadoId ausentes hasta revisión manual.
+    this.version(17).stores({
+      vacacionesCliente: '++id, empleado, estado, empresaId, empleadoId, [empresaId+empleadoId], [empresaId+estado]',
+      referenciasCliente: '++id, empleado, estado, empresaId, empleadoId, [empresaId+empleadoId], [empresaId+estado]'
     });
   }
 }
