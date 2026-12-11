@@ -383,23 +383,7 @@ export async function ejecutarOrganizadorMagico(
               cf.mes = MESES[new Date().getMonth()]
             }
 
-            // Solo consulta el catálogo existente. El Archivero nunca crea empresas
-            // ni asientos contables durante el escaneo: primero genera una propuesta
-            // que debe revisarse y aprobarse explícitamente.
-            const existing = await db.empresas.where('ruc').equals(extracted.ruc).first()
-            if (existing) {
-              empresasCatalog.set(extracted.ruc, {
-                nombre: existing.nombre,
-                id: String(existing.id ?? ''),
-              })
-              cf.empresaId = String(existing.id ?? '')
-              cf.empresaNombre = existing.nombre
-            } else {
-              empresasCatalog.set(extracted.ruc, {
-                nombre: extracted.nombre,
-                id: '',
-              })
-            }
+
           }
         } else {
           // Leer PDF y hojas de cálculo localmente para clasificarlos por contenido.
