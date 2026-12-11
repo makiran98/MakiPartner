@@ -6,6 +6,7 @@
 import { db, type AsientoContableEntity } from '../db/database'
 import { asegurarPlanCuentas } from './planCuentasSeeder'
 import { calcularAportesIess, obtenerEmpleadosDeEmpresa, parsearSalarioNomina, validarExpedientesNominaEcuador } from './nominaEmployeeRules'
+import { obtenerNovedadesBloqueantesNomina } from './rrhhPayrollPeriod'
 
 export interface DetalleLiquidacionEmpleado {
   empleadoId: number | string
@@ -84,13 +85,10 @@ export async function calcularLiquidacionNominaMes(
   const periodoInicio = `${a}-${String(m).padStart(2, '0')}-01`
   const periodoFin = `${a}-${String(m).padStart(2, '0')}-${String(new Date(a, m, 0).getDate()).padStart(2, '0')}`
   const novedadesPeriodo = await db.asistenciaNovedades.where('empresaId').equals(eid).toArray()
-  const novedadesNoRechazadas = novedadesPeriodo.filter(novedad =>
-    novedad.estado !== 'rechazado' &&
-    novedad.fechaInicio <= periodoFin &&
-    novedad.fechaFin >= periodoInicio
-  )
-  if (novedadesNoRechazadas.length) {
-    throw new Error(`Nómina bloqueada: hay ${novedadesNoRechazadas.length} novedad(es) de asistencia o permisos en el período. Aunque estén aprobadas, su impacto no se incorpora al cálculo legal todavía; resuélvelas antes del cierre.`)
+  const novedadesBloqueantes = obtenerNovedadesBloqueantesNomina(novedadesPeriodo, periodoInicio, periodoFin)
+  if (novedadesBloqueantes.length) {
+    const resumenTipos = [...new Set(novedadesBloqueantes.map(novedad => novedad.tipo.replace('_', ' ')))].join(', ')
+    throw new Error(`Nómina bloqueada: hay ${novedadesBloqueantes.length} novedad(es) pendientes de resolver o con impacto económico no incorporado (${resumenTipos}). Solo las marcaciones de asistencia aprobadas son informativas; ausencias, permisos, horas extra y vacaciones requieren reglas legales integradas antes del cierre.`)
   }
 
   const detalles: DetalleLiquidacionEmpleado[] = empleadosActivos.map(emp => {
