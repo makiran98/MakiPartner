@@ -180,11 +180,12 @@ function TabOrganizador() {
     if (picked) { setRootPath(picked); setResult(null); setProgress(null) }
   }, [])
 
-  const runOrganizer = useCallback(async () => {
+  const runOrganizer = useCallback(async (moverArchivos = false) => {
     if (!rootPath || !isElectron) return
+    if (moverArchivos && !window.confirm('¿Confirmas mover únicamente los archivos sin alertas ni duplicados a los destinos propuestos? Los archivos con errores o duplicados se conservarán en su ubicación actual.')) return
     setIsRunning(true); setResult(null); abortRef.current = false
     try {
-      const res = await ejecutarOrganizadorMagico(rootPath, false, (p) => setProgress({ ...p }))
+      const res = await ejecutarOrganizadorMagico(rootPath, moverArchivos, (p) => setProgress({ ...p }))
       setResult(res)
     } catch (e: any) {
       setProgress(prev => prev ? { ...prev, fase: 'error', actual: e.message } : null)
@@ -288,8 +289,9 @@ function TabOrganizador() {
                 <div style={{ color: '#fff', fontWeight: 700, fontSize: 15 }}>Ejecutar Organización Automática</div>
               </div>
               <div style={{ display: 'flex', gap: 10 }}>
+                {result && <button onClick={() => runOrganizer(true)} disabled={isRunning || result.archivos.every(f => !f.destinoPropuesto || f.error || f.duplicado)} style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '8px 14px', background: 'rgba(16,185,129,0.12)', border: '1px solid rgba(16,185,129,0.35)', borderRadius: 8, color: '#34d399', fontSize: 12, cursor: 'pointer' }}>Aprobar y reorganizar</button>}
                 {result && <button onClick={() => { setResult(null); setProgress(null) }} style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '8px 14px', background: 'rgba(255,255,255,0.05)', border: '1px solid rgba(255,255,255,0.1)', borderRadius: 8, color: '#9ca3af', fontSize: 12, cursor: 'pointer' }}><RefreshCw size={13} /> Reiniciar</button>}
-                <button onClick={runOrganizer} disabled={isRunning} style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '10px 20px', background: isRunning ? 'rgba(245,158,11,0.2)' : 'linear-gradient(90deg,#f59e0b,#ef4444)', border: 'none', borderRadius: 10, color: '#fff', fontWeight: 800, fontSize: 14, cursor: isRunning ? 'wait' : 'pointer' }}>
+                <button onClick={() => runOrganizer(false)} disabled={isRunning} style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '10px 20px', background: isRunning ? 'rgba(245,158,11,0.2)' : 'linear-gradient(90deg,#f59e0b,#ef4444)', border: 'none', borderRadius: 10, color: '#fff', fontWeight: 800, fontSize: 14, cursor: isRunning ? 'wait' : 'pointer' }}>
                   {isRunning ? <><Loader2 size={16} style={{ animation: 'spin 1s linear infinite' }} /> Procesando...</> : <><Zap size={16} /> Organizar Todo</>}
                 </button>
               </div>
@@ -352,6 +354,7 @@ function TabOrganizador() {
                           <div style={{ color: '#d1d5db', fontSize: 11, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{f.name}</div>
                           {f.propuestaCuentaEstado === 'propuesta' && <div style={{ color: '#a78bfa', fontSize: 10 }}>Cuenta sugerida: {f.propuestaCuentaCodigo} · {f.propuestaCuentaNombre} (pendiente de aprobación)</div>}
                           {f.propuestaCuentaEstado === 'cuenta_no_existente' && <div style={{ color: '#f59e0b', fontSize: 10 }}>Regla coincide, pero la cuenta no existe en el plan de esta empresa.</div>}
+                          {f.destinoPropuesto && <div style={{ color: '#6b7280', fontSize: 10, overflowWrap: 'anywhere' }}>Destino propuesto: {f.destinoPropuesto}</div>}
                           {f.numeroComprobante && <div style={{ color: '#9ca3af', fontSize: 10 }}>Comprobante: {f.numeroComprobante}{f.fechaEmision ? ' · ' + f.fechaEmision : ''}{typeof f.importeTotal === 'number' ? ' · Total: ' + f.importeTotal.toFixed(2) : ''}</div>}
                           {f.duplicado && <div style={{ color: '#f59e0b', fontSize: 10 }}>Posible duplicado fiscal de: {f.duplicadoDe}. Revisión manual; no se elimina.</div>}
                         </div>
