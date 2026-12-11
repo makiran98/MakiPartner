@@ -86,6 +86,7 @@ export const ArchiveroScreen: React.FC<ArchiveroScreenProps> = ({
       }
     };
     window.addEventListener('online', handleOnline);
+    if (typeof navigator !== 'undefined' && navigator.onLine) void handleOnline();
     return () => {
       active = false;
       window.removeEventListener('online', handleOnline);
