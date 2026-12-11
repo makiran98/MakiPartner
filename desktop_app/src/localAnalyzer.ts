@@ -105,7 +105,7 @@ export async function extraerTexto(file: File): Promise<string> {
     }
     if (ocrFailedPages > 0) {
       const aviso = `[ADVERTENCIA OCR: ${ocrFailedPages} página(s) no pudieron reconocerse. Verifica conexión y disponibilidad de los modelos de idioma, o revisa el PDF manualmente.]`
-      return text.trim() ? `${text.trim()}\\n\\n${aviso}` : aviso
+      return text.trim() ? `${text.trim()}\n\n${aviso}` : aviso
     }
     return text.trim() ? text : 'No se pudo extraer texto del PDF.'
   }
