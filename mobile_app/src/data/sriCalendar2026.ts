@@ -1,8 +1,8 @@
 /**
  * Adaptador móvil del motor compartido de obligaciones tributarias.
  * No inventa responsabilidades: solo genera eventos que estén confirmados
- * en la ficha de la empresa. Las fechas son base y requieren calendario
- * oficial SRI del ejercicio para incorporar feriados y excepciones.
+ * en la ficha de la empresa. Aplica feriados nacionales publicados del
+ * ejercicio; excepciones y feriados locales requieren configuración oficial adicional.
  */
 import {
   generarEventosEmpresa,
