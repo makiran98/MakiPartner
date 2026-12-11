@@ -54,3 +54,19 @@ export function resumirNovedadesAprobadas<T extends Pick<NovedadRrhh, 'empleadoI
     return acc
   }, { horasExtra: 0, ausencias: 0, permisos: 0, vacaciones: 0 })
 }
+
+
+/** Evita duplicar marcaciones y solapar ausencias, permisos o vacaciones activas. */
+export function validarSinSolapamientoNovedad<T extends Pick<NovedadRrhh, 'empleadoId' | 'tipo' | 'fechaInicio' | 'fechaFin' | 'estado'>>(
+  nueva: NovedadRrhhInput,
+  existentes: T[]
+): void {
+  const tiposAusencia = new Set<TipoNovedadRrhh>(['ausencia', 'permiso', 'vacacion'])
+  const conflicto = existentes.find(item => {
+    if (item.empleadoId !== nueva.empleadoId || item.estado === 'rechazado') return false
+    const solapa = item.fechaInicio <= nueva.fechaFin && item.fechaFin >= nueva.fechaInicio
+    if (!solapa) return false
+    return item.tipo === nueva.tipo || (tiposAusencia.has(item.tipo) && tiposAusencia.has(nueva.tipo))
+  })
+  if (conflicto) throw new Error('La novedad se solapa con un registro activo del mismo empleado. Revisa el calendario antes de guardarla.')
+}
