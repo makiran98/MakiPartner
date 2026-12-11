@@ -37,6 +37,11 @@ export interface EmpresaCalendarioInput {
   responsabilidades?: ResponsabilidadesTributarias;
   /** Solo cuando la calidad está verificada en el catastro/certificado SRI. */
   esContribuyenteEspecial?: boolean | null;
+  /** Perfil fiscal explícito; no inferirlo solo del RUC. */
+  categoriaNegocio?: string | null;
+  regimen?: string | null;
+  esSectorPublico?: boolean | null;
+  domicilioGalapagos?: boolean | null;
 }
 
 export interface EventoCalendarioGenerado {
@@ -156,8 +161,46 @@ export function generarEventosEmpresa(
       add('ats', `${ejercicio}-${pad(m)}`, dueYear, dueMonth);
     }
   }
-  // Renta e IESS/beneficios dependen de tipo, período, región y circunstancias
-  // que no se pueden deducir de un RUC genérico: se muestran como configuración
-  // confirmada pendiente de calendario oficial, no se inventa una fecha.
+  // Impuesto a la renta: obligación anual del ejercicio anterior, con calendario
+  // diferenciado por naturaleza del contribuyente y régimen. Solo se genera si el
+  // perfil tributario está confirmado; no se deduce la condición desde el RUC.
+  if (resp.impuestoRenta === 'aplica') {
+    const categoria = String(empresa.categoriaNegocio || '').toLowerCase();
+    const regimen = String(empresa.regimen || '').toLowerCase();
+    const esNatural = categoria.includes('persona natural');
+    const esSociedad = categoria === 'sociedad' || categoria.includes('compañ');
+    const esRimpe = regimen.includes('rimpe');
+    const esNegocioPopular = regimen.includes('negocio popular');
+    const esEmprendedor = regimen.includes('emprendedor');
+    const perfilConfirmado = (esNatural || esSociedad) && (!esRimpe || esNegocioPopular || esEmprendedor);
+
+    if (perfilConfirmado) {
+      const dueYear = ejercicio + 1;
+      const dueMonth = esRimpe && esNatural ? 5 : esNatural ? 3 : 4;
+      const dueDay = empresa.esContribuyenteEspecial === true ? 11
+        : empresa.esSectorPublico === true ? 20
+        : empresa.domicilioGalapagos === true ? 28
+        : Number(digit) * 2 + 8;
+      const date = ajustarFechaVencimientoSRI(
+        iso(dueYear, dueMonth, Math.min(dueDay, new Date(Date.UTC(dueYear, dueMonth, 0)).getUTCDate())),
+        feriados
+      );
+      result.push({
+        id: `fiscal-${empresa.id}-impuestoRenta-${ejercicio}`,
+        empresaId: empresa.id,
+        empresaNombre: empresa.nombre,
+        ruc,
+        obligacion: 'impuestoRenta',
+        periodo: String(ejercicio),
+        fechaBase: date,
+        novenoDigito: digit,
+        estado: 'pendiente',
+        fuente: 'regla_base_sri'
+      });
+    }
+  }
+
+  // IESS/beneficios dependen de afiliación, nómina y circunstancias laborales;
+  // no se inventan vencimientos desde el RUC.
   return result;
 }
