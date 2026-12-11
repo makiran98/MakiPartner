@@ -1,0 +1,163 @@
+/**
+ * Reglas puras y conservadoras del calendario fiscal de Ecuador.
+ *
+ * Importante: el RUC determina el dígito de vencimiento, NO determina por sí solo
+ * qué formularios debe presentar un contribuyente. Cada obligación requiere
+ * confirmación explícita en la ficha de la empresa.
+ *
+ * Las fechas generadas son fechas base. Para publicar fechas definitivas de un
+ * ejercicio, importar el calendario oficial SRI del año (incluye feriados,
+ * regímenes y excepciones) y confirmar las reglas con el contador.
+ */
+export type EstadoResponsabilidad = 'pendiente' | 'aplica' | 'no_aplica';
+export type PeriodicidadIVA = 'mensual' | 'semestral' | 'ninguna';
+
+export interface ResponsabilidadesTributarias {
+  iva: { estado: EstadoResponsabilidad; periodicidad: PeriodicidadIVA };
+  retenciones: EstadoResponsabilidad;
+  impuestoRenta: EstadoResponsabilidad;
+  ats: EstadoResponsabilidad;
+  iessPatronal: EstadoResponsabilidad;
+  decimos: EstadoResponsabilidad;
+}
+
+export const RESPONSABILIDADES_PENDIENTES: ResponsabilidadesTributarias = {
+  iva: { estado: 'pendiente', periodicidad: 'ninguna' },
+  retenciones: 'pendiente',
+  impuestoRenta: 'pendiente',
+  ats: 'pendiente',
+  iessPatronal: 'pendiente',
+  decimos: 'pendiente'
+};
+
+export interface EmpresaCalendarioInput {
+  id: string;
+  nombre: string;
+  ruc: string;
+  responsabilidades?: ResponsabilidadesTributarias;
+  /** Solo cuando la calidad está verificada en el catastro/certificado SRI. */
+  esContribuyenteEspecial?: boolean | null;
+}
+
+export interface EventoCalendarioGenerado {
+  id: string;
+  empresaId: string;
+  empresaNombre: string;
+  ruc: string;
+  obligacion: keyof ResponsabilidadesTributarias;
+  periodo: string;
+  fechaBase: string;
+  novenoDigito: string;
+  estado: 'pendiente_configuracion' | 'pendiente';
+  fuente: 'regla_base_sri';
+}
+
+const pad = (n: number) => String(n).padStart(2, '0');
+const iso = (year: number, month: number, day: number) =>
+  `${year}-${pad(month)}-${pad(day)}`;
+
+export function obtenerNovenoDigito(ruc: string): string | null {
+  const normalized = String(ruc || '').replace(/\D/g, '');
+  if (normalized.length !== 13) return null;
+  return normalized[8];
+}
+
+/** Día base mensual según noveno dígito, antes de aplicar feriados oficiales. */
+export function obtenerFechaBaseRuc(year: number, month: number, ruc: string): string | null {
+  const digit = obtenerNovenoDigito(ruc);
+  if (!digit || month < 1 || month > 12) return null;
+  const day = digit === '0' ? 28 : Number(digit) * 2 + 8;
+  const lastDay = new Date(Date.UTC(year, month, 0)).getUTCDate();
+  return iso(year, month, Math.min(day, lastDay));
+}
+
+/**
+ * Ajusta la fecha base al siguiente día hábil según la regla publicada por el SRI.
+ * Si el traslado cruza al mes siguiente, devuelve el último día hábil del mes
+ * original. El llamador debe proporcionar feriados nacionales/locales del año.
+ */
+export function ajustarFechaVencimientoSRI(fechaBase: string, feriados: string[] = []): string {
+  const [year, month, day] = fechaBase.split('-').map(Number);
+  if (!year || !month || !day) return fechaBase;
+  const originalMonth = month;
+  const originalYear = year;
+  const holidaySet = new Set(feriados);
+  const isNonBusinessDay = (date: Date) => {
+    const weekday = date.getUTCDay();
+    const dateKey = iso(date.getUTCFullYear(), date.getUTCMonth() + 1, date.getUTCDate());
+    return weekday === 0 || weekday === 6 || holidaySet.has(dateKey);
+  };
+
+  const adjusted = new Date(Date.UTC(year, month - 1, day));
+  while (isNonBusinessDay(adjusted)) adjusted.setUTCDate(adjusted.getUTCDate() + 1);
+
+  if (adjusted.getUTCFullYear() !== originalYear || adjusted.getUTCMonth() + 1 !== originalMonth) {
+    const lastBusinessDay = new Date(Date.UTC(originalYear, originalMonth, 0));
+    while (isNonBusinessDay(lastBusinessDay)) lastBusinessDay.setUTCDate(lastBusinessDay.getUTCDate() - 1);
+    return iso(lastBusinessDay.getUTCFullYear(), lastBusinessDay.getUTCMonth() + 1, lastBusinessDay.getUTCDate());
+  }
+  return iso(adjusted.getUTCFullYear(), adjusted.getUTCMonth() + 1, adjusted.getUTCDate());
+}
+
+export function generarEventosEmpresa(
+  empresa: EmpresaCalendarioInput,
+  ejercicio: number,
+  feriados: string[] = []
+): EventoCalendarioGenerado[] {
+  const ruc = String(empresa.ruc || '').replace(/\D/g, '');
+  const digit = obtenerNovenoDigito(ruc);
+  if (!digit) return [];
+  const resp = empresa.responsabilidades || RESPONSABILIDADES_PENDIENTES;
+  const result: EventoCalendarioGenerado[] = [];
+
+  const add = (obligacion: keyof ResponsabilidadesTributarias, periodo: string, year: number, month: number) => {
+    const baseDate = empresa.esContribuyenteEspecial === true && (obligacion === 'iva' || obligacion === 'retenciones')
+      ? iso(year, month, Math.min(11, new Date(Date.UTC(year, month, 0)).getUTCDate()))
+      : obtenerFechaBaseRuc(year, month, ruc);
+    if (!baseDate) return;
+    const date = ajustarFechaVencimientoSRI(baseDate, feriados);
+    result.push({
+      id: `fiscal-${empresa.id}-${obligacion}-${periodo}`,
+      empresaId: empresa.id,
+      empresaNombre: empresa.nombre,
+      ruc,
+      obligacion,
+      periodo,
+      fechaBase: date,
+      novenoDigito: digit,
+      estado: 'pendiente',
+      fuente: 'regla_base_sri'
+    });
+  };
+
+  // No se genera nada para una responsabilidad pendiente o no aplicable.
+  if (resp.iva.estado === 'aplica' && resp.iva.periodicidad === 'mensual') {
+    for (let m = 1; m <= 12; m++) {
+      const dueMonth = m === 12 ? 1 : m + 1;
+      add('iva', `${ejercicio}-${pad(m)}`, m === 12 ? ejercicio + 1 : ejercicio, dueMonth);
+    }
+  } else if (resp.iva.estado === 'aplica' && resp.iva.periodicidad === 'semestral') {
+    add('iva', `${ejercicio}-S1`, ejercicio, 7);
+    add('iva', `${ejercicio}-S2`, ejercicio + 1, 1);
+  }
+
+  if (resp.retenciones === 'aplica') {
+    for (let m = 1; m <= 12; m++) {
+      const dueMonth = m === 12 ? 1 : m + 1;
+      add('retenciones', `${ejercicio}-${pad(m)}`, m === 12 ? ejercicio + 1 : ejercicio, dueMonth);
+    }
+  }
+  if (resp.ats === 'aplica') {
+    // El ATS es mensual y se presenta en el mes subsiguiente al período.
+    for (let m = 1; m <= 12; m++) {
+      const dueMonthIndex = m + 2;
+      const dueYear = ejercicio + Math.floor((dueMonthIndex - 1) / 12);
+      const dueMonth = ((dueMonthIndex - 1) % 12) + 1;
+      add('ats', `${ejercicio}-${pad(m)}`, dueYear, dueMonth);
+    }
+  }
+  // Renta e IESS/beneficios dependen de tipo, período, región y circunstancias
+  // que no se pueden deducir de un RUC genérico: se muestran como configuración
+  // confirmada pendiente de calendario oficial, no se inventa una fecha.
+  return result;
+}

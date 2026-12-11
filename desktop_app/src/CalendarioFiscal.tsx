@@ -14,12 +14,15 @@ import { getActiveModule } from './localAnalyzer'
 import { useConfig } from './context/ConfigContext'
 import { useT } from './context/i18nContext'
 import type { TaxEventType, TaxEvent } from './countries/types'
+import type { ResponsabilidadesTributarias } from '../../shared/calendarioFiscalRules'
 
 interface Client {
   id: string
   nombre: string
   ruc: string
   tipo: 'sociedad' | 'persona_natural'
+  responsabilidadesTributarias?: ResponsabilidadesTributarias
+  esContribuyenteEspecial?: boolean | null
 }
 
 // TYPE_COLORS is generic; labels are overridden per-country below
@@ -58,7 +61,9 @@ export default function CalendarioFiscal() {
     id: String(e.id),
     nombre: e.nombre,
     ruc: e.ruc,
-    tipo: e.tipo === 'Persona Natural' ? 'persona_natural' : 'sociedad'
+    tipo: e.tipo === 'Persona Natural' ? 'persona_natural' : 'sociedad',
+    responsabilidadesTributarias: e.responsabilidadesTributarias,
+    esContribuyenteEspecial: e.esContribuyenteEspecial
   }))
 
   const activeModule = getActiveModule(config.pais)
@@ -135,7 +140,7 @@ export default function CalendarioFiscal() {
   
   // Cargar eventos declarados desde Dexie (persiste entre sesiones)
   const eventosDeclaradosDexie = useLiveQuery(() =>
-    db.eventosFiscales.toArray().then(rows => rows.map(r => r.id!))
+    db.eventosFiscales.toArray().then(rows => rows.filter(r => Object.values(r.declaradoPor || {}).some(Boolean)).map(r => r.id!))
   ) || []
   const eventosDeclarados = eventosDeclaradosDexie
   const [selectedEvent, setSelectedEvent] = useState<TaxEvent | null>(null)
@@ -157,7 +162,7 @@ export default function CalendarioFiscal() {
     }
   }, [config.pais, currentYear]);
 
-  const [extraObligations, setExtraObligations] = useState<{title: string, date: Date}[]>([])
+  const extraObligations: {title: string, date: Date}[] = []
 
   const [showImport, setShowImport] = useState(false)
   const [sriFile, setSriFile] = useState<File | null>(null)
@@ -194,6 +199,17 @@ export default function CalendarioFiscal() {
     cerrarPdf()
   }
 
+  const descargarArchivoNormativa = (blob: Blob, nombre: string) => {
+    const url = URL.createObjectURL(blob)
+    const link = document.createElement('a')
+    link.href = url
+    link.download = nombre
+    document.body.appendChild(link)
+    link.click()
+    link.remove()
+    URL.revokeObjectURL(url)
+  }
+
 
 
   const handleSriFile = async (file: File) => {
@@ -202,89 +218,77 @@ export default function CalendarioFiscal() {
     setSriScanning(true)
 
     try {
+      const id = `${config.pais}-${currentYear}`
+      const normativaExistente = await db.normativasFiscales.get(id)
+      const extension = file.name.split('.').pop()?.toLowerCase()
+      const esTabla = ['xlsx', 'xls', 'csv'].includes(extension || '')
+
+      if (esTabla) {
+        const { parseSriCalendarWorkbook } = await import('./services/sriCalendarImporter')
+        const imported = parseSriCalendarWorkbook(await file.arrayBuffer())
+        const reglas = {
+          version: 2,
+          origen: 'archivo_estructurado',
+          hoja: imported.hoja,
+          encabezados: imported.encabezados,
+          filas: imported.filas,
+          advertencias: imported.advertencias
+        }
+        await db.normativasFiscales.put({
+          id,
+          pais: config.pais,
+          anio: currentYear,
+          reglas: JSON.stringify(reglas),
+          fechaImportacion: new Date().toISOString(),
+          pdfBlob: normativaExistente?.pdfBlob,
+          pdfNombre: normativaExistente?.pdfNombre,
+          archivoBlob: file,
+          archivoNombre: file.name,
+          formatoArchivo: extension
+        })
+        setSriResult({
+          msg: `Se importaron ${imported.filas.length} filas estructuradas desde la hoja "${imported.hoja}". Se guardaron obligación, periodicidad, mes, tipo de contribuyente y base legal. No se activaron vencimientos automáticamente: falta asociar cada fila a las responsabilidades de cada empresa y validar fechas oficiales.`,
+          events: imported.filas.map(row => {
+            const sugerencias: Record<string, string> = {
+              iva: 'IVA',
+              retenciones: 'Retenciones',
+              ats: 'ATS',
+              impuestoRenta: 'Impuesto a la Renta',
+              iessPatronal: 'IESS patronal',
+              sin_asociacion: 'Sin asociación automática'
+            }
+            return `${row.obligacion} → ${sugerencias[row.sugerenciaResponsabilidad] || 'Sin asociación'} · pendiente de revisión`
+          })
+        })
+        return
+      }
+
       const { extraerTexto } = await import('./localAnalyzer')
       const rawText = await extraerTexto(file)
       const textUpper = rawText.toUpperCase()
+      const obligacionesDetectadas = ['IVA', 'RETENCIONES', 'IMPUESTO A LA RENTA', 'ATS', 'IESS']
+        .filter(label => textUpper.includes(label))
 
-      // Buscar fechas
-      const dateRegex = /(\d{1,2}[/-]\d{1,2}[/-]\d{2,4}|\d{4}[/-]\d{1,2}[/-]\d{1,2})/g
-      const foundDates = [...new Set(rawText.match(dateRegex) || [])]
-
-      // Detectar obligaciones
-      const obligaciones: string[] = []
-      const checks = [
-        { keys: ['IVA', 'IMPUESTO AL VALOR', 'FORMULARIO 104', 'IGV', 'PDT 621', 'SALES TAX'], label: 'Impuesto Principal' },
-        { keys: ['IESS', 'PLANILLA', 'SEGURO SOCIAL', 'ESSALUD', 'PILA'], label: 'Seguridad Social' },
-        { keys: ['IMPUESTO A LA RENTA', 'RENTA ANUAL', 'FORMULARIO 101', 'FORMULARIO 102', '1040'], label: 'Impuesto a la Renta' }
-      ]
-      checks.forEach(({ keys, label }) => {
-        if (keys.some(k => textUpper.includes(k))) obligaciones.push(label)
-      })
-
-      // Reglas tabla de vencimientos
-      const ruleRegex = /(?:dígito|digito)?\s*(\d)\s*(?:-|al|hasta)?\s*(\d{1,2})\b/gi
-      let match;
-      const newRules: Record<number, number> = {}
-      while ((match = ruleRegex.exec(rawText)) !== null) {
-         const digit = parseInt(match[1])
-         const day = parseInt(match[2])
-         if (day >= 1 && day <= 31 && digit >= 0 && digit <= 9) {
-             newRules[digit] = day
-         }
-      }
-
-      let msgBase = ''
-      let isTableUpdated = false
-      if (Object.keys(newRules).length > 3) {
-         setCustomVencimientos(newRules)
-         msgBase = `¡Nueva tabla de vencimientos ${entidadTributaria} detectada y aplicada para ${Object.keys(newRules).length} dígitos!`
-         isTableUpdated = true
-      }
-
-      // ── Siempre guardar el archivo original en Dexie para visualización ──
-      // Si se extrajeron reglas, se sobreescriben; si no, se conserva reglas previas
-      const normativaExistente = await db.normativasFiscales.get(`${config.pais}-${currentYear}`)
+      // PDF/OCR se archiva como referencia; nunca modifica reglas automáticamente.
       await db.normativasFiscales.put({
-        id: `${config.pais}-${currentYear}`,
+        id,
         pais: config.pais,
         anio: currentYear,
-        reglas: isTableUpdated ? JSON.stringify(newRules) : (normativaExistente?.reglas || '{}'),
+        reglas: normativaExistente?.reglas || '{}',
         fechaImportacion: new Date().toISOString(),
         pdfBlob: file,
-        pdfNombre: file.name
+        pdfNombre: file.name,
+        archivoBlob: file,
+        archivoNombre: file.name,
+        formatoArchivo: 'pdf'
       })
 
-      const extra: {title: string, date: Date}[] = []
-      if (!isTableUpdated && foundDates.length > 0 && obligaciones.length > 0) {
-         const dStr = foundDates[0]
-         const parts = dStr.split(/[/-]/)
-         let dateObj = new Date()
-         if (parts[0].length === 4) {
-           dateObj = new Date(parseInt(parts[0]), parseInt(parts[1])-1, parseInt(parts[2]))
-         } else {
-           dateObj = new Date(parseInt(parts[2].length===2 ? '20'+parts[2] : parts[2]), parseInt(parts[1])-1, parseInt(parts[0]))
-         }
-
-         obligaciones.forEach(obl => {
-            extra.push({ title: `Resolución: ${obl}`, date: dateObj })
-         })
-         setExtraObligations(prev => [...prev, ...extra])
-         msgBase = `Resolución identificada. Nuevas obligaciones especiales añadidas.`
-      }
-
-      if (!isTableUpdated && extra.length === 0) {
-        if (obligaciones.length === 0 && foundDates.length === 0) {
-          msgBase = `Documento guardado. No se detectaron reglas automáticas de ${entidadTributaria} — puedes consultarlo en "Ver PDFs".`
-        } else {
-          msgBase = `Fechas encontradas: ${foundDates.slice(0,3).join(', ')}`
-        }
-      }
-
-      setSriResult({ 
-        msg: msgBase, 
-        events: [...obligaciones, ...(isTableUpdated ? ['Tabla base actualizada.'] : [])] 
+      setSriResult({
+        msg: obligacionesDetectadas.length
+          ? `Documento guardado. Se detectaron referencias a ${obligacionesDetectadas.join(', ')}, pero el PDF/OCR no activa vencimientos; utiliza el archivo XLSX/CSV oficial para importar la tabla.`
+          : 'Documento guardado como referencia. No se modificaron vencimientos; revisa el archivo en Ver PDFs.',
+        events: []
       })
-
     } catch (err: any) {
       setSriResult({ msg: `⚠ Error: ${err.message || 'Error'}`, events: [] })
     } finally {
@@ -328,16 +332,20 @@ export default function CalendarioFiscal() {
   const handleToggleEvent = async (id: string) => {
     const existente = await db.eventosFiscales.get(id)
     if (existente) {
-      await db.eventosFiscales.delete(id)
+      const yaDeclarado = Object.values(existente.declaradoPor || {}).some(Boolean)
+      await db.eventosFiscales.put({
+        ...existente,
+        declaradoPor: yaDeclarado ? {} : { ...(existente.declaradoPor || {}), local: true }
+      })
     } else {
       await db.eventosFiscales.add({
         id,
         fecha: new Date().toISOString().slice(0, 10),
-        titulo: id, // el id contiene info del evento
+        titulo: id,
         tipo: 'custom',
-        descripcion: 'Declarado',
+        descripcion: 'Marcado como declarado por el usuario',
         clientesIds: ['all'],
-        declaradoPor: {}
+        declaradoPor: { local: true }
       })
     }
     setSelectedEvent(null)
@@ -627,7 +635,7 @@ export default function CalendarioFiscal() {
                           <FileText size={16} style={{ color: '#00aaff', flexShrink: 0 }} />
                           <div>
                             <div style={{ color: '#fff', fontSize: 12, fontWeight: 600, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: 220 }}>
-                              {norm.pdfNombre || `Normativa ${norm.pais} ${norm.anio}`}
+                              {norm.archivoNombre || norm.pdfNombre || `Normativa ${norm.pais} ${norm.anio}`}
                             </div>
                             <div style={{ color: '#6b7280', fontSize: 10 }}>
                               Importado: {new Date(norm.fechaImportacion).toLocaleDateString('es-EC')} · Año {norm.anio}
@@ -635,6 +643,14 @@ export default function CalendarioFiscal() {
                           </div>
                         </div>
                         <div style={{ display: 'flex', gap: 6, flexShrink: 0 }}>
+                          {norm.archivoBlob && (
+                            <button
+                              onClick={() => descargarArchivoNormativa(norm.archivoBlob!, norm.archivoNombre || norm.pdfNombre || `normativa-${norm.anio}`)}
+                              style={{ background: 'rgba(34,197,94,0.12)', border: '1px solid rgba(34,197,94,0.3)', color: '#22c55e', padding: '4px 10px', borderRadius: 6, fontSize: 11, fontWeight: 700, cursor: 'pointer' }}
+                            >
+                              Descargar
+                            </button>
+                          )}
                           {norm.pdfBlob && (
                             <button
                               onClick={() => abrirPdf(norm.pdfBlob!, norm.pdfNombre || 'documento.pdf')}

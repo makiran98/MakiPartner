@@ -21,6 +21,13 @@ export interface EmpresaEntity {
   ultimaActividad: string;
   regimen: string;
   obligadoContabilidad: boolean;
+  /** Responsabilidades fiscales confirmadas; ausente = pendiente de confirmar. */
+  responsabilidadesTributarias?: import('../../../shared/calendarioFiscalRules').ResponsabilidadesTributarias;
+  /** Atributos fiscales independientes; null/ausente = pendientes de validar con SRI. */
+  esContribuyenteEspecial?: boolean | null;
+  esAgenteRetencion?: boolean | null;
+  esSectorPublico?: boolean | null;
+  domicilioGalapagos?: boolean | null;
   is_locked?: number; // 0 = no, 1 = yes
 }
 
@@ -159,7 +166,11 @@ export interface EventoFiscalEntity {
   tipo: string;
   descripcion: string;
   clientesIds: string[]; // 'all' or list of ids
-  declaradoPor: Record<string, boolean>; 
+  declaradoPor: Record<string, boolean>;
+  periodo?: string;
+  obligacion?: string;
+  fuente?: string;
+  fechaBase?: string;
 }
 
 export interface MensajeChatEntity {
@@ -181,6 +192,9 @@ export interface NormativaFiscalEntity {
   fechaImportacion: string;
   pdfBlob?: Blob;   // Archivo original guardado para visualización
   pdfNombre?: string; // Nombre original del archivo
+  archivoBlob?: Blob; // Archivo de calendario estructurado o PDF original
+  archivoNombre?: string;
+  formatoArchivo?: string;
 }
 
 // Registro de mutaciones hechas en modo offline para sincronizar al reconectar

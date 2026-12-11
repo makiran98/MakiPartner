@@ -8,6 +8,7 @@ export interface UserProfile {
 }
 
 export interface EmpresaMobile {
+  responsabilidadesTributarias?: import('../../shared/calendarioFiscalRules').ResponsabilidadesTributarias;
   id: string;
   ruc: string;
   razonSocial: string;

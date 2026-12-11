@@ -117,11 +117,13 @@ export async function saveBatchVencimientos(
     const chunk = vencimientos.slice(i, i + batchSize);
     await Promise.all(chunk.map(v => {
       const docRef = doc(db, 'despachos', despachoCode, 'vencimientos', v.id);
-      return setDoc(docRef, {
+      return getDoc(docRef).then(existing => setDoc(docRef, {
         ...v,
+        // Recalcular la fecha no debe deshacer una obligación ya declarada.
+        estado: existing.data()?.estado === 'declarado' ? 'declarado' : v.estado,
         _generadoSRI: true,
         updatedAt: serverTimestamp()
-      }, { merge: true });
+      }, { merge: true }));
     }));
   }
 }
