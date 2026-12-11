@@ -7,7 +7,7 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 const require = createRequire(import.meta.url);
-const { SYNCABLE_TABLES, createInviteToken, isValidSyncMutation, isPrivateNetworkAddress, isValidDeviceIdentity, isFolderAllowed, isFolderAccessible, isFolderVisible, isSafeFileName, isPathInside } = require('./p2pPolicy.cjs');
+const { SYNCABLE_TABLES, createInviteToken, isValidSyncMutation, isValidSyncSnapshot, isPrivateNetworkAddress, isValidDeviceIdentity, isFolderAllowed, isFolderAccessible, isFolderVisible, isSafeFileName, isPathInside } = require('./p2pPolicy.cjs');
 
 describe('políticas P2P', () => {
   it('mantiene el servidor P2P sintácticamente válido para que Electron pueda cargarlo', () => {
@@ -44,6 +44,25 @@ describe('políticas P2P', () => {
     expect(SYNCABLE_TABLES.has('inventarioLotes')).toBe(true);
     expect(SYNCABLE_TABLES.has('inventarioConfigContable')).toBe(true);
     expect(SYNCABLE_TABLES.has('inventarioFacturasOCR')).toBe(true);
+  });
+
+  it('rechaza snapshots P2P que contengan tablas fuera de la allowlist', () => {
+    const safe = JSON.stringify({ data: {
+      tables: [{ name: 'empresas' }, { name: 'asientosContables' }],
+      data: [{ tableName: 'empresas', rows: [{ id: 1 }] }, { tableName: 'asientosContables', rows: [] }]
+    } });
+    expect(isValidSyncSnapshot(safe)).toBe(true);
+    for (const tableName of ['empleadosCliente', 'vacacionesCliente', 'referenciasCliente', 'asistenciaNovedades']) {
+      const unsafe = JSON.stringify({ data: {
+        tables: [{ name: 'empresas' }, { name: tableName }],
+        data: [{ tableName: 'empresas', rows: [] }, { tableName, rows: [{ id: 'private' }] }]
+      } });
+      expect(isValidSyncSnapshot(unsafe)).toBe(false);
+    }
+    expect(isValidSyncSnapshot('{invalid')).toBe(false);
+    expect(isValidSyncSnapshot(JSON.stringify({ data: { tables: [{ name: 'empresas' }, { name: 'privateTable' }], data: [] } }))).toBe(false);
+    expect(isValidSyncSnapshot(JSON.stringify({ data: { tables: [{ name: 'empresas' }], data: [{ tableName: 'unknown', rows: [] }] } }))).toBe(false);
+    expect(isValidSyncSnapshot(JSON.stringify({ data: { tables: [], data: [] } }))).toBe(false);
   });
 
   it('solo acepta conexiones directas desde LAN, loopback o rangos privados VPN', () => {
