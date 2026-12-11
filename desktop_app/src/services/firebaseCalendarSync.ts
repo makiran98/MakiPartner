@@ -84,7 +84,7 @@ export function escucharCambiosCalendarioMovil(codigoDespacho: string): () => vo
       void (async () => {
         for (const remote of snapshot.docs) {
           const data = remote.data()
-          if (data._creadoDesdeMovil !== true || !/^\\d+$/.test(remote.id)) continue
+          if (data._creadoDesdeMovil !== true || !/^\d+$/.test(remote.id)) continue
           const id = Number(remote.id)
           const previous = await db.empresas.get(id)
           const mapped = EmpresaSchema.parse({
