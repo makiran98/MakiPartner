@@ -152,9 +152,13 @@ function extraerDatosComprobanteXml(xmlText: string) {
 async function marcarDuplicadosPersistentes(archivos: ClassifiedFile[]) {
   for (const archivo of archivos) {
     if (!archivo.identidadFiscal) continue
+    const bytes = new TextEncoder().encode(archivo.identidadFiscal)
+    const digest = await crypto.subtle.digest('SHA-256', bytes)
+    const identidadFiscalHash = Array.from(new Uint8Array(digest))
+      .map((value) => value.toString(16).padStart(2, '0')).join('')
     await db.transaction('rw', db.archiveroDocumentos, async () => {
       const anteriores = await db.archiveroDocumentos
-        .where('identidadFiscal').equals(archivo.identidadFiscal!).toArray()
+        .where('identidadFiscalHash').equals(identidadFiscalHash).toArray()
       const rutaActual = archivo.fullPath.replace(/\\/g, '/')
       const anterior = anteriores.find((item) => item.rutaArchivo.replace(/\\/g, '/') !== rutaActual)
       if (anterior) {
@@ -166,7 +170,7 @@ async function marcarDuplicadosPersistentes(archivos: ClassifiedFile[]) {
       }
       if (anteriores.length === 0) {
         await db.archiveroDocumentos.add({
-          identidadFiscal: archivo.identidadFiscal!,
+          identidadFiscalHash,
           empresaId: archivo.empresaId,
           nombreArchivo: archivo.name,
           rutaArchivo: rutaActual,
