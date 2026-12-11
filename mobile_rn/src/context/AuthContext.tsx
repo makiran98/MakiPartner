@@ -26,7 +26,7 @@ interface AuthContextType {
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined)
 const STORAGE_KEY = 'maki_mobile_user'
-const FIREBASE_API_KEY = 'AIzaSyCp0iOyLMQcFHJFeFIwF9oTGDf9E0m7jeo'
+const FIREBASE_API_KEY = 'AIzaSyD7rr4OQ_QK0UDG2HQryqm0Lk_0ASfs05I'
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [currentUser, setCurrentUser] = useState<MobileUser | null>(null)
