@@ -74,6 +74,22 @@ describe('authSession', () => {
     webContents.emit('destroyed')
     expect(sessions.get(22)).toBeNull()
   })
+  it('no duplica listeners al volver a autenticar en el mismo WebContents', () => {
+    const sessions = createSessionRegistry()
+    const webContents = new EventEmitter()
+    sessions.establish(23, { id: 'user-23a', role: 'jefe' })
+    bindSessionLifecycle(webContents, sessions, 23)
+    sessions.establish(23, { id: 'user-23b', role: 'jefe' })
+    bindSessionLifecycle(webContents, sessions, 23)
+
+    expect(webContents.listenerCount('did-start-navigation')).toBe(1)
+    expect(webContents.listenerCount('destroyed')).toBe(1)
+    webContents.emit('did-start-navigation', {}, 'https://app.invalid', false, true)
+    expect(sessions.get(23)).toBeNull()
+    expect(webContents.listenerCount('did-start-navigation')).toBe(0)
+    expect(webContents.listenerCount('destroyed')).toBe(0)
+  })
+
   it('rechaza IPC desde iframes y permite el frame principal', () => {
     const handlers = new Map()
     const ipcMain = { handle: (channel, handler) => handlers.set(channel, handler) }
