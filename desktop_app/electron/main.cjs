@@ -7,6 +7,7 @@
 const { app, BrowserWindow, Tray, Menu, nativeImage, ipcMain, dialog, protocol, net, powerSaveBlocker, powerMonitor, shell } = require('electron')
 const path = require('path')
 const fs = require('fs')
+const { normalizeUploadSubPath, validateUploadFileName, validateUploadBuffer } = require('./secureUpload.cjs')
 const http = require('http')
 const { pathToFileURL } = require('url')
 const { exec } = require('child_process')
@@ -560,31 +561,32 @@ function setupFolderIPC() {
   // ─── Guardar archivo subido por el empleado en la carpeta activa ──────────────
   ipcMain.handle('folder:saveUploadedFile', async (_event, subPath, fileName, arrayBuffer) => {
     if (!activeFolderPath) return { ok: false, error: 'No hay carpeta compartida vinculada.' }
-    let parts = (subPath || '').split(/[\/\\]/).filter(Boolean)
-    const rootBase = path.basename(activeFolderPath).toLowerCase()
-    if (parts.length > 0 && parts[0].toLowerCase() === rootBase) {
-      parts.shift()
-    }
-    const targetDir = parts.length ? path.join(activeFolderPath, ...parts) : activeFolderPath
-    const filePath = path.join(targetDir, fileName)
-    if (!isPathInside(activeFolderPath, filePath)) {
-      return { ok: false, error: 'Acceso denegado.' }
-    }
     try {
+      const safeName = validateUploadFileName(fileName)
+      const buffer = validateUploadBuffer(arrayBuffer)
+      let parts = normalizeUploadSubPath(subPath || '')
+      const rootBase = path.basename(activeFolderPath).toLowerCase()
+      if (parts.length > 0 && parts[0].toLowerCase() === rootBase) parts.shift()
+      const rootReal = await fs.promises.realpath(activeFolderPath)
+      const targetDir = parts.length ? path.join(activeFolderPath, ...parts) : activeFolderPath
+      if (!isPathInside(activeFolderPath, targetDir)) return { ok: false, error: 'Acceso denegado.' }
       if (!fs.existsSync(targetDir)) await fs.promises.mkdir(targetDir, { recursive: true })
-      let finalPath = filePath
+      const targetReal = await fs.promises.realpath(targetDir)
+      if (!isPathInside(rootReal, targetReal)) return { ok: false, error: 'La carpeta destino sale de la raíz autorizada.' }
+      let finalPath = path.join(targetReal, safeName)
+      if (!isPathInside(rootReal, finalPath)) return { ok: false, error: 'Acceso denegado.' }
       if (fs.existsSync(finalPath)) {
-        const ext = path.extname(fileName)
-        const base = path.basename(fileName, ext)
+        const ext = path.extname(safeName)
+        const base = path.basename(safeName, ext)
         let i = 1
         while (fs.existsSync(finalPath)) {
-          finalPath = path.join(targetDir, `${base} (${i})${ext}`)
+          finalPath = path.join(targetReal, `${base} (${i})${ext}`)
           i++
         }
       }
-      await fs.promises.writeFile(finalPath, Buffer.from(arrayBuffer))
-      console.log(`[Main P2P] Archivo guardado con éxito: ${path.basename(finalPath)}`)
-      return { ok: true, fileName: path.basename(finalPath), path: finalPath }
+      await fs.promises.writeFile(finalPath, buffer, { flag: 'wx' })
+      console.log(`[Main P2P] Archivo guardado con éxito: ${path.basename(finalPath)} (${buffer.length} bytes)`)
+      return { ok: true, fileName: path.basename(finalPath), path: finalPath, size: buffer.length }
     } catch (e) {
       return { ok: false, error: e.message }
     }
