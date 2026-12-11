@@ -123,6 +123,21 @@ async function proponerCuentaProveedor(
   }
 }
 
+/** Valida el dígito verificador módulo 11 de la clave de acceso SRI (49 dígitos). */
+export function validarClaveAccesoSRI(clave: string | undefined): boolean {
+  if (!clave || !/^\\d{49}$/.test(clave)) return false
+  let suma = 0
+  let peso = 2
+  for (let index = 47; index >= 0; index--) {
+    suma += Number(clave[index]) * peso
+    peso = peso === 7 ? 2 : peso + 1
+  }
+  const residuo = suma % 11
+  const calculado = 11 - residuo
+  const digitoVerificador = calculado === 11 ? 0 : calculado === 10 ? 1 : calculado
+  return Number(clave[48]) === digitoVerificador
+}
+
 /** Extrae campos fiscales estructurados del XML SRI sin ejecutar contenido ni crear registros. */
 function extraerDatosComprobanteXml(xmlText: string) {
   const get = (tag: string) => {
