@@ -5,7 +5,7 @@
  */
 import { db, type AsientoContableEntity } from '../db/database'
 import { asegurarPlanCuentas } from './planCuentasSeeder'
-import { calcularAportesIess, obtenerEmpleadosDeEmpresa, parsearSalarioNomina } from './nominaEmployeeRules'
+import { calcularAportesIess, obtenerEmpleadosDeEmpresa, parsearSalarioNomina, validarExpedientesNominaEcuador } from './nominaEmployeeRules'
 
 export interface DetalleLiquidacionEmpleado {
   empleadoId: number | string
@@ -79,6 +79,19 @@ export async function calcularLiquidacionNominaMes(
 
   const todosEmpleados = await db.empleadosCliente.toArray()
   const empleadosActivos = obtenerEmpleadosDeEmpresa(todosEmpleados, eid)
+  validarExpedientesNominaEcuador(empleadosActivos, m, a)
+
+  const periodoInicio = `${a}-${String(m).padStart(2, '0')}-01`
+  const periodoFin = `${a}-${String(m).padStart(2, '0')}-${String(new Date(a, m, 0).getDate()).padStart(2, '0')}`
+  const novedadesPeriodo = await db.asistenciaNovedades.where('empresaId').equals(eid).toArray()
+  const novedadesNoRechazadas = novedadesPeriodo.filter(novedad =>
+    novedad.estado !== 'rechazado' &&
+    novedad.fechaInicio <= periodoFin &&
+    novedad.fechaFin >= periodoInicio
+  )
+  if (novedadesNoRechazadas.length) {
+    throw new Error(`Nómina bloqueada: hay ${novedadesNoRechazadas.length} novedad(es) de asistencia o permisos en el período. Aunque estén aprobadas, su impacto no se incorpora al cálculo legal todavía; resuélvelas antes del cierre.`)
+  }
 
   const detalles: DetalleLiquidacionEmpleado[] = empleadosActivos.map(emp => {
     const salario = parsearSalarioNomina(emp.salario)
@@ -147,9 +160,9 @@ export async function calcularLiquidacionNominaMes(
     totalCostoEmpresa,
     detalles,
     advertencias: [
-      'Este cálculo es una estimación preliminar; revisa días trabajados, fecha de ingreso, modalidad y elegibilidad de beneficios antes de aprobar.',
-      'Fondos de reserva no calculados: la ficha no registra fecha de ingreso ni elección de pago mensual o acumulación.',
-      'La provisión del décimo cuarto utiliza el SBU oficial del año seleccionado; verifica proporcionalidad por días trabajados.',
+      'Alcance limitado: solo jornada completa, mes íntegro y expedientes laborales completos; ingresos/salidas parciales y novedades bloquean el cálculo.',
+      'Fondos de reserva se bloquean cuando el empleado ya cumple el primer año, hasta integrar su cálculo legal y modalidad.',
+      'La nómina requiere décimos acumulados; las modalidades mensualizadas aún no están soportadas en el asiento contable.',
     ],
   }
 }
@@ -179,6 +192,7 @@ export async function generarAsientoContableNomina(
 ): Promise<{ ok: boolean; asiento?: AsientoContableEntity; mensaje: string }> {
   const eid = String(empresaId || '').trim()
   if (!eid) return fallo('Empresa no especificada.')
+  if (autoAsentar) return fallo('La nómina no puede asentarse automáticamente. Genera un borrador y solicita aprobación humana explícita.')
 
   try {
     const nomina = await calcularLiquidacionNominaMes(eid, mes, anio)
