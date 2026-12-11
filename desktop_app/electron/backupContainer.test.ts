@@ -19,7 +19,7 @@ describe('backupContainer', () => {
     expect(restored.sqlite.equals(components.sqlite)).toBe(true)
     expect(restored.dexie.equals(components.dexie)).toBe(true)
     expect(restored.manifest.format).toBe('MakiPartnerBackup')
-    expect(restored.manifest.dexieSchemaVersion).toBe(17)
+    expect(restored.manifest.dexieSchemaVersion).toBe(18)
   })
 
   it('usa componentes binarios sin expansión base64', () => {
