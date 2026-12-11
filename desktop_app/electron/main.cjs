@@ -354,10 +354,11 @@ function setupP2PIPC() {
   ipcMain.handle('p2p:setPermissions', (_, userId, perms) => p2p.setUserPermissions(userId, perms))
 
   // Responder con BD sincronizada al empleado
-  ipcMain.handle('p2p:sendDbSyncResponse', (_, clientId, dbDump) => {
-    // Enviar exclusivamente por la sesión P2P autenticada (LAN/WireGuard).
-    p2p.sendDbSyncResponse(clientId, dbDump)
-    return true
+  ipcMain.handle('p2p:sendDbSyncResponse', (event, clientId, dbDump) => {
+    // Solo la ventana principal y su frame principal pueden originar snapshots.
+    // El servidor vuelve a comprobar la sesión P2P y el permiso del destinatario.
+    if (event.sender !== mainWindow?.webContents || event.senderFrame !== event.sender.mainFrame) return false
+    return p2p.sendDbSyncResponse(clientId, dbDump) === true
   })
 
   // Broadcast de mutación de BD a todos los empleados
