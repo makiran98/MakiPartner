@@ -15,6 +15,7 @@ export type PeriodicidadIVA = 'mensual' | 'semestral' | 'ninguna';
 export interface ResponsabilidadesTributarias {
   iva: { estado: EstadoResponsabilidad; periodicidad: PeriodicidadIVA };
   retenciones: EstadoResponsabilidad;
+  ice: EstadoResponsabilidad;
   impuestoRenta: EstadoResponsabilidad;
   ats: EstadoResponsabilidad;
   iessPatronal: EstadoResponsabilidad;
@@ -24,6 +25,7 @@ export interface ResponsabilidadesTributarias {
 export const RESPONSABILIDADES_PENDIENTES: ResponsabilidadesTributarias = {
   iva: { estado: 'pendiente', periodicidad: 'ninguna' },
   retenciones: 'pendiente',
+  ice: 'pendiente',
   impuestoRenta: 'pendiente',
   ats: 'pendiente',
   iessPatronal: 'pendiente',
@@ -43,6 +45,8 @@ export interface EmpresaCalendarioInput {
   regimen?: string | null;
   esSectorPublico?: boolean | null;
   domicilioGalapagos?: boolean | null;
+  /** Fechas locales oficiales confirmadas para la jurisdicción de la empresa (YYYY-MM-DD). */
+  feriadosLocales?: string[];
 }
 
 export interface EventoCalendarioGenerado {
@@ -117,11 +121,11 @@ export function generarEventosEmpresa(
   const result: EventoCalendarioGenerado[] = [];
 
   const add = (obligacion: keyof ResponsabilidadesTributarias, periodo: string, year: number, month: number) => {
-    const baseDate = empresa.esContribuyenteEspecial === true && (obligacion === 'iva' || obligacion === 'retenciones')
+    const baseDate = empresa.esContribuyenteEspecial === true && (obligacion === 'iva' || obligacion === 'retenciones' || obligacion === 'ice')
       ? iso(year, month, Math.min(11, new Date(Date.UTC(year, month, 0)).getUTCDate()))
       : obtenerFechaBaseRuc(year, month, ruc);
     if (!baseDate) return;
-    const date = ajustarFechaVencimientoSRI(baseDate, feriados);
+    const date = ajustarFechaVencimientoSRI(baseDate, [...feriados, ...(empresa.feriadosLocales || [])]);
     result.push({
       id: `fiscal-${empresa.id}-${obligacion}-${periodo}`,
       empresaId: empresa.id,
@@ -145,6 +149,15 @@ export function generarEventosEmpresa(
   } else if (resp.iva.estado === 'aplica' && resp.iva.periodicidad === 'semestral') {
     add('iva', `${ejercicio}-S1`, ejercicio, 7);
     add('iva', `${ejercicio}-S2`, ejercicio + 1, 1);
+  }
+
+  if (resp.ice === 'aplica') {
+    // Formulario 105: declaración mensual al mes siguiente según noveno dígito;
+    // contribuyente especial aplica día 11 conforme art. 254 RALRTI.
+    for (let m = 1; m <= 12; m++) {
+      const dueMonth = m === 12 ? 1 : m + 1;
+      add('ice', `${ejercicio}-${pad(m)}`, m === 12 ? ejercicio + 1 : ejercicio, dueMonth);
+    }
   }
 
   if (resp.retenciones === 'aplica') {
@@ -185,7 +198,7 @@ export function generarEventosEmpresa(
         : Number(digit) * 2 + 8;
       const date = ajustarFechaVencimientoSRI(
         iso(dueYear, dueMonth, Math.min(dueDay, new Date(Date.UTC(dueYear, dueMonth, 0)).getUTCDate())),
-        feriados
+        [...feriados, ...(empresa.feriadosLocales || [])]
       );
       result.push({
         id: `fiscal-${empresa.id}-impuestoRenta-${ejercicio}`,
