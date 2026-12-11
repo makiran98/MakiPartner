@@ -1,5 +1,6 @@
 import type { CountryModule, TaxEvent, TaxEventType } from './types'
 import { ajustarFechaVencimientoSRI, generarEventosEmpresa } from '../../../shared/calendarioFiscalRules'
+import { obtenerFeriadosNacionalesEcuador } from '../../../shared/feriadosEcuador'
 
 export const EcuadorModule: CountryModule = {
   getNombreImpuestoPrincipal: () => 'IVA',
@@ -20,9 +21,11 @@ export const EcuadorModule: CountryModule = {
     clients.forEach(c => {
       // Incluir ejercicio anterior para vencimientos que caen en enero/febrero
       // del año actual (IVA diciembre, IVA semestral y ATS semestral).
+      const feriadosEjercicioAnterior = obtenerFeriadosNacionalesEcuador(year - 1)
+      const feriadosEjercicio = obtenerFeriadosNacionalesEcuador(year)
       const generated = [
-        ...generarEventosEmpresa({ id: c.id, nombre: c.nombre, ruc: c.ruc, responsabilidades: c.responsabilidadesTributarias, esContribuyenteEspecial: c.esContribuyenteEspecial }, year - 1),
-        ...generarEventosEmpresa({ id: c.id, nombre: c.nombre, ruc: c.ruc, responsabilidades: c.responsabilidadesTributarias, esContribuyenteEspecial: c.esContribuyenteEspecial }, year)
+        ...generarEventosEmpresa({ id: c.id, nombre: c.nombre, ruc: c.ruc, responsabilidades: c.responsabilidadesTributarias, esContribuyenteEspecial: c.esContribuyenteEspecial }, year - 1, feriadosEjercicioAnterior),
+        ...generarEventosEmpresa({ id: c.id, nombre: c.nombre, ruc: c.ruc, responsabilidades: c.responsabilidadesTributarias, esContribuyenteEspecial: c.esContribuyenteEspecial }, year, feriadosEjercicio)
       ]
 
       generated.forEach(item => {
@@ -32,10 +35,11 @@ export const EcuadorModule: CountryModule = {
         const usaReglaEspecialDia11 = c.esContribuyenteEspecial === true && (item.obligacion === 'iva' || item.obligacion === 'retenciones')
         const selectedDay = !usaReglaEspecialDia11 && typeof importedDay === 'number' && importedDay >= 1 && importedDay <= 28
           ? importedDay : baseDay
-        // Las reglas personalizadas no deben deshacer el ajuste por fin de semana.
-        // Los feriados oficiales/locales se incorporarán al importar la tabla anual validada.
+        // Las reglas personalizadas no deben deshacer el ajuste por feriados nacionales.
+        // Los feriados locales requieren jurisdicción confirmada y se mantienen separados.
         const fechaAjustada = ajustarFechaVencimientoSRI(
-          `${baseYear}-${String(baseMonth).padStart(2, '0')}-${String(selectedDay).padStart(2, '0')}`
+          `${baseYear}-${String(baseMonth).padStart(2, '0')}-${String(selectedDay).padStart(2, '0')}`,
+          obtenerFeriadosNacionalesEcuador(baseYear)
         )
         const [dueYear, dueMonth, dueDay] = fechaAjustada.split('-').map(Number)
         const dueDate = new Date(dueYear, dueMonth - 1, dueDay)
