@@ -36,6 +36,7 @@ export interface Empresa {
   esSectorPublico?: boolean | null
   domicilioGalapagos?: boolean | null
   feriadosLocales?: string[]
+  fuenteFeriadosLocales?: string
   provincia?: string
   canton?: string
 }
@@ -110,6 +111,7 @@ export function EmpresasProvider({ children }: { children: ReactNode }) {
             feriadosLocales: (() => { try { return f.feriadosLocales?.stringValue ? JSON.parse(f.feriadosLocales.stringValue) : [] } catch { return [] } })(),
             provincia: f.provincia?.stringValue || '',
             canton: f.canton?.stringValue || '',
+            fuenteFeriadosLocales: f.fuenteFeriadosLocales?.stringValue || '',
           }
         })
         setEmpresas(parsed)
@@ -168,6 +170,7 @@ export function EmpresasProvider({ children }: { children: ReactNode }) {
             feriadosLocales: { stringValue: JSON.stringify(nueva.feriadosLocales || []) },
             provincia: { stringValue: nueva.provincia || '' },
             canton: { stringValue: nueva.canton || '' },
+            fuenteFeriadosLocales: { stringValue: nueva.fuenteFeriadosLocales || '' },
             _fromMobile: { booleanValue: true },
             _mobileUserId: { stringValue: currentUser?.id || '' },
             _mobileUserName: { stringValue: currentUser?.nombre || '' },
@@ -217,6 +220,7 @@ export function EmpresasProvider({ children }: { children: ReactNode }) {
             feriadosLocales: { stringValue: JSON.stringify(e.feriadosLocales || []) },
             provincia: { stringValue: e.provincia || '' },
             canton: { stringValue: e.canton || '' },
+            fuenteFeriadosLocales: { stringValue: e.fuenteFeriadosLocales || '' },
             _fromMobile: { booleanValue: true },
             _mobileUserId: { stringValue: currentUser?.id || '' },
           }
