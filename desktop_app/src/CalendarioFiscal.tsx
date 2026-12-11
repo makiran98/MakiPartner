@@ -195,7 +195,14 @@ export default function CalendarioFiscal() {
     }
     try {
       const reglas = JSON.parse(normativa.reglas)
-      setSriImportedRows(Array.isArray(reglas.filas) ? reglas.filas : [])
+      const filas = Array.isArray(reglas.filas) ? reglas.filas : []
+      setSriImportedRows(filas)
+      if (filas.length > 0) {
+        setSriResult(previous => previous || {
+          msg: 'Calendario estructurado recuperado. Revisa las asociaciones guardadas; ninguna obligación se activa automáticamente.',
+          events: []
+        })
+      }
     } catch {
       setSriImportedRows([])
     }
