@@ -1,7 +1,7 @@
 import { db } from '../db/database'
 
 export type InventoryMovementType = 'entrada' | 'salida' | 'ajuste' | 'transferencia'
-export interface InventoryProduct { id:string; empresaId:number; sku:string; codigoBarras?:string; nombre:string; descripcion?:string; categoria:string; unidad:string; costoPromedio:number; precioVenta:number; stock:number; stockMinimo:number; activo:boolean; creadoEn:string; actualizadoEn:string }
+export interface InventoryProduct { id:string; empresaId:number; sku:string; codigoBarras?:string; nombre:string; descripcion?:string; categoria:string; unidad:string; costoPromedio:number; precioVenta:number; stock:number; stockMinimo:number; controlaLotes?:boolean; activo:boolean; creadoEn:string; actualizadoEn:string }
 export interface InventoryWarehouse { id:string; empresaId:number; nombre:string; nombreClave:string; ubicacion?:string; activo:boolean; creadoEn:string }
 export interface InventoryStock { id:string; empresaId:number; productoId:string; bodegaId:string; cantidad:number; actualizadoEn:string }
 export interface InventoryMovement { id:string; empresaId:number; productoId:string; tipo:InventoryMovementType; cantidad:number; costoUnitario:number; costoTotal:number; bodegaOrigenId?:string; bodegaDestinoId?:string; referencia?:string; observacion?:string; creadoPor?:string; fechaDocumento?:string; creadoEn:string }
@@ -113,12 +113,16 @@ export async function registrarMovimiento(input:InventoryMovementInput) {
     const quantity=roundQuantity(input.cantidad)
     if(input.tipo!=='ajuste'&&quantity<=0) throw new Error('La cantidad es menor a la precisión permitida de 0,0001.')
     const current=product.stock
+    if(input.tipo==='entrada'&&product.controlaLotes&&!input.allowLotManaged) throw new Error('Este producto está controlado por lotes. Registra la recepción con número de lote y caducidad.')
+    if(input.tipo==='entrada'&&input.allowLotManaged&&!product.controlaLotes&&current>0) throw new Error('No puedes activar el control por lotes mientras exista stock sin trazabilidad. Agota o migra primero las existencias actuales.')
+    if(input.tipo==='ajuste'&&product.controlaLotes) throw new Error('Este producto está controlado por lotes. Usa el conteo físico de lotes para ajustar sus existencias.')
     const allBalances=(await db.inventarioExistencias.where('productoId').equals(product.id).toArray()).filter(row=>row.empresaId===input.empresaId)
     const warehouseTotal=roundQuantity(allBalances.reduce((sum,row)=>sum+row.cantidad,0))
     if(Math.abs(warehouseTotal-current)>0.0001) throw new Error('El stock total no coincide con la suma de existencias por bodega. Ejecuta una revisión de inventario antes de continuar.')
     const sourceId=input.tipo==='salida'||input.tipo==='transferencia'?input.bodegaOrigenId:input.bodegaDestinoId
     const destinationId=input.tipo==='transferencia'?input.bodegaDestinoId:sourceId
     const lotRows=sourceId?await db.inventarioLotes.where('[empresaId+productoId]').equals([input.empresaId,product.id]).filter(l=>l.bodegaId===sourceId).toArray():[]
+    if(product.controlaLotes&&(input.tipo==='salida'||input.tipo==='transferencia')&&!lotRows.length) throw new Error('No existen lotes trazables en la bodega seleccionada; se bloqueó la operación para evitar una salida sin trazabilidad.')
     if((input.tipo==='salida'||input.tipo==='transferencia')&&lotRows.length){const lotStock=await db.inventarioExistencias.where('[empresaId+productoId+bodegaId]').equals([input.empresaId,product.id,sourceId!]).first();const lotTotal=roundQuantity(lotRows.reduce((sum,lot)=>sum+lot.cantidadDisponible,0));if(Math.abs(lotTotal-(lotStock?.cantidad||0))>0.0001)throw new Error('Las cantidades de los lotes no coinciden con las existencias de la bodega. No se aplicó la salida ni la transferencia.')}
     if(input.tipo==='entrada'&&lotRows.length&&!input.allowLotManaged) throw new Error('Este producto tiene trazabilidad por lotes en la bodega. Registra la recepción con número de lote y caducidad.')
     if(input.tipo==='ajuste'&&lotRows.length&&!input.allowLotManaged) throw new Error('Este producto está controlado por lotes. Los ajustes genéricos están bloqueados para conservar la trazabilidad.')
@@ -162,7 +166,7 @@ export async function registrarMovimiento(input:InventoryMovementInput) {
       await db.inventarioExistencias.put({id:location?.id||id('stk'),empresaId:input.empresaId,productoId:product.id,bodegaId:sourceId!,cantidad:nextLocation,actualizadoEn:timestamp})
     }
     const movement:InventoryMovement={id:id('mov'),empresaId:input.empresaId,productoId:product.id,tipo:input.tipo,cantidad:quantity,costoUnitario:unitCost,costoTotal:round2(quantity*unitCost),bodegaOrigenId:input.tipo==='salida'||input.tipo==='transferencia'?input.bodegaOrigenId:undefined,bodegaDestinoId:input.tipo==='entrada'||input.tipo==='ajuste'||input.tipo==='transferencia'?input.bodegaDestinoId:undefined,fechaDocumento:input.fechaDocumento||timestamp.slice(0,10),referencia:input.referencia?.trim(),observacion:input.observacion?.trim(),creadoPor:input.creadoPor,creadoEn:timestamp}
-    await db.inventarioProductos.put({...product,stock:roundQuantity(nextStock),costoPromedio:nextCost,actualizadoEn:timestamp})
+    await db.inventarioProductos.put({...product,stock:roundQuantity(nextStock),costoPromedio:nextCost,controlaLotes:product.controlaLotes|| (input.tipo==='entrada'&&!!input.allowLotManaged),actualizadoEn:timestamp})
     await db.inventarioMovimientos.add(movement)
     return {product:{...product,stock:roundQuantity(nextStock),costoPromedio:nextCost},movement,lotAllocations}
   })
