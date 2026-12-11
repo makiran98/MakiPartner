@@ -1,0 +1,75 @@
+# Recursos Humanos integral — plan de auditoría y cierre
+
+## Estado inicial verificado en `main`
+
+El módulo ya existe, pero la etiqueta histórica de «completo» no equivale a nómina laboral lista para producción. Esta rama parte de `main` y conserva las funcionalidades existentes mientras se corrigen los riesgos.
+
+### Hallazgos confirmados
+
+1. **Datos personales y aislamiento por empresa**
+   - `empleadosCliente` tiene `empresaId`, pero las consultas de empleados incluyen registros sin empresa asignada junto con la empresa activa.
+   - `vacacionesCliente` y `referenciasCliente` guardan solo el nombre del empleado; no conservan un ID estable ni empresa. La pantalla consulta ambas tablas completas y no filtra por empresa.
+   - Las acciones de aprobar/rechazar/eliminar vacaciones y verificar/eliminar documentos operan directamente sobre esos registros globales.
+   - Una persona con el mismo nombre en dos empresas puede quedar asociada de forma ambigua; además, la vista de una empresa puede revelar datos de otra.
+
+2. **Fichas incompletas**
+   - La ficha no modela fecha de ingreso/salida, modalidad y tipo de contrato, jornada, centro de trabajo, estado de afiliación IESS, componentes de remuneración ni configuración de décimos/fondos de reserva.
+   - El archivo de contrato y los documentos de referencia guardan únicamente el nombre del archivo seleccionado; no se conserva el contenido binario ni una referencia segura al gestor documental.
+
+3. **Nómina**
+   - El motor de nómina actual filtra por empresa y evita contabilizar empleados remunerados sin empresa, y genera un borrador contable idempotente por empresa/período.
+   - Sin embargo, usa salario mensual completo sin prorrateo de ingreso/salida, días no trabajados, ausencias, permisos, horas extra ni novedades.
+   - Décimos y vacaciones se provisionan como aproximaciones; fondos de reserva se fijan en cero porque faltan fecha de ingreso y elección de pago/acumulación.
+   - El SBU 2026 está declarado como 482 en `nominaAsientoGenerator.ts`, pero `CalculadoraLaboral.tsx` conserva 460. La calculadora localizada también usa supuestos aproximados para varios países y no debe tratarse como cálculo legal definitivo.
+   - El asiento no se publica automáticamente desde la pantalla (se solicita borrador), lo cual debe mantenerse hasta aprobación explícita.
+
+4. **Operación y persistencia**
+   - RRHH usa tablas Dexie; las tablas de empleados, vacaciones y referencias están cifradas y sincronizadas por la lista P2P existente.
+   - La política local-first y el cifrado deben conservarse. Los registros históricos sin empresa/ID no se deben asignar automáticamente por coincidencia de nombre.
+   - No se encontró una entidad SQLite dedicada a la nómina/RRHH en la capa consultada; verificar el modo Electron frente al fallback Dexie y la estrategia de persistencia antes de declarar soporte de producción.
+
+## Plan de trabajo y criterios de aceptación
+
+### Bloque A — aislamiento, integridad y auditoría
+- Migración Dexie aditiva para indexar `empresaId` y `empleadoId` en vacaciones y referencias.
+- Asociar nuevas solicitudes y documentos por ID estable; mantener nombre solo como snapshot legible.
+- Filtrar listados, métricas, búsquedas y mutaciones por empresa activa.
+- Los históricos sin asociación permanecen en bandeja de revisión; no se enlazan por nombre.
+- Pruebas de aislamiento entre empresas, homónimos, registros huérfanos y mutaciones no autorizadas.
+
+### Bloque B — expediente laboral
+- Modelar fecha de ingreso/salida, modalidad/contrato, jornada, salario base y componentes, estado laboral, afiliación y datos mínimos necesarios para cálculos.
+- Validación de cédula, correo, salario y fechas; evitar duplicados dentro de una empresa sin exponer identificadores en logs.
+- Adjuntos reales mediante gestor seguro local, no solo nombres de archivo.
+- Historial de cambios y baja lógica; evitar borrado irreversible de expedientes con nómina o documentos asociados.
+
+### Bloque C — asistencia y novedades
+- Calendario de jornadas, asistencia, ausencias, permisos, vacaciones y horas extra.
+- Flujos de solicitud/aprobación con solapamientos, saldo de vacaciones y trazabilidad.
+- Cálculos reproducibles por período y zona horaria local; correcciones auditables.
+
+### Bloque D — nómina Ecuador primero
+- Parámetros legales versionados por año y fuente oficial; separar régimen, modalidad y elegibilidad.
+- Prorrateo de días y novedades; IESS personal/patronal, décimos, vacaciones, fondos de reserva y demás conceptos solo cuando se cumplan sus condiciones.
+- Simulador, preliquidación, revisión, aprobación y cierre del período. Ningún asiento se publica ni ningún archivo bancario se genera sin aprobación.
+- Pruebas de casos frontera, redondeo por empleado y totales, idempotencia, reversos y cambios posteriores al cierre.
+- Mantener otros países como módulos no habilitados para producción hasta verificar sus reglas oficiales.
+
+### Bloque E — integración y seguridad
+- Integración con Empresas, Calendario Fiscal, Libro Diario/plan de cuentas, Cobros y Pagos, Archivero, notificaciones y sincronización P2P.
+- Control de permisos por rol y empresa; datos bancarios e identificadores nunca en logs ni en notificaciones.
+- Respaldo cifrado, exportación de reportes, sincronización offline y resolución explícita de conflictos.
+- Pruebas de escritorio, PWA/móvil donde aplique, migración, backup/restore seguro y CI.
+
+### Bloque F — cierre
+- Auditoría final de estructura, conexiones, botones, flujos, permisos, accesibilidad y consistencia.
+- CI verde en el HEAD final, revisión de migraciones y notas de limitaciones.
+- No fusionar hasta que la CI y los controles críticos estén aprobados.
+
+## Reglas de seguridad y alcance
+
+- Ecuador es el primer país objetivo del cierre laboral.
+- No usar datos personales, nóminas, cédulas ni cuentas bancarias reales para pruebas; usar fixtures sintéticos.
+- Los resultados legales deben mostrar fuente, vigencia y supuestos. Si falta información, bloquear la liquidación definitiva en lugar de inventar valores.
+- Nómina y pagos bancarios requieren aprobación humana explícita.
+- El empaquetado final de la aplicación queda a cargo del usuario.
