@@ -168,3 +168,23 @@ Antes de habilitar expedientes laborales debe implementarse una sesión de IPC a
 - Se exponen consultas de sesión y cierre de sesión por IPC, se rechazan llamadas desde subframes y se revoca la sesión cuando se destruye el `WebContents`.
 - Se incorpora un registro de sesiones puro con pruebas de identidad, roles y revocación.
 - **Alcance deliberadamente limitado:** todavía no se habilitan adjuntos RRHH. Cada IPC sensible debe consultar esta sesión y además autorizar empresa/empleado en el proceso principal; falta diseñar y probar el almacenamiento privado, lectura/descarga y autorización por expediente. Los IPC preexistentes no quedan automáticamente protegidos por esta base.
+
+## Ampliación de auditoría de identidad IPC — 11-12-2026
+
+La revisión del flujo de autenticación encontró que no existe todavía una identidad de sesión unificada y verificable por Electron main:
+
+- El login local (auth:loginLocal) valida credenciales mediante SQLite, pero actualmente devuelve el usuario directamente al renderer y no registra una sesión ligada a webContents.id.
+- El login Firebase/Google se resuelve en el renderer mediante Firebase Auth/Firestore; Electron main no verifica un ID token firmado ni consulta una fuente confiable para confirmar rol/estado.
+- El acceso P2P (loginFromP2P) establece el usuario en el estado React después de recibir un objeto del flujo de red; no equivale a una sesión IPC local validada por main.
+- El logout actual limpia el estado del renderer y la configuración local, pero no revoca una sesión IPC porque dicha sesión todavía no existe.
+- Los handlers de documentos/Archivero permiten lectura y escritura en la carpeta compartida sin comprobar una identidad autenticada y autorización por empresa/empleado. Las guardas de React no protegen llamadas IPC directas.
+
+### Decisión de seguridad
+
+No implementar una sesión parcial que cubra únicamente login local y dejar Firebase/P2P como vías alternativas: eso produciría una falsa sensación de protección. Tampoco aceptar userId, role, empresaId ni tokens creados por el renderer como prueba de identidad.
+
+La siguiente implementación debe unificar los tres modos de autenticación con una prueba verificable en main (credenciales locales comprobadas en main; Firebase ID token verificado en un backend confiable o mecanismo equivalente; y autorización P2P emitida/verificada por el host). La sesión debe vincularse al webContents.id, revocarse al cerrar sesión, destruirse al cerrar/navegar la ventana y revalidarse en cada operación sensible.
+
+El almacén de expedientes debe ser privado, separado del Archivero compartido. Cada alta, lectura, descarga y eliminación debe comprobar en main rol, empresa y empleado usando relaciones consultadas desde una fuente confiable; nunca confiar en los identificadores enviados por el renderer. Deben añadirse pruebas negativas para renderer sin sesión, sesión revocada, rol insuficiente, empleado ajeno y empresa cruzada.
+
+**Estado:** brecha confirmada; no se habilitan adjuntos RRHH ni se considera suficiente la autenticación visual de React. Se requiere diseñar y probar la identidad unificada antes de conectar almacenamiento privado.
