@@ -41,6 +41,8 @@ export const EmpresaSchema = z.object({
   esSectorPublico: z.boolean().nullable().optional(),
   domicilioGalapagos: z.boolean().nullable().optional(),
   feriadosLocales: z.array(z.string().regex(isoDateRegex)).optional().default([]),
+  provincia: z.string().optional().default(''),
+  canton: z.string().optional().default(''),
   responsabilidadesTributarias: z.object({
     iva: z.object({
       estado: z.enum(['pendiente', 'aplica', 'no_aplica']).default('pendiente'),
