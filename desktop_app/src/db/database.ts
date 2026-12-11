@@ -23,6 +23,11 @@ export interface EmpresaEntity {
   obligadoContabilidad: boolean;
   /** Responsabilidades fiscales confirmadas; ausente = pendiente de confirmar. */
   responsabilidadesTributarias?: import('../../../shared/calendarioFiscalRules').ResponsabilidadesTributarias;
+  /** Atributos fiscales independientes; null/ausente = pendientes de validar con SRI. */
+  esContribuyenteEspecial?: boolean | null;
+  esAgenteRetencion?: boolean | null;
+  esSectorPublico?: boolean | null;
+  domicilioGalapagos?: boolean | null;
   is_locked?: number; // 0 = no, 1 = yes
 }
 
