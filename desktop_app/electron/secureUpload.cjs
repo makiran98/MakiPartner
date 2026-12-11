@@ -35,7 +35,7 @@ function validateUploadBuffer(value) {
   else if (ArrayBuffer.isView(value)) buffer = Buffer.from(value.buffer, value.byteOffset, value.byteLength)
   else throw new Error('Contenido binario inválido.')
   if (buffer.length === 0 || buffer.length > MAX_UPLOAD_BYTES) {
-    throw new Error(\`El archivo debe pesar entre 1 byte y \${MAX_UPLOAD_BYTES / 1024 / 1024} MB.\`)
+    throw new Error('El archivo debe pesar entre 1 byte y ' + (MAX_UPLOAD_BYTES / 1024 / 1024) + ' MB.')
   }
   return buffer
 }
