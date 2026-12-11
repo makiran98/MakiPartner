@@ -1041,13 +1041,20 @@ export default function RecursosHumanos() {
         window.alert('Selecciona la empresa activa para registrar el empleado.')
         return
       }
+      if (data.crearAcceso && (
+        !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(data.email || '').trim()) ||
+        !/^\d{4,6}$/.test(String(data.pinAcceso || ''))
+      )) {
+        window.alert('Para crear acceso debes indicar un correo válido y un PIN de 4 a 6 dígitos. No se asignan PIN predeterminados.')
+        return
+      }
       const generatedEmail = data.email || `user${Date.now()}@despacho.com`
       if (data.crearAcceso) {
         await addTeamMember({
           nombre: data.nombre || 'Nuevo',
           email: generatedEmail,
           role: 'empleado_full',
-          pin: data.pinAcceso || '1234'
+          pin: data.pinAcceso
         })
       }
       await db.empleadosCliente.add({
