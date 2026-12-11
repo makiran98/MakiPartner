@@ -392,30 +392,43 @@ export default function CalendarioFiscal() {
       next[responsabilidad as 'retenciones' | 'impuestoRenta' | 'ats' | 'iessPatronal'] = 'aplica'
     } else return
 
-    await updateEmpresa({ ...empresa, responsabilidadesTributarias: next })
+    // Validar y preparar la trazabilidad antes de modificar la empresa.
+    // Así evitamos aplicar una responsabilidad si el archivo de origen ya no existe.
     const id = `${config.pais}-${currentYear}`
     const normativa = await db.normativasFiscales.get(id)
-    if (normativa?.reglas) {
-      try {
-        const reglas = JSON.parse(normativa.reglas)
-        const filas = Array.isArray(reglas.filas) ? reglas.filas : []
-        const applied = Array.isArray(filas[index]?.aplicadaA) ? filas[index].aplicadaA : []
-        filas[index] = {
-          ...filas[index],
-          aplicadaA: [...applied.filter((item: { empresaId: string }) => item.empresaId !== String(empresa.id)), {
-            empresaId: String(empresa.id),
-            aplicadaEn: new Date().toISOString(),
-            responsabilidad,
-            periodicidad: responsabilidad === 'iva' ? row.periodicidadConfirmada : undefined
-          }]
-        }
-        await db.normativasFiscales.put({ ...normativa, reglas: JSON.stringify({ ...reglas, filas }) })
-        setSriImportedRows(filas)
-      } catch {
-        setSriResult(previous => previous ? { ...previous, msg: 'La empresa se actualizó, pero no se pudo guardar la trazabilidad en el archivo SRI. Revisa la normativa importada.' } : previous)
+    if (!normativa?.reglas) {
+      setSriResult(previous => previous ? { ...previous, msg: 'No se encontró el archivo SRI del ejercicio. Vuelve a importar o recuperar la normativa antes de aplicar esta fila.' } : previous)
+      return
+    }
+    let reglasActualizadas: Record<string, unknown>
+    let filasActualizadas: typeof sriImportedRows
+    try {
+      const reglas = JSON.parse(normativa.reglas)
+      const filas = Array.isArray(reglas.filas) ? reglas.filas : []
+      if (!filas[index]) {
+        setSriResult(previous => previous ? { ...previous, msg: 'La fila ya no existe en la normativa guardada. Recarga la revisión SRI.' } : previous)
         return
       }
+      const applied = Array.isArray(filas[index].aplicadaA) ? filas[index].aplicadaA : []
+      filas[index] = {
+        ...filas[index],
+        aplicadaA: [...applied.filter((item: { empresaId: string }) => item.empresaId !== String(empresa.id)), {
+          empresaId: String(empresa.id),
+          aplicadaEn: new Date().toISOString(),
+          responsabilidad,
+          periodicidad: responsabilidad === 'iva' ? row.periodicidadConfirmada : undefined
+        }]
+      }
+      reglasActualizadas = { ...reglas, filas }
+      filasActualizadas = filas
+    } catch {
+      setSriResult(previous => previous ? { ...previous, msg: 'No se pudo leer la trazabilidad del archivo SRI. No se modificó la empresa.' } : previous)
+      return
     }
+
+    await updateEmpresa({ ...empresa, responsabilidadesTributarias: next })
+    await db.normativasFiscales.put({ ...normativa, reglas: JSON.stringify(reglasActualizadas) })
+    setSriImportedRows(filasActualizadas!)
     setSriResult(previous => previous ? {
       ...previous,
       msg: `Responsabilidad ${responsabilidad} aplicada a ${empresa.nombre}. Se guardó la empresa y la referencia de la fila SRI; revisa el calendario antes de usarlo.`
