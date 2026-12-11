@@ -20,7 +20,7 @@ El módulo ya existe, pero la etiqueta histórica de «completo» no equivale a 
    - El motor de nómina actual filtra por empresa y evita contabilizar empleados remunerados sin empresa, y genera un borrador contable idempotente por empresa/período.
    - Sin embargo, usa salario mensual completo sin prorrateo de ingreso/salida, días no trabajados, ausencias, permisos, horas extra ni novedades.
    - Décimos y vacaciones se provisionan como aproximaciones; fondos de reserva se fijan en cero porque faltan fecha de ingreso y elección de pago/acumulación.
-   - El SBU 2026 está declarado como 482 en `nominaAsientoGenerator.ts`, pero `CalculadoraLaboral.tsx` conserva 460. La calculadora localizada también usa supuestos aproximados para varios países y no debe tratarse como cálculo legal definitivo.
+   - Se corrigió en esta rama la inconsistencia del SBU 2026: `CalculadoraLaboral.tsx` ahora utiliza USD 482, igual que el motor de nómina. El valor está respaldado por el Acuerdo MDT-2025-195. La calculadora localizada también usa supuestos aproximados para varios países y no debe tratarse como cálculo legal definitivo.
    - El asiento no se publica automáticamente desde la pantalla (se solicita borrador), lo cual debe mantenerse hasta aprobación explícita.
 
 4. **Operación y persistencia**
@@ -65,6 +65,21 @@ El módulo ya existe, pero la etiqueta histórica de «completo» no equivale a 
 - Auditoría final de estructura, conexiones, botones, flujos, permisos, accesibilidad y consistencia.
 - CI verde en el HEAD final, revisión de migraciones y notas de limitaciones.
 - No fusionar hasta que la CI y los controles críticos estén aprobados.
+
+## Avance de implementación en esta rama
+
+- [x] Crear rama independiente desde `main` y PR borrador #27.
+- [x] Migración Dexie 17: indexa vacaciones y referencias por empresa y empleado, sin reescribir ni asignar los históricos.
+- [x] Añadir reglas puras de aislamiento: solo se listan registros de la empresa activa; los históricos sin empresa quedan excluidos hasta revisión explícita.
+- [x] Nuevas vacaciones y referencias guardan `empresaId` y `empleadoId`; el selector usa ID estable y valida que el empleado pertenezca a la empresa.
+- [x] Guardar y modificar estados de vacaciones/documentos con comprobación de empresa y empleado.
+- [x] Impedir edición/traslado accidental de fichas entre empresas y borrado físico si existen vacaciones o documentos vinculados.
+- [x] Corregir SBU 2026 en la calculadora laboral de USD 460 a USD 482.
+- [x] Nómina bloquea salarios activos inválidos o ausentes y rechaza formatos no numéricos/negativos, evitando excluir colaboradores silenciosamente.
+- [x] Añadir pruebas unitarias de aislamiento multiempresa, homónimos, históricos sin asignación y salarios inválidos.
+- [x] Incluir nuevos archivos RRHH en los filtros del workflow de CI.
+
+**Pendiente de validar en CI:** pruebas y compilación del HEAD de esta rama. La migración y los cambios de interfaz todavía requieren E2E en escritorio. No se han probado datos reales.
 
 ## Reglas de seguridad y alcance
 
