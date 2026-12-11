@@ -1790,12 +1790,12 @@ app.whenReady().then(() => {
       fs.renameSync(srcPath, finalDest)
       return { ok: true, destPath: finalDest }
     } catch (e) {
-      // Si renameSync falla (ej: entre distintas unidades de disco), copiar + borrar
+      // Si renameSync falla (ej: entre distintas unidades de disco), copiar + borrar.
+      // Mantener el nombre único calculado arriba para no sobrescribir otro documento.
       try {
-        const destPath = path.join(destDir, destName)
-        fs.copyFileSync(srcPath, destPath)
+        fs.copyFileSync(srcPath, finalDest, fs.constants.COPYFILE_EXCL)
         fs.unlinkSync(srcPath)
-        return { ok: true, destPath }
+        return { ok: true, destPath: finalDest }
       } catch (e2) {
         return { ok: false, error: e2.message }
       }
