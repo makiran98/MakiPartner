@@ -728,123 +728,101 @@ function handleListSubdir(ws, msg, client) {
  */
 function handleDownloadFile(ws, msg, client) {
   const permissions = getUserPermissions(client.userId)
-  
   if (!permissions.canDownload) {
     ws.send(JSON.stringify({ type: 'fs_error', message: 'No tienes permisos para descargar archivos.' }))
     return
   }
-
   if (!activeFolderPath) return
   if (!isSafeFileName(msg.fileName)) {
     ws.send(JSON.stringify({ type: 'fs_error', message: 'Nombre de archivo inválido.' }))
     return
   }
 
-  let parts = (msg.subdir || '').split(/[\/\\]/).filter(Boolean)
+  const parts = (msg.subdir || '').split(/[\/\\]/).filter(Boolean)
   const rootBase = path.basename(activeFolderPath).toLowerCase()
-  if (parts.length > 0 && parts[0].toLowerCase() === rootBase) {
-    parts.shift()
-  }
+  if (parts.length > 0 && parts[0].toLowerCase() === rootBase) parts.shift()
   const filePath = parts.length ? path.join(activeFolderPath, ...parts, msg.fileName) : path.join(activeFolderPath, msg.fileName)
 
-  // Seguridad anti path-traversal
-  if (!isFolderAllowed(permissions.allowedFolders, parts.join(path.sep)) || !isPathInside(activeFolderPath, filePath)) {
-    ws.send(JSON.stringify({ type: 'fs_error', message: 'Acceso denegado.' }))
-    return
-  }
-
   try {
-    const stat = fs.statSync(filePath)
-    const CHUNK_SIZE = 256 * 1024 // 256KB por chunk
-    const transferId = msg.transferId || ('t' + Date.now())
-
-    if (stat.size > CHUNK_SIZE) {
-      // Archivo grande: enviar en chunks
-      const fd = fs.openSync(filePath, 'r')
-      const totalChunks = Math.ceil(stat.size / CHUNK_SIZE)
-      
-      ws.send(JSON.stringify({
-        type: 'fs_download_start',
-        fileName: msg.fileName,
-        fileSize: stat.size,
-        totalChunks,
-        transferId,
-      }))
-
-      for (let i = 0; i < totalChunks; i++) {
-        const buf = Buffer.alloc(CHUNK_SIZE)
-        const bytesRead = fs.readSync(fd, buf, 0, CHUNK_SIZE, i * CHUNK_SIZE)
-        ws.send(JSON.stringify({
-          type: 'fs_download_chunk',
-          transferId,
-          chunkIndex: i,
-          totalChunks,
-          data: buf.slice(0, bytesRead).toString('base64'),
-        }))
-      }
-      fs.closeSync(fd)
-
-      ws.send(JSON.stringify({
-        type: 'fs_download_complete',
-        fileName: msg.fileName,
-        transferId,
-      }))
-    } else {
-      // Archivo pequeño: enviar directo
-      const buffer = fs.readFileSync(filePath)
-      ws.send(JSON.stringify({
-        type: 'fs_download_data',
-        fileName: msg.fileName,
-        fileSize: stat.size,
-        fileData: buffer.toString('base64'),
-        transferId,
-      }))
+    const realRoot = fs.realpathSync(activeFolderPath)
+    const realFile = fs.realpathSync(filePath)
+    if (!isFolderAllowed(permissions.allowedFolders, parts.join(path.sep)) ||
+        !isPathInside(realRoot, realFile)) {
+      ws.send(JSON.stringify({ type: 'fs_error', message: 'Acceso denegado.' }))
+      return
     }
-
+    const stat = fs.statSync(realFile)
+    if (!stat.isFile()) {
+      ws.send(JSON.stringify({ type: 'fs_error', message: 'El destino no es un archivo regular.' }))
+      return
+    }
+    const CHUNK_SIZE = 256 * 1024
+    const transferId = msg.transferId || ('t' + Date.now())
+    if (stat.size > CHUNK_SIZE) {
+      const fd = fs.openSync(realFile, 'r')
+      try {
+        const totalChunks = Math.ceil(stat.size / CHUNK_SIZE)
+        ws.send(JSON.stringify({ type: 'fs_download_start', fileName: msg.fileName, fileSize: stat.size, totalChunks, transferId }))
+        for (let i = 0; i < totalChunks; i++) {
+          const buf = Buffer.alloc(CHUNK_SIZE)
+          const bytesRead = fs.readSync(fd, buf, 0, CHUNK_SIZE, i * CHUNK_SIZE)
+          ws.send(JSON.stringify({ type: 'fs_download_chunk', transferId, chunkIndex: i, totalChunks, data: buf.slice(0, bytesRead).toString('base64') }))
+        }
+      } finally {
+        fs.closeSync(fd)
+      }
+      ws.send(JSON.stringify({ type: 'fs_download_complete', fileName: msg.fileName, transferId }))
+    } else {
+      const buffer = fs.readFileSync(realFile)
+      ws.send(JSON.stringify({ type: 'fs_download_data', fileName: msg.fileName, fileSize: stat.size, fileData: buffer.toString('base64'), transferId }))
+    }
     console.log(`[P2P Seguro] 📥 Archivo descargado por ${client.userName}: ${msg.fileName} (${stat.size} bytes)`)
-    
-    // Auditoría al Jefe
     mainWindowRef?.webContents.send('p2p-audit', {
-      action: 'download',
-      userName: client.userName,
-      fileName: msg.fileName,
-      fileSize: stat.size,
-      ts: new Date().toISOString(),
+      action: 'download', userName: client.userName, fileName: msg.fileName,
+      fileSize: stat.size, ts: new Date().toISOString(),
     })
   } catch (e) {
-    ws.send(JSON.stringify({ type: 'fs_error', message: `No se pudo leer: ${msg.fileName}` }))
+    ws.send(JSON.stringify({ type: 'fs_error', message: 'No se pudo leer el archivo solicitado.' }))
   }
 }
-
 /**
  * Recibe un archivo del empleado y lo guarda en el disco del Jefe
  */
 function handleUploadFile(ws, msg, client) {
   const permissions = getUserPermissions(client.userId)
-
   if (!permissions.canUpload) {
     ws.send(JSON.stringify({ type: 'fs_error', message: 'No tienes permisos para subir archivos.' }))
     return
   }
-
   if (!activeFolderPath) return
 
-  const subdir = msg.subdir || ''
-  if (!isSafeFileName(msg.fileName)) {
-    ws.send(JSON.stringify({ type: 'fs_error', message: 'Nombre de archivo inválido.' }))
+  const subdir = typeof msg.subdir === 'string' ? msg.subdir : ''
+  if (!isSafeFileName(msg.fileName) || typeof msg.fileData !== 'string') {
+    ws.send(JSON.stringify({ type: 'fs_error', message: 'Nombre o contenido de archivo inválido.' }))
     return
   }
-  const filePath = path.join(activeFolderPath, subdir, msg.fileName)
-
-  if (!isFolderAllowed(permissions.allowedFolders, subdir) || !isPathInside(activeFolderPath, filePath)) {
-    ws.send(JSON.stringify({ type: 'fs_error', message: 'Acceso denegado.' }))
-    return
-  }
+  const parts = subdir.split(/[\/\\]/).filter(Boolean)
+  const rootBase = path.basename(activeFolderPath).toLowerCase()
+  if (parts.length > 0 && parts[0].toLowerCase() === rootBase) parts.shift()
+  const targetDir = parts.length ? path.join(activeFolderPath, ...parts) : activeFolderPath
+  const filePath = path.join(targetDir, msg.fileName)
 
   try {
+    const realRoot = fs.realpathSync(activeFolderPath)
+    const realDir = fs.realpathSync(targetDir)
+    if (!isFolderAllowed(permissions.allowedFolders, parts.join(path.sep)) ||
+        !isPathInside(realRoot, realDir) || !isPathInside(realRoot, filePath)) {
+      ws.send(JSON.stringify({ type: 'fs_error', message: 'Acceso denegado.' }))
+      return
+    }
+    if (fs.existsSync(filePath) && fs.lstatSync(filePath).isSymbolicLink()) {
+      ws.send(JSON.stringify({ type: 'fs_error', message: 'No se permite reemplazar enlaces simbólicos.' }))
+      return
+    }
     const buffer = Buffer.from(msg.fileData, 'base64')
-    if (buffer.length > 15 * 1024 * 1024) {
-      ws.send(JSON.stringify({ type: 'fs_error', message: 'Archivo excede el límite de 15 MB por transferencia.' }))
+    const canonicalBase64 = buffer.toString('base64').replace(/=+$/, '')
+    if (canonicalBase64 !== msg.fileData.replace(/=+$/, '') || buffer.length <= 0 || buffer.length > 15 * 1024 * 1024) {
+      ws.send(JSON.stringify({ type: 'fs_error', message: 'Contenido inválido o archivo fuera del límite de 1 byte a 15 MB.' }))
       return
     }
     if (fs.existsSync(filePath) && !permissions.canDelete) {
@@ -852,23 +830,16 @@ function handleUploadFile(ws, msg, client) {
       return
     }
     fs.writeFileSync(filePath, buffer, { flag: permissions.canDelete ? 'w' : 'wx' })
-
     console.log(`[P2P Seguro] 📤 Archivo recibido de ${client.userName}: ${msg.fileName} (${buffer.length} bytes)`)
-    
-    // Notificar al Jefe
     mainWindowRef?.webContents.send('p2p-file-received', {
-      fileName: msg.fileName,
-      autorNombre: client.userName,
-      fileSize: buffer.length,
-      ts: new Date().toISOString(),
+      fileName: msg.fileName, autorNombre: client.userName,
+      fileSize: buffer.length, ts: new Date().toISOString(),
     })
-
     ws.send(JSON.stringify({ type: 'fs_upload_ok', fileName: msg.fileName }))
   } catch (e) {
-    ws.send(JSON.stringify({ type: 'fs_error', message: `No se pudo guardar: ${msg.fileName}` }))
+    ws.send(JSON.stringify({ type: 'fs_error', message: 'No se pudo guardar el archivo solicitado.' }))
   }
 }
-
 // ─── Utilidades Internas ─────────────────────────────────────────────────────
 
 function getClientIdByWs(ws) {
