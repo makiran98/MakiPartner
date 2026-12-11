@@ -82,6 +82,18 @@ describe('inventoryService', () => {
     expect(destinationLot).toMatchObject({ numeroLote: 'LOTE-2027-A', fechaCaducidad: '2027-08-31', cantidadInicial: 4, cantidadDisponible: 4, costoUnitario: 4 })
     expect((await db.inventarioProductos.get(p.id))?.stock).toBe(6)
   })
+  it('blocks lot exits and transfers when lot balances do not reconcile with warehouse stock', async () => {
+    const p = await crearProducto({ empresaId: 1, sku: 'LOT-MISMATCH', nombre: 'Producto con diferencia', categoria: '', unidad: 'u', precioVenta: 10, stockMinimo: 0 })
+    const source = await crearBodega({ empresaId: 1, nombre: 'Origen con diferencia' })
+    const destination = await crearBodega({ empresaId: 1, nombre: 'Destino con diferencia' })
+    await registrarMovimiento({ empresaId: 1, productoId: p.id, tipo: 'entrada', cantidad: 5, costoUnitario: 2, bodegaDestinoId: source.id, allowLotManaged: true })
+    await db.inventarioLotes.add({ id: 'lot-mismatch', empresaId: 1, productoId: p.id, bodegaId: source.id, numeroLote: 'INCOMPLETO', fechaCaducidad: '2027-08-31', cantidadInicial: 4, cantidadDisponible: 4, costoUnitario: 2, creadoEn: '2026-12-11T00:00:00.000Z' })
+    await expect(registrarMovimiento({ empresaId: 1, productoId: p.id, tipo: 'salida', cantidad: 1, bodegaOrigenId: source.id })).rejects.toThrow('no coinciden con las existencias')
+    await expect(registrarMovimiento({ empresaId: 1, productoId: p.id, tipo: 'transferencia', cantidad: 1, bodegaOrigenId: source.id, bodegaDestinoId: destination.id })).rejects.toThrow('no coinciden con las existencias')
+    expect((await db.inventarioLotes.get('lot-mismatch'))?.cantidadDisponible).toBe(4)
+    expect((await db.inventarioProductos.get(p.id))?.stock).toBe(5)
+    expect((await listarExistencias(1, p.id)).find(row => row.bodegaId === source.id)?.cantidad).toBe(5)
+  })
   it('allocates sale quantities by FEFO and never consumes expired lots', async () => {
     const p = await crearProducto({ empresaId: 1, sku: 'FEFO-1', nombre: 'Producto perecible', categoria: '', unidad: 'u', precioVenta: 10, stockMinimo: 0 })
     const warehouse = await crearBodega({ empresaId: 1, nombre: 'Frío' })
