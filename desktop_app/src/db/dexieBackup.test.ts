@@ -9,8 +9,8 @@ function fakeDatabase(overrides: Record<string, unknown> = {}) {
   return {
     isOpen: () => true,
     name: 'MakiPartnerDB',
-    verno: 12,
-    tables: [{ name: 'empresas' }, { name: 'cuentasContables' }, { name: 'archiveroDocumentos' }, { name: '_encryptionSettings' }],
+    verno: 16,
+    tables: [{ name: 'empresas' }, { name: 'cuentasContables' }, { name: 'archiveroDocumentos' }, { name: 'inventarioProductos' }, { name: 'inventarioBodegas' }, { name: 'inventarioMovimientos' }, { name: 'inventarioExistencias' }, { name: 'inventarioOperaciones' }, { name: 'inventarioLotes' }, { name: 'inventarioConfigContable' }, { name: 'inventarioFacturasOCR' }, { name: '_encryptionSettings' }],
     ...overrides,
   } as never
 }
@@ -20,11 +20,19 @@ const validMetadata = {
   formatVersion: 1,
   data: {
     databaseName: 'MakiPartnerDB',
-    databaseVersion: 12,
+    databaseVersion: 16,
     tables: [
       { name: 'empresas', rowCount: 2 },
       { name: 'cuentasContables', rowCount: 3 },
       { name: 'archiveroDocumentos', rowCount: 0 },
+      { name: 'inventarioProductos', rowCount: 0 },
+      { name: 'inventarioBodegas', rowCount: 0 },
+      { name: 'inventarioMovimientos', rowCount: 0 },
+      { name: 'inventarioExistencias', rowCount: 0 },
+      { name: 'inventarioOperaciones', rowCount: 0 },
+      { name: 'inventarioLotes', rowCount: 0 },
+      { name: 'inventarioConfigContable', rowCount: 0 },
+      { name: 'inventarioFacturasOCR', rowCount: 0 },
       { name: '_encryptionSettings', rowCount: 1 },
     ],
   },
@@ -46,6 +54,14 @@ const encryptedTables = {
   asientosContables: NON_INDEXED_FIELDS,
   cobrosPagos: NON_INDEXED_FIELDS,
   archiveroDocumentos: NON_INDEXED_FIELDS,
+  inventarioProductos: NON_INDEXED_FIELDS,
+  inventarioBodegas: NON_INDEXED_FIELDS,
+  inventarioMovimientos: NON_INDEXED_FIELDS,
+  inventarioExistencias: NON_INDEXED_FIELDS,
+  inventarioOperaciones: NON_INDEXED_FIELDS,
+  inventarioLotes: NON_INDEXED_FIELDS,
+  inventarioConfigContable: NON_INDEXED_FIELDS,
+  inventarioFacturasOCR: NON_INDEXED_FIELDS,
 }
 
 let openedDatabases: MakiDatabase[] = []

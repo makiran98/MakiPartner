@@ -10,6 +10,14 @@ describe('política de sincronización local-first', () => {
     expect(TABLES_TO_SYNC).toContain('cuentasContables');
     expect(TABLES_TO_SYNC).toContain('asientosContables');
     expect(TABLES_TO_SYNC).toContain('cobrosPagos');
+    expect(TABLES_TO_SYNC).toContain('inventarioProductos');
+    expect(TABLES_TO_SYNC).toContain('inventarioBodegas');
+    expect(TABLES_TO_SYNC).toContain('inventarioMovimientos');
+    expect(TABLES_TO_SYNC).toContain('inventarioExistencias');
+    expect(TABLES_TO_SYNC).toContain('inventarioOperaciones');
+    expect(TABLES_TO_SYNC).toContain('inventarioLotes');
+    expect(TABLES_TO_SYNC).toContain('inventarioConfigContable');
+    expect(TABLES_TO_SYNC).toContain('inventarioFacturasOCR');
     expect(TABLES_TO_SYNC).toContain('vacacionesCliente');
     expect(TABLES_TO_SYNC).toContain('referenciasCliente');
   });

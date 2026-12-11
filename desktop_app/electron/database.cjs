@@ -9,6 +9,7 @@ const crypto = require('crypto')
 const { loadEncryptedSqliteDriver } = require('./sqliteDriver.cjs')
 const { createSqliteSnapshot } = require('./sqliteSnapshot.cjs')
 const { createBackupContainer } = require('./backupContainer.cjs')
+const { assertWalCheckpointComplete } = require('./sqliteBackupSafety.cjs')
 const { hashSecret, isPasswordHash, verifyCredential, verifyEmployeePin, authenticateUserRecord, stripCredentials } = require('./authSecurity.cjs')
 
 const MAKI_PUBLIC_KEY = `-----BEGIN PUBLIC KEY-----
@@ -40,8 +41,10 @@ const ALLOWED_EMPRESA_COLS = new Set([
   'completados', 'ultimaActividad', 'regimen', 'obligadoContabilidad', 'is_locked'
 ])
 const ALLOWED_INVENTARIO_COLS = new Set([
+  // Campos históricos y actuales: conservar compatibilidad de inventario legado.
   'nombre', 'descripcion', 'categoria', 'cantidad', 'precioCompra',
-  'precioVenta', 'unidad', 'codigoBarras', 'proveedor', 'estado'
+  'precioVenta', 'unidad', 'codigoBarras', 'proveedor', 'estado',
+  'precio_unitario', 'ubicacion'
 ])
 
 function buildSafeSetClause(data, allowed) {
@@ -604,8 +607,9 @@ function exportBackup(app, dialog) {
   if (!result) return { cancelled: true }
   
   try {
-    // Hacer checkpoint WAL para asegurar todos los datos estén en el archivo principal
-    db.pragma('wal_checkpoint(TRUNCATE)')
+    // No copiar el archivo principal si SQLite no confirmó el checkpoint WAL completo.
+    // De lo contrario, transacciones confirmadas aún presentes en -wal podrían omitirse.
+    assertWalCheckpointComplete(db)
     fs.copyFileSync(dbPath, result)
     console.log('[DB] Respaldo exportado a:', result)
     return { ok: true, path: result }
@@ -695,7 +699,7 @@ async function createFullBackup(dexieBytes, sqlitePassword, backupPassword, dial
     sqlite: sqliteSnapshot,
     dexie: Buffer.from(dexieBytes),
     appVersion,
-    dexieSchemaVersion: 11
+    dexieSchemaVersion: 16
   }, backupPassword)
 
   const defaultPath = `MakiPartner-Backup-${new Date().toISOString().slice(0, 10)}.makibak`
