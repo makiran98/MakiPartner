@@ -1,15 +1,15 @@
 export interface RrhhAuditInput {
-  actorId?: string | number
+  actorId?: string | number | null
   actorName?: string
   action: string
-  empresaId: string | number
-  recordId?: string | number
+  empresaId: string | number | null
+  recordId?: string | number | null
 }
 
 export function crearDetalleAuditoriaRrhh(input: Pick<RrhhAuditInput, 'empresaId' | 'recordId'>): string {
   return JSON.stringify({
-    empresaId: String(input.empresaId),
-    ...(input.recordId === undefined ? {} : { recordId: String(input.recordId) })
+    empresaId: String(input.empresaId ?? ''),
+    ...(input.recordId === undefined || input.recordId === null ? {} : { recordId: String(input.recordId) })
   })
 }
 
