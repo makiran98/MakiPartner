@@ -174,6 +174,20 @@ describe('respaldo Dexie con IndexedDB y dexie-encrypted', () => {
       fechaRegistro: '2026-12-10T00:00:00.000Z',
       revisionAprobada: false,
     })
+    await source.asistenciaNovedades.add({
+      id: 'novedad-backup-1',
+      empresaId: '101',
+      empleadoId: 7,
+      tipo: 'permiso',
+      fechaInicio: '2026-12-10',
+      fechaFin: '2026-12-10',
+      horas: 2,
+      motivo: 'Cita médica sintética',
+      estado: 'aprobado',
+      aprobadoPor: 'usuario-prueba',
+      creadoEn: '2026-12-10T10:00:00.000Z',
+      actualizadoEn: '2026-12-10T10:30:00.000Z',
+    })
     await source.asientosContables.add({
       id: 'asiento-integracion-1',
       empresaId: '101',
@@ -206,6 +220,7 @@ describe('respaldo Dexie con IndexedDB y dexie-encrypted', () => {
     expect(metadata.data.tables.find(table => table.name === 'cuentasContables')?.rowCount).toBe(1)
     expect(metadata.data.tables.find(table => table.name === 'asientosContables')?.rowCount).toBe(1)
     expect(metadata.data.tables.find(table => table.name === 'archiveroDocumentos')?.rowCount).toBe(1)
+    expect(metadata.data.tables.find(table => table.name === 'asistenciaNovedades')?.rowCount).toBe(1)
 
     const nativeDb = source.backendDB()
     if (!nativeDb) throw new Error('No se pudo abrir el backend IndexedDB nativo')
