@@ -24,8 +24,8 @@ export const EcuadorModule: CountryModule = {
       const feriadosEjercicioAnterior = obtenerFeriadosNacionalesEcuador(year - 1)
       const feriadosEjercicio = obtenerFeriadosNacionalesEcuador(year)
       const generated = [
-        ...generarEventosEmpresa({ id: c.id, nombre: c.nombre, ruc: c.ruc, responsabilidades: c.responsabilidadesTributarias, esContribuyenteEspecial: c.esContribuyenteEspecial }, year - 1, feriadosEjercicioAnterior),
-        ...generarEventosEmpresa({ id: c.id, nombre: c.nombre, ruc: c.ruc, responsabilidades: c.responsabilidadesTributarias, esContribuyenteEspecial: c.esContribuyenteEspecial }, year, feriadosEjercicio)
+        ...generarEventosEmpresa({ id: c.id, nombre: c.nombre, ruc: c.ruc, responsabilidades: c.responsabilidadesTributarias, esContribuyenteEspecial: c.esContribuyenteEspecial, categoriaNegocio: c.categoriaNegocio, regimen: c.regimen, esSectorPublico: c.esSectorPublico, domicilioGalapagos: c.domicilioGalapagos }, year - 1, feriadosEjercicioAnterior),
+        ...generarEventosEmpresa({ id: c.id, nombre: c.nombre, ruc: c.ruc, responsabilidades: c.responsabilidadesTributarias, esContribuyenteEspecial: c.esContribuyenteEspecial, categoriaNegocio: c.categoriaNegocio, regimen: c.regimen, esSectorPublico: c.esSectorPublico, domicilioGalapagos: c.domicilioGalapagos }, year, feriadosEjercicio)
       ]
 
       generated.forEach(item => {
@@ -44,10 +44,11 @@ export const EcuadorModule: CountryModule = {
         const [dueYear, dueMonth, dueDay] = fechaAjustada.split('-').map(Number)
         const dueDate = new Date(dueYear, dueMonth - 1, dueDay)
         const diffDays = Math.ceil((dueDate.getTime() - today.getTime()) / 86400000)
-        const type: TaxEventType = item.obligacion === 'iva' ? 'principal'
+        const type: TaxEventType = item.obligacion === 'iva' || item.obligacion === 'impuestoRenta' ? 'principal'
           : item.obligacion === 'ats' ? 'reporting' : 'payroll'
         const title = item.obligacion === 'iva' ? `IVA · ${item.periodo}`
           : item.obligacion === 'ats' ? `ATS · ${item.periodo}`
+          : item.obligacion === 'impuestoRenta' ? `Impuesto a la renta · ejercicio ${item.periodo}`
           : `Retenciones · ${item.periodo}`
         const status: TaxEvent['status'] = doneEvents.includes(item.id) ? 'done'
           : diffDays < 0 ? 'overdue' : diffDays <= 7 ? 'due_soon' : 'pending'
