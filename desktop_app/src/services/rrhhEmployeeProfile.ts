@@ -4,17 +4,16 @@ export interface PerfilLaboralValidable {
   horasSemanales?: number
 }
 
-function parseFechaEstricta(value: string): Date | null {
-  if (value.length !== 10 || value[4] !== '-' || value[7] !== '-') return null
+function parseFechaEstrica(value: string): Date | null {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return null
   const [year, month, day] = value.split('-').map(Number)
-  if (![year, month, day].every(Number.isInteger)) return null
   const date = new Date(year, month - 1, day)
   return date.getFullYear() === year && date.getMonth() === month - 1 && date.getDate() === day ? date : null
 }
 
 export function validarPerfilLaboralBasico(perfil: PerfilLaboralValidable): void {
-  const ingreso = perfil.fechaIngreso ? parseFechaEstricta(perfil.fechaIngreso) : null
-  const salida = perfil.fechaSalida ? parseFechaEstricta(perfil.fechaSalida) : null
+  const ingreso = perfil.fechaIngreso ? parseFechaEstrica(perfil.fechaIngreso) : null
+  const salida = perfil.fechaSalida ? parseFechaEstrica(perfil.fechaSalida) : null
   if (perfil.fechaIngreso && !ingreso) throw new Error('La fecha de ingreso no es válida.')
   if (perfil.fechaSalida && !salida) throw new Error('La fecha de salida no es válida.')
   if (ingreso && salida && salida < ingreso) throw new Error('La fecha de salida no puede ser anterior a la fecha de ingreso.')
