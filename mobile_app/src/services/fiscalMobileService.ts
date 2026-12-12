@@ -51,7 +51,7 @@ export interface PreliquidacionFiscalMobile {
  */
 export function calcularVencimientoNovenoDigito(ruc: string, periodoYYYYMM: string): string {
   const rucNormalizado = String(ruc || '').replace(/\D/g, '');
-  if ((rucNormalizado.length !== 10 && rucNormalizado.length !== 13) || /^0+$/.test(rucNormalizado)) return '';
+  if ((rucNormalizado.length !== 10 && rucNormalizado.length !== 13) || /^0+$/.test(rucNormalizado) || rucNormalizado === '0000000001') return '';
   if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(periodoYYYYMM)) return '';
   const digito = rucNormalizado.charAt(8);
 
