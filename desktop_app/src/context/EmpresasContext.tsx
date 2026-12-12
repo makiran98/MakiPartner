@@ -79,7 +79,12 @@ export function EmpresasProvider({ children }: { children: ReactNode }) {
 
   // useLiveQuery se suscribe automáticamente a los cambios de db.empresas
   const rawEmpresas = useLiveQuery(() => db.empresas.toArray());
-  const empresas = currentUser ? (rawEmpresas ?? []) : [];
+  const empresasAsignadas = new Set((currentUser?.empresasAsignadas || []).map(String));
+  // El empleado solo ve las empresas cuya asignación fue autenticada por el host.
+  // El jefe conserva acceso a todo el catálogo del despacho.
+  const empresas = currentUser
+    ? (rawEmpresas ?? []).filter(empresa => isHost || empresasAsignadas.has(String(empresa.id)))
+    : [];
   // Conservar undefined hasta que Dexie responda: usar `|| []` aquí ocultaba la carga inicial.
   const isLoading = currentUser ? rawEmpresas === undefined : false;
 
