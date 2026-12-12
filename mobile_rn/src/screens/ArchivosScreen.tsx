@@ -8,6 +8,7 @@ import * as FileSystem from 'expo-file-system'
 import * as Sharing from 'expo-sharing'
 import { Colors, Radius } from '../theme/colors'
 import { useAuth } from '../context/AuthContext'
+import { authenticatedFirestoreFetch } from '../services/firebaseAuth'
 
 // ── Tipos ─────────────────────────────────────────────────────────────────────
 interface ArchivoItem {
@@ -115,7 +116,7 @@ export default function ArchivosScreen() {
     try {
       const codigo = currentUser.codigoDespacho
       const url = `${FIREBASE_BASE}/despachos/${codigo.toUpperCase().trim().replace(/[^A-Z0-9_-]/g, '_')}/archivos_digitales`
-      const res = await fetch(url)
+      const res = await authenticatedFirestoreFetch(url)
       if (res.ok) {
         const data = await res.json()
         const docs = data.documents || []
