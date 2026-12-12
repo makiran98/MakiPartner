@@ -41,6 +41,7 @@ import SeniorAgentPanel from './components/SeniorAgentPanel'
 import { iniciarScheduler } from './services/agentScheduler'
 import { db } from './db/database'
 import { registrarBorradorEscaneoMovil } from './services/mobileInvoiceAccounting'
+import { contarAsientosDashboard } from './services/dashboardMetrics'
 
 // ─── Tipos ─────────────────────────────────────────────────────────────────
 type TabId = 'dashboard' | 'empresas' | 'calendario' | 'conciliacion' | 'archivos' | 'archivero' | 'documentos' | 'inventario' | 'comunicaciones' | 'rrhh' | 'equipo' | 'tributaria' | 'agente' | 'cobros'
@@ -98,7 +99,8 @@ function Dashboard() {
   // Tareas y asientos reales desde la base de datos local
   const [totalPendientes, setTotalPendientes] = useState(0)
   const [totalCompletadas, setTotalCompletadas] = useState(0)
-  const empleadosOnline = 0
+  // No existe aún una señal de presencia en tiempo real fiable para el equipo.
+  const empleadosOnline: number | null = null
 
   useEffect(() => {
     let cancelled = false
@@ -111,14 +113,17 @@ function Dashboard() {
           setTotalCompletadas(0)
           return
         }
+        setTotalPendientes(0)
+        setTotalCompletadas(0)
         const empresaId = String(activeEmpresaId)
         const asientosEmpresa = await db.asientosContables
           .where('empresaId')
           .equals(empresaId)
           .toArray()
         if (cancelled) return
-        setTotalPendientes(asientosEmpresa.filter(asiento => asiento.estado === 'borrador').length)
-        setTotalCompletadas(asientosEmpresa.filter(asiento => asiento.estado === 'asentado').length)
+        const metricas = contarAsientosDashboard(asientosEmpresa, empresaId)
+        setTotalPendientes(metricas.borradores)
+        setTotalCompletadas(metricas.asentados)
       } catch (err) {
         if (!cancelled) {
           setTotalPendientes(0)
@@ -169,9 +174,9 @@ function Dashboard() {
       {/* Tarjetas de resumen */}
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 16 }}>
         <StatCard icon={<Building2 size={22} />} label={d.empresasCartera} value={empresas.length} sub={`${empresas.filter(e => e.estado === 'Al día').length} ${d.alDia}`} color="#00e5ff" />
-        <StatCard icon={<ClipboardList size={22} />} label={d.trabajosPend} value={totalPendientes} sub={d.urgenteHoy} color="#f59e0b" />
-        <StatCard icon={<CheckCircle2 size={22} />} label={d.completadosMes} value={totalCompletadas} sub={d.vsMesAnterior} color="#22c55e" />
-        <StatCard icon={<Users size={22} />} label={d.empleadosConect} value={`${empleadosOnline}/${empleados.length}`} sub={`${empleados.length - empleadosOnline} ${d.desconectados}`} color="#8a2be2" />
+        <StatCard icon={<ClipboardList size={22} />} label="Asientos en borrador" value={totalPendientes} sub={activeEmpresaId === null ? 'Selecciona una empresa' : 'Empresa activa'} color="#f59e0b" />
+        <StatCard icon={<CheckCircle2 size={22} />} label="Asientos contabilizados" value={totalCompletadas} sub={activeEmpresaId === null ? 'Selecciona una empresa' : 'Empresa activa'} color="#22c55e" />
+        <StatCard icon={<Users size={22} />} label="Equipo registrado" value={empleados.length} sub="Presencia en línea no disponible" color="#8a2be2" />
       </div>
 
       {/* Fila inferior: Tareas + Empleados */}
@@ -185,7 +190,7 @@ function Dashboard() {
           </div>
           <div style={{ padding: '40px 20px', textAlign: 'center', color: '#4b5563', fontSize: 13 }}>
             <ClipboardList size={32} style={{ marginBottom: 12, opacity: 0.25 }} />
-            <div>Las tareas pendientes aparecerán aquí cuando las crees desde Conciliación o Calendario</div>
+            <div>El panel todavía no tiene una bandeja unificada de tareas conectada. Consulta los pendientes en cada módulo para ver su estado actualizado.</div>
           </div>
         </div>
 
