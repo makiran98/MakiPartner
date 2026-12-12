@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef } from 'react'
+import { useLiveQuery } from 'dexie-react-hooks'
 import {
   Search, Settings,
   Monitor, LayoutDashboard, User,
@@ -269,6 +270,7 @@ function App() {
   const { config, updateConfig } = useConfig()
   const { addNotif } = useNotif()
   const { empresas, activeEmpresaId, setActiveEmpresaId, addEmpresa, updateEmpresa } = useEmpresas()
+  const eventosFiscalesActuales = useLiveQuery(() => db.eventosFiscales.toArray(), []) || []
   const addEmpresaRef = useRef(addEmpresa)
   const updateEmpresaRef = useRef(updateEmpresa)
   const processedMobileEmpresaIds = useRef(new Set<string>())
@@ -536,37 +538,7 @@ function App() {
       })
     })
 
-    // 6. Sincronizar vencimientos tributarios hacia la nube
-    const syncDeadlines = async () => {
-      try {
-        const eventos = await db.eventosFiscales.toArray()
-        if (eventos && eventos.length > 0) {
-          const deadlines = eventos.flatMap((ev: any) => {
-            const ids = (ev.clientesIds || []).map(String)
-            const empresasAplicables = ids.includes('all')
-              ? empresas
-              : empresas.filter(empresa => ids.includes(String(empresa.id)))
-            return empresasAplicables.map(empresa => ({
-              id: ev.id && ev.fuente === 'Móvil' && (ev.clientesIds || []).length === 1 ? String(ev.id) : `${ev.id || 'venc'}_${empresa.id}`,
-              eventoId: String(ev.id || ''),
-              empresaId: String(empresa.id),
-              empresaNombre: empresa.nombre || '',
-              ruc: empresa.ruc || '',
-              tipoObligacion: ev.obligacion || ev.titulo || ev.tipo || 'Obligación tributaria',
-              periodo: ev.periodo || String(ev.fecha || '').slice(0, 7),
-              fechaLimite: ev.fecha || ev.date || '',
-              novenoDigito: String(empresa.ruc || '').replace(/\D/g, '').charAt(8) || undefined,
-              estado: ev.declaradoPor?.[String(empresa.id)] ? 'declarado' : 'pendiente',
-              notas: ev.descripcion || ''
-            }))
-          })
-          await syncDeadlinesToCloud(codigo, deadlines)
-        }
-      } catch (e) {
-        console.warn('[App] Error sincronizando vencimientos fiscales:', e)
-      }
-    }
-    syncDeadlines()
+
 
     return () => {
       if (unsubScans) unsubScans()
@@ -576,6 +548,39 @@ function App() {
       if (unsubVenc) unsubVenc()
     }
   }, [currentUser?.codigoDespacho, empresas, addNotif])
+  
+  // Sincronizar cada cambio del calendario fiscal, no solo al abrir la aplicación.
+  useEffect(() => {
+    if (!currentUser?.codigoDespacho) return
+    const syncDeadlines = async () => {
+      try {
+        const deadlines = eventosFiscalesActuales.flatMap((ev: any) => {
+          const ids = (ev.clientesIds || []).map(String)
+          const empresasAplicables = ids.includes('all')
+            ? empresas
+            : empresas.filter(empresa => ids.includes(String(empresa.id)))
+          return empresasAplicables.map(empresa => ({
+            id: ev.id && ev.fuente === 'Móvil' && (ev.clientesIds || []).length === 1 ? String(ev.id) : `${ev.id || 'venc'}_${empresa.id}`,
+            eventoId: String(ev.id || ''),
+            empresaId: String(empresa.id),
+            empresaNombre: empresa.nombre || '',
+            ruc: empresa.ruc || '',
+            tipoObligacion: ev.obligacion || ev.titulo || ev.tipo || 'Obligación tributaria',
+            periodo: ev.periodo || String(ev.fecha || '').slice(0, 7),
+            fechaLimite: ev.fecha || ev.date || '',
+            novenoDigito: String(empresa.ruc || '').replace(/\D/g, '').charAt(8) || undefined,
+            estado: ev.declaradoPor?.[String(empresa.id)] ? 'declarado' : 'pendiente',
+            notas: ev.descripcion || ''
+          }))
+        })
+        await syncDeadlinesToCloud(currentUser.codigoDespacho, deadlines)
+      } catch (error) {
+        console.warn('[App] Error sincronizando vencimientos fiscales:', error)
+      }
+    }
+    void syncDeadlines()
+  }, [currentUser?.codigoDespacho, empresas, eventosFiscalesActuales])
+
 
 
   const [showMobilePairing, setShowMobilePairing] = useState(false)
