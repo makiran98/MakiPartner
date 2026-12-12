@@ -525,7 +525,7 @@ function App() {
             declaradoPor: { ...(evento.declaradoPor || {}), [empresaId]: item.estado === 'declarado' }
           })
         }
-        await markMobileVencimientoProcessed(codigo, item.id)
+        await markMobileVencimientoProcessed(codigo, item.id, item.eventoId || item.id)
         window.dispatchEvent(new CustomEvent('calendario_fiscal_refresh', { detail: { empresaId } }))
         addNotif({ type: 'sistema', title: 'Calendario fiscal sincronizado', message: `El estado de ${empresaId} se actualizó desde el móvil: ${item.estado}.`, icon: '📱' })
       })().catch(error => {
