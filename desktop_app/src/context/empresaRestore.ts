@@ -2,6 +2,18 @@ import type { EmpresaEntity } from '../db/database'
 
 type SqliteEmpresa = Record<string, unknown> & { id?: unknown; ruc?: unknown }
 
+function stableDexieId(source: string, usedIds: Set<string>): number {
+  // FNV-1a produce un ID numérico estable para claves SQLite históricas de texto.
+  let hash = 0x811c9dc5
+  for (let index = 0; index < source.length; index++) {
+    hash ^= source.charCodeAt(index)
+    hash = Math.imul(hash, 0x01000193)
+  }
+  let candidate = (hash >>> 0) || 1
+  while (usedIds.has(String(candidate))) candidate = candidate >= 0xffffffff ? 1 : candidate + 1
+  return candidate
+}
+
 /**
  * Selecciona empresas presentes en SQLite pero ausentes en Dexie.
  * La identidad se resuelve por ID persistente o identificador fiscal exacto;
@@ -20,11 +32,16 @@ export function obtenerEmpresasFaltantesDeDexie(
   for (const raw of sqliteRows) {
     if (!raw || typeof raw !== 'object' || Array.isArray(raw)) continue
     const row = raw as SqliteEmpresa
-    const id = Number(row.id)
-    if (!Number.isSafeInteger(id) || id <= 0) continue
-
+    const rawId = String(row.id ?? '').trim()
+    const numericId = Number(rawId)
     const ruc = String(row.ruc ?? '').trim()
-    if (ids.has(String(id)) || (ruc && identificadoresFiscales.has(ruc))) continue
+    if (ruc && identificadoresFiscales.has(ruc)) continue
+    if (Number.isSafeInteger(numericId) && numericId > 0 && ids.has(String(numericId))) continue
+    if (!rawId || (/^\\d+$/.test(rawId) && (!Number.isSafeInteger(numericId) || numericId <= 0))) continue
+    const id = Number.isSafeInteger(numericId) && numericId > 0
+      ? numericId
+      : stableDexieId(rawId, ids)
+    if (ids.has(String(id))) continue
 
     const entity: EmpresaEntity = {
       id,
