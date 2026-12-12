@@ -49,7 +49,7 @@ export interface PreliquidacionFiscalMobile {
 /**
  * Calcula la fecha de vencimiento según el noveno dígito del RUC (Ecuador)
  */
-export function calcularVencimientoNovenoDigito(ruc: string, periodoYYYYMM: string): string {
+export function calcularVencimientoNovenoDigito(ruc: string, periodoYYYYMM: string, feriadosLocales: string[] = []): string {
   const rucNormalizado = String(ruc || '').replace(/\D/g, '');
   if (rucNormalizado.length !== 13 || /^0+$/.test(rucNormalizado) || rucNormalizado === '0000000001') return '';
   if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(periodoYYYYMM)) return '';
@@ -82,7 +82,7 @@ export function calcularVencimientoNovenoDigito(ruc: string, periodoYYYYMM: stri
   const mesFormatted = mes.toString().padStart(2, '0');
   const diaFormatted = dia.toString().padStart(2, '0');
 
-  return `${anio}-${mesFormatted}-${diaFormatted}`;
+  return ajustarFechaVencimientoSRI(`${anio}-${mesFormatted}-${diaFormatted}`, feriadosLocales);
 }
 
 /**
@@ -168,7 +168,7 @@ export function compilarPreliquidacionEmpresa(
 
   // Vencimiento oficial por noveno dígito
   const rucNormalizado = String(empresa.ruc || '').replace(/\D/g, '');
-  const fechaLimite = calcularVencimientoNovenoDigito(rucNormalizado, periodo);
+  const fechaLimite = calcularVencimientoNovenoDigito(rucNormalizado, periodo, empresa.feriadosLocales || []);
   const hoy = new Date();
   const limite = fechaLimite ? new Date(fechaLimite + 'T23:59:59') : null;
   const diffTime = limite ? limite.getTime() - hoy.getTime() : 0;
