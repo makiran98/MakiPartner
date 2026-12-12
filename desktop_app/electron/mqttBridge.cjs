@@ -404,11 +404,13 @@ async function handleListDir(clientId, msg) {
     return
   }
 
-  let parts = (msg.subdir || '').split(/[\/\\]/).filter(Boolean)
-  const rootBase = path.basename(activeFolderPath).toLowerCase()
-  if (parts.length > 0 && parts[0].toLowerCase() === rootBase) {
-    parts.shift()
+  const portfolio = getAssignedCompanyContext(clientId)
+  const authorizedSubdir = normalizeCompanySubdir(msg.subdir || '', portfolio)
+  if (authorizedSubdir === null) {
+    publishToClient(clientId, { type: 'fs_dir_result', nodes: [], total: 0, page: 0, pages: 0, error: 'No tienes acceso a carpetas de empresas fuera de tu cartera.' })
+    return
   }
+  const parts = authorizedSubdir ? authorizedSubdir.split(path.sep) : []
   const targetPath = parts.length ? path.join(activeFolderPath, ...parts) : activeFolderPath
   if (!isPathInside(activeFolderPath, targetPath)) {
     publishToClient(clientId, { type: 'fs_error', message: 'Acceso denegado.' })
@@ -443,6 +445,8 @@ async function handleListDir(clientId, msg) {
       'system volume information', 'pagefile.sys', 'hiberfil.sys', 'swapfile.sys',
       'recovery', '$windows.~ws', '$windows.~bt', 'msocache'
     ])
+
+    if (!authorizedSubdir) rawEntries = filterCompanyRootEntries(rawEntries, portfolio)
 
     const filtered = rawEntries.filter(e => {
       if (!e || !e.name) return false
@@ -535,17 +539,18 @@ async function handleDownloadFile(clientId, msg) {
     return
   }
   const fileName = msg.fileName || msg.name || (msg.path ? path.basename(msg.path) : 'archivo')
-  let filePath
-  if (msg.path) {
-    filePath = path.isAbsolute(msg.path) ? msg.path : path.join(activeFolderPath, msg.path)
-  } else {
-    let parts = (msg.subdir || '').split(/[\/\\]/).filter(Boolean)
-    const rootBase = path.basename(activeFolderPath).toLowerCase()
-    if (parts.length > 0 && parts[0].toLowerCase() === rootBase) {
-      parts.shift()
-    }
-    filePath = parts.length ? path.join(activeFolderPath, ...parts, fileName) : path.join(activeFolderPath, fileName)
+  const portfolio = getAssignedCompanyContext(clientId)
+  const relativeRequested = msg.path
+    ? (path.isAbsolute(msg.path) ? path.relative(activeFolderPath, msg.path) : msg.path)
+    : path.join(msg.subdir || '', fileName)
+  const relativeParts = String(relativeRequested || '').split(/[\\/]/).filter(Boolean)
+  const requestedDir = relativeParts.slice(0, -1).join(path.sep)
+  const authorizedDir = normalizeCompanySubdir(requestedDir, portfolio)
+  if (authorizedDir === null || !isSafeCompanyFileName(fileName) || !relativeParts.length) {
+    publishToClient(clientId, { type: 'fs_download_error', message: 'No tienes acceso a este archivo o empresa.' })
+    return
   }
+  const filePath = path.join(activeFolderPath, authorizedDir, fileName)
   if (!isPathInside(activeFolderPath, filePath)) {
     publishToClient(clientId, { type: 'fs_download_error', message: 'Acceso denegado.' })
     return
