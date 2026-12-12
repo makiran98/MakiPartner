@@ -1,6 +1,6 @@
 /**
  * Servicio de Preliquidación Fiscal y Cálculo Tributario para MakiPartner Mobile.
- * Modela la lógica oficial del SRI del Ecuador para Formularios 104 (IVA) y 103 (Retenciones).
+ * Preliquidación orientativa basada en comprobantes reales; no sustituye la declaración oficial del SRI.
  */
 
 import { EmpresaMobile, EscaneoMobile, VencimientoMobile } from '../types';
@@ -29,7 +29,7 @@ export interface PreliquidacionFiscalMobile {
   creditoTributarioIva: number; // Cas. 520
 
   // Liquidación del Impuesto
-  factorProporcionalidad: number; // 1.0 (100%)
+  factorProporcionalidad: number; // ventas gravadas / ventas totales
   creditoTributarioAplicable: number;
   ivaCausado: number; // Cas. 601
   retencionesIvaQueLeHicieron: number;
