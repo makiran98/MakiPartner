@@ -7,9 +7,26 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 const require = createRequire(import.meta.url);
-const { USER_PROFILE_UPDATE_FIELDS, sanitizeUserProfileUpdate, SYNCABLE_TABLES, createInviteToken, isValidSyncMutation, isValidSyncSnapshot, isPrivateNetworkAddress, isValidDeviceIdentity, isFolderAllowed, isFolderAccessible, isFolderVisible, isSafeFileName, isPathInside } = require('./p2pPolicy.cjs');
+const { USER_PROFILE_UPDATE_FIELDS, sanitizeUserProfileUpdate, decodeP2PUploadBase64, normalizeRelativePath, SYNCABLE_TABLES, createInviteToken, isValidSyncMutation, isValidSyncSnapshot, isPrivateNetworkAddress, isValidDeviceIdentity, isFolderAllowed, isFolderAccessible, isFolderVisible, isSafeFileName, isPathInside } = require('./p2pPolicy.cjs');
 
 describe('políticas P2P', () => {
+  it('valida Base64 y limita el tamaño antes de aceptar la carga P2P', () => {
+    expect(decodeP2PUploadBase64(Buffer.from('documento').toString('base64')).toString()).toBe('documento');
+    expect(() => decodeP2PUploadBase64('@@@')).toThrow('INVALID_UPLOAD_BASE64');
+    expect(() => decodeP2PUploadBase64('')).toThrow('INVALID_UPLOAD_BASE64');
+    expect(() => decodeP2PUploadBase64(Buffer.from('abc').toString('base64'), 2)).toThrow();
+    expect(() => decodeP2PUploadBase64('YWJj====')).toThrow();
+  });
+
+  it('normaliza subrutas P2P y rechaza traversal, rutas absolutas y segmentos vacíos', () => {
+    expect(normalizeRelativePath('RRHH/empresa-1/empleado-2')).toBe('RRHH/empresa-1/empleado-2');
+    expect(normalizeRelativePath('RRHH\\\\empresa-1')).toBe('RRHH/empresa-1');
+    expect(normalizeRelativePath('../privado')).toBe(null);
+    expect(normalizeRelativePath('/raiz')).toBe(null);
+    expect(normalizeRelativePath('RRHH//empleado')).toBe(null);
+  });
+
+
   it('limita las ediciones de perfil y descarta campos de privilegio', () => {
     const submitted = {
       nombre: 'Empleado actualizado',
