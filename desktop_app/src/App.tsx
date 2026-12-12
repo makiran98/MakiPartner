@@ -104,7 +104,7 @@ function Dashboard() {
   useEffect(() => {
     async function loadContables() {
       try {
-        if (activeEmpresaId === null || activeEmpresaId === undefined || activeEmpresaId === '') {
+        if (activeEmpresaId === null || activeEmpresaId === undefined) {
           setTotalPendientes(0)
           setTotalCompletadas(0)
           return
@@ -265,7 +265,7 @@ function Dashboard() {
       )}
 
       {/* ── Activos del Estudio ─────────────────────── */}
-      {!busqueda && activeEmpresaId !== null && activeEmpresaId !== undefined && activeEmpresaId !== '' && <ActivosEstudio empresaId={Number(activeEmpresaId) || undefined} />}
+      {!busqueda && activeEmpresaId !== null && activeEmpresaId !== undefined && <ActivosEstudio empresaId={Number(activeEmpresaId) || undefined} />}
     </div>
   )
 }
