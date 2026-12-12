@@ -424,9 +424,24 @@ export default function FileManager() {
     }
     const empresaId = String(targetEmpresa.id)
     const empresaNombre = targetEmpresa.nombre
-
-    const items = classifyNodesForCloud(list, empresaId, empresaNombre)
-    if (items.length === 0) return
+    const normalizar = (value: string) => value.normalize('NFD').replace(/[\\u0300-\\u036f]/g, '').toLowerCase()
+    const rucClave = String(targetEmpresa.ruc || '').replace(/\\D/g, '')
+    const nombreClave = normalizar(empresaNombre).trim()
+    const carpetaActual = normalizar(pathHandles.map(item => item.name).join('/'))
+    // La carpeta o el archivo debe identificar inequívocamente a la empresa.
+    // Nunca enviar todo el disco/carpeta raíz a la empresa activa por defecto.
+    const scopedNodes = list.filter(node => {
+      const origen = normalizar([carpetaActual, node.fullPath || '', node.name].join('/'))
+      return (rucClave.length >= 10 && origen.includes(rucClave)) ||
+        (nombreClave.length >= 5 && origen.includes(nombreClave))
+    })
+    const items = classifyNodesForCloud(scopedNodes, empresaId, empresaNombre)
+    if (items.length === 0) {
+      setMobileSyncStatus('idle')
+      setSyncedCount(0)
+      console.info('[FileManager] Sincronización omitida: no se identificaron archivos de la empresa activa.')
+      return
+    }
 
     setMobileSyncStatus('syncing')
     try {
@@ -438,7 +453,7 @@ export default function FileManager() {
       console.warn('[FileManager] Error sincronizando a móvil:', err)
       setMobileSyncStatus('idle')
     }
-  }, [currentUser?.codigoDespacho, currentNodes, empresas, activeEmpresaId])
+  }, [currentUser?.codigoDespacho, currentNodes, empresas, activeEmpresaId, pathHandles])
 
   // Refresca la lista de archivos del Jefe desde el proceso principal (con paginación)
   const refreshHostFolder = async (page = 0) => {
