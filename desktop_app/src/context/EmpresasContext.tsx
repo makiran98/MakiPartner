@@ -164,7 +164,7 @@ export function EmpresasProvider({ children }: { children: ReactNode }) {
         try {
           await db.empresas.put(validated as Empresa);
           const { sembrarCalendarioFiscal } = await import('../services/calendarioAutoSeeder')
-          const tieneEmpleados = await db.empleadosCliente.where('estado').equals('Activo').count() > 0
+          const tieneEmpleados = await db.empleadosCliente.where('empresaId').equals(Number(id)).and(empleado => empleado.estado === 'Activo').count() > 0
           await sembrarCalendarioFiscal(
             String(id),
             validated.ruc || '',
@@ -186,7 +186,7 @@ export function EmpresasProvider({ children }: { children: ReactNode }) {
       // 📅 Auto-sembrar Calendario Fiscal con todos los vencimientos del año
       try {
         const { sembrarCalendarioFiscal } = await import('../services/calendarioAutoSeeder')
-        const tieneEmpleados = await db.empleadosCliente.where('estado').equals('Activo').count() > 0
+        const tieneEmpleados = await db.empleadosCliente.where('empresaId').equals(Number(e.id)).and(empleado => empleado.estado === 'Activo').count() > 0
         await sembrarCalendarioFiscal(
           String(id),
           validated.ruc || '',
@@ -278,26 +278,32 @@ export function EmpresasProvider({ children }: { children: ReactNode }) {
 
   const removeEmpresa = async (id: number) => {
     if (!isHost || currentUser?.role !== 'jefe') {
-      sendMutationToHost('delete', null, id, currentUser?.id);
-      try { await db.empresas.delete(id) } catch {}
-      if (activeEmpresaId === id) setActiveEmpresaId(null);
-      return;
+      throw new Error('Solo el responsable del despacho puede eliminar empresas.')
     }
 
-    await db.empresas.delete(id);
-    const electronDB = (window as any).makiElectron?.db;
-    if (electronDB?.deleteEmpresa) {
-      try {
-        await electronDB.deleteEmpresa(String(id));
-      } catch (sqlErr) {
-        console.warn('[Empresas] Eliminación en SQLite:', sqlErr);
-      }
+    // No permitir que se borre el registro maestro y queden asientos,
+    // documentos, nómina o inventario huérfanos en los demás módulos.
+    const linkedTables: string[] = []
+    for (const table of db.tables) {
+      if (['empresas', 'mensajesChat', 'normativasFiscales', 'miembrosEquipo', 'syncQueue'].includes(table.name)) continue
+      const rows = await table.toArray() as any[]
+      const hasLinkedData = rows.some(row =>
+        String(row?.empresaId ?? '') === String(id) ||
+        (Array.isArray(row?.clientesIds) && row.clientesIds.map(String).includes(String(id))) ||
+        row?.declaradoPor?.[String(id)] === true ||
+        (Array.isArray(row?.aplicadaA) && row.aplicadaA.some((item: any) => String(item?.empresaId) === String(id)))
+      )
+      if (hasLinkedData) linkedTables.push(table.name)
     }
-    // Broadcast en tiempo real a todos los empleados conectados
-    sendMutationToHost('delete', null, id, currentUser?.id);
-    if (activeEmpresaId === id) {
-      setActiveEmpresaId(null);
+    if (linkedTables.length > 0) {
+      throw new Error('Esta empresa tiene información vinculada en otros módulos (' + linkedTables.join(', ') + '). Bloquéala o conserva su ficha; no se puede eliminar sin un proceso de archivo y migración.')
     }
+
+    await db.empresas.delete(id)
+    const electronDB = (window as any).makiElectron?.db
+    if (electronDB?.deleteEmpresa) await electronDB.deleteEmpresa(String(id))
+    sendMutationToHost('delete', null, id, currentUser?.id)
+    if (activeEmpresaId === id) setActiveEmpresaId(null)
   }
 
   const toggleLock = async (id: number) => {
