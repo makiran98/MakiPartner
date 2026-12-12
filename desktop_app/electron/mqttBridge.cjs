@@ -879,6 +879,13 @@ async function handleUploadComplete(clientId, msg) {
   }
 
   const { fileName, subdir, authorName, totalChunks, chunks } = upload
+  const portfolio = getAssignedCompanyContext(clientId)
+  const authorizedSubdir = normalizeCompanySubdir(subdir || '', portfolio)
+  if (upload.clientId !== clientId || upload.userId !== connectedClients.get(clientId)?.userId
+      || authorizedSubdir === null || !isSafeCompanyFileName(fileName)) {
+    publishToClient(clientId, { type: 'fs_upload_error', message: 'La cartera cambió o la transferencia ya no está autorizada.' })
+    return
+  }
   if (chunks.size < totalChunks) {
     console.warn(`[MakiBridge] Subida incompleta: recibidos ${chunks.size}/${totalChunks} chunks`)
     publishToClient(clientId, { type: 'fs_upload_error', message: `Subida incompleta (${chunks.size}/${totalChunks} fragmentos). Por favor reintenta.` })
@@ -896,8 +903,7 @@ async function handleUploadComplete(clientId, msg) {
   }
   const finalBuffer = Buffer.concat(chunkList)
 
-  const parts = subdir.split(/[\/\\]/).filter(Boolean)
-  const targetDir = parts.length ? path.join(activeFolderPath, ...parts) : activeFolderPath
+  const targetDir = authorizedSubdir ? path.join(activeFolderPath, authorizedSubdir) : activeFolderPath
   const filePath = path.join(targetDir, fileName)
 
   if (!isPathInside(activeFolderPath, filePath)) {
