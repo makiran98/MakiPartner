@@ -28,6 +28,15 @@ function normalizeUploadSubPath(value) {
   return parts
 }
 
+function validateRrhhDocumentScope(empresaId, empleadoId) {
+  const validSegment = value => (typeof value === 'string' || typeof value === 'number') &&
+    /^[A-Za-z0-9][A-Za-z0-9_-]{0,79}$/.test(String(value))
+  if (!validSegment(empresaId) || !validSegment(empleadoId)) {
+    throw new Error('Ámbito de expediente laboral inválido.')
+  }
+  return ['RRHH', `empresa-${empresaId}`, `empleado-${empleadoId}`]
+}
+
 function validateUploadBuffer(value) {
   let buffer
   if (Buffer.isBuffer(value)) buffer = value
@@ -40,4 +49,4 @@ function validateUploadBuffer(value) {
   return buffer
 }
 
-module.exports = { MAX_UPLOAD_BYTES, validateUploadFileName, normalizeUploadSubPath, validateUploadBuffer }
+module.exports = { MAX_UPLOAD_BYTES, validateUploadFileName, normalizeUploadSubPath, validateUploadBuffer, validateRrhhDocumentScope }
