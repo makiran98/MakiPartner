@@ -325,3 +325,9 @@ Se excluyeron las tres tablas, junto con `asistenciaNovedades`, tanto de `TABLES
 - La inspección de arquitectura confirma que la tabla empleadosCliente reside en Dexie del renderer y no existe como tabla equivalente en el esquema SQLite consultado por Electron main. Por tanto, el proceso principal todavía no puede verificar por sí solo la pertenencia real de un empleado a una empresa. No se implementa un IPC de carga/descarga que acepte esos identificadores sin una fuente de autorización confiable.
 - Pendiente: definir una fuente de identidad/empresa/empleado verificable en main (incluida la identidad Firebase/P2P si aplica), diseñar almacenamiento privado resistente a enlaces simbólicos y añadir pruebas IPC de aislamiento. Los selectores de adjuntos permanecen deshabilitados.
 - El HEAD actualizado no tiene ejecuciones de workflow ni estados de CI asociados en GitHub; las pruebas añadidas no se declaran ejecutadas ni aprobadas.
+## Validación de firma binaria de adjuntos RRHH — 12-12-2026
+
+- Se añade una comprobación de firma binaria básica para PDF, DOC (OLE), DOCX (contenedor ZIP), JPEG y PNG, además de la validación previa de nombre, extensión, MIME y categoría.
+- La comprobación de firma complementa, pero no sustituye, el análisis antivirus, la validación estructural profunda de documentos ni los límites de extracción/compresión para archivos Office.
+- Se agregan pruebas unitarias para firmas válidas y contenido cuyo encabezado no coincide con la extensión.
+- Esta capa todavía no se conecta a un IPC de carga: continúa pendiente la autorización confiable empresa/empleado desde Electron main y el almacenamiento privado con controles de enlaces simbólicos.
