@@ -120,6 +120,7 @@ export async function syncDeadlinesToCloud(
   deadlines: Array<{
     id: string
     empresaId: string
+    eventoId: string
     empresaNombre: string
     ruc: string
     tipoObligacion: string
@@ -239,6 +240,49 @@ export async function markScanProcessed(
   } catch (err) {
     console.error('[MobileRelay] Error actualizando estado de escaneo:', err)
   }
+}
+
+export interface MobileVencimientoUpdate {
+  id: string
+  eventoId: string
+  empresaId: string
+  estado: 'pendiente' | 'declarado' | 'vencido' | 'urgente'
+}
+
+export function listenToMobileVencimientos(
+  codigoDespacho: string,
+  onUpdate: (item: MobileVencimientoUpdate) => void
+): Unsubscribe | null {
+  const c = cleanCode(codigoDespacho)
+  if (!c) return null
+  try {
+    return onSnapshot(collection(firestore, 'despachos', c, 'vencimientos'), snapshot => {
+      snapshot.docChanges().forEach(change => {
+        if (change.type !== 'added' && change.type !== 'modified') return
+        const data = change.doc.data() as any
+        if (!data._updatedByMobile || data._procesadoDesktop || !data.eventoId || !data.empresaId) return
+        onUpdate({
+          id: change.doc.id,
+          eventoId: String(data.eventoId),
+          empresaId: String(data.empresaId),
+          estado: data.estado || 'pendiente'
+        })
+      })
+    }, error => console.warn('[MobileRelay] Error escuchando cambios de vencimientos:', error))
+  } catch (error) {
+    console.warn('[MobileRelay] No se pudo escuchar cambios de vencimientos móviles:', error)
+    return null
+  }
+}
+
+export async function markMobileVencimientoProcessed(codigoDespacho: string, vencimientoId: string): Promise<void> {
+  const c = cleanCode(codigoDespacho)
+  if (!c || !vencimientoId) return
+  await updateDoc(doc(firestore, 'despachos', c, 'vencimientos', vencimientoId), {
+    _updatedByMobile: false,
+    _procesadoDesktop: true,
+    updatedAt: serverTimestamp()
+  })
 }
 
 /**
