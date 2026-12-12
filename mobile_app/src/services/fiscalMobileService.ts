@@ -4,6 +4,7 @@
  */
 
 import { EmpresaMobile, EscaneoMobile, VencimientoMobile } from '../types';
+import { ajustarFechaVencimientoSRI } from '../../../shared/calendarioFecha';
 
 export interface PreliquidacionFiscalMobile {
   empresaId: string;
