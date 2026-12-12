@@ -164,7 +164,7 @@ export function EmpresasProvider({ children }: { children: ReactNode }) {
         try {
           await db.empresas.put(validated as Empresa);
           const { sembrarCalendarioFiscal } = await import('../services/calendarioAutoSeeder')
-          const tieneEmpleados = await db.empleadosCliente.where('empresaId').equals(Number(id)).and(empleado => empleado.estado === 'Activo').count() > 0
+          const tieneEmpleados = await db.empleadosCliente.where('empresaId').equals(String(id)).and(empleado => empleado.estado === 'Activo').count() > 0
           await sembrarCalendarioFiscal(
             String(id),
             validated.ruc || '',
@@ -186,7 +186,7 @@ export function EmpresasProvider({ children }: { children: ReactNode }) {
       // 📅 Auto-sembrar Calendario Fiscal con todos los vencimientos del año
       try {
         const { sembrarCalendarioFiscal } = await import('../services/calendarioAutoSeeder')
-        const tieneEmpleados = await db.empleadosCliente.where('empresaId').equals(Number(e.id)).and(empleado => empleado.estado === 'Activo').count() > 0
+        const tieneEmpleados = await db.empleadosCliente.where('empresaId').equals(String(e.id)).and(empleado => empleado.estado === 'Activo').count() > 0
         await sembrarCalendarioFiscal(
           String(id),
           validated.ruc || '',
