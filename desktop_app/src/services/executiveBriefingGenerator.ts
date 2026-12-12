@@ -42,7 +42,8 @@ export async function compilarResumenEjecutivo(
   const prefijoPeriodo = `${anio}-${mesPad}`
 
   const empresas: EmpresaEntity[] = await db.empresas.toArray()
-  const emp = empresas.find(e => String(e.id) === String(empresaId)) || empresas[0]
+  const emp = empresas.find(e => String(e.id) === String(empresaId))
+  if (!emp) throw new Error(`No existe la empresa ${empresaId}; se cancela el informe para evitar mezclar datos.`)
 
   let asientos: AsientoContableEntity[] = []
   try {
@@ -83,15 +84,6 @@ export async function compilarResumenEjecutivo(
     }
   }
 
-  // Fallback a cifras coherentes si no hay asientos aún
-  if (ventas === 0 && compras === 0) {
-    ventas = 16800.00
-    compras = 11200.00
-    ivaVentas = 2520.00
-    ivaCompras = 1680.00
-    saldoBancos = 7450.00
-  }
-
   ventas = Math.round(ventas * 100) / 100
   compras = Math.round(compras * 100) / 100
   saldoBancos = Math.round(saldoBancos * 100) / 100
@@ -104,7 +96,7 @@ export async function compilarResumenEjecutivo(
   const creditoIvaFavor = Math.max(0, -difIva)
 
   // Vencimiento SRI
-  const diaVencimiento = getDiaVencimientoSRI(emp?.ruc || '0000000000001')
+  const diaVencimiento = getDiaVencimientoSRI(emp.ruc || '')
   const hoy = new Date()
   const fechaLimite = new Date(anio, mes - 1, diaVencimiento)
   const diffTime = fechaLimite.getTime() - hoy.getTime()
@@ -133,8 +125,8 @@ export async function compilarResumenEjecutivo(
   }
 
   return {
-    empresaNombre: emp?.nombre || 'Empresa Principal',
-    ruc: emp?.ruc || '0000000000001',
+    empresaNombre: emp.nombre,
+    ruc: emp.ruc || 'No registrado',
     periodo: periodoStr,
     ventas,
     compras,
@@ -168,8 +160,8 @@ export function generarMensajeWhatsApp(d: ResumenEjecutivoData): string {
   msg += `• *Utilidad Operativa:* $${d.utilidadOperativa.toLocaleString('es-EC', { minimumFractionDigits: 2 })} (${d.margenOperativoPct}%)\n\n`
 
   msg += `🏦 *LIQUIDEZ EN BANCOS:*\n`
-  msg += `• *Saldo Disponible:* $${d.saldoBancos.toLocaleString('es-EC', { minimumFractionDigits: 2 })}\n`
-  msg += `• *Conciliación:* Al día con el Libro Mayor\n\n`
+  msg += `• *Movimiento neto registrado en cuentas bancarias:* ${d.saldoBancos.toLocaleString('es-EC', { minimumFractionDigits: 2 })} (no representa saldo conciliado)\n`
+  msg += `• *Estado de conciliación:* No verificado en este informe; revisar el módulo Conciliación bancaria.\n\n`
 
   msg += `🏛️ *OBLIGACIONES TRIBUTARIAS (SRI):*\n`
   if (d.ivaAPagar > 0) {
