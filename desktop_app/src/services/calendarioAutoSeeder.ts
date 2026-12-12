@@ -1,8 +1,8 @@
 /**
  * Siembra eventos fiscales sin inferir obligaciones desde el RUC.
  * Solo genera obligaciones explícitamente confirmadas en Mis Empresas.
- * Los vencimientos son fechas base: deben validarse/ajustarse con el calendario
- * oficial SRI importado para el ejercicio (feriados y excepciones incluidos).
+ * Ajusta fines de semana y feriados registrados por empresa; las fechas finales
+ * deben contrastarse con el calendario oficial SRI del ejercicio y sus excepciones.
  */
 import { db, type EventoFiscalEntity } from '../db/database';
 import { ajustarFechaVencimientoSRI } from './calendarioFecha';
