@@ -1124,7 +1124,7 @@ function RrhhIdentityDocuments({ employeeId, active }: { employeeId?: string; ac
           <input type="file" accept=".pdf,.doc,.docx,.jpg,.jpeg,.png" onChange={e => setFile(e.target.files?.[0] || null)} style={{ color: '#9ca3af', fontSize: 11, maxWidth: 210 }} />
           <button disabled={!file || busy} onClick={() => void upload()} style={{ padding: '7px 10px', background: '#00aaff', color: '#06101a', border: 0, borderRadius: 6, fontWeight: 700, cursor: busy ? 'wait' : 'pointer' }}>Cifrar y guardar</button>
         </div>
-        <div style={{ color: '#6b7280', fontSize: 10, marginTop: 5 }}>PDF, DOC, DOCX, JPG o PNG · máximo 50 MiB · cifrado en reposo con clave protegida por el sistema.</div>
+        <div style={{ color: '#6b7280', fontSize: 10, marginTop: 5 }}>PDF, DOC, DOCX, JPG o PNG · máximo 50 MiB · cifrado en reposo. Aviso: almacenamiento local aún no incluido en respaldo ni sincronización.</div>
         <div style={{ marginTop: 8 }}>
           {documents.map(doc => <div key={doc.id} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, padding: '7px 0', borderTop: '1px solid rgba(255,255,255,0.06)' }}>
             <div style={{ minWidth: 0 }}><div style={{ color: '#e5e7eb', fontSize: 11, overflowWrap: 'anywhere' }}>{doc.fileName}</div><div style={{ color: '#6b7280', fontSize: 10 }}>{doc.category} · {(doc.size / 1024).toFixed(1)} KiB</div></div>
