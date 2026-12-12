@@ -511,7 +511,7 @@ async function handleDownloadFile(clientId, msg) {
     : path.join(msg.subdir || '', fileName)
   const relativeParts = String(relativeRequested || '').split(/[\\/]/).filter(Boolean)
   const requestedDir = relativeParts.slice(0, -1).join(path.sep)
-  const authorizedDir = normalizeCompanySubdir(requestedDir, portfolio)
+  const authorizedDir = normalizeAssignedCompanySubdir(requestedDir, portfolio?.companies, path.basename(activeFolderPath))
   if (authorizedDir === null || !authorizedDir || !isSafeCompanyFileName(fileName) || !relativeParts.length) {
     publishToClient(clientId, { type: 'fs_download_error', message: 'No tienes acceso a este archivo o empresa.' })
     return
@@ -634,7 +634,7 @@ async function handleRetryChunks(clientId, msg) {
     : path.join(subdir || '', fileNameSafe)
   const relativeParts = String(relativeRequested || '').split(/[\\/]/).filter(Boolean)
   const requestedDir = relativeParts.slice(0, -1).join(path.sep)
-  const authorizedDir = normalizeCompanySubdir(requestedDir, portfolio)
+  const authorizedDir = normalizeAssignedCompanySubdir(requestedDir, portfolio?.companies, path.basename(activeFolderPath))
   if (authorizedDir === null || !authorizedDir || !isSafeCompanyFileName(fileNameSafe) || !relativeParts.length) {
     publishToClient(clientId, { type: 'fs_error', message: 'No tienes acceso a este archivo o empresa.' })
     return
@@ -745,7 +745,7 @@ async function handleUploadFile(clientId, msg) {
 
   const portfolio = getAssignedCompanyContext(clientId)
   const upSubdir = msg.subdir || ''
-  const authorizedSubdir = normalizeCompanySubdir(upSubdir, portfolio)
+  const authorizedSubdir = normalizeAssignedCompanySubdir(upSubdir, portfolio?.companies, path.basename(activeFolderPath))
   if (authorizedSubdir === null || !authorizedSubdir || !isSafeCompanyFileName(msg.fileName)) {
     publishToClient(clientId, { type: 'fs_upload_error', message: 'No tienes permiso para subir a esta empresa o carpeta.' })
     return
@@ -806,7 +806,7 @@ function handleUploadStart(clientId, msg) {
   }
   const { transferId, fileName, totalChunks, subdir, authorName } = msg
   const portfolio = getAssignedCompanyContext(clientId)
-  const authorizedSubdir = normalizeCompanySubdir(subdir || '', portfolio)
+  const authorizedSubdir = normalizeAssignedCompanySubdir(subdir || '', portfolio?.companies, path.basename(activeFolderPath))
   if (!transferId || authorizedSubdir === null || !authorizedSubdir || !isSafeCompanyFileName(fileName)
       || !Number.isInteger(totalChunks) || totalChunks < 1 || totalChunks > 10000) {
     publishToClient(clientId, { type: 'fs_upload_error', message: 'Transferencia no autorizada o inválida.' })
@@ -847,9 +847,9 @@ async function handleUploadComplete(clientId, msg) {
 
   const { fileName, subdir, authorName, totalChunks, chunks } = upload
   const portfolio = getAssignedCompanyContext(clientId)
-  const authorizedSubdir = normalizeCompanySubdir(subdir || '', portfolio)
+  const authorizedSubdir = normalizeAssignedCompanySubdir(subdir || '', portfolio?.companies, path.basename(activeFolderPath))
   if (upload.clientId !== clientId || upload.userId !== connectedClients.get(clientId)?.userId
-      || authorizedSubdir === null || !isSafeCompanyFileName(fileName)) {
+      || authorizedSubdir === null || !authorizedSubdir || !isSafeCompanyFileName(fileName)) {
     publishToClient(clientId, { type: 'fs_upload_error', message: 'La cartera cambió o la transferencia ya no está autorizada.' })
     return
   }
