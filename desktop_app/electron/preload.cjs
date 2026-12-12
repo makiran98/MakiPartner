@@ -62,6 +62,12 @@ contextBridge.exposeInMainWorld('makiElectron', {
       getMine: () => ipcRenderer.invoke('rrhh:getMyIdentity'),
       revoke: (employeeId) => ipcRenderer.invoke('rrhh:revokeIdentity', employeeId),
     },
+    rrhhDocuments: {
+      upload: (input) => ipcRenderer.invoke('rrhh:uploadDocument', input),
+      list: (employeeId) => ipcRenderer.invoke('rrhh:listDocuments', employeeId),
+      read: (documentId) => ipcRenderer.invoke('rrhh:readDocument', documentId),
+      remove: (documentId) => ipcRenderer.invoke('rrhh:deleteDocument', documentId),
+    },
 
     // Empresas
     getEmpresas: () => ipcRenderer.invoke('db:getEmpresas'),
