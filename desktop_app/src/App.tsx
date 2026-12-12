@@ -487,21 +487,44 @@ function App() {
     // Recibir desde el móvil los cambios de estado y aplicarlos solo a su empresa.
     const unsubVenc = listenToMobileVencimientos(codigo, item => {
       void (async () => {
-        const evento = await db.eventosFiscales.get(item.eventoId)
         const empresaId = String(item.empresaId)
-        const empresaPermitida = empresas.some(empresa => String(empresa.id) === empresaId)
-        if (!evento || !empresaPermitida) {
-          addNotif({ type: 'sistema', title: 'Cambio fiscal móvil pendiente', message: 'No se encontró la empresa o el vencimiento correspondiente para aplicar el cambio.', icon: '⚠️' })
+        const empresa = empresas.find(entry => String(entry.id) === empresaId)
+        if (!empresa) {
+          addNotif({ type: 'sistema', title: 'Cambio fiscal móvil pendiente', message: 'La empresa del vencimiento no existe en el catálogo del escritorio.', icon: '⚠️' })
           return
         }
-        const aplicaA = evento.clientesIds || []
-        if (!aplicaA.includes('all') && !aplicaA.map(String).includes(empresaId)) {
-          addNotif({ type: 'sistema', title: 'Cambio fiscal no aplicado', message: 'El vencimiento recibido no pertenece a la empresa indicada.', icon: '⚠️' })
-          return
+        if (item.creadoDesdeMovil && !item.eventoId) {
+          if (!item.tipoObligacion || !item.fechaLimite) {
+            addNotif({ type: 'sistema', title: 'Vencimiento móvil incompleto', message: 'Falta el tipo de obligación o la fecha límite; no se incorporó al calendario.', icon: '⚠️' })
+            return
+          }
+          await db.eventosFiscales.put({
+            id: item.id,
+            fecha: item.fechaLimite,
+            titulo: item.tipoObligacion,
+            tipo: 'obligacion',
+            descripcion: item.notas || 'Obligación registrada desde móvil',
+            clientesIds: [empresaId],
+            declaradoPor: { [empresaId]: item.estado === 'declarado' },
+            periodo: item.periodo || item.fechaLimite.slice(0, 7),
+            obligacion: item.tipoObligacion,
+            fuente: 'Móvil'
+          })
+        } else {
+          const evento = item.eventoId ? await db.eventosFiscales.get(item.eventoId) : undefined
+          if (!evento) {
+            addNotif({ type: 'sistema', title: 'Cambio fiscal móvil pendiente', message: 'No se encontró el vencimiento correspondiente en el escritorio.', icon: '⚠️' })
+            return
+          }
+          const aplicaA = evento.clientesIds || []
+          if (!aplicaA.includes('all') && !aplicaA.map(String).includes(empresaId)) {
+            addNotif({ type: 'sistema', title: 'Cambio fiscal no aplicado', message: 'El vencimiento recibido no pertenece a la empresa indicada.', icon: '⚠️' })
+            return
+          }
+          await db.eventosFiscales.update(item.eventoId, {
+            declaradoPor: { ...(evento.declaradoPor || {}), [empresaId]: item.estado === 'declarado' }
+          })
         }
-        await db.eventosFiscales.update(item.eventoId, {
-          declaradoPor: { ...(evento.declaradoPor || {}), [empresaId]: item.estado === 'declarado' }
-        })
         await markMobileVencimientoProcessed(codigo, item.id)
         window.dispatchEvent(new CustomEvent('calendario_fiscal_refresh', { detail: { empresaId } }))
         addNotif({ type: 'sistema', title: 'Calendario fiscal sincronizado', message: `El estado de ${empresaId} se actualizó desde el móvil: ${item.estado}.`, icon: '📱' })
@@ -522,7 +545,7 @@ function App() {
               ? empresas
               : empresas.filter(empresa => ids.includes(String(empresa.id)))
             return empresasAplicables.map(empresa => ({
-              id: `${ev.id || 'venc'}_${empresa.id}`,
+              id: ev.id && String(ev.id).startsWith('mob_venc_') && (ev.clientesIds || []).length === 1 ? String(ev.id) : `${ev.id || 'venc'}_${empresa.id}`,
               eventoId: String(ev.id || ''),
               empresaId: String(empresa.id),
               empresaNombre: empresa.nombre || '',
