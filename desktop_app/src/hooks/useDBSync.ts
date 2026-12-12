@@ -13,6 +13,14 @@ export function useDBSync(isHost: boolean, currentUser: any, wsClient: WebSocket
   const permissionsRef = useRef({ canSyncDatabase: false, canModifyData: false });
   const syncableTableNames = new Set<string>(TABLES_TO_SYNC);
   const syncChunksRef = useRef(new Map<string, { total: number; chunks: string[] }>());
+  const assignedCompanyIdsRef = useRef<string[]>(
+    Array.isArray(currentUser?.empresasAsignadas) ? currentUser.empresasAsignadas.map(String) : []
+  );
+  useEffect(() => {
+    if (Array.isArray(currentUser?.empresasAsignadas)) {
+      assignedCompanyIdsRef.current = currentUser.empresasAsignadas.map(String);
+    }
+  }, [currentUser]);
 
   // ─── 1. Exportar la BD completa (Solo el Jefe, llamado por IPC) ───────────
   const handleSyncRequest = useCallback(async (data: { clientId: string }) => {
@@ -69,7 +77,7 @@ export function useDBSync(isHost: boolean, currentUser: any, wsClient: WebSocket
       // aunque un host antiguo o un transporte alternativo envíe filas de más.
       dumpData = filtrarDumpPorCartera(
         dumpData,
-        Array.isArray(currentUser?.empresasAsignadas) ? currentUser.empresasAsignadas : []
+        assignedCompanyIdsRef.current
       );
       const allowedNames = new Set<string>(TABLES_TO_SYNC);
       const schemaNames = new Set<string>(dumpData.data.tables
@@ -99,14 +107,15 @@ export function useDBSync(isHost: boolean, currentUser: any, wsClient: WebSocket
       const authorizedPendingMutations: typeof candidatePendingMutations = [];
       if (candidatePendingMutations.length > 0) {
         console.log('[DB Sync] Aplicando rebase de cola offline...');
-        const assignedIds = Array.isArray(currentUser?.empresasAsignadas) ? currentUser.empresasAsignadas : [];
+        const assignedIds = assignedCompanyIdsRef.current;
         for (const mutation of candidatePendingMutations) {
           const dbTable = (db as any)[mutation.table];
           if (!dbTable) continue;
           try {
             const existing = mutation.action === 'delete' ? await dbTable.get(mutation.key) : mutation.obj;
             if (!puedeMutarRegistroDeEmpresa(mutation.table, existing, assignedIds)) {
-              console.warn(`[DB Sync] Mutación offline fuera de la cartera; omitida: ${mutation.id}`);
+              console.warn(`[DB Sync] Mutación offline fuera de la cartera; eliminada de la cola: ${mutation.id}`);
+              if (typeof mutation.id === 'number') await db.syncQueue.delete(mutation.id);
               continue;
             }
             authorizedPendingMutations.push(mutation);
@@ -350,9 +359,9 @@ export function useDBSync(isHost: boolean, currentUser: any, wsClient: WebSocket
                    Array.isArray(msg.assignedCompanyIds) &&
                    permissionsRef.current.canSyncDatabase &&
                    wsClient.readyState === WebSocket.OPEN) {
-          // El servidor notifica cambios de cartera tras actualizar al empleado.
-          // Solicitar un snapshot nuevo hace que el reemplazo transaccional local
-          // elimine también registros de empresas cuya asignación fue revocada.
+          // Actualizar primero la cartera autoritativa para filtrar el snapshot y
+          // descartar cambios offline de empresas que acaban de ser revocadas.
+          assignedCompanyIdsRef.current = msg.assignedCompanyIds.map(String);
           wsClient.send(JSON.stringify({ type: 'db_sync_request' }));
         }
       } catch (err) {}
