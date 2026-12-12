@@ -25,3 +25,18 @@ describe('aislamiento de registros por empresa', () => {
     expect(perteneceAEmpresa(registros[2], 10)).toBe(false);
   });
 });
+
+describe('identidad única de empresa por RUC', () => {
+  it('detecta duplicados aunque el RUC esté escrito con separadores', async () => {
+    const { buscarEmpresaDuplicadaPorRuc } = await import('./empresaScope');
+    const empresas = [{ id: 1, ruc: '1790012345001' }, { id: 2, ruc: '099-123456-7001' }];
+    expect(buscarEmpresaDuplicadaPorRuc(empresas, '179-0012345-001')?.id).toBe(1);
+  });
+
+  it('permite actualizar el RUC de la misma empresa y permite empresas sin RUC', async () => {
+    const { buscarEmpresaDuplicadaPorRuc } = await import('./empresaScope');
+    const empresas = [{ id: 1, ruc: '1790012345001' }];
+    expect(buscarEmpresaDuplicadaPorRuc(empresas, '179-0012345-001', 1)).toBeUndefined();
+    expect(buscarEmpresaDuplicadaPorRuc(empresas, '', 2)).toBeUndefined();
+  });
+});
