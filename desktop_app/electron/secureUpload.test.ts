@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { createRequire } from 'node:module'
 
 const require = createRequire(import.meta.url)
-const { MAX_UPLOAD_BYTES, validateUploadFileName, normalizeUploadSubPath, validateUploadBuffer, validateRrhhDocumentScope, validateRrhhDocumentMetadata } = require('./secureUpload.cjs')
+const { MAX_UPLOAD_BYTES, validateUploadFileName, normalizeUploadSubPath, validateUploadBuffer, validateRrhhDocumentScope, validateRrhhDocumentMetadata, validateRrhhDocumentBuffer } = require('./secureUpload.cjs')
 
 describe('secureUpload', () => {
   it('acepta nombres simples y conserva unicode', () => {
@@ -70,5 +70,24 @@ describe('validateRrhhDocumentMetadata', () => {
 describe('validateRrhhDocumentScope límites', () => {
   it.each([NaN, Infinity, -1, 1.5, ' 42', '42 '])('rechaza identificadores ambiguos: %s', id => {
     expect(() => validateRrhhDocumentScope(id, 42)).toThrow()
+  })
+})
+
+
+describe('validateRrhhDocumentBuffer', () => {
+  it('acepta firmas PDF, JPEG y PNG coincidentes', () => {
+    const pdf = Buffer.from('%PDF-1.7 contenido')
+    const jpeg = Buffer.from([0xff, 0xd8, 0xff, 0xdb, 0x00])
+    const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00])
+    expect(validateRrhhDocumentBuffer(pdf, { extension: '.pdf' })).toBe(pdf)
+    expect(validateRrhhDocumentBuffer(jpeg, { extension: '.jpg' })).toBe(jpeg)
+    expect(validateRrhhDocumentBuffer(png, { extension: '.png' })).toBe(png)
+  })
+
+  it('rechaza MIME/extensión declarados cuando la firma binaria no coincide', () => {
+    expect(() => validateRrhhDocumentBuffer(Buffer.from('contenido falso'), { extension: '.pdf' })).toThrow()
+    expect(() => validateRrhhDocumentBuffer(Buffer.from('%PDF-1.7'), { extension: '.png' })).toThrow()
+    expect(() => validateRrhhDocumentBuffer(Buffer.from('PK\\x03\\x04'), { extension: '.docx' })).toThrow()
+    expect(() => validateRrhhDocumentBuffer(Buffer.from('%PDF-1.7'), null)).toThrow()
   })
 })
