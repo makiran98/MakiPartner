@@ -64,6 +64,7 @@ export interface ActivoEstudioEntity {
 
 export interface VacacionEntity {
   id?: number;
+  empresaId?: string;
   empleado: string;
   fechas: string;
   dias: number;
@@ -72,6 +73,7 @@ export interface VacacionEntity {
 
 export interface ReferenciaEntity {
   id?: number;
+  empresaId?: string;
   empleado: string;
   doc: string;
   estado: string; // 'Verificado' | 'Faltante'
@@ -355,6 +357,14 @@ export class MakiDatabase extends Dexie {
 
     this.version(16).stores({
       inventarioFacturasOCR: 'id, empresaId, numeroComprobante, documentoRef, fecha, tipo, estado, [empresaId+numeroComprobante], &[empresaId+documentoRef]'
+    });
+
+    // Esquema versión 17: separa vacaciones y referencias por empresa legal.
+    // Los registros históricos sin empresaId se conservan sin asignación y no
+    // se muestran dentro de la ficha de ninguna empresa hasta su revisión.
+    this.version(17).stores({
+      vacacionesCliente: '++id, empleado, estado, empresaId',
+      referenciasCliente: '++id, empleado, estado, empresaId'
     });
   }
 }
