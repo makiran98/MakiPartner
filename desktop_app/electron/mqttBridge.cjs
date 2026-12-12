@@ -342,6 +342,57 @@ function isPathInside(basePath, targetPath) {
   return !rel.startsWith('..') && !path.isAbsolute(rel)
 }
 
+// ─── Autorización por cartera de empresas para transferencias MQTT ────────────
+function getAssignedCompanyContext(clientId) {
+  try {
+    const session = connectedClients.get(clientId)
+    if (!session?.userId) return null
+    const database = require('./database.cjs')
+    const user = database.getUserById(session.userId)
+    const assignedIds = Array.isArray(user?.empresasAsignadas) ? user.empresasAsignadas.map(String) : []
+    if (!assignedIds.length) return { assignedIds: [], companies: [] }
+    const companies = database.getEmpresas().filter(company => assignedIds.includes(String(company.id)))
+    return { assignedIds, companies }
+  } catch (error) {
+    console.warn('[MakiBridge] No se pudo verificar cartera:', error.message)
+    return null
+  }
+}
+
+function normalizeCompanySubdir(subdir, context) {
+  if (!context || !context.assignedIds.length || typeof subdir !== 'string') return null
+  const parts = subdir.split(/[\\/]/).filter(Boolean)
+  if (parts.some(part => part === '.' || part === '..' || part.includes(':'))) return null
+  if (parts.length && activeFolderPath && parts[0].toLowerCase() === path.basename(activeFolderPath).toLowerCase()) parts.shift()
+  if (!parts.length) return ''
+  const root = parts[0].normalize('NFKC').trim().toLocaleLowerCase()
+  const allowed = context.companies.some(company => {
+    const name = String(company.nombre || '').normalize('NFKC').trim().toLocaleLowerCase()
+    const ruc = String(company.ruc || '').replace(/\D/g, '')
+    return (!!name && root === name) || (!!ruc && root === ruc)
+  })
+  return allowed ? parts.join(path.sep) : null
+}
+
+function isSafeCompanyFileName(name) {
+  return typeof name === 'string' && !!name.trim() && name === name.trim()
+    && name !== '.' && name !== '..' && !/[\\/\u0000-\u001f:]/.test(name)
+}
+
+function filterCompanyRootEntries(entries, context) {
+  const allowed = new Set()
+  for (const company of context?.companies || []) {
+    if (company.nombre) allowed.add(String(company.nombre).normalize('NFKC').trim().toLocaleLowerCase())
+    const ruc = String(company.ruc || '').replace(/\D/g, '')
+    if (ruc) allowed.add(ruc)
+  }
+  return entries.filter(entry => {
+    if (!entry.isDirectory()) return false
+    const name = entry.name.normalize('NFKC').trim().toLocaleLowerCase()
+    return allowed.has(name) || allowed.has(name.replace(/\D/g, ''))
+  })
+}
+
 // ─── Listar archivos para el Empleado via Bridge ──────────────────────────────
 async function handleListDir(clientId, msg) {
   if (!activeFolderPath) {
