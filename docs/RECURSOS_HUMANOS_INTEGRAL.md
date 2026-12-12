@@ -294,3 +294,11 @@ Se excluyeron las tres tablas, junto con `asistenciaNovedades`, tanto de `TABLES
 - Apertura de enlaces externos requiere sesión y valida protocolo HTTPS mediante URL parseada.
 - La protección se aplica en el proceso principal; la exposición de métodos en preload no se considera autorización.
 - Pendiente: pruebas automatizadas de autorización IPC para estos canales, pruebas de regresión UI por rol y revisión manual de flujos de recepción P2P. No se declara validado para producción hasta ejecutar CI/E2E en el HEAD final.
+
+
+## Continuación de seguridad — edición de perfiles
+- La actualización genérica de usuarios ahora aplica una lista explícita de campos de perfil permitidos desde el proceso principal.
+- Se descartan `role`, `permisos`, `codigoDespacho` y `activo` en esa ruta; los cambios administrativos deben pasar por flujos dedicados y autorizados.
+- Se añadieron pruebas unitarias para payloads privilegiados y entradas inválidas.
+- La verificación de CI de este HEAD aún no está disponible: GitHub no devuelve ejecuciones ni estados asociados al último commit. No se considera validado hasta obtener resultados reales.
+- La revisión de recepción P2P y la integración de adjuntos laborales con almacenamiento privado por empresa/empleado continúan pendientes.
