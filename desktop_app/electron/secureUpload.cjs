@@ -76,4 +76,25 @@ function validateUploadBuffer(value) {
   return buffer
 }
 
-module.exports = { MAX_UPLOAD_BYTES, validateUploadFileName, normalizeUploadSubPath, validateUploadBuffer, validateRrhhDocumentScope, validateRrhhDocumentMetadata }
+function validateRrhhDocumentBuffer(value, metadata) {
+  const buffer = validateUploadBuffer(value)
+  if (!metadata || typeof metadata.extension !== 'string') {
+    throw new Error('Metadatos de documento laboral inválidos.')
+  }
+  const signatures = {
+    '.pdf': () => buffer.subarray(0, 5).equals(Buffer.from('%PDF-')),
+    '.jpg': () => buffer.length >= 3 && buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff,
+    '.jpeg': () => buffer.length >= 3 && buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff,
+    '.png': () => buffer.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])),
+    '.doc': () => buffer.length >= 8 && buffer.subarray(0, 8).equals(Buffer.from([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1])),
+    '.docx': () => buffer.length >= 4 && buffer[0] === 0x50 && buffer[1] === 0x4b &&
+      [0x03, 0x05, 0x07].includes(buffer[2]) && [0x04, 0x06, 0x08].includes(buffer[3]),
+  }
+  const check = signatures[metadata.extension]
+  if (!check || !check()) {
+    throw new Error('El contenido del archivo no coincide con el formato declarado.')
+  }
+  return buffer
+}
+
+module.exports = { MAX_UPLOAD_BYTES, validateUploadFileName, normalizeUploadSubPath, validateUploadBuffer, validateRrhhDocumentScope, validateRrhhDocumentMetadata, validateRrhhDocumentBuffer }
