@@ -7,9 +7,40 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 const require = createRequire(import.meta.url);
-const { SYNCABLE_TABLES, createInviteToken, isValidSyncMutation, isValidSyncSnapshot, isPrivateNetworkAddress, isValidDeviceIdentity, isFolderAllowed, isFolderAccessible, isFolderVisible, isSafeFileName, isPathInside } = require('./p2pPolicy.cjs');
+const { USER_PROFILE_UPDATE_FIELDS, sanitizeUserProfileUpdate, SYNCABLE_TABLES, createInviteToken, isValidSyncMutation, isValidSyncSnapshot, isPrivateNetworkAddress, isValidDeviceIdentity, isFolderAllowed, isFolderAccessible, isFolderVisible, isSafeFileName, isPathInside } = require('./p2pPolicy.cjs');
 
 describe('políticas P2P', () => {
+  it('limita las ediciones de perfil y descarta campos de privilegio', () => {
+    const submitted = {
+      nombre: 'Empleado actualizado',
+      email: 'empleado@example.com',
+      role: 'jefe',
+      permisos: { canSyncDatabase: true },
+      codigoDespacho: 'ROOT-SECRET',
+      activo: 0,
+      telefono: '0990000000',
+    };
+    const safe = sanitizeUserProfileUpdate(submitted);
+    expect(safe).toEqual({
+      nombre: 'Empleado actualizado',
+      email: 'empleado@example.com',
+      telefono: '0990000000',
+    });
+    expect(safe).not.toHaveProperty('role');
+    expect(safe).not.toHaveProperty('permisos');
+    expect(safe).not.toHaveProperty('codigoDespacho');
+    expect(safe).not.toHaveProperty('activo');
+    expect(submitted.role).toBe('jefe');
+    expect(USER_PROFILE_UPDATE_FIELDS.has('role')).toBe(false);
+    expect(USER_PROFILE_UPDATE_FIELDS.has('permisos')).toBe(false);
+  });
+
+  it('rechaza payloads de actualización de perfil que no sean objetos', () => {
+    expect(() => sanitizeUserProfileUpdate(null)).toThrow('INVALID_USER_UPDATE');
+    expect(() => sanitizeUserProfileUpdate([])).toThrow('INVALID_USER_UPDATE');
+  });
+
+
   it('mantiene el servidor P2P sintácticamente válido para que Electron pueda cargarlo', () => {
     const serverPath = path.join(path.dirname(fileURLToPath(import.meta.url)), 'p2pSecureServer.cjs');
     const result = spawnSync(process.execPath, ['--check', serverPath], { encoding: 'utf8' });
