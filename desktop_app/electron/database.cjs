@@ -331,7 +331,7 @@ function registerInitialHost(user) {
   const password = typeof user?.password === 'string' ? user.password : ''
   const codigoDespacho = typeof user?.codigoDespacho === 'string' ? user.codigoDespacho.trim().toUpperCase() : ''
   if (nombre.length < 2 || nombre.length > 100) throw new Error('INVALID_NAME')
-  if (!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email) || email.length > 254) throw new Error('INVALID_EMAIL')
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254) throw new Error('INVALID_EMAIL')
   if (password.length < 8 || password.length > 256) throw new Error('INVALID_PASSWORD')
   if (codigoDespacho.length < 2 || codigoDespacho.length > 64) throw new Error('INVALID_DISPATCH_CODE')
 
