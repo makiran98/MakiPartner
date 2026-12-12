@@ -50,8 +50,10 @@ export interface PreliquidacionFiscalMobile {
  * Calcula la fecha de vencimiento según el noveno dígito del RUC (Ecuador)
  */
 export function calcularVencimientoNovenoDigito(ruc: string, periodoYYYYMM: string): string {
-  if (!ruc || ruc.length < 9) return `${periodoYYYYMM}-20`;
-  const digito = ruc.charAt(8);
+  const rucNormalizado = String(ruc || '').replace(/\\D/g, '');
+  if ((rucNormalizado.length !== 10 && rucNormalizado.length !== 13) || /^0+$/.test(rucNormalizado)) return '';
+  if (!/^\\d{4}-(0[1-9]|1[0-2])$/.test(periodoYYYYMM)) return '';
+  const digito = rucNormalizado.charAt(8);
 
   const tablaDias: Record<string, number> = {
     '1': 10,
@@ -93,8 +95,10 @@ export function compilarPreliquidacionEmpresa(
 ): PreliquidacionFiscalMobile {
   // Filtrar comprobantes del cliente y periodo
   const comprobantesCliente = escaneos.filter(e => {
-    const matchEmpresa = e.empresaId === empresa.id || (e.empresaRuc && e.empresaRuc === empresa.ruc);
-    const matchPeriodo = !e.fechaEmision || e.fechaEmision.startsWith(periodo);
+    const rucEmpresa = String(empresa.ruc || '').replace(/\\D/g, '');
+    const rucEscaneo = String(e.empresaRuc || '').replace(/\\D/g, '');
+    const matchEmpresa = e.empresaId === empresa.id || (rucEscaneo && rucEscaneo === rucEmpresa);
+    const matchPeriodo = Boolean(e.fechaEmision && e.fechaEmision.startsWith(periodo));
     return matchEmpresa && matchPeriodo;
   });
 
@@ -126,19 +130,11 @@ export function compilarPreliquidacionEmpresa(
       } else {
         comprasTarifa0 += subtotal;
       }
-      // Estimar retención en compras si es sociedad obligada (1.75% bienes o 2.75% servicios prom)
-      retencionesRentaEmitidas += +(subtotal * 0.0275).toFixed(2);
-      retencionesIvaEmitidas += +(iva * 0.30).toFixed(2);
+      // Las retenciones emitidas no se infieren de una compra: requieren el comprobante real.
     }
   });
 
-  // Si no hay datos registrados aún, proveer una estimación razonable si es demo
-  if (ventasGravadas15 === 0 && comprasGravadas15 === 0) {
-    ventasGravadas15 = 4500.00;
-    comprasGravadas15 = 2800.00;
-    retencionesRentaEmitidas = +(comprasGravadas15 * 0.0275).toFixed(2);
-    retencionesIvaEmitidas = +(comprasGravadas15 * 0.15 * 0.30).toFixed(2);
-  }
+  // No inventar ventas, compras ni retenciones cuando no hay comprobantes reales.
 
   const debitoFiscalIva = +(ventasGravadas15 * 0.15).toFixed(2);
   const creditoTributarioIva = +(comprasGravadas15 * 0.15).toFixed(2);
@@ -148,7 +144,7 @@ export function compilarPreliquidacionEmpresa(
 
   const factorProporcionalidad = totalVentas > 0
     ? +((ventasGravadas15 / totalVentas)).toFixed(4)
-    : 1.0;
+    : 0;
 
   const creditoTributarioAplicable = +(creditoTributarioIva * factorProporcionalidad).toFixed(2);
   const diferenciaIva = +(debitoFiscalIva - creditoTributarioAplicable).toFixed(2);
@@ -167,16 +163,19 @@ export function compilarPreliquidacionEmpresa(
   const totalImpuestosPagarMes = +(saldoIvaAPagar + totalPagarRetenciones103).toFixed(2);
 
   // Vencimiento oficial por noveno dígito
-  const fechaLimite = calcularVencimientoNovenoDigito(empresa.ruc, periodo);
+  const rucNormalizado = String(empresa.ruc || '').replace(/\\D/g, '');
+  const fechaLimite = calcularVencimientoNovenoDigito(rucNormalizado, periodo);
   const hoy = new Date();
-  const limite = new Date(fechaLimite + 'T23:59:59');
-  const diffTime = limite.getTime() - hoy.getTime();
-  const diasRestantes = Math.ceil(diffTime / (1000 * 60 * 60 * 24));
+  const limite = fechaLimite ? new Date(fechaLimite + 'T23:59:59') : null;
+  const diffTime = limite ? limite.getTime() - hoy.getTime() : 0;
+  const diasRestantes = limite ? Math.ceil(diffTime / (1000 * 60 * 60 * 24)) : 0;
 
   const esVencido = diasRestantes < 0;
   const esUrgente = diasRestantes >= 0 && diasRestantes <= 3;
 
   const alertas: string[] = [];
+  if (comprobantesCliente.length === 0) alertas.push('No hay comprobantes registrados para esta empresa y período; los valores permanecen en cero.');
+  if (!fechaLimite) alertas.push('No se puede calcular el vencimiento sin un identificador fiscal válido de 10 o 13 dígitos.');
   if (esVencido) {
     alertas.push(`¡Plazo de declaración vencido hace ${Math.abs(diasRestantes)} días! Aplican multas e intereses.`);
   } else if (esUrgente) {
@@ -187,14 +186,14 @@ export function compilarPreliquidacionEmpresa(
     alertas.push('El crédito tributario excede ampliamente las ventas. Verifique facturas de compras.');
   }
 
-  const nivelRiesgo: 'bajo' | 'medio' | 'urgente' = esVencido || esUrgente
+  const nivelRiesgo: 'bajo' | 'medio' | 'urgente' = fechaLimite && (esVencido || esUrgente)
     ? 'urgente'
     : (saldoIvaAPagar > 1500 ? 'medio' : 'bajo');
 
   return {
     empresaId: empresa.id,
     razonSocial: empresa.razonSocial || empresa.nombreComercial || 'Empresa',
-    ruc: empresa.ruc || '9999999999999',
+    ruc: rucNormalizado,
     regimen: empresa.regimen || 'Régimen General',
     periodo,
     fechaLimiteDeclaracion: fechaLimite,
