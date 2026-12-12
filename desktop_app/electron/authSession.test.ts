@@ -25,6 +25,17 @@ describe('authSession', () => {
     expect(sessions.revoke(2)).toBe(false)
   })
 
+  it('requireSession devuelve únicamente una sesión vigente del WebContents', () => {
+    let clock = 100
+    const sessions = createSessionRegistry({ ttlMs: 50, now: () => clock })
+    expect(sessions.requireSession(31)).toBeNull()
+    sessions.establish(31, { id: 'user-31', role: 'empleado_full' })
+    expect(sessions.requireSession(31)?.userId).toBe('user-31')
+    expect(sessions.requireSession(32)).toBeNull()
+    clock = 150
+    expect(sessions.requireSession(31)).toBeNull()
+  })
+
   it('rechaza identidades incompletas y emisores inválidos', () => {
     const sessions = createSessionRegistry()
     expect(() => sessions.establish(0, { id: 'u', role: 'jefe' })).toThrow()
