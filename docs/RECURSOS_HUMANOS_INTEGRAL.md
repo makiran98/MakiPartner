@@ -386,3 +386,10 @@ Se excluyeron las tres tablas, junto con `asistenciaNovedades`, tanto de `TABLES
 - El preload expone estas operaciones bajo `makiElectron.db.rrhhIdentity`.
 - Límite deliberado de esta primera capa: la asignación es una declaración administrativa del jefe, no una sincronización verificada con una fila de Dexie. No se migran automáticamente empleados históricos, no se habilita lectura/escritura de adjuntos y no se debe usar todavía esta capa como prueba de que el expediente Dexie corresponde a una persona real. La interfaz de RRHH aún debe integrar una asignación explícita y presentar claramente registros pendientes.
 - Pendientes antes de habilitar adjuntos: pruebas automatizadas de migración/constraints y handlers IPC; reconciliación de respaldo/restauración y sincronización P2P; manejo de reasignación de cuenta/empresa y eliminación de empresa; verificación operativa en Windows; revisión de privacidad y permisos. No declarar el módulo cerrado por la mera creación de la tabla/API.
+
+
+### Pruebas de la capa de identidad canónica
+
+- Se añadió `desktop_app/electron/databaseRrhhIdentity.test.ts` con pruebas de creación de UUID, consulta propia, rechazo de cuenta/empresa inexistente o no elegible, unicidad de cuenta y referencia heredada, revocación/reactivación y rechazo de separadores de ruta/NUL.
+- Estas pruebas quedaron incorporadas al repositorio, pero no se han ejecutado todavía en un runner. La CI del PR no muestra ejecuciones asociadas al HEAD actual `199595152ff60239f51bc42697781dc9970f28e6`; por tanto, el resultado de los tests permanece pendiente.
+- La API permite asignación administrativa y persistencia local; aún no proporciona una pantalla de gestión ni un enlace automático fiable con Dexie. No habilitar adjuntos ni declarar autorización de expedientes completada.
