@@ -433,8 +433,9 @@ export default function FileManager() {
     const scopedNodes = list.filter(node => {
       const origen = normalizar([carpetaActual, node.fullPath || '', node.name].join('/'))
       const origenNumerico = origen.replace(/\D/g, '')
+      const segmentos = origen.split(/[\\/]/).map(segmento => segmento.trim())
       return (rucClave.length >= 10 && origenNumerico.includes(rucClave)) ||
-        (nombreClave.length >= 5 && origen.includes(nombreClave))
+        (nombreClave.length >= 5 && segmentos.includes(nombreClave))
     })
     const items = classifyNodesForCloud(scopedNodes, empresaId, empresaNombre)
     if (items.length === 0) {
