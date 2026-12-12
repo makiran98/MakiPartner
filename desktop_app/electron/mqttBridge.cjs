@@ -86,6 +86,11 @@ function sendToWindow(channel, ...args) {
 }
 
 // ─── Construir topics según el código de despacho ────────────────────────────
+function getConnectedClientUserId(clientId) {
+  const client = connectedClients.get(clientId)
+  return client && typeof client.userId === 'string' ? client.userId : null
+}
+
 function getTopics(codigo) {
   const safe = (codigo || '').toUpperCase().replace(/[^A-Z0-9_-]/g, '_')
   return {
@@ -240,20 +245,17 @@ function handleHostMessage(topic, msg, client, topics) {
 
     // ── Solicitud de sincronización de BD ──────────────────────────────────
     case 'db_sync_request': {
+      if (!connectedClients.has(clientId)) break
       sendToWindow('p2p-db-sync-request', { clientId, requestMsg: msg })
       break
     }
 
     // ── Mutación de BD (empleado modificó algo) ─────────────────────────────
     case 'db_mutation': {
-      // Notificar al renderer del Jefe para que aplique la mutación
-      sendToWindow('p2p-db-mutation-received', msg)
-      // Retransmitir a todos los demás empleados conectados
-      for (const [id] of connectedClients.entries()) {
-        if (id !== clientId) {
-          publishToClient(id, { type: 'db_mutation_broadcast', mutation: msg.mutation })
-        }
-      }
+      if (!connectedClients.has(clientId)) break
+      // El host debe autorizar la mutación por cartera antes de persistirla.
+      // No retransmitir a otros empleados desde el broker.
+      sendToWindow('p2p-db-mutation-received', { ...msg, clientId })
       break
     }
 
@@ -966,6 +968,7 @@ module.exports = {
   stopBridge,
   publishToClient,
   respondToAuth,
+  getConnectedClientUserId,
   sendDbSyncResponse,
   broadcastLocalDbMutation,
   sendWebRTCSignal,
