@@ -299,9 +299,10 @@ export function EmpresasProvider({ children }: { children: ReactNode }) {
       throw new Error('Esta empresa tiene información vinculada en otros módulos (' + linkedTables.join(', ') + '). Bloquéala o conserva su ficha; no se puede eliminar sin un proceso de archivo y migración.')
     }
 
-    await db.empresas.delete(id)
     const electronDB = (window as any).makiElectron?.db
+    // Persistir primero en SQLite: si falla, conservar la ficha Dexie intacta.
     if (electronDB?.deleteEmpresa) await electronDB.deleteEmpresa(String(id))
+    await db.empresas.delete(id)
     sendMutationToHost('delete', null, id, currentUser?.id)
     if (activeEmpresaId === id) setActiveEmpresaId(null)
   }
