@@ -175,6 +175,24 @@ function createSchema() {
       created_at TEXT DEFAULT (datetime('now'))
     );
 
+    -- Identidad laboral canónica, independiente de los IDs locales de Dexie.
+    CREATE TABLE IF NOT EXISTS rrhh_empleados (
+      employee_id TEXT PRIMARY KEY,
+      company_id TEXT NOT NULL REFERENCES empresas(id) ON UPDATE CASCADE ON DELETE RESTRICT,
+      user_id TEXT UNIQUE REFERENCES usuarios(id) ON UPDATE CASCADE ON DELETE SET NULL,
+      display_name TEXT NOT NULL,
+      legacy_employee_id TEXT,
+      status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'inactive')),
+      created_by TEXT NOT NULL REFERENCES usuarios(id) ON UPDATE CASCADE ON DELETE RESTRICT,
+      created_at TEXT NOT NULL DEFAULT (datetime('now')),
+      updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+    CREATE INDEX IF NOT EXISTS idx_rrhh_empleados_company_status
+      ON rrhh_empleados(company_id, status);
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_rrhh_empleados_legacy
+      ON rrhh_empleados(company_id, legacy_employee_id)
+      WHERE legacy_employee_id IS NOT NULL;
+
     -- Mensajes del chat P2P
     CREATE TABLE IF NOT EXISTS mensajes (
       id TEXT PRIMARY KEY,
@@ -589,6 +607,101 @@ function saveDocumento(doc) {
   return id
 }
 
+// ─── Identidad canónica de Recursos Humanos ─────────────────────────────────
+function assignRrhhIdentity(input, actorUserId) {
+  if (!db) throw new Error('DATABASE_LOCKED')
+  const userId = typeof input?.userId === 'string' ? input.userId.trim() : ''
+  const companyId = typeof input?.companyId === 'string' ? input.companyId.trim() : ''
+  const displayName = typeof input?.displayName === 'string' ? input.displayName.trim() : ''
+  const legacyEmployeeId = input?.legacyEmployeeId == null || input.legacyEmployeeId === ''
+    ? null
+    : String(input.legacyEmployeeId).trim()
+  if (!userId || userId.length > 128 || !companyId || companyId.length > 128 ||
+      !actorUserId || typeof actorUserId !== 'string' ||
+      displayName.length < 2 || displayName.length > 160 ||
+      (legacyEmployeeId !== null && (legacyEmployeeId.length > 128 || /[\\/\\0]/.test(legacyEmployeeId)))) {
+    throw new Error('INVALID_RRHH_IDENTITY')
+  }
+
+  const assign = db.transaction(() => {
+    const user = db.prepare('SELECT id, role, activo FROM usuarios WHERE id = ?').get(userId)
+    if (!user || Number(user.activo) !== 1 || user.role !== 'empleado_full') {
+      throw new Error('RRHH_USER_NOT_ELIGIBLE')
+    }
+    const company = db.prepare('SELECT id FROM empresas WHERE id = ?').get(companyId)
+    if (!company) throw new Error('RRHH_COMPANY_NOT_FOUND')
+
+    const existing = db.prepare('SELECT * FROM rrhh_empleados WHERE user_id = ?').get(userId)
+    if (existing && existing.company_id !== companyId) {
+      throw new Error('RRHH_USER_ALREADY_ASSIGNED')
+    }
+    if (existing) {
+      if (legacyEmployeeId !== null) {
+        const duplicate = db.prepare(
+          'SELECT employee_id FROM rrhh_empleados WHERE company_id = ? AND legacy_employee_id = ? AND employee_id <> ?'
+        ).get(companyId, legacyEmployeeId, existing.employee_id)
+        if (duplicate) throw new Error('RRHH_LEGACY_EMPLOYEE_ALREADY_LINKED')
+      }
+      db.prepare(`
+        UPDATE rrhh_empleados
+        SET display_name = ?, legacy_employee_id = ?, status = 'active', updated_at = datetime('now')
+        WHERE employee_id = ?
+      `).run(displayName, legacyEmployeeId, existing.employee_id)
+      return db.prepare('SELECT employee_id, company_id, user_id, display_name, legacy_employee_id, status, created_at, updated_at FROM rrhh_empleados WHERE employee_id = ?').get(existing.employee_id)
+    }
+
+    if (legacyEmployeeId !== null) {
+      const duplicate = db.prepare(
+        'SELECT employee_id FROM rrhh_empleados WHERE company_id = ? AND legacy_employee_id = ?'
+      ).get(companyId, legacyEmployeeId)
+      if (duplicate) throw new Error('RRHH_LEGACY_EMPLOYEE_ALREADY_LINKED')
+    }
+    const employeeId = crypto.randomUUID()
+    db.prepare(`
+      INSERT INTO rrhh_empleados
+        (employee_id, company_id, user_id, display_name, legacy_employee_id, status, created_by)
+      VALUES (?, ?, ?, ?, ?, 'active', ?)
+    `).run(employeeId, companyId, userId, displayName, legacyEmployeeId, actorUserId)
+    return db.prepare('SELECT employee_id, company_id, user_id, display_name, legacy_employee_id, status, created_at, updated_at FROM rrhh_empleados WHERE employee_id = ?').get(employeeId)
+  })
+  return assign()
+}
+
+function getRrhhIdentities() {
+  if (!db) throw new Error('DATABASE_LOCKED')
+  return db.prepare(`
+    SELECT e.employee_id, e.company_id, c.nombre AS company_name, e.user_id,
+           u.nombre AS account_name, e.display_name, e.legacy_employee_id,
+           e.status, e.created_at, e.updated_at
+    FROM rrhh_empleados e
+    JOIN empresas c ON c.id = e.company_id
+    LEFT JOIN usuarios u ON u.id = e.user_id
+    ORDER BY c.nombre COLLATE NOCASE, e.display_name COLLATE NOCASE
+  `).all()
+}
+
+function getMyRrhhIdentity(userId) {
+  if (!db || typeof userId !== 'string' || !userId) throw new Error('INVALID_RRHH_USER')
+  return db.prepare(`
+    SELECT e.employee_id, e.company_id, c.nombre AS company_name,
+           e.user_id, e.display_name, e.status
+    FROM rrhh_empleados e
+    JOIN empresas c ON c.id = e.company_id
+    WHERE e.user_id = ? AND e.status = 'active'
+  `).get(userId) || null
+}
+
+function revokeRrhhIdentity(employeeId) {
+  if (!db || typeof employeeId !== 'string' || !employeeId.trim() || employeeId.length > 64) {
+    throw new Error('INVALID_RRHH_EMPLOYEE_ID')
+  }
+  const result = db.prepare(`
+    UPDATE rrhh_empleados SET user_id = NULL, status = 'inactive', updated_at = datetime('now')
+    WHERE employee_id = ? AND status = 'active'
+  `).run(employeeId.trim())
+  return result.changes === 1
+}
+
 // ─── API de Auditoría ────────────────────────────────────────────────────────
 
 function logAudit(userId, userName, accion, modulo, detalle = '') {
@@ -768,6 +881,8 @@ module.exports = {
   getInventario, addInventarioItem, updateInventarioItem,
   // Documentos
   getDocumentos, saveDocumento,
+  // Identidad RRHH
+  assignRrhhIdentity, getRrhhIdentities, getMyRrhhIdentity, revokeRrhhIdentity,
   // Auditoría
   logAudit, getAuditLog,
   // Config
