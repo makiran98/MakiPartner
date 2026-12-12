@@ -9,7 +9,7 @@ function fakeDatabase(overrides: Record<string, unknown> = {}) {
   return {
     isOpen: () => true,
     name: 'MakiPartnerDB',
-    verno: 16,
+    verno: 17,
     tables: [{ name: 'empresas' }, { name: 'cuentasContables' }, { name: 'archiveroDocumentos' }, { name: 'inventarioProductos' }, { name: 'inventarioBodegas' }, { name: 'inventarioMovimientos' }, { name: 'inventarioExistencias' }, { name: 'inventarioOperaciones' }, { name: 'inventarioLotes' }, { name: 'inventarioConfigContable' }, { name: 'inventarioFacturasOCR' }, { name: '_encryptionSettings' }],
     ...overrides,
   } as never
@@ -20,7 +20,7 @@ const validMetadata = {
   formatVersion: 1,
   data: {
     databaseName: 'MakiPartnerDB',
-    databaseVersion: 16,
+    databaseVersion: 17,
     tables: [
       { name: 'empresas', rowCount: 2 },
       { name: 'cuentasContables', rowCount: 3 },
@@ -164,6 +164,8 @@ describe('respaldo Dexie con IndexedDB y dexie-encrypted', () => {
       nivel: 3,
       padreId: null,
     })
+    await source.vacacionesCliente.add({ empresaId: '101', empleado: 'Empleado de integración', fechas: '2026-12-15', dias: 2, estado: 'pendiente' })
+    await source.referenciasCliente.add({ empresaId: '101', empleado: 'Empleado de integración', doc: 'Cédula', estado: 'Verificado', fecha: '2026-12-10' })
     await source.archiveroDocumentos.add({
       identidadFiscalHash: 'a'.repeat(64),
       empresaId: '101',
@@ -204,6 +206,8 @@ describe('respaldo Dexie con IndexedDB y dexie-encrypted', () => {
     expect(metadata.data.tables.find(table => table.name === 'cuentasContables')?.rowCount).toBe(1)
     expect(metadata.data.tables.find(table => table.name === 'asientosContables')?.rowCount).toBe(1)
     expect(metadata.data.tables.find(table => table.name === 'archiveroDocumentos')?.rowCount).toBe(1)
+    expect(metadata.data.tables.find(table => table.name === 'vacacionesCliente')?.rowCount).toBe(1)
+    expect(metadata.data.tables.find(table => table.name === 'referenciasCliente')?.rowCount).toBe(1)
 
     const nativeDb = source.backendDB()
     if (!nativeDb) throw new Error('No se pudo abrir el backend IndexedDB nativo')
