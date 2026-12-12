@@ -514,7 +514,8 @@ async function readDirRobust(targetPath, page = 0) {
 // ─── IPC Handlers — Carpeta Compartida (File Server Automático) ───────────────
 function setupFolderIPC() {
   // El Jefe elige UNA CARPETA o la RAÍZ DE UN DISCO — el diálogo no restringe nada
-  registerMainFrameHandler(ipcMain, 'folder:pickAndServe', async () => {
+  registerMainFrameHandler(ipcMain, 'folder:pickAndServe', async (event) => {
+    if (!authSessions.requireRole(event.sender.id, ['jefe'])) throw new Error('UNAUTHORIZED')
     const result = await dialog.showOpenDialog(mainWindow, {
       title: 'Selecciona carpeta o disco a compartir',
       properties: ['openDirectory'],
@@ -530,7 +531,8 @@ function setupFolderIPC() {
   })
 
   // Leer la carpeta activa — soporta paginación para discos con miles de archivos
-  registerMainFrameHandler(ipcMain, 'folder:getActive', async (_event, page = 0) => {
+  registerMainFrameHandler(ipcMain, 'folder:getActive', async (event, page = 0) => {
+    if (!authSessions.requireRole(event.sender.id, ['jefe'])) throw new Error('UNAUTHORIZED')
     if (!activeFolderPath) return null
     const result = await readDirRobust(activeFolderPath, page)
     const folderName = path.basename(activeFolderPath) || activeFolderPath.replace(/\\/g, '').replace(/\//g, '') || 'Disco'
@@ -538,7 +540,8 @@ function setupFolderIPC() {
   })
 
   // ─── Leer subcarpeta por ruta relativa — soporta paginación también
-  registerMainFrameHandler(ipcMain, 'folder:getSubdir', async (_event, subPath, page = 0) => {
+  registerMainFrameHandler(ipcMain, 'folder:getSubdir', async (event, subPath, page = 0) => {
+    if (!authSessions.requireRole(event.sender.id, ['jefe'])) throw new Error('UNAUTHORIZED')
     if (!activeFolderPath) return null
     let parts = (subPath || '').split(/[\/\\]/).filter(Boolean)
     const rootBase = path.basename(activeFolderPath).toLowerCase()
@@ -555,7 +558,8 @@ function setupFolderIPC() {
   })
 
   // ─── Abrir archivo local con el programa predeterminado de Windows (Jefe) ───
-  registerMainFrameHandler(ipcMain, 'folder:openFile', async (_event, subPath, fileName) => {
+  registerMainFrameHandler(ipcMain, 'folder:openFile', async (event, subPath, fileName) => {
+    if (!authSessions.requireRole(event.sender.id, ['jefe'])) throw new Error('UNAUTHORIZED')
     if (!activeFolderPath) return { ok: false, error: 'No hay carpeta compartida vinculada.' }
     let parts = (subPath || '').split(/[\/\\]/).filter(Boolean)
     const rootBase = path.basename(activeFolderPath).toLowerCase()
@@ -575,7 +579,8 @@ function setupFolderIPC() {
   })
 
   // ─── Obtener Data URL para previsualizar imágenes/PDFs locales (Jefe) ─────────
-  registerMainFrameHandler(ipcMain, 'folder:getPreviewDataUrl', async (_event, subPath, fileName) => {
+  registerMainFrameHandler(ipcMain, 'folder:getPreviewDataUrl', async (event, subPath, fileName) => {
+    if (!authSessions.requireRole(event.sender.id, ['jefe'])) throw new Error('UNAUTHORIZED')
     if (!activeFolderPath) return { ok: false, error: 'No hay carpeta compartida vinculada.' }
     let parts = (subPath || '').split(/[\/\\]/).filter(Boolean)
     const rootBase = path.basename(activeFolderPath).toLowerCase()
@@ -608,7 +613,8 @@ function setupFolderIPC() {
   })
 
   // ─── Leer archivo completo como buffer binario (para transferencia P2P / WebRTC) ──
-  registerMainFrameHandler(ipcMain, 'folder:readFileBuffer', async (_event, subPath, fileName) => {
+  registerMainFrameHandler(ipcMain, 'folder:readFileBuffer', async (event, subPath, fileName) => {
+    if (!authSessions.requireRole(event.sender.id, ['jefe'])) throw new Error('UNAUTHORIZED')
     if (!activeFolderPath) return { ok: false, error: 'No hay carpeta compartida vinculada.' }
     let parts = (subPath || '').split(/[\/\\]/).filter(Boolean)
     const rootBase = path.basename(activeFolderPath).toLowerCase()
@@ -630,7 +636,8 @@ function setupFolderIPC() {
   })
 
   // ─── Guardar archivo subido por el empleado en la carpeta activa ──────────────
-  registerMainFrameHandler(ipcMain, 'folder:saveUploadedFile', async (_event, subPath, fileName, arrayBuffer) => {
+  registerMainFrameHandler(ipcMain, 'folder:saveUploadedFile', async (event, subPath, fileName, arrayBuffer) => {
+    if (!authSessions.requireRole(event.sender.id, ['jefe'])) throw new Error('UNAUTHORIZED')
     if (!activeFolderPath) return { ok: false, error: 'No hay carpeta compartida vinculada.' }
     try {
       const safeName = validateUploadFileName(fileName)
@@ -670,7 +677,8 @@ let vigiaFsWatcher = null
 const vigiaArchivosProcesados = new Set()
 
 function setupWatcherIPC() {
-  registerMainFrameHandler(ipcMain, 'watcher:selectFolder', async () => {
+  registerMainFrameHandler(ipcMain, 'watcher:selectFolder', async (event) => {
+    if (!authSessions.requireRole(event.sender.id, ['jefe'])) throw new Error('UNAUTHORIZED')
     if (!mainWindow) return { ok: false, error: 'No hay ventana activa.' }
     const res = await dialog.showOpenDialog(mainWindow, {
       title: 'Seleccionar Carpeta para Vigía Fiscal Autónomo',
@@ -680,7 +688,8 @@ function setupWatcherIPC() {
     return { ok: true, folderPath: res.filePaths[0] }
   })
 
-  registerMainFrameHandler(ipcMain, 'watcher:start', async (_event, folderPath) => {
+  registerMainFrameHandler(ipcMain, 'watcher:start', async (event, folderPath) => {
+    if (!authSessions.requireRole(event.sender.id, ['jefe'])) throw new Error('UNAUTHORIZED')
     try {
       if (!folderPath || !fs.existsSync(folderPath)) {
         return { ok: false, error: 'La carpeta especificada no existe.' }
@@ -754,7 +763,8 @@ function setupWatcherIPC() {
     }
   })
 
-  registerMainFrameHandler(ipcMain, 'watcher:stop', async () => {
+  registerMainFrameHandler(ipcMain, 'watcher:stop', async (event) => {
+    if (!authSessions.requireRole(event.sender.id, ['jefe'])) throw new Error('UNAUTHORIZED')
     if (vigiaFsWatcher) {
       try { vigiaFsWatcher.close() } catch (_) {}
       vigiaFsWatcher = null
@@ -763,7 +773,8 @@ function setupWatcherIPC() {
     return { ok: true }
   })
 
-  registerMainFrameHandler(ipcMain, 'watcher:getStatus', () => {
+  registerMainFrameHandler(ipcMain, 'watcher:getStatus', (event) => {
+    if (!authSessions.requireRole(event.sender.id, ['jefe'])) throw new Error('UNAUTHORIZED')
     return { active: !!vigiaFsWatcher, folderPath: vigiaFolderPath }
   })
 }
@@ -846,7 +857,8 @@ function setupScannerIPC() {
   }
 
   // Iniciar escaneo
-  registerMainFrameHandler(ipcMain, 'scanner:start', async (_event, targetPath) => {
+  registerMainFrameHandler(ipcMain, 'scanner:start', async (event, targetPath) => {
+    if (!authSessions.requireRole(event.sender.id, ['jefe'])) throw new Error('UNAUTHORIZED')
     if (!targetPath) targetPath = activeFolderPath
     if (!targetPath) return { ok: false, error: 'No hay carpeta activa.' }
 
@@ -894,13 +906,15 @@ function setupScannerIPC() {
   })
 
   // Detener escaneo
-  registerMainFrameHandler(ipcMain, 'scanner:stop', () => {
+  registerMainFrameHandler(ipcMain, 'scanner:stop', (event) => {
+    if (!authSessions.requireRole(event.sender.id, ['jefe'])) throw new Error('UNAUTHORIZED')
     scanAbortFlag = true
     return { ok: true }
   })
 
   // Buscar en el índice (búsqueda global instantánea)
-  registerMainFrameHandler(ipcMain, 'scanner:search', (_event, query) => {
+  registerMainFrameHandler(ipcMain, 'scanner:search', (event, query) => {
+    if (!authSessions.requireRole(event.sender.id, ['jefe'])) throw new Error('UNAUTHORIZED')
     if (!query || query.trim().length < 2) return []
     try {
       const results = db.all(
@@ -915,7 +929,8 @@ function setupScannerIPC() {
   })
 
   // Obtener estadísticas del índice
-  registerMainFrameHandler(ipcMain, 'scanner:getStats', () => {
+  registerMainFrameHandler(ipcMain, 'scanner:getStats', (event) => {
+    if (!authSessions.requireRole(event.sender.id, ['jefe'])) throw new Error('UNAUTHORIZED')
     try {
       const row = db.get('SELECT COUNT(*) as total, SUM(size) as totalBytes FROM file_index')
       return { total: row?.total || 0, totalBytes: row?.totalBytes || 0 }
@@ -1793,7 +1808,8 @@ app.whenReady().then(() => {
   // Permite al renderer: seleccionar carpeta, escanear archivos, leerlos y moverlos.
 
   // 1. Seleccionar y registrar la raíz autorizada del Organizador.
-  registerMainFrameHandler(ipcMain, 'organizer:selectRootFolder', async () => {
+  registerMainFrameHandler(ipcMain, 'organizer:selectRootFolder', async (event) => {
+    if (!authSessions.requireRole(event.sender.id, ['jefe'])) throw new Error('UNAUTHORIZED')
     const result = await dialog.showOpenDialog(mainWindow, {
       title: 'Selecciona la Carpeta Raíz del Contador',
       properties: ['openDirectory'],
@@ -1811,7 +1827,8 @@ app.whenReady().then(() => {
   })
 
   // 2. Escaneo de solo lectura, limitado a la raíz elegida y sin seguir symlinks.
-  registerMainFrameHandler(ipcMain, 'organizer:scanDirectory', async (_e, rootPath) => {
+  registerMainFrameHandler(ipcMain, 'organizer:scanDirectory', async (event, rootPath) => {
+    if (!authSessions.requireRole(event.sender.id, ['jefe'])) throw new Error('UNAUTHORIZED')
     const found = []
     const MAX_FILES = 5000
     try {
@@ -1846,7 +1863,8 @@ app.whenReady().then(() => {
   })
 
   // 3. Lecturas solo de archivos existentes dentro de la raíz autorizada.
-  registerMainFrameHandler(ipcMain, 'organizer:readFileText', async (_e, filePath) => {
+  registerMainFrameHandler(ipcMain, 'organizer:readFileText', async (event, filePath) => {
+    if (!authSessions.requireRole(event.sender.id, ['jefe'])) throw new Error('UNAUTHORIZED')
     try {
       const safePath = organizerAssertInside(filePath)
       if (!fs.statSync(safePath).isFile()) return null
@@ -1857,7 +1875,8 @@ app.whenReady().then(() => {
     }
   })
 
-  registerMainFrameHandler(ipcMain, 'organizer:readFileBuffer', async (_e, filePath) => {
+  registerMainFrameHandler(ipcMain, 'organizer:readFileBuffer', async (event, filePath) => {
+    if (!authSessions.requireRole(event.sender.id, ['jefe'])) throw new Error('UNAUTHORIZED')
     try {
       const safePath = organizerAssertInside(filePath)
       if (!fs.statSync(safePath).isFile()) return null
@@ -1870,7 +1889,8 @@ app.whenReady().then(() => {
   })
 
   // 4. Guardar buffer únicamente en una carpeta existente dentro de la raíz.
-  registerMainFrameHandler(ipcMain, 'organizer:writeFileBuffer', async (_e, filePath, buffer) => {
+  registerMainFrameHandler(ipcMain, 'organizer:writeFileBuffer', async (event, filePath, buffer) => {
+    if (!authSessions.requireRole(event.sender.id, ['jefe'])) throw new Error('UNAUTHORIZED')
     try {
       if (!Buffer.isBuffer(buffer) && !(buffer instanceof ArrayBuffer) && !ArrayBuffer.isView(buffer)) {
         return { ok: false, error: 'Contenido binario inválido.' }
@@ -1920,7 +1940,8 @@ app.whenReady().then(() => {
   })
 
   // 5. Mover sin sobrescribir, sin salir de la raíz y sin atravesar symlinks.
-  registerMainFrameHandler(ipcMain, 'organizer:moveFile', async (_e, srcPath, destDir, destName) => {
+  registerMainFrameHandler(ipcMain, 'organizer:moveFile', async (event, srcPath, destDir, destName) => {
+    if (!authSessions.requireRole(event.sender.id, ['jefe'])) throw new Error('UNAUTHORIZED')
     let finalDest = null
     try {
       if (typeof destName !== 'string' || !destName.trim() || destName !== path.basename(destName) || destName === '.' || destName === '..') {
@@ -1963,7 +1984,8 @@ app.whenReady().then(() => {
   })
 
   // 6. Crear carpetas dentro de la raíz; luego verificar su destino real.
-  registerMainFrameHandler(ipcMain, 'organizer:ensureDir', async (_e, dirPath) => {
+  registerMainFrameHandler(ipcMain, 'organizer:ensureDir', async (event, dirPath) => {
+    if (!authSessions.requireRole(event.sender.id, ['jefe'])) throw new Error('UNAUTHORIZED')
     try {
       if (!activeOrganizerRoot) throw new Error('Primero selecciona la carpeta raíz del Archivero.')
       const root = fs.realpathSync(activeOrganizerRoot)
@@ -1978,7 +2000,8 @@ app.whenReady().then(() => {
   })
 
   // 7. Abrir solo rutas validadas dentro de la raíz autorizada.
-  registerMainFrameHandler(ipcMain, 'organizer:openInExplorer', async (_e, folderPath) => {
+  registerMainFrameHandler(ipcMain, 'organizer:openInExplorer', async (event, folderPath) => {
+    if (!authSessions.requireRole(event.sender.id, ['jefe'])) throw new Error('UNAUTHORIZED')
     try {
       const safePath = organizerAssertInside(folderPath)
       shell.showItemInFolder(safePath)
