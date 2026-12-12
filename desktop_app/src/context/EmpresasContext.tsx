@@ -174,7 +174,9 @@ export function EmpresasProvider({ children }: { children: ReactNode }) {
             validated.nombre,
             new Date().getFullYear(),
             tieneEmpleados,
-            validated.responsabilidadesTributarias
+            validated.responsabilidadesTributarias,
+            validated.feriadosLocales || [],
+            validated.fuenteFeriadosLocales || ''
           )
           window.dispatchEvent(new CustomEvent('calendario_fiscal_refresh', { detail: { empresaId: id, ruc: validated.ruc } }))
         } catch (dexieErr) {
@@ -196,7 +198,9 @@ export function EmpresasProvider({ children }: { children: ReactNode }) {
           validated.nombre,
           new Date().getFullYear(),
           tieneEmpleados,
-          validated.responsabilidadesTributarias
+          validated.responsabilidadesTributarias,
+            validated.feriadosLocales || [],
+            validated.fuenteFeriadosLocales || ''
         )
       } catch (calErr) {
         console.warn('[Empresas] Error sembrando calendario fiscal:', calErr)
@@ -236,7 +240,9 @@ export function EmpresasProvider({ children }: { children: ReactNode }) {
               validated.nombre,
               new Date().getFullYear(),
               tieneEmpleados,
-              validated.responsabilidadesTributarias
+              validated.responsabilidadesTributarias,
+            validated.feriadosLocales || [],
+            validated.fuenteFeriadosLocales || ''
             )
             window.dispatchEvent(new CustomEvent('calendario_fiscal_refresh', { detail: { empresaId: e.id, ruc: validated.ruc } }))
           } catch (dexieErr) {
@@ -257,7 +263,9 @@ export function EmpresasProvider({ children }: { children: ReactNode }) {
             validated.nombre,
             new Date().getFullYear(),
             tieneEmpleados,
-            validated.responsabilidadesTributarias
+            validated.responsabilidadesTributarias,
+            validated.feriadosLocales || [],
+            validated.fuenteFeriadosLocales || ''
           )
           window.dispatchEvent(new CustomEvent('calendario_fiscal_refresh', { detail: { empresaId: e.id, ruc: validated.ruc } }))
         } catch (calErr) {
