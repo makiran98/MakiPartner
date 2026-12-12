@@ -6,6 +6,7 @@ import type { EmpresaEntity } from '../db/database'
 import { useAuth } from './AuthContext'
 import { EmpresaSchema } from '../schemas/empresaSchema'
 import { obtenerEmpresasFaltantesDeDexie } from './empresaRestore'
+import { buscarEmpresaDuplicadaPorRuc } from '../services/empresaScope'
 
 // ─── Tipos ────────────────────────────────────────────────────────────────────
 // Alias para mantener compatibilidad con el código existente
@@ -157,6 +158,8 @@ export function EmpresasProvider({ children }: { children: ReactNode }) {
       const id = (e as any).id || Date.now();
       const entity = { ...e, id };
       const validated = EmpresaSchema.parse(entity);
+      const duplicada = buscarEmpresaDuplicadaPorRuc(await db.empresas.toArray(), validated.ruc, id);
+      if (duplicada) throw new Error('Ya existe otra empresa registrada con ese RUC. Revisa el identificador fiscal antes de guardar.');
 
       // Si es Empleado (no es host): enviar al Jefe y aplicar optimista localmente
       if (!isHost || currentUser?.role !== 'jefe') {
@@ -219,6 +222,8 @@ export function EmpresasProvider({ children }: { children: ReactNode }) {
     if (e.id !== undefined) {
       try {
         const validated = EmpresaSchema.parse(e);
+        const duplicada = buscarEmpresaDuplicadaPorRuc(await db.empresas.toArray(), validated.ruc, e.id);
+        if (duplicada) throw new Error('Ya existe otra empresa registrada con ese RUC. Revisa el identificador fiscal antes de guardar.');
         if (!isHost || currentUser?.role !== 'jefe') {
           sendMutationToHost('put', validated, e.id, currentUser?.id);
           try {
