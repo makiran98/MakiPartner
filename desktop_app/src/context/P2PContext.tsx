@@ -3,6 +3,7 @@ import type { ReactNode } from 'react'
 import Peer from 'peerjs'
 import { useAuth } from './AuthContext'
 import { esMutacionSincronizable } from '../services/syncTables'
+import { filtrarDumpPorCartera, puedeMutarRegistroDeEmpresa } from '../services/empresaAccess'
 
 interface P2PContextType {
   peerId: string | null
@@ -171,6 +172,8 @@ export const P2PProvider = ({ children }: { children: ReactNode }) => {
 
             if (authenticatedUser) {
               failedAttempts.current.delete(key)
+              // Guardar en el canal host la identidad y cartera autenticadas en SQLite.
+              ;(conn as any).__makiAuthenticatedUser = authenticatedUser
               conn.send({ type: 'auth_success', user: authenticatedUser })
             } else {
               const newCount    = rec.count + 1
@@ -203,7 +206,13 @@ export const P2PProvider = ({ children }: { children: ReactNode }) => {
               }
               dump.data.tables = dump.data.tables.filter((table: any) => allowed.has(table.name))
               dump.data.data = dump.data.data.filter((table: any) => allowed.has(table.tableName))
-              const dbDumpText = JSON.stringify(dump)
+              // La cartera proviene del registro autenticado en SQLite, nunca del cliente.
+              const authenticatedUser = (conn as any).__makiAuthenticatedUser
+              const assignedIds = Array.isArray(authenticatedUser?.empresasAsignadas)
+                ? authenticatedUser.empresasAsignadas
+                : []
+              const scopedDump = filtrarDumpPorCartera(dump, assignedIds)
+              const dbDumpText = JSON.stringify(scopedDump)
               conn.send({ type: 'db_sync_response_p2p', dbDump: dbDumpText })
             } catch (err) {
               console.error(err)
@@ -219,19 +228,29 @@ export const P2PProvider = ({ children }: { children: ReactNode }) => {
             }
             try {
               const { db } = await import('../db/database')
-              const table  = (db as any)[data.mutation.table]
+              const table = (db as any)[data.mutation.table]
               if (!table) return
+              const authenticatedUser = (conn as any).__makiAuthenticatedUser
+              const assignedIds = Array.isArray(authenticatedUser?.empresasAsignadas)
+                ? authenticatedUser.empresasAsignadas
+                : []
               if (data.mutation.action === 'put' || data.mutation.action === 'add') {
+                if (!puedeMutarRegistroDeEmpresa(data.mutation.table, data.mutation.obj, assignedIds)) {
+                  console.warn('[P2P Host] Mutación fuera de la cartera asignada; rechazada.')
+                  return
+                }
                 await table.put(data.mutation.obj)
               } else if (data.mutation.action === 'delete') {
+                const existing = await table.get(data.mutation.key)
+                if (!puedeMutarRegistroDeEmpresa(data.mutation.table, existing, assignedIds)) {
+                  console.warn('[P2P Host] Eliminación fuera de la cartera asignada; rechazada.')
+                  return
+                }
                 await table.delete(data.mutation.key)
               }
               window.dispatchEvent(new Event('db_mutated'))
-              // Re-broadcast a los demás empleados conectados
-              const hostConns: any[] = (window as any).globalP2PHostConns || []
-              hostConns.forEach((c: any) => {
-                try { if (c.open && c.peer !== conn.peer) c.send({ type: 'db_mutation', mutation: data.mutation }) } catch {}
-              })
+              // No retransmitir a otros empleados: cada destinatario requiere
+              // su propio filtro de cartera, que se aplicará en un canal dedicado.
             } catch {}
             return
           }
