@@ -5,6 +5,7 @@ import type { EmpresaEntity } from '../db/database'
 
 import { useAuth } from './AuthContext'
 import { EmpresaSchema } from '../schemas/empresaSchema'
+import { obtenerEmpresasFaltantesDeDexie } from './empresaRestore'
 
 // ─── Tipos ────────────────────────────────────────────────────────────────────
 // Alias para mantener compatibilidad con el código existente
@@ -76,11 +77,10 @@ export function EmpresasProvider({ children }: { children: ReactNode }) {
   }, []);
 
   // useLiveQuery se suscribe automáticamente a los cambios de db.empresas
-  const rawEmpresas = useLiveQuery(() => db.empresas.toArray()) || [];
-  const empresas = currentUser ? rawEmpresas : [];
-  // isLoading: verdadero sólo mientras useLiveQuery todavía no ha resuelto su primera promesa
-  // (rawEmpresas será undefined antes de resolver, y [] después)
-  const isLoading = currentUser ? (rawEmpresas as any) === undefined : false;
+  const rawEmpresas = useLiveQuery(() => db.empresas.toArray());
+  const empresas = currentUser ? (rawEmpresas ?? []) : [];
+  // Conservar undefined hasta que Dexie responda: usar `|| []` aquí ocultaba la carga inicial.
+  const isLoading = currentUser ? rawEmpresas === undefined : false;
 
   const [activeEmpresaId, setActiveEmpresaId] = useState<number | null>(null);
 
@@ -119,76 +119,37 @@ export function EmpresasProvider({ children }: { children: ReactNode }) {
   }, [])
 
   // ─── Restauración desde SQLite (sólo al montar, una única vez) ──────────────
-  // Asegura que las empresas jamás se pierdan ni se borren al cerrar sesión.
-  // Nota: sin dependencia en currentUser para no re-ejecutarse en cada login/logout.
+  // La cantidad total no demuestra que Dexie contenga las mismas empresas:
+  // se comparan IDs persistentes e identificadores fiscales, no solo conteos.
   useEffect(() => {
     let cancelled = false
     async function restoreFromSQLite() {
       try {
-        const electronDB = (window as any).makiElectron?.db;
-        if (!electronDB?.getEmpresas) return;
+        const electronDB = (window as any).makiElectron?.db
+        if (!electronDB?.getEmpresas) return
 
-        // Verificar si Dexie ya tiene datos antes de intentar restaurar
-        const dexieCount = await db.empresas.count();
-        const sqliteList = await electronDB.getEmpresas();
-        if (!Array.isArray(sqliteList) || sqliteList.length === 0) return;
-        if (cancelled) return;
+        const sqliteList = await electronDB.getEmpresas()
+        if (!Array.isArray(sqliteList) || sqliteList.length === 0 || cancelled) return
 
-        // Si Dexie ya tiene la misma cantidad o más, omitir (datos ya presentes)
-        if (dexieCount >= sqliteList.length) return;
+        const currentDexie = await db.empresas.toArray()
+        if (cancelled) return
 
-        const currentDexie = await db.empresas.toArray();
-        const dexieRucs = new Set(currentDexie.map(e => (e.ruc || '').trim()));
-        const dexieIds = new Set(currentDexie.map(e => String(e.id)));
-
-        for (const item of sqliteList) {
-          if (cancelled) break;
-          const ruc = (item.ruc || '').trim();
-          const idMatch = dexieIds.has(String(item.id));
-          const rucMatch = ruc && dexieRucs.has(ruc);
-
-          if (!idMatch && !rucMatch) {
-            console.log('[Empresas] Restaurando empresa desde SQLite permanente a Dexie:', item.nombre);
-            const entity = {
-              id: Number(item.id) || Date.now() + Math.floor(Math.random() * 1000),
-              nombre: item.nombre || 'Empresa',
-              ruc: item.ruc || '',
-              tipo: item.tipo || 'cliente',
-              sector: item.sector || '',
-              categoriaNegocio: item.categoriaNegocio || 'Sociedad',
-              responsable: item.responsable || item.contacto || '',
-              email: item.email || '',
-              telefono: item.telefono || '',
-              ciudad: item.ciudad || item.direccion || '',
-              fechaInicio: item.fechaInicio || new Date().toISOString().split('T')[0],
-              estado: item.estado || 'Al día',
-              salud: item.salud ?? 100,
-              pendientes: item.pendientes ?? 0,
-              completados: item.completados ?? 0,
-              ultimaActividad: item.ultimaActividad || 'Ahora',
-              regimen: item.regimen || 'Régimen General',
-              obligadoContabilidad: Boolean(item.obligadoContabilidad),
-              responsabilidadesTributarias: item.responsabilidadesTributarias,
-              esContribuyenteEspecial: item.esContribuyenteEspecial ?? null,
-              esAgenteRetencion: item.esAgenteRetencion ?? null,
-              esSectorPublico: item.esSectorPublico ?? null,
-              domicilioGalapagos: item.domicilioGalapagos ?? null,
-              is_locked: item.is_locked ? 1 : 0
-            };
-            await db.empresas.put(entity as any);
-          }
+        const missing = obtenerEmpresasFaltantesDeDexie(sqliteList, currentDexie)
+        for (const entity of missing) {
+          if (cancelled) break
+          await db.empresas.add(entity)
+        }
+        if (missing.length > 0) {
+          console.info(`[Empresas] Restauradas ${missing.length} empresas faltantes desde SQLite.`)
         }
       } catch (err) {
-        console.warn('[Empresas] Error en restauración de empresas desde SQLite:', err);
+        console.warn('[Empresas] Error en restauración de empresas desde SQLite:', err)
       }
     }
 
-    // Esperar 500ms para no interferir con el arranque inicial del renderer
-    const timer = setTimeout(() => { restoreFromSQLite() }, 500)
+    const timer = setTimeout(() => { void restoreFromSQLite() }, 500)
     return () => { cancelled = true; clearTimeout(timer) }
-  // Sin dependencias: sólo se ejecuta una vez al montar el contexto
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [])
 
   // ─── Funciones de escritura: soporta tanto Empleado como Jefe ────
   const addEmpresa = async (e: Omit<Empresa, 'id'>) => {
