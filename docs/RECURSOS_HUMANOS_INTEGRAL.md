@@ -393,3 +393,12 @@ Se excluyeron las tres tablas, junto con `asistenciaNovedades`, tanto de `TABLES
 - Se añadió `desktop_app/electron/databaseRrhhIdentity.test.ts` con pruebas de creación de UUID, consulta propia, rechazo de cuenta/empresa inexistente o no elegible, unicidad de cuenta y referencia heredada, revocación/reactivación y rechazo de separadores de ruta/NUL.
 - Estas pruebas quedaron incorporadas al repositorio, pero no se han ejecutado todavía en un runner. La CI del PR no muestra ejecuciones asociadas al HEAD actual `199595152ff60239f51bc42697781dc9970f28e6`; por tanto, el resultado de los tests permanece pendiente.
 - La API permite asignación administrativa y persistencia local; aún no proporciona una pantalla de gestión ni un enlace automático fiable con Dexie. No habilitar adjuntos ni declarar autorización de expedientes completada.
+
+## Gestión explícita de identidades desde la interfaz
+
+- Se añadió la pestaña administrativa **Identidades laborales** en Recursos Humanos, visible únicamente para jefatura.
+- La pantalla obtiene las identidades persistidas y las cuentas candidatas desde Electron main. El nuevo IPC `rrhh:listEligibleUsers` exige sesión con rol `jefe` y devuelve solo cuentas locales activas con rol `empleado_full`.
+- La interfaz permite asignar empresa SQLite, cuenta y nombre laboral confirmado por jefatura, además de una referencia heredada opcional. Permite revocar el vínculo conservando la ficha canónica.
+- La interfaz no empareja por correo ni nombre, no migra automáticamente fichas Dexie y advierte que la referencia histórica no se verifica. El API de asignación sigue validando de nuevo en main.
+- El código de esta pantalla y sus nuevos handlers se publicó en el HEAD `be33ccdd8f7f123d7683595e158f5a398b76490e`. Aún requiere CI y pruebas de interfaz/IPC en ese HEAD; no se declara validada ni se habilitan adjuntos.
+- CI anterior: los cuatro workflows (Archivero, Calendario, Contabilidad/Conciliación y guard SQLite) terminaron correctamente en el HEAD `280d4dce90ac2c54219473ba14b5e4e8615e3a80`. Ese resultado no cubre los cambios posteriores de interfaz e IPC.
