@@ -269,7 +269,7 @@ function App() {
   const { logout, currentUser, isHost, updateUser } = useAuth()
   const { config, updateConfig } = useConfig()
   const { addNotif } = useNotif()
-  const { empresas, activeEmpresaId, setActiveEmpresaId, addEmpresa, updateEmpresa } = useEmpresas()
+  const { empresas, activeEmpresaId, setActiveEmpresaId, addEmpresa, updateEmpresa, isLoading: empresasLoading } = useEmpresas()
   const eventosFiscalesActuales = useLiveQuery(() => db.eventosFiscales.toArray(), []) || []
   const addEmpresaRef = useRef(addEmpresa)
   const updateEmpresaRef = useRef(updateEmpresa)
@@ -339,7 +339,7 @@ function App() {
 
   // ─── Sincronización con MakiPartner Mobile (Firebase) ────────────────────────
   useEffect(() => {
-    if (!currentUser?.codigoDespacho) return
+    if (!currentUser?.codigoDespacho || empresasLoading) return
     const codigo = currentUser.codigoDespacho
 
     // 1. Sincronizar catálogo ligero de empresas con el móvil
@@ -547,12 +547,12 @@ function App() {
       if (unsubEmp) unsubEmp()
       if (unsubVenc) unsubVenc()
     }
-  }, [currentUser?.codigoDespacho, empresas, addNotif])
+  }, [currentUser?.codigoDespacho, empresas, empresasLoading, addNotif])
   
   // Sincronizar cada cambio del calendario fiscal, no solo al abrir la aplicación.
   useEffect(() => {
     const codigo = currentUser?.codigoDespacho
-    if (!codigo) return
+    if (!codigo || empresasLoading) return
     const syncDeadlines = async () => {
       try {
         const deadlines = eventosFiscalesActuales.flatMap((ev: any) => {
@@ -580,7 +580,7 @@ function App() {
       }
     }
     void syncDeadlines()
-  }, [currentUser?.codigoDespacho, empresas, eventosFiscalesActuales])
+  }, [currentUser?.codigoDespacho, empresas, empresasLoading, eventosFiscalesActuales])
 
 
 
