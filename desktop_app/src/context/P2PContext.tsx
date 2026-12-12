@@ -3,7 +3,7 @@ import type { ReactNode } from 'react'
 import Peer from 'peerjs'
 import { useAuth } from './AuthContext'
 import { esMutacionSincronizable } from '../services/syncTables'
-import { filtrarDumpPorCartera, puedeMutarRegistroDeEmpresa } from '../services/empresaAccess'
+import { esNombreArchivoSeguro, filtrarCarpetasPorCartera, filtrarDumpPorCartera, puedeAccederRutaEmpresa, puedeMutarRegistroDeEmpresa } from '../services/empresaAccess'
 
 interface P2PContextType {
   peerId: string | null
@@ -257,59 +257,87 @@ export const P2PProvider = ({ children }: { children: ReactNode }) => {
 
           if (data.type === 'file_list_request') {
             const folder = (window as any).makiElectron?.folder
-            if (folder) {
-              try {
-                const result = await folder.getSubdir(data.subdir || '', data.page || 0)
-                if (result) conn.send({ type: 'file_list_response', nodes: result.nodes, path: data.subdir, page: result.page, pages: result.pages, total: result.total })
-              } catch {}
+            try {
+              const authenticatedUser = (conn as any).__makiAuthenticatedUser
+              const assignedIds = Array.isArray(authenticatedUser?.empresasAsignadas) ? authenticatedUser.empresasAsignadas.map(String) : []
+              if (!assignedIds.length || !folder) {
+                conn.send({ type: 'file_list_response', nodes: [], path: data.subdir, page: 0, pages: 0, total: 0 })
+                return
+              }
+              const { db } = await import('../db/database')
+              const companies = (await db.empresas.toArray()).filter(empresa => assignedIds.includes(String(empresa.id)))
+              const subdir = typeof data.subdir === 'string' ? data.subdir : ''
+              if (subdir && !puedeAccederRutaEmpresa(subdir, companies)) {
+                conn.send({ type: 'file_list_response', nodes: [], path: subdir, page: 0, pages: 0, total: 0 })
+                return
+              }
+              const result = await folder.getSubdir(subdir, data.page || 0)
+              if (result) {
+                const nodes = subdir ? result.nodes : filtrarCarpetasPorCartera(result.nodes, companies)
+                conn.send({ type: 'file_list_response', nodes, path: subdir, page: result.page, pages: result.pages, total: nodes.length })
+              }
+            } catch (error) {
+              console.error('[P2P Host] Error listando archivos autorizados:', error)
+              conn.send({ type: 'file_list_response', nodes: [], path: data.subdir, page: 0, pages: 0, total: 0 })
             }
             return
           }
 
           if (data.type === 'file_download_request') {
             const organizer = (window as any).makiElectron?.organizer
-            const folder    = (window as any).makiElectron?.folder
-            if (organizer && folder) {
-              try {
-                const active = await folder.getActive()
-                if (active) {
-                  // Soporta tanto el formato nuevo { subdir, name } como el antiguo { filePath }
-                  const subdir   = data.subdir || ''
-                  const fileName = data.name   || data.filePath?.split('/').pop() || ''
-                  const fullPath = subdir
-                    ? `${active.folderPath}/${subdir}/${fileName}`
-                    : `${active.folderPath}/${fileName}`
-                  const buffer = await organizer.readFileBuffer(fullPath)
-                  if (buffer) {
-                    conn.send({ type: 'file_download_response', fileId: data.fileId, buffer, ext: data.ext, name: fileName })
-                  } else {
-                    conn.send({ type: 'file_upload_response', ok: false, name: fileName, error: 'Archivo no encontrado en el servidor' })
-                  }
-                } else {
-                  conn.send({ type: 'file_upload_response', ok: false, name: data.name, error: 'El Jefe no tiene una carpeta activa' })
-                }
-              } catch (err: any) {
-                conn.send({ type: 'file_upload_response', ok: false, name: data.name, error: err?.message || 'Error al leer el archivo' })
+            const folder = (window as any).makiElectron?.folder
+            try {
+              const authenticatedUser = (conn as any).__makiAuthenticatedUser
+              const assignedIds = Array.isArray(authenticatedUser?.empresasAsignadas) ? authenticatedUser.empresasAsignadas.map(String) : []
+              const { db } = await import('../db/database')
+              const companies = (await db.empresas.toArray()).filter(empresa => assignedIds.includes(String(empresa.id)))
+              const subdir = typeof data.subdir === 'string' ? data.subdir : ''
+              const fileName = data.name || data.filePath?.split(/[\\/]/).pop() || ''
+              if (!assignedIds.length || !organizer || !folder || !puedeAccederRutaEmpresa(subdir, companies) || !esNombreArchivoSeguro(fileName)) {
+                conn.send({ type: 'file_download_response', fileId: data.fileId, error: 'Acceso denegado a la carpeta o archivo' })
+                return
               }
+              const active = await folder.getActive()
+              if (!active) {
+                conn.send({ type: 'file_download_response', fileId: data.fileId, error: 'No hay carpeta activa en el servidor' })
+                return
+              }
+              const fullPath = `${active.folderPath}/${subdir}/${fileName}`
+              const buffer = await organizer.readFileBuffer(fullPath)
+              if (buffer) conn.send({ type: 'file_download_response', fileId: data.fileId, buffer, ext: data.ext, name: fileName })
+              else conn.send({ type: 'file_download_response', fileId: data.fileId, error: 'Archivo no encontrado en el servidor' })
+            } catch (err: any) {
+              conn.send({ type: 'file_download_response', fileId: data.fileId, error: err?.message || 'Error al leer el archivo' })
             }
             return
           }
 
           if (data.type === 'file_upload_request') {
             const organizer = (window as any).makiElectron?.organizer
-            const folder    = (window as any).makiElectron?.folder
-            if (organizer && folder) {
-              try {
-                const active = await folder.getActive()
-                if (!active) { conn.send({ type: 'file_upload_response', ok: false, name: data.name, error: 'Sin carpeta activa' }); return }
-                const fullPath = data.subdir ? `${active.folderPath}/${data.subdir}/${data.name}` : `${active.folderPath}/${data.name}`
-                const res = await organizer.writeFileBuffer(fullPath, data.buffer)
-                conn.send({ type: 'file_upload_response', ok: !!res?.ok, name: data.name, error: res?.error })
-                if (res?.ok) window.dispatchEvent(new CustomEvent('host_file_received', { detail: { name: data.name, author: data.authorName } }))
-              } catch (err: any) {
-                conn.send({ type: 'file_upload_response', ok: false, name: data.name, error: err.message })
+            const folder = (window as any).makiElectron?.folder
+            try {
+              const authenticatedUser = (conn as any).__makiAuthenticatedUser
+              const assignedIds = Array.isArray(authenticatedUser?.empresasAsignadas) ? authenticatedUser.empresasAsignadas.map(String) : []
+              const { db } = await import('../db/database')
+              const companies = (await db.empresas.toArray()).filter(empresa => assignedIds.includes(String(empresa.id)))
+              const subdir = typeof data.subdir === 'string' ? data.subdir : ''
+              if (!assignedIds.length || !organizer || !folder || !puedeAccederRutaEmpresa(subdir, companies) || !esNombreArchivoSeguro(data.name)) {
+                conn.send({ type: 'file_upload_response', ok: false, name: data.name, error: 'Acceso denegado a la carpeta o archivo' })
+                return
               }
+              const active = await folder.getActive()
+              if (!active) {
+                conn.send({ type: 'file_upload_response', ok: false, name: data.name, error: 'Sin carpeta activa' })
+                return
+              }
+              const fullPath = `${active.folderPath}/${subdir}/${data.name}`
+              const res = await organizer.writeFileBuffer(fullPath, data.buffer)
+              conn.send({ type: 'file_upload_response', ok: !!res?.ok, name: data.name, error: res?.error })
+              if (res?.ok) window.dispatchEvent(new CustomEvent('host_file_received', { detail: { name: data.name, author: data.authorName } }))
+            } catch (err: any) {
+              conn.send({ type: 'file_upload_response', ok: false, name: data.name, error: err?.message || 'Error al guardar el archivo' })
             }
+            return
           }
         })
 
