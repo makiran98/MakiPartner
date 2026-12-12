@@ -13,7 +13,10 @@ export interface EmpleadoRrhhIdentificable {
 }
 
 function normalizarEmpresaId(value: string | number | undefined): string {
-  return String(value ?? '').trim()
+  if (typeof value === 'number') {
+    return Number.isSafeInteger(value) && value > 0 ? String(value) : ''
+  }
+  return typeof value === 'string' ? value.trim() : ''
 }
 
 /** Solo devuelve datos asignados explícitamente a la empresa activa. */
@@ -37,9 +40,13 @@ export function exigirEmpleadoDeEmpresa<T extends EmpleadoRrhhIdentificable>(
   if (!Number.isSafeInteger(empleadoId) || Number(empleadoId) <= 0) {
     throw new Error('Selecciona un empleado válido; no se permite asociar registros solo por nombre.')
   }
-  const empleado = empleados.find(item =>
+  const coincidencias = empleados.filter(item =>
     item.id === empleadoId && normalizarEmpresaId(item.empresaId) === empresa
   )
-  if (!empleado) throw new Error('El empleado no pertenece a la empresa activa o ya no está disponible.')
-  return empleado
+  if (coincidencias.length !== 1) {
+    throw new Error(coincidencias.length > 1
+      ? 'La asignación del empleado es ambigua; corrige los IDs duplicados antes de continuar.'
+      : 'El empleado no pertenece a la empresa activa o ya no está disponible.')
+  }
+  return coincidencias[0]
 }
