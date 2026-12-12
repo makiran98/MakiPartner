@@ -346,6 +346,14 @@ export function useDBSync(isHost: boolean, currentUser: any, wsClient: WebSocket
           handleSyncResponse(msg.dbDump);
         } else if (msg.type === 'db_mutation_broadcast') {
           handleMutationReceived(msg.mutation);
+        } else if (msg.type === 'company_portfolio_changed' &&
+                   Array.isArray(msg.assignedCompanyIds) &&
+                   permissionsRef.current.canSyncDatabase &&
+                   wsClient.readyState === WebSocket.OPEN) {
+          // El servidor notifica cambios de cartera tras actualizar al empleado.
+          // Solicitar un snapshot nuevo hace que el reemplazo transaccional local
+          // elimine también registros de empresas cuya asignación fue revocada.
+          wsClient.send(JSON.stringify({ type: 'db_sync_request' }));
         }
       } catch (err) {}
     };
