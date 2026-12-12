@@ -36,5 +36,15 @@ describe('aislamiento multiempresa de RRHH', () => {
   it('bloquea registros sin empresa activa o empleados sin asignación', () => {
     expect(() => exigirEmpleadoDeEmpresa(empleados, 1, undefined)).toThrow(/empresa/i)
     expect(() => exigirEmpleadoDeEmpresa(empleados, 3, '10')).toThrow(/no pertenece/i)
+    expect(filtrarRegistrosRrhhPorEmpresa([{ id: 4, empresaId: Number.NaN }], 'NaN')).toEqual([])
+    expect(filtrarRegistrosRrhhPorEmpresa([{ id: 5, empresaId: 0 }], '0')).toEqual([])
+  })
+
+  it('rechaza IDs de empleado duplicados dentro de la misma empresa', () => {
+    const duplicados = [
+      { id: 7, empresaId: '10', nombre: 'Registro A' },
+      { id: 7, empresaId: '10', nombre: 'Registro B' },
+    ]
+    expect(() => exigirEmpleadoDeEmpresa(duplicados, 7, '10')).toThrow(/ambigua|duplicados/i)
   })
 })
