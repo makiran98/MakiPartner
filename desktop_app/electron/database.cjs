@@ -690,6 +690,20 @@ function getRrhhIdentities() {
   `).all()
 }
 
+function getEligibleRrhhUsers() {
+  if (!db) throw new Error('DATABASE_LOCKED')
+  return db.prepare(`
+    SELECT id, nombre, email, role, cargo, avatar, activo, codigoDespacho
+    FROM usuarios
+    WHERE activo = 1 AND role = 'empleado_full'
+      AND NOT EXISTS (
+        SELECT 1 FROM rrhh_empleados e
+        WHERE e.user_id = usuarios.id AND e.status = 'active'
+      )
+    ORDER BY nombre COLLATE NOCASE
+  `).all()
+}
+
 function getMyRrhhIdentity(userId) {
   if (!db || typeof userId !== 'string' || !userId) throw new Error('INVALID_RRHH_USER')
   return db.prepare(`
@@ -893,7 +907,7 @@ module.exports = {
   // Documentos
   getDocumentos, saveDocumento,
   // Identidad RRHH
-  assignRrhhIdentity, getRrhhIdentities, getMyRrhhIdentity, revokeRrhhIdentity,
+  assignRrhhIdentity, getRrhhIdentities, getEligibleRrhhUsers, getMyRrhhIdentity, revokeRrhhIdentity,
   // Auditoría
   logAudit, getAuditLog,
   // Config
