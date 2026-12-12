@@ -1055,7 +1055,7 @@ function RrhhIdentityDocuments({ employeeId, active }: { employeeId?: string; ac
   const [busy, setBusy] = useState(false)
 
   const load = async () => {
-    if (!api || !active) return
+    if (!api) return
     try {
       const rows = await api.list(employeeId)
       setDocuments(Array.isArray(rows) ? rows : [])
@@ -1115,7 +1115,8 @@ function RrhhIdentityDocuments({ employeeId, active }: { employeeId?: string; ac
   return (
     <div style={{ marginTop: 12, padding: 12, background: 'rgba(0,0,0,0.18)', borderRadius: 8, minWidth: 250 }}>
       <div style={{ color: '#dbeafe', fontSize: 12, fontWeight: 700, marginBottom: 8 }}>Expediente documental privado</div>
-      {!active ? <div style={{ color: '#9ca3af', fontSize: 11 }}>Ficha inactiva: documentos conservados, acceso operativo bloqueado.</div> : <>
+      {!active && <div style={{ color: '#fbbf24', fontSize: 11, marginBottom: 8 }}>Ficha inactiva: solo jefatura puede consultar o retirar documentos; no se permiten nuevas cargas.</div>}
+      {active && <>
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
           <select value={category} onChange={e => setCategory(e.target.value)} style={{ ...IS, width: 145 }}>
             <option value="documentos">Documentos</option><option value="contratos">Contratos</option>
@@ -1125,7 +1126,8 @@ function RrhhIdentityDocuments({ employeeId, active }: { employeeId?: string; ac
           <button disabled={!file || busy} onClick={() => void upload()} style={{ padding: '7px 10px', background: '#00aaff', color: '#06101a', border: 0, borderRadius: 6, fontWeight: 700, cursor: busy ? 'wait' : 'pointer' }}>Cifrar y guardar</button>
         </div>
         <div style={{ color: '#6b7280', fontSize: 10, marginTop: 5 }}>PDF, DOC, DOCX, JPG o PNG · máximo 50 MiB · cifrado en reposo. Aviso: almacenamiento local aún no incluido en respaldo ni sincronización.</div>
-        <div style={{ marginTop: 8 }}>
+      </>}
+      <div style={{ marginTop: 8 }}>
           {documents.map(doc => <div key={doc.id} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, padding: '7px 0', borderTop: '1px solid rgba(255,255,255,0.06)' }}>
             <div style={{ minWidth: 0 }}><div style={{ color: '#e5e7eb', fontSize: 11, overflowWrap: 'anywhere' }}>{doc.fileName}</div><div style={{ color: '#6b7280', fontSize: 10 }}>{doc.category} · {(doc.size / 1024).toFixed(1)} KiB</div></div>
             <div style={{ display: 'flex', gap: 5, flexShrink: 0 }}>
@@ -1134,8 +1136,7 @@ function RrhhIdentityDocuments({ employeeId, active }: { employeeId?: string; ac
             </div>
           </div>)}
           {documents.length === 0 && <div style={{ color: '#6b7280', fontSize: 11 }}>No hay documentos guardados.</div>}
-        </div>
-      </>}
+      </div>
       {notice && <div role="status" style={{ color: '#fbbf24', fontSize: 11, marginTop: 8 }}>{notice}</div>}
     </div>
   )
