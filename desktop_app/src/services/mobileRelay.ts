@@ -73,6 +73,8 @@ export async function syncEmpresasToCloud(
       const payload = {
         id: emp.id || docId,
         nombre: emp.nombre || 'Sin Nombre',
+        razonSocial: emp.nombre || 'Sin Nombre',
+        representanteLegal: emp.responsable || '',
         ruc: emp.ruc || '',
         tipo: emp.tipo || 'General',
         regimen: emp.regimen || 'General',
