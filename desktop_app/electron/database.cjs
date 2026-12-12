@@ -619,7 +619,7 @@ function assignRrhhIdentity(input, actorUserId) {
   if (!userId || userId.length > 128 || !companyId || companyId.length > 128 ||
       !actorUserId || typeof actorUserId !== 'string' ||
       displayName.length < 2 || displayName.length > 160 ||
-      (legacyEmployeeId !== null && (legacyEmployeeId.length > 128 || /[\\/\\0]/.test(legacyEmployeeId)))) {
+      (legacyEmployeeId !== null && (legacyEmployeeId.length > 128 || legacyEmployeeId.includes('/') || legacyEmployeeId.includes('\\\\') || legacyEmployeeId.includes('\\0')))) {
     throw new Error('INVALID_RRHH_IDENTITY')
   }
 
