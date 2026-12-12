@@ -6,6 +6,7 @@ import {
 } from 'react-native'
 import { Colors, Radius } from '../theme/colors'
 import { useAuth, type MobileUser } from '../context/AuthContext'
+import { saveFirebaseCredentials } from '../services/firebaseAuth'
 
 // ── Firebase Auth REST API ─────────────────────────────────────────────────────
 const FIREBASE_API_KEY = 'AIzaSyCp0iOyLMQcFHJFeFIwF9oTGDf9E0m7jeo' // tu API key de Firebase
@@ -102,6 +103,7 @@ export default function LoginScreen() {
         codigoDespacho: codigoDS,
         cargo,
       }
+      await saveFirebaseCredentials({ idToken: data.idToken, refreshToken: data.refreshToken, expiresIn: data.expiresIn })
       await login(user)
     } catch (err: any) {
       Alert.alert('Error de conexión', err.message || 'No se pudo conectar con el servidor.')
