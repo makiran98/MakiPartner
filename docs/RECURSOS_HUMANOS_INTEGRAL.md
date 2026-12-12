@@ -266,3 +266,13 @@ Se excluyeron las tres tablas, junto con `asistenciaNovedades`, tanto de `TABLES
 - Se rechazan explícitamente roles desconocidos o administrativos (`admin`, `superadmin`, `owner`, entre otros), además de valores vacíos y variantes de `jefe`.
 - Se amplían las pruebas unitarias para cubrir el rechazo de roles no contemplados.
 - Esta validación ocurre en el renderer y no es una frontera de seguridad suficiente por sí sola. Las reglas de Firestore/backend y la verificación de identidad/rol en Electron main siguen pendientes.
+
+## Endurecimiento de sesiones locales Electron — 12-12-2026
+
+- El alta del primer jefe local se traslada al proceso principal y se ejecuta en una transacción SQLite: valida nombre, correo, contraseña y código de despacho; exige que la tabla de usuarios esté vacía y fija el rol `jefe` en main, sin aceptar el rol del renderer.
+- La comprobación de tabla vacía y la inserción son atómicas para evitar dos altas iniciales concurrentes.
+- La sesión del primer jefe queda vinculada al `webContents` que realizó el alta.
+- Las operaciones locales de listado/consulta de equipo exigen sesión IPC vigente; altas, modificaciones y bajas exigen rol `jefe`. El rol enviado por renderer se ignora en altas y se descarta en modificaciones.
+- El inicio de sesión local vuelve a cargar el equipo después de que main haya establecido la sesión, evitando depender de una lectura prelogin.
+- El chequeo de correo por email se mantiene disponible antes del login y solo devuelve el perfil público, sin credenciales.
+- Pendiente: pruebas de integración SQLite para alta inicial, carrera concurrente, rechazo de segundo jefe, permisos por rol y regresiones del flujo de login; ejecutar CI completa sobre el HEAD final. Estos cambios no se consideran validados para producción hasta que esas pruebas pasen.
