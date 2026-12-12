@@ -2,6 +2,7 @@ import { createContext, useContext, useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import Peer from 'peerjs'
 import { useAuth } from './AuthContext'
+import { esMutacionSincronizable } from '../services/syncTables'
 
 interface P2PContextType {
   peerId: string | null
@@ -212,6 +213,10 @@ export const P2PProvider = ({ children }: { children: ReactNode }) => {
           }
 
           if (data.type === 'db_mutation') {
+            if (!esMutacionSincronizable(data.mutation)) {
+              console.warn('[P2P Host] Mutación rechazada por política de tablas:', data.mutation?.table)
+              return
+            }
             try {
               const { db } = await import('../db/database')
               const table  = (db as any)[data.mutation.table]
@@ -410,6 +415,10 @@ export const P2PProvider = ({ children }: { children: ReactNode }) => {
           }
 
           if (data.type === 'db_mutation') {
+            if (!esMutacionSincronizable(data.mutation)) {
+              console.warn('[P2P Client] Mutación rechazada por política de tablas:', data.mutation?.table)
+              return
+            }
             // Jefe nos envió un cambio en tiempo real (empresa creada, modificada, etc.)
             ;(async () => {
               try {
