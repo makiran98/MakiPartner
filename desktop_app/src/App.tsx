@@ -270,6 +270,7 @@ function App() {
   const { addNotif } = useNotif()
   const { empresas, activeEmpresaId, setActiveEmpresaId, addEmpresa } = useEmpresas()
   const addEmpresaRef = useRef(addEmpresa)
+  const processedMobileEmpresaIds = useRef(new Set<string>())
   addEmpresaRef.current = addEmpresa
   const [activeTab, setActiveTab] = useState<TabId>('dashboard')
   const t = useT()
@@ -416,14 +417,17 @@ function App() {
     // 5. Escuchar empresas nuevas creadas desde el celular
     const unsubEmp = listenToMobileEmpresas(codigo, (empData: any) => {
       void (async () => {
-        const ruc = String(empData.ruc || '').replace(/\\D/g, '')
+        const mobileId = String(empData.id || '')
+        const ruc = String(empData.ruc || '').replace(/\D/g, '')
         if (ruc.length !== 13 && ruc.length !== 10) {
           addNotif({ type: 'sistema', title: 'Empresa móvil pendiente', message: 'La empresa recibida no tiene un RUC o cédula fiscal válido; corrige el dato en el móvil antes de incorporarla.', icon: '⚠️' })
           return
         }
-        const duplicada = empresas.find(empresa => String(empresa.ruc || '').replace(/\\D/g, '') === ruc)
-        if (!duplicada) {
-          const idMovil = Number(empData.id)
+        if (!mobileId || processedMobileEmpresaIds.current.has(mobileId)) return
+        processedMobileEmpresaIds.current.add(mobileId)
+        try {
+          const duplicada = empresas.find(empresa => String(empresa.ruc || '').replace(/\D/g, '') === ruc)
+          const idMovil = Number(mobileId)
           const nuevaEmpresa = {
             id: Number.isSafeInteger(idMovil) && idMovil > 0 ? idMovil : Date.now(),
             nombre: empData.razonSocial || empData.nombre || 'Empresa móvil',
@@ -454,17 +458,20 @@ function App() {
             canton: empData.canton || '',
             is_locked: 0
           }
-          await addEmpresaRef.current(nuevaEmpresa as any)
+          if (!duplicada) await addEmpresaRef.current(nuevaEmpresa as any)
+          await markMobileEmpresaProcessed(codigo, mobileId)
+          addNotif({
+            type: 'sistema',
+            title: duplicada ? 'Empresa móvil ya registrada' : '🏢 Empresa móvil sincronizada',
+            message: duplicada
+              ? `${duplicada.nombre} ya estaba registrada; se evitó crear un duplicado.`
+              : `${nuevaEmpresa.nombre} (RUC: ${ruc}) ya está disponible en Mis Empresas y sus módulos.`,
+            icon: '📱'
+          })
+        } catch (error) {
+          processedMobileEmpresaIds.current.delete(mobileId)
+          throw error
         }
-        await markMobileEmpresaProcessed(codigo, String(empData.id))
-        addNotif({
-          type: 'sistema',
-          title: duplicada ? 'Empresa móvil ya registrada' : '🏢 Empresa móvil sincronizada',
-          message: duplicada
-            ? `${duplicada.nombre} ya estaba registrada; se evitó crear un duplicado.`
-            : `${nuevaEmpresa.nombre} (RUC: ${ruc}) ya está disponible en Mis Empresas y sus módulos.`,
-          icon: '📱'
-        })
       })().catch(error => {
         console.warn('[App] No se pudo incorporar empresa móvil:', error)
         addNotif({ type: 'sistema', title: 'Empresa móvil pendiente de sincronización', message: error instanceof Error ? error.message : String(error), icon: '⚠️' })
