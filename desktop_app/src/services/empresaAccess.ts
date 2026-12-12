@@ -117,7 +117,7 @@ export function filtrarDumpPorCartera<T extends DexieDump>(
   return {
     ...dump,
     data: { ...data, tables: filteredTables, data: filteredData },
-  };
+  } as T;
 }
 
 /** Autoriza mutaciones sobre registros que ya incluyen una empresa explícita. */
