@@ -184,30 +184,55 @@ function setupDatabaseIPC() {
   registerMainFrameHandler(ipcMain, 'db:unlock', (_, password) => db.initDatabase(global._makiApp, password))
 
   // ── Usuarios ──
-  registerMainFrameHandler(ipcMain, 'db:getUsers', () => db.getUsers())
+  const requireLocalRole = (event, roles) => {
+    const session = authSessions.requireRole(event.sender.id, roles)
+    if (!session) throw new Error('UNAUTHORIZED')
+    return session
+  }
+  registerMainFrameHandler(ipcMain, 'db:getUsers', (event) => {
+    requireLocalRole(event, ['jefe'])
+    return db.getUsers()
+  })
+  // Necesario para comprobar el correo antes de iniciar sesión; solo devuelve
+  // el perfil público y nunca credenciales.
   registerMainFrameHandler(ipcMain, 'db:getUserByEmail', (_, email) => db.getUserByEmail(email))
+  registerMainFrameHandler(ipcMain, 'auth:registerInitialHost', (event, user) => {
+    const created = db.registerInitialHost(user || {})
+    if (!created?.id || created.role !== 'jefe') throw new Error('INITIAL_HOST_CREATION_FAILED')
+    authSessions.establish(event.sender.id, created)
+    bindSessionLifecycle(event.sender, authSessions, event.sender.id)
+    return created
+  })
   registerMainFrameHandler(ipcMain, 'auth:loginLocal', (event, credentials) => {
     if (!credentials || typeof credentials !== 'object') return { ok: false, reason: 'INVALID_CREDENTIALS' }
-    if (event.senderFrame !== event.sender.mainFrame) return { ok: false, reason: 'UNTRUSTED_FRAME' }
     const result = db.authenticateLocalUser(credentials.email, credentials.secret, credentials.mode)
     if (!result?.ok || !result.user?.id || !result.user?.role) return result
     authSessions.establish(event.sender.id, result.user)
     bindSessionLifecycle(event.sender, authSessions, event.sender.id)
     return { ok: true, user: result.user }
   })
-  registerMainFrameHandler(ipcMain, 'auth:getSession', (event) => {
-    if (event.senderFrame !== event.sender.mainFrame) return null
-    return authSessions.get(event.sender.id)
+  registerMainFrameHandler(ipcMain, 'auth:getSession', (event) => authSessions.get(event.sender.id))
+  registerMainFrameHandler(ipcMain, 'auth:logout', (event) => authSessions.revoke(event.sender.id))
+  registerMainFrameHandler(ipcMain, 'db:getUserById', (event, id) => {
+    requireLocalRole(event, ['jefe'])
+    return db.getUserById(id)
   })
-  registerMainFrameHandler(ipcMain, 'auth:logout', (event) => {
-    if (event.senderFrame !== event.sender.mainFrame) return false
-    authSessions.revoke(event.sender.id)
-    return true
+  registerMainFrameHandler(ipcMain, 'db:addUser', (event, user) => {
+    requireLocalRole(event, ['jefe'])
+    if (!user || typeof user !== 'object') throw new Error('INVALID_USER')
+    // Nunca aceptar que el renderer otorgue privilegios administrativos.
+    return db.addUser({ ...user, role: 'empleado_full', password: undefined })
   })
-  registerMainFrameHandler(ipcMain, 'db:getUserById', (_, id) => db.getUserById(id))
-  registerMainFrameHandler(ipcMain, 'db:addUser', (_, user) => db.addUser(user))
-  registerMainFrameHandler(ipcMain, 'db:updateUser', (_, id, data) => db.updateUser(id, data))
-  registerMainFrameHandler(ipcMain, 'db:deleteUser', (_, id) => db.deleteUser(id))
+  registerMainFrameHandler(ipcMain, 'db:updateUser', (event, id, data) => {
+    requireLocalRole(event, ['jefe'])
+    if (!data || typeof data !== 'object') throw new Error('INVALID_USER_UPDATE')
+    const { role: _untrustedRole, ...safeData } = data
+    return db.updateUser(id, safeData)
+  })
+  registerMainFrameHandler(ipcMain, 'db:deleteUser', (event, id) => {
+    requireLocalRole(event, ['jefe'])
+    return db.deleteUser(id)
+  })
 
   // ── Mensajes ──
   registerMainFrameHandler(ipcMain, 'db:getMessages', (_, limit) => db.getMessages(limit))
