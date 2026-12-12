@@ -51,7 +51,7 @@ export interface PreliquidacionFiscalMobile {
  */
 export function calcularVencimientoNovenoDigito(ruc: string, periodoYYYYMM: string): string {
   const rucNormalizado = String(ruc || '').replace(/\D/g, '');
-  if ((rucNormalizado.length !== 10 && rucNormalizado.length !== 13) || /^0+$/.test(rucNormalizado) || rucNormalizado === '0000000001') return '';
+  if (rucNormalizado.length !== 13 || /^0+$/.test(rucNormalizado) || rucNormalizado === '0000000001') return '';
   if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(periodoYYYYMM)) return '';
   const digito = rucNormalizado.charAt(8);
 
@@ -179,7 +179,7 @@ export function compilarPreliquidacionEmpresa(
 
   const alertas: string[] = [];
   if (comprobantesCliente.length === 0) alertas.push('No hay comprobantes registrados para esta empresa y período; los valores permanecen en cero.');
-  if (!fechaLimite) alertas.push('No se puede calcular el vencimiento sin un identificador fiscal válido de 10 o 13 dígitos.');
+  if (!fechaLimite) alertas.push('No se puede calcular el vencimiento sin un RUC ecuatoriano válido de 13 dígitos.');
   if (empresa.esAgenteRetencion && retencionesRentaEmitidas === 0 && retencionesIvaEmitidas === 0) alertas.push('Esta empresa consta como agente de retención; las retenciones emitidas no se estiman. Registra los comprobantes reales para calcularlas.');
   if (esVencido) {
     alertas.push(`¡Plazo de declaración vencido hace ${Math.abs(diasRestantes)} días! Aplican multas e intereses.`);
