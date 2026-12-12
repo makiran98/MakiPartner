@@ -748,7 +748,7 @@ function ModalPerfil({ emp, onClose, onEdit }: { emp: Empleado; onClose: () => v
               { icon: <Phone size={13} />, label: r.telefono, val: emp.telefono || '—' },
               { icon: <MapPin size={13} />, label: r.ciudad, val: emp.ciudad || '—' },
               { icon: <DollarSign size={13} />, label: r.salario, val: emp.salario },
-              { icon: <Briefcase size={13} />, label: r.contrato, val: emp.contratoNombre || r.sinArchivo },
+              { icon: <Briefcase size={13} />, label: r.contrato, val: emp.contratoNombre ? 'Nombre histórico; archivo no almacenado' : r.sinArchivo },
               { icon: <UserCheck size={13} />, label: r.estado, val: emp.estado },
             ].map((f, i) => (
               <div key={i}>
@@ -837,9 +837,9 @@ function ModalEditarEmpleado({ emp, empresas, onSave, onClose }: { emp: Empleado
             <label style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '10px 14px', background: 'rgba(0,170,255,0.04)', border: '1px dashed rgba(0,170,255,0.25)', borderRadius: 7, cursor: 'pointer', color: '#9ca3af', fontSize: 12 }}>
               <Upload size={15} style={{ color: '#00aaff' }} />
               <span>{form.contratoNombre || r.seleccionarArchivo}</span>
-              <input type="file" accept=".pdf,.doc,.docx" style={{ display: 'none' }} onChange={e => { if (e.target.files?.[0]) set('contratoNombre', e.target.files[0].name) }} />
+              <input type="file" accept=".pdf,.doc,.docx" style={{ display: 'none' }} disabled aria-label="Carga de contrato deshabilitada hasta integrar almacenamiento privado" />
             </label>
-            <div style={{ color: '#f59e0b', fontSize: 10, marginTop: 5 }}>Pendiente de integración: aquí se registra el nombre, todavía no se almacena el archivo.</div>
+            <div style={{ color: '#f59e0b', fontSize: 10, marginTop: 5 }}>Carga deshabilitada: el almacenamiento privado y los permisos de descarga aún no están implementados.</div>
           </div>
           <div style={{ borderTop: '1px solid rgba(255,255,255,0.08)', paddingTop: 14 }}>
             <div style={{ color: '#00aaff', fontSize: 12, fontWeight: 800, marginBottom: 10 }}>EXPEDIENTE LABORAL — ECUADOR</div>
@@ -937,9 +937,9 @@ function ModalNuevo({ tab, empleadosNombres, empresas, empresaInicialId, onSave,
                   <label style={LS}>{r.contrato}</label>
                   <label style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '10px 14px', background: 'rgba(0,170,255,0.04)', border: '1px dashed rgba(0,170,255,0.25)', borderRadius: 7, cursor: 'pointer', color: '#9ca3af', fontSize: 12 }}>
                     <Upload size={15} style={{ color: '#00aaff' }} /><span>{form.contratoNombre ? form.contratoNombre.substring(0,10)+'...' : r.seleccionarArchivo}</span>
-                    <input type="file" accept=".pdf,.doc,.docx" style={{ display: 'none' }} onChange={e => { if (e.target.files?.[0]) set('contratoNombre', e.target.files[0].name) }} />
+                    <input type="file" accept=".pdf,.doc,.docx" style={{ display: 'none' }} disabled aria-label="Carga de contrato deshabilitada hasta integrar almacenamiento privado" />
                   </label>
-                  <div style={{ color: '#f59e0b', fontSize: 10, marginTop: 5 }}>Solo se registra el nombre; el archivo binario aún no está almacenado.</div>
+                  <div style={{ color: '#f59e0b', fontSize: 10, marginTop: 5 }}>Carga deshabilitada por seguridad: no se guardan adjuntos laborales hasta integrar almacenamiento privado y permisos.</div>
                 </div>
               </div>
               <div style={{ borderTop: '1px solid rgba(255,255,255,0.08)', paddingTop: 14 }}>
