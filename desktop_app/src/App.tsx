@@ -430,8 +430,10 @@ function App() {
         try {
           const duplicada = empresas.find(empresa => String(empresa.ruc || '').replace(/\D/g, '') === ruc)
           const idMovil = Number(mobileId)
+          let idEmpresa = Number.isSafeInteger(idMovil) && idMovil > 0 ? idMovil : Date.now()
+          while (empresas.some(empresa => String(empresa.id) === String(idEmpresa))) idEmpresa += 1
           const nuevaEmpresa = {
-            id: Number.isSafeInteger(idMovil) && idMovil > 0 ? idMovil : Date.now(),
+            id: idEmpresa,
             nombre: empData.razonSocial || empData.nombre || 'Empresa móvil',
             ruc,
             tipo: empData.tipo || 'General',
