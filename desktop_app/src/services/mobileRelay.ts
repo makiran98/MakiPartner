@@ -135,12 +135,16 @@ export async function syncDeadlinesToCloud(
   if (!c || !deadlines) return
 
   try {
-    for (const d of deadlines) {
-      const deadlineRef = doc(firestore, 'despachos', c, 'vencimientos', d.id)
-      await setDoc(deadlineRef, {
-        ...d,
-        updatedAt: serverTimestamp()
-      }, { merge: true })
+    const batchSize = 20
+    for (let i = 0; i < deadlines.length; i += batchSize) {
+      const chunk = deadlines.slice(i, i + batchSize)
+      await Promise.all(chunk.map(d => {
+        const deadlineRef = doc(firestore, 'despachos', c, 'vencimientos', d.id)
+        return setDoc(deadlineRef, {
+          ...d,
+          updatedAt: serverTimestamp()
+        }, { merge: true })
+      }))
     }
     console.log(`[MobileRelay] ✅ ${deadlines.length} vencimientos sincronizados en la nube`)
   } catch (err) {
