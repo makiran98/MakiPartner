@@ -5,6 +5,7 @@
  * oficial SRI importado para el ejercicio (feriados y excepciones incluidos).
  */
 import { db, type EventoFiscalEntity } from '../db/database';
+import { ajustarFechaVencimientoSRI } from './calendarioFecha';
 import {
   generarEventosEmpresa,
   type ResponsabilidadesTributarias
@@ -21,7 +22,9 @@ export async function sembrarCalendarioFiscal(
   empresaNombre: string,
   anio = new Date().getFullYear(),
   _tieneEmpleados = false,
-  responsabilidades?: ResponsabilidadesTributarias
+  responsabilidades?: ResponsabilidadesTributarias,
+  feriadosLocales: string[] = [],
+  fuenteFeriadosLocales = ''
 ): Promise<{ creados: number; actualizados: number }> {
   const eid = String(empresaId);
   const normalizedRuc = String(ruc || '').replace(/\D/g, '');
@@ -58,12 +61,16 @@ export async function sembrarCalendarioFiscal(
   let actualizados = 0;
   for (const item of generated) {
     const existente = await db.eventosFiscales.get(item.id);
+    const fechaAjustada = ajustarFechaVencimientoSRI(item.fechaBase, feriadosLocales);
+    const detalleFecha = fechaAjustada !== item.fechaBase
+      ? `Fecha base ${item.fechaBase}; ajustada a ${fechaAjustada} por fines de semana/feriados registrados${fuenteFeriadosLocales ? ` (${fuenteFeriadosLocales})` : ''}.`
+      : `Fecha base calculada por noveno dígito (${item.novenoDigito}); verificar feriados nacionales/locales no registrados con el calendario oficial SRI.`;
     const evento: EventoFiscalEntity = {
       id: item.id,
-      fecha: item.fechaBase,
+      fecha: fechaAjustada,
       titulo: `${item.obligacion.toUpperCase()} — ${item.periodo} · ${empresaNombre}`,
       tipo: item.obligacion === 'ats' ? 'retencion' : 'impuesto',
-      descripcion: `RUC ${normalizedRuc}. Fecha base calculada por noveno dígito (${item.novenoDigito}). Confirmar fecha definitiva con calendario oficial SRI del ejercicio.`,
+      descripcion: `RUC ${normalizedRuc}. ${detalleFecha}`,
       clientesIds: [eid],
       declaradoPor: existente?.declaradoPor || {},
       periodo: item.periodo,
@@ -94,7 +101,9 @@ export async function sembrarCalendarioTodasEmpresas(anio = new Date().getFullYe
       empresa.nombre,
       anio,
       false,
-      empresa.responsabilidadesTributarias
+      empresa.responsabilidadesTributarias,
+      empresa.feriadosLocales || [],
+      empresa.fuenteFeriadosLocales || ''
     );
   }
 }
