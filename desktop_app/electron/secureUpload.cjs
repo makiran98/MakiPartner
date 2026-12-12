@@ -29,12 +29,39 @@ function normalizeUploadSubPath(value) {
 }
 
 function validateRrhhDocumentScope(empresaId, empleadoId) {
-  const validSegment = value => (typeof value === 'string' || typeof value === 'number') &&
-    /^[A-Za-z0-9][A-Za-z0-9_-]{0,79}$/.test(String(value))
+  const validSegment = value => {
+    if (typeof value === 'number' && (!Number.isSafeInteger(value) || value < 0)) return false
+    if (typeof value !== 'string' && typeof value !== 'number') return false
+    const segment = String(value)
+    return segment === segment.trim() && /^[A-Za-z0-9][A-Za-z0-9_-]{0,79}$/.test(segment)
+  }
   if (!validSegment(empresaId) || !validSegment(empleadoId)) {
     throw new Error('Ámbito de expediente laboral inválido.')
   }
   return ['RRHH', `empresa-${empresaId}`, `empleado-${empleadoId}`]
+}
+
+const RRHH_DOCUMENT_TYPES = Object.freeze({
+  '.pdf': new Set(['application/pdf']),
+  '.doc': new Set(['application/msword']),
+  '.docx': new Set(['application/vnd.openxmlformats-officedocument.wordprocessingml.document']),
+  '.jpg': new Set(['image/jpeg']),
+  '.jpeg': new Set(['image/jpeg']),
+  '.png': new Set(['image/png']),
+})
+const RRHH_DOCUMENT_CATEGORIES = new Set(['contratos', 'certificados', 'documentos', 'identificacion'])
+
+function validateRrhhDocumentMetadata(fileName, category, mimeType) {
+  const safeName = validateUploadFileName(fileName)
+  if (typeof category !== 'string' || !RRHH_DOCUMENT_CATEGORIES.has(category)) {
+    throw new Error('Categoría de documento laboral no permitida.')
+  }
+  const extension = require('path').extname(safeName).toLowerCase()
+  const allowedMimeTypes = RRHH_DOCUMENT_TYPES[extension]
+  if (!allowedMimeTypes || typeof mimeType !== 'string' || !allowedMimeTypes.has(mimeType.toLowerCase())) {
+    throw new Error('El tipo de archivo no está permitido o no coincide con su extensión.')
+  }
+  return { fileName: safeName, category, extension, mimeType: mimeType.toLowerCase() }
 }
 
 function validateUploadBuffer(value) {
@@ -49,4 +76,4 @@ function validateUploadBuffer(value) {
   return buffer
 }
 
-module.exports = { MAX_UPLOAD_BYTES, validateUploadFileName, normalizeUploadSubPath, validateUploadBuffer, validateRrhhDocumentScope }
+module.exports = { MAX_UPLOAD_BYTES, validateUploadFileName, normalizeUploadSubPath, validateUploadBuffer, validateRrhhDocumentScope, validateRrhhDocumentMetadata }
