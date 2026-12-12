@@ -167,7 +167,7 @@ export function EmpresasProvider({ children }: { children: ReactNode }) {
           const tieneEmpleados = await db.empleadosCliente.where('estado').equals('Activo').count() > 0
           await sembrarCalendarioFiscal(
             String(id),
-            validated.ruc || '0000000001',
+            validated.ruc || '',
             validated.nombre,
             new Date().getFullYear(),
             tieneEmpleados,
@@ -189,7 +189,7 @@ export function EmpresasProvider({ children }: { children: ReactNode }) {
         const tieneEmpleados = await db.empleadosCliente.where('estado').equals('Activo').count() > 0
         await sembrarCalendarioFiscal(
           String(id),
-          validated.ruc || '0000000001',
+          validated.ruc || '',
           validated.nombre,
           new Date().getFullYear(),
           tieneEmpleados,
@@ -227,7 +227,7 @@ export function EmpresasProvider({ children }: { children: ReactNode }) {
             const tieneEmpleados = await db.empleadosCliente.where('estado').equals('Activo').count() > 0
             await sembrarCalendarioFiscal(
               String(e.id),
-              validated.ruc || '0000000001',
+              validated.ruc || '',
               validated.nombre,
               new Date().getFullYear(),
               tieneEmpleados,
@@ -248,7 +248,7 @@ export function EmpresasProvider({ children }: { children: ReactNode }) {
           const tieneEmpleados = await db.empleadosCliente.where('estado').equals('Activo').count() > 0
           await sembrarCalendarioFiscal(
             String(e.id),
-            validated.ruc || '0000000001',
+            validated.ruc || '',
             validated.nombre,
             new Date().getFullYear(),
             tieneEmpleados,
