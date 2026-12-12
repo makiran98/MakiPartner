@@ -337,6 +337,13 @@ function parseEmpresasAsignadas(user) {
 function serializarEmpresasAsignadas(value) {
   if (!Array.isArray(value)) throw new Error('La cartera asignada debe ser una lista de IDs de empresas')
   const ids = [...new Set(value.filter(id => (typeof id === 'string' || typeof id === 'number') && String(id).trim()).map(id => String(id).trim()))]
+  if (ids.length) {
+    const placeholders = ids.map(() => '?').join(', ')
+    const existing = db.prepare(`SELECT id FROM empresas WHERE id IN (${placeholders})`).all(...ids)
+    if (existing.length !== ids.length) {
+      throw new Error('La asignación contiene empresas que no existen en el catálogo del despacho.')
+    }
+  }
   return JSON.stringify(ids)
 }
 
