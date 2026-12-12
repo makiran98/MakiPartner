@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { filtrarDumpPorCartera, puedeMutarRegistroDeEmpresa } from './empresaAccess';
+import { esNombreArchivoSeguro, filtrarCarpetasPorCartera, filtrarDumpPorCartera, puedeAccederRutaEmpresa, puedeMutarRegistroDeEmpresa } from './empresaAccess';
 
 const dump = {
   formatName: 'dexie',
@@ -63,5 +63,35 @@ describe('aislamiento de cartera P2P', () => {
   it('autoriza la ficha de empresa solo por ID asignado', () => {
     expect(puedeMutarRegistroDeEmpresa('empresas', { id: 1 }, [1])).toBe(true);
     expect(puedeMutarRegistroDeEmpresa('empresas', { id: 2 }, [1])).toBe(false);
+  });
+});
+
+
+describe('aislamiento de archivos por cartera', () => {
+  const cartera = [{ nombre: 'Cliente Uno', ruc: '1790012345001' }];
+
+  it('autoriza solo rutas dentro de la carpeta RUC o nombre de una empresa asignada', () => {
+    expect(puedeAccederRutaEmpresa('1790012345001/Facturas', cartera)).toBe(true);
+    expect(puedeAccederRutaEmpresa('Cliente Uno/2026', cartera)).toBe(true);
+    expect(puedeAccederRutaEmpresa('Cliente Dos/Facturas', cartera)).toBe(false);
+    expect(puedeAccederRutaEmpresa('../Cliente Uno', cartera)).toBe(false);
+    expect(puedeAccederRutaEmpresa('1790012345001/../../privado', cartera)).toBe(false);
+    expect(puedeAccederRutaEmpresa('', cartera)).toBe(false);
+  });
+
+  it('en la raíz solo lista carpetas de clientes asignados y nunca archivos', () => {
+    const nodes = [
+      { name: '1790012345001', kind: 'directory' },
+      { name: 'Cliente Dos', kind: 'directory' },
+      { name: 'balance.pdf', kind: 'file' },
+    ];
+    expect(filtrarCarpetasPorCartera(nodes, cartera)).toEqual([nodes[0]]);
+  });
+
+  it('rechaza nombres de archivo con separadores o traversal', () => {
+    expect(esNombreArchivoSeguro('balance.pdf')).toBe(true);
+    expect(esNombreArchivoSeguro('../balance.pdf')).toBe(false);
+    expect(esNombreArchivoSeguro('subdir/balance.pdf')).toBe(false);
+    expect(esNombreArchivoSeguro('')).toBe(false);
   });
 });
