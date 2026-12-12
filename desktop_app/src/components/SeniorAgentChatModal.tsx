@@ -51,8 +51,8 @@ export default function SeniorAgentChatModal({ empresaId, onClose, embedded = fa
         {
           id: 'bienvenida',
           emisor: 'agente',
-          texto: `Hola, soy tu **Contador CPA Digital**. Estoy monitoreando la empresa **${ctx.nombre}** (RUC: \`${ctx.ruc}\`).\n\n` +
-                 `Tienes un saldo bancario estimado de **$${ctx.saldoBancos.toFixed(2)}** y tu posición de IVA actual es: **${ctx.ivaPosicion}**.\n\n` +
+          texto: `Hola, soy tu **Copiloto Contable**. Estoy trabajando con la empresa seleccionada **${ctx.nombre}** (RUC: \`${ctx.ruc}\`).\n\n` +
+                 `El movimiento neto registrado en cuentas bancarias este mes es **${ctx.saldoBancos.toFixed(2)}** (no equivale a un saldo conciliado). La posición de IVA es: **${ctx.ivaPosicion}**.\n\n` +
                  `¿En qué puedo orientarte hoy? Puedes consultarme sobre retenciones, deducibilidad de gastos, obligaciones IESS, bancarización o pedirme un dictamen rápido.`,
           timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
         }
@@ -203,8 +203,15 @@ export default function SeniorAgentChatModal({ empresaId, onClose, embedded = fa
                 <div style={{ whiteSpace: 'pre-wrap' }}>
                   {msg.texto.split('\n').map((line, idx) => {
                     // Formato simple de negrita
-                    const formatted = line.replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>')
-                    return <div key={idx} dangerouslySetInnerHTML={{ __html: formatted || '&nbsp;' }} />
+                    const parts = line.split(/(\*\*.*?\*\*)/g)
+                    return (
+                      <div key={idx}>
+                        {parts.map((part, partIdx) => part.startsWith('**') && part.endsWith('**')
+                          ? <strong key={partIdx}>{part.slice(2, -2)}</strong>
+                          : <span key={partIdx}>{part}</span>)}
+                        {line.length === 0 ? '\u00a0' : null}
+                      </div>
+                    )
                   })}
                 </div>
 
