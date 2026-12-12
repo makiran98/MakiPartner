@@ -54,13 +54,6 @@ interface EmpresasContextType {
 
 const EmpresasContext = createContext<EmpresasContextType | undefined>(undefined)
 
-// ── Enviar mutación al Jefe via MQTT Bridge ─────────────────────────────────
-function sendMutation(action: 'add' | 'put' | 'delete', obj: any, key?: any, senderId?: string) {
-  // La app móvil envía eventos globales que la MakiBridgeContext del Jefe maneja
-  // En React Native, esto se hace via fetch al relay Firebase
-  console.log('[EmpresasCtx] sendMutation', action, obj)
-}
-
 const FIREBASE_BASE = 'https://firestore.googleapis.com/v1/projects/makipartner/databases/(default)/documents'
 
 export function EmpresasProvider({ children }: { children: ReactNode }) {
@@ -177,7 +170,6 @@ export function EmpresasProvider({ children }: { children: ReactNode }) {
       })
       if (!response.ok) throw new Error(`Firestore rechazó el alta (${response.status}).`)
       setEmpresas(prev => [...prev, nueva])
-      sendMutation('add', nueva, id, currentUser?.id)
     } catch (err) {
       console.warn('[EmpresasCtx] Error guardando en Firebase:', err)
       throw err
@@ -228,20 +220,15 @@ export function EmpresasProvider({ children }: { children: ReactNode }) {
       })
       if (!response.ok) throw new Error(`Firestore rechazó la actualización (${response.status}).`)
       setEmpresas(prev => prev.map(x => x.id === e.id ? e : x))
-      sendMutation('put', e, e.id, currentUser?.id)
     } catch (err) {
       console.warn('[EmpresasCtx] Error actualizando en Firebase:', err)
       throw err
     }
   }
 
-  const removeEmpresa = async (id: number) => {
-    const codigo = currentUser?.codigoDespacho
-    if (!codigo) throw new Error('No hay un despacho asociado a la sesión.')
-    const response = await authenticatedFirestoreFetch(`${FIREBASE_BASE}/maki_sync/${codigo}/empresas/${id}`, { method: 'DELETE' })
-    if (!response.ok && response.status !== 404) throw new Error(`Firestore rechazó la eliminación (${response.status}).`)
-    setEmpresas(prev => prev.filter(x => x.id !== id))
-    sendMutation('delete', null, id, currentUser?.id)
+  const removeEmpresa = async (_id: number) => {
+    // No borrar desde el espejo móvil: el escritorio comprueba dependencias antes de eliminar.
+    throw new Error('La eliminación debe realizarse desde el módulo de escritorio, que verifica primero los registros vinculados.')
   }
 
   return (
