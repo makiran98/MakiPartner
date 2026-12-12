@@ -152,7 +152,7 @@ export function puedeAccederRutaEmpresa(
   if (!root) return false;
   return empresas.some(empresa => {
     const nombre = typeof empresa.nombre === 'string' ? empresa.nombre.normalize('NFKC').trim().toLocaleLowerCase() : '';
-    const ruc = typeof empresa.ruc === 'string' ? empresa.ruc.replace(/\\D/g, '') : '';
+    const ruc = typeof empresa.ruc === 'string' ? empresa.ruc.replace(/\D/g, '') : '';
     return (!!nombre && root === nombre) || (!!ruc && root === ruc);
   });
 }
@@ -168,19 +168,19 @@ export function filtrarCarpetasPorCartera<T extends { name?: unknown; kind?: unk
       allowed.add(empresa.nombre.normalize('NFKC').trim().toLocaleLowerCase());
     }
     if (typeof empresa.ruc === 'string') {
-      const ruc = empresa.ruc.replace(/\\D/g, '');
+      const ruc = empresa.ruc.replace(/\D/g, '');
       if (ruc) allowed.add(ruc);
     }
   }
   return nodes.filter(node => {
     if (node.kind !== 'directory' || typeof node.name !== 'string') return false;
     const name = node.name.normalize('NFKC').trim().toLocaleLowerCase();
-    return allowed.has(name) || allowed.has(name.replace(/\\D/g, ''));
+    return allowed.has(name) || allowed.has(name.replace(/\D/g, ''));
   });
 }
 
 /** Impide nombres de archivo que puedan escapar de la carpeta autorizada. */
 export function esNombreArchivoSeguro(name: unknown): name is string {
   return typeof name === 'string' && !!name.trim() && name !== '.' && name !== '..'
-    && !/[\\\\/\\u0000-\\u001f:]/.test(name) && name.trim() === name;
+    && !/[\\/\u0000-\u001f:]/.test(name) && name.trim() === name;
 }
