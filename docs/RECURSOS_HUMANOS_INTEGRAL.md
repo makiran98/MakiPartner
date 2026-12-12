@@ -302,3 +302,10 @@ Se excluyeron las tres tablas, junto con `asistenciaNovedades`, tanto de `TABLES
 - Se añadieron pruebas unitarias para payloads privilegiados y entradas inválidas.
 - La verificación de CI de este HEAD aún no está disponible: GitHub no devuelve ejecuciones ni estados asociados al último commit. No se considera validado hasta obtener resultados reales.
 - La revisión de recepción P2P y la integración de adjuntos laborales con almacenamiento privado por empresa/empleado continúan pendientes.
+
+
+## Continuación de seguridad — recepción de archivos P2P
+- La carga P2P valida el formato Base64, la longitud máxima y el tamaño decodificado antes de procesar el contenido; el límite sigue siendo 15 MB por transferencia.
+- Las subrutas se normalizan antes de construir el destino. Se rechazan rutas absolutas, traversal y segmentos vacíos; se mantienen las comprobaciones de permisos de carpeta y contención física, incluidos enlaces simbólicos.
+- Se añadieron pruebas unitarias para codificación, límites de tamaño y normalización de rutas Windows/POSIX.
+- La ejecución de estas pruebas sigue pendiente de CI: no hay evidencia de un workflow completado para el HEAD actual. La recepción P2P continúa limitada a las carpetas y permisos autorizados.
