@@ -23,6 +23,7 @@ export const TABLES_TO_SYNC = [
   'inventarioLotes',
   'inventarioConfigContable',
   'inventarioFacturasOCR',
+  'archiveroConfig',
 ] as const;
 
 export const PROTECTED_TABLES = new Set<string>([
