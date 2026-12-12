@@ -47,6 +47,15 @@ describe('database RRHH canonical identity', () => {
     expect(database.getMyRrhhIdentity('employee-a').employee_id).toBe(identity.employee_id)
   })
 
+  it('solo ofrece cuentas activas de empleado sin vínculo laboral activo', () => {
+    database.assignRrhhIdentity({
+      userId: 'employee-a', companyId: 'company-a', displayName: 'Empleado A'
+    }, adminId)
+    const eligible = database.getEligibleRrhhUsers()
+    expect(eligible.map((user: { id: string }) => user.id)).toEqual(['employee-b'])
+    expect(eligible.every((user: { role: string; activo: number }) => user.role === 'empleado_full' && user.activo === 1)).toBe(true)
+  })
+
   it('rechaza cuentas no empleadas, cuentas inexistentes y empresas inexistentes', () => {
     expect(() => database.assignRrhhIdentity({
       userId: adminId, companyId: 'company-a', displayName: 'Administración'
