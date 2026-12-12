@@ -117,4 +117,24 @@ describe('authSession', () => {
     expect(() => invoke({ sender, senderFrame: null }, 'denied')).toThrow('UNTRUSTED_FRAME')
     expect(handler).toHaveBeenCalledTimes(1)
   })
+  it('no incorpora empresaId ni empleadoId aportados fuera de la identidad local autenticada', () => {
+    const sessions = createSessionRegistry()
+    const session = sessions.establish(41, {
+      id: 'local-user-41',
+      role: 'empleado_full',
+      nombre: 'Empleado',
+      empresaId: 'empresa-no-verificada',
+      empleadoId: 'empleado-no-verificado'
+    })
+
+    expect(session).toEqual({
+      userId: 'local-user-41',
+      role: 'empleado_full',
+      name: 'Empleado',
+      email: ''
+    })
+    expect(session).not.toHaveProperty('empresaId')
+    expect(session).not.toHaveProperty('empleadoId')
+  })
+
 })
