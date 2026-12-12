@@ -313,6 +313,7 @@ function setupP2PIPC() {
   })
 
   ipcMain.handle('p2p:getServerInfo', () => p2p.getServerInfo())
+  ipcMain.handle('p2p:getConnectedClientUserId', (_, clientId) => p2p.getConnectedClientUserId(clientId))
 
   // El renderer (Jefe) responde a una solicitud de auth de un empleado
   ipcMain.handle('p2p:respondToAuth', (_, clientId, success, payload) => {
