@@ -234,43 +234,58 @@ function setupDatabaseIPC() {
     return db.deleteUser(id)
   })
 
-  // ── Mensajes ──
-  registerMainFrameHandler(ipcMain, 'db:getMessages', (_, limit) => db.getMessages(limit))
-  registerMainFrameHandler(ipcMain, 'db:getMessagesBetween', (_, id1, id2, limit) => db.getMessagesBetween(id1, id2, limit))
-  registerMainFrameHandler(ipcMain, 'db:saveMessage', (_, msg) => db.saveMessage(msg))
-  registerMainFrameHandler(ipcMain, 'db:markMessageRead', (_, msgId) => db.markMessageRead(msgId))
+  // ── Mensajes: toda lectura/escritura requiere sesión local vigente. ──
+  registerMainFrameHandler(ipcMain, 'db:getMessages', (event, limit) => {
+    requireLocalRole(event, ['jefe', 'empleado_full'])
+    return db.getMessages(limit)
+  })
+  registerMainFrameHandler(ipcMain, 'db:getMessagesBetween', (event, id1, id2, limit) => {
+    requireLocalRole(event, ['jefe', 'empleado_full'])
+    return db.getMessagesBetween(id1, id2, limit)
+  })
+  registerMainFrameHandler(ipcMain, 'db:saveMessage', (event, msg) => {
+    const session = requireLocalRole(event, ['jefe', 'empleado_full'])
+    return db.saveMessage({ ...msg, autorId: session.userId, autorNombre: session.name })
+  })
+  registerMainFrameHandler(ipcMain, 'db:markMessageRead', (event, msgId) => {
+    requireLocalRole(event, ['jefe', 'empleado_full'])
+    return db.markMessageRead(msgId)
+  })
 
-  // ── Empresas ──
-  registerMainFrameHandler(ipcMain, 'db:getEmpresas', () => db.getEmpresas())
-  registerMainFrameHandler(ipcMain, 'db:addEmpresa', (_, emp) => db.addEmpresa(emp))
-  registerMainFrameHandler(ipcMain, 'db:updateEmpresa', (_, id, data) => db.updateEmpresa(id, data))
-  registerMainFrameHandler(ipcMain, 'db:bloquearEmpresa', (_, id) => db.bloquearEmpresa(id))
-  registerMainFrameHandler(ipcMain, 'db:desbloquearEmpresa', (_, id) => db.desbloquearEmpresa(id))
+  // ── Empresas, inventario y documentos: operaciones administrativas. ──
+  registerMainFrameHandler(ipcMain, 'db:getEmpresas', (event) => { requireLocalRole(event, ['jefe']); return db.getEmpresas() })
+  registerMainFrameHandler(ipcMain, 'db:addEmpresa', (event, emp) => { requireLocalRole(event, ['jefe']); return db.addEmpresa(emp) })
+  registerMainFrameHandler(ipcMain, 'db:updateEmpresa', (event, id, data) => { requireLocalRole(event, ['jefe']); return db.updateEmpresa(id, data) })
+  registerMainFrameHandler(ipcMain, 'db:bloquearEmpresa', (event, id) => { requireLocalRole(event, ['jefe']); return db.bloquearEmpresa(id) })
+  registerMainFrameHandler(ipcMain, 'db:desbloquearEmpresa', (event, id) => { requireLocalRole(event, ['jefe']); return db.desbloquearEmpresa(id) })
 
-  // ── Inventario ──
-  registerMainFrameHandler(ipcMain, 'db:getInventario', () => db.getInventario())
-  registerMainFrameHandler(ipcMain, 'db:addInventarioItem', (_, item) => db.addInventarioItem(item))
-  registerMainFrameHandler(ipcMain, 'db:updateInventarioItem', (_, id, data) => db.updateInventarioItem(id, data))
+  registerMainFrameHandler(ipcMain, 'db:getInventario', (event) => { requireLocalRole(event, ['jefe']); return db.getInventario() })
+  registerMainFrameHandler(ipcMain, 'db:addInventarioItem', (event, item) => { requireLocalRole(event, ['jefe']); return db.addInventarioItem(item) })
+  registerMainFrameHandler(ipcMain, 'db:updateInventarioItem', (event, id, data) => { requireLocalRole(event, ['jefe']); return db.updateInventarioItem(id, data) })
 
-  // ── Documentos ──
-  registerMainFrameHandler(ipcMain, 'db:getDocumentos', () => db.getDocumentos())
-  registerMainFrameHandler(ipcMain, 'db:saveDocumento', (_, doc) => db.saveDocumento(doc))
+  registerMainFrameHandler(ipcMain, 'db:getDocumentos', (event) => { requireLocalRole(event, ['jefe']); return db.getDocumentos() })
+  registerMainFrameHandler(ipcMain, 'db:saveDocumento', (event, doc) => { requireLocalRole(event, ['jefe']); return db.saveDocumento(doc) })
 
-  // ── Auditoría ──
-  registerMainFrameHandler(ipcMain, 'db:logAudit', (_, userId, userName, accion, modulo, detalle) =>
-    db.logAudit(userId, userName, accion, modulo, detalle))
-  registerMainFrameHandler(ipcMain, 'db:getAuditLog', (_, limit) => db.getAuditLog(limit))
+  // La identidad auditada se toma de la sesión IPC, nunca de argumentos del renderer.
+  registerMainFrameHandler(ipcMain, 'db:logAudit', (event, _userId, _userName, accion, modulo, detalle) => {
+    const session = requireLocalRole(event, ['jefe', 'empleado_full'])
+    return db.logAudit(session.userId, session.name, accion, modulo, detalle)
+  })
+  registerMainFrameHandler(ipcMain, 'db:getAuditLog', (event, limit) => {
+    requireLocalRole(event, ['jefe'])
+    return db.getAuditLog(limit)
+  })
 
-  // ── Configuración ──
-  registerMainFrameHandler(ipcMain, 'db:getConfig', (_, key) => db.getConfig(key))
-  registerMainFrameHandler(ipcMain, 'db:setConfig', (_, key, value) => db.setConfig(key, value))
-
-  // ── Respaldo de Base de Datos ──
-  registerMainFrameHandler(ipcMain, 'db:exportBackup', () => db.exportBackup(null, dialog))
-  registerMainFrameHandler(ipcMain, 'db:importBackup', () => db.importBackup(null, dialog))
-  registerMainFrameHandler(ipcMain, 'db:exportFullJSON', () => db.exportFullJSON())
-  registerMainFrameHandler(ipcMain, 'db:createFullBackup', (_, dexieBytes, sqlitePassword, backupPassword) =>
-    db.createFullBackup(dexieBytes, sqlitePassword, backupPassword, dialog, app.getVersion()))
+  // Configuración y respaldos contienen datos sensibles y requieren jefatura.
+  registerMainFrameHandler(ipcMain, 'db:getConfig', (event, key) => { requireLocalRole(event, ['jefe']); return db.getConfig(key) })
+  registerMainFrameHandler(ipcMain, 'db:setConfig', (event, key, value) => { requireLocalRole(event, ['jefe']); return db.setConfig(key, value) })
+  registerMainFrameHandler(ipcMain, 'db:exportBackup', (event) => { requireLocalRole(event, ['jefe']); return db.exportBackup(null, dialog) })
+  registerMainFrameHandler(ipcMain, 'db:importBackup', (event) => { requireLocalRole(event, ['jefe']); return db.importBackup(null, dialog) })
+  registerMainFrameHandler(ipcMain, 'db:exportFullJSON', (event) => { requireLocalRole(event, ['jefe']); return db.exportFullJSON() })
+  registerMainFrameHandler(ipcMain, 'db:createFullBackup', (event, dexieBytes, sqlitePassword, backupPassword) => {
+    requireLocalRole(event, ['jefe'])
+    return db.createFullBackup(dexieBytes, sqlitePassword, backupPassword, dialog, app.getVersion())
+  })
 }
 
 // ─── IPC Handlers — Chat P2P ──────────────────────────────────────────────────
