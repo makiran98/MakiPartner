@@ -11,7 +11,7 @@ import {
 } from '../../../shared/calendarioFiscalRules';
 
 export function tieneRucValidoParaCalendario(ruc: string): boolean {
-  const normalized = String(ruc || '').replace(/\\D/g, '');
+  const normalized = String(ruc || '').replace(/\D/g, '');
   return normalized.length === 13 && !/^0+$/.test(normalized);
 }
 
@@ -27,7 +27,7 @@ export async function sembrarCalendarioFiscal(
   const normalizedRuc = String(ruc || '').replace(/\D/g, '');
   // No borrar ni regenerar obligaciones si falta un RUC ecuatoriano válido.
   // Un identificador incompleto no debe convertirse en obligaciones ficticias.
-  if (normalizedRuc.length !== 13 || /^0+$/.test(normalizedRuc)) {
+  if (!tieneRucValidoParaCalendario(normalizedRuc)) {
     return { creados: 0, actualizados: 0 };
   }
   const generated = generarEventosEmpresa({
