@@ -42,6 +42,7 @@ function sendToWindow(channel, ...args) {
 // ─── Módulos locales ─────────────────────────────────────────────────────────
 const db = require('./database.cjs')
 const { createSessionRegistry, bindSessionLifecycle, registerMainFrameHandler } = require('./authSession.cjs')
+const { registerRrhhIdentityIpc } = require('./rrhhIdentityIpc.cjs')
 const authSessions = createSessionRegistry()
 const chat = require('./chatServer.cjs')
 const p2p = require('./p2pSecureServer.cjs')
@@ -254,34 +255,8 @@ function setupDatabaseIPC() {
     return db.markMessageRead(msgId)
   })
 
-  // ── Identidad laboral canónica: solo jefatura asigna o revoca vínculos. ──
-  registerMainFrameHandler(ipcMain, 'rrhh:assignIdentity', (event, input) => {
-    const actor = requireLocalRole(event, ['jefe'])
-    const identity = db.assignRrhhIdentity(input, actor.userId)
-    db.logAudit(actor.userId, actor.name, 'asignar_identidad_empleado', 'Recursos Humanos',
-      JSON.stringify({ employeeId: identity.employee_id, companyId: identity.company_id, userId: identity.user_id }))
-    return identity
-  })
-  registerMainFrameHandler(ipcMain, 'rrhh:listIdentities', (event) => {
-    requireLocalRole(event, ['jefe'])
-    return db.getRrhhIdentities()
-  })
-  registerMainFrameHandler(ipcMain, 'rrhh:listEligibleUsers', (event) => {
-    requireLocalRole(event, ['jefe'])
-    return db.getEligibleRrhhUsers()
-  })
-  registerMainFrameHandler(ipcMain, 'rrhh:getMyIdentity', (event) => {
-    const session = requireLocalRole(event, ['jefe', 'empleado_full'])
-    if (session.role === 'jefe') return null
-    return db.getMyRrhhIdentity(session.userId)
-  })
-  registerMainFrameHandler(ipcMain, 'rrhh:revokeIdentity', (event, employeeId) => {
-    const actor = requireLocalRole(event, ['jefe'])
-    const revoked = db.revokeRrhhIdentity(employeeId)
-    if (revoked) db.logAudit(actor.userId, actor.name, 'revocar_identidad_empleado', 'Recursos Humanos',
-      JSON.stringify({ employeeId }))
-    return revoked
-  })
+  // ── Identidad laboral canónica: autorización y auditoría probadas por módulo. ──
+  registerRrhhIdentityIpc({ ipcMain, db, requireLocalRole, registerMainFrameHandler })
 
   // ── Empresas, inventario y documentos: operaciones administrativas. ──
   registerMainFrameHandler(ipcMain, 'db:getEmpresas', (event) => { requireLocalRole(event, ['jefe']); return db.getEmpresas() })
