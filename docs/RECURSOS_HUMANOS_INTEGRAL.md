@@ -346,3 +346,10 @@ Se excluyeron las tres tablas, junto con `asistenciaNovedades`, tanto de `TABLES
 - Se agregan pruebas de regresión para empresas con IDs numéricos inválidos y empleados duplicados.
 - Este control protege las operaciones que usan el servicio en renderer, pero no constituye por sí solo una autorización en Electron main. La vinculación de identidad local con empresa/empleado sigue pendiente y los adjuntos continúan deshabilitados hasta implementar el almacén privado y las pruebas IPC correspondientes.
 - Cambios publicados: `f35669d` y `95c1d90`. No se afirma que las pruebas hayan sido ejecutadas en este entorno; debe verificarse CI sobre el nuevo HEAD.
+
+## Verificación CI del HEAD 7a915ef69732d21d2a0af09129c57e5d3365182b — 11-12-2026
+
+- GitHub Actions reporta completados con conclusión `success` los workflows SQLite encrypted-driver guard, Calendar module validation y Archivero module validation.
+- En Accounting and bank reconciliation validation, los jobs `validate` (pruebas y build de escritorio) y `validate-mobile` (build móvil) terminaron con `success`.
+- El job `Build Windows installer for accountant preview` seguía `in_progress` al consultar sus pasos; por tanto, el workflow completo aún no se considera finalizado.
+- Esta evidencia corresponde al HEAD indicado. No cubre pruebas E2E de autorización RRHH por empresa/empleado, integración de adjuntos ni validación legal integral de nómina. El PR #27 permanece abierto y en borrador, sin fusionar.
