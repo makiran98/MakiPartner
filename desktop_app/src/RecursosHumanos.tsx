@@ -633,11 +633,11 @@ interface Empleado {
 }
 
 interface Vacacion {
-  id: number; empleado: string; fechas: string; dias: number; estado: string
+  id: number; empresaId?: string; empleado: string; fechas: string; dias: number; estado: string
 }
 
 interface Referencia {
-  id: number; empleado: string; doc: string; estado: string; fecha: string; archNombre?: string
+  id: number; empresaId?: string; empleado: string; doc: string; estado: string; fecha: string; archNombre?: string
 }
 
 // ─── Data ─────────────────────────────────────────────────────────────────────
@@ -990,11 +990,11 @@ export default function RecursosHumanos() {
   const { team, addTeamMember } = useAuth()
   const { activeEmpresaId, empresas } = useEmpresas()
   const empleadosDBTodos = useLiveQuery(() => db.empleadosCliente.toArray()) as Empleado[] || []
-  // Mostrar la empresa activa y empleados históricos sin asignación para
-  // poder vincularlos manualmente. No mezclar fichas de otras empresas.
-  const empleadosDB = empleadosDBTodos.filter(emp =>
-    !activeEmpresaId || !emp.empresaId || String(emp.empresaId) === String(activeEmpresaId)
-  )
+  // Aislamiento estricto: los registros sin empresa asignada no pertenecen
+  // automáticamente a ninguna empresa y nunca se mezclan en esta vista.
+  const empleadosDB = activeEmpresaId
+    ? empleadosDBTodos.filter(emp => String(emp.empresaId || '') === String(activeEmpresaId))
+    : []
   // Mapear símbolo de moneda en tiempo de renderizado
   const empleados = empleadosDB.map(emp => ({
     ...emp,
@@ -1025,11 +1025,21 @@ export default function RecursosHumanos() {
   }, [team])
 
 
-  const vacaciones = useLiveQuery(() => db.vacacionesCliente.toArray()) as Vacacion[] || []
-  const referencias = useLiveQuery(() => db.referenciasCliente.toArray()) as Referencia[] || []
+  const vacacionesTodos = useLiveQuery(() => db.vacacionesCliente.toArray()) as Vacacion[] || []
+  const referenciasTodas = useLiveQuery(() => db.referenciasCliente.toArray()) as Referencia[] || []
+  const vacaciones = activeEmpresaId
+    ? vacacionesTodos.filter(item => String(item.empresaId || '') === String(activeEmpresaId))
+    : []
+  const referencias = activeEmpresaId
+    ? referenciasTodas.filter(item => String(item.empresaId || '') === String(activeEmpresaId))
+    : []
 
   // Handlers
   const handleSave = async (data: any) => {
+    if (!activeEmpresaId) {
+      alert('Selecciona una empresa antes de registrar información de Recursos Humanos.')
+      return
+    }
     if (activeTab === 'empleados') {
       const generatedEmail = data.email || `user${Date.now()}@despacho.com`
       if (data.crearAcceso) {
@@ -1057,9 +1067,9 @@ export default function RecursosHumanos() {
         contratoNombre: data.contratoNombre
       })
     } else if (activeTab === 'vacaciones') {
-      await db.vacacionesCliente.add({ empleado: data.empleado || '-', fechas: data.fechas || '-', dias: parseInt(data.dias) || 1, estado: 'pendiente' })
+      await db.vacacionesCliente.add({ empresaId: String(activeEmpresaId), empleado: data.empleado || '-', fechas: data.fechas || '-', dias: parseInt(data.dias) || 1, estado: 'pendiente' })
     } else if (activeTab === 'referencias') {
-      await db.referenciasCliente.add({ empleado: data.empleado || '-', doc: data.doc || '-', estado: data.estado || 'Faltante', fecha: data.estado === 'Verificado' ? new Date().toLocaleDateString('es-EC') : '-', archNombre: data.archNombre })
+      await db.referenciasCliente.add({ empresaId: String(activeEmpresaId), empleado: data.empleado || '-', doc: data.doc || '-', estado: data.estado || 'Faltante', fecha: data.estado === 'Verificado' ? new Date().toLocaleDateString('es-EC') : '-', archNombre: data.archNombre })
     }
     setShowModal(false)
   }
