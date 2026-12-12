@@ -306,6 +306,32 @@ function seedInitialData() {
 
 // ─── API de Usuarios ────────────────────────────────────────────────────────
 
+function registerInitialHost(user) {
+  if (!db) throw new Error('DATABASE_LOCKED')
+  const nombre = typeof user?.nombre === 'string' ? user.nombre.trim() : ''
+  const email = typeof user?.email === 'string' ? user.email.trim().toLowerCase() : ''
+  const password = typeof user?.password === 'string' ? user.password : ''
+  const codigoDespacho = typeof user?.codigoDespacho === 'string' ? user.codigoDespacho.trim().toUpperCase() : ''
+  if (nombre.length < 2 || nombre.length > 100) throw new Error('INVALID_NAME')
+  if (!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email) || email.length > 254) throw new Error('INVALID_EMAIL')
+  if (password.length < 8 || password.length > 256) throw new Error('INVALID_PASSWORD')
+  if (codigoDespacho.length < 2 || codigoDespacho.length > 64) throw new Error('INVALID_DISPATCH_CODE')
+
+  // La comprobación y el INSERT viven en una sola transacción para impedir
+  // que dos ventanas creen simultáneamente dos cuentas iniciales.
+  const create = db.transaction(() => {
+    const count = db.prepare('SELECT COUNT(*) AS total FROM usuarios').get()
+    if (Number(count?.total || 0) !== 0) throw new Error('INITIAL_HOST_ALREADY_EXISTS')
+    const id = 'u' + crypto.randomUUID()
+    db.prepare(`
+      INSERT INTO usuarios (id, nombre, email, role, password, pin, cargo, avatar, activo, codigoDespacho)
+      VALUES (?, ?, ?, 'jefe', ?, NULL, ?, '', 1, ?)
+    `).run(id, nombre, email, hashSecret(password), 'Propietario / Jefe de Despacho', codigoDespacho)
+    return getUserById(id)
+  })
+  return create()
+}
+
 function getUsers() {
   try {
     return db.prepare('SELECT id, nombre, email, role, cargo, avatar, activo, codigoDespacho FROM usuarios WHERE activo = 1').all()
@@ -733,7 +759,7 @@ async function createFullBackup(dexieBytes, sqlitePassword, backupPassword, dial
 module.exports = {
   initDatabase: (app, password) => { _appRef = app; return initDatabase(app, password) },
   // Users
-  getUsers, getUserByEmail, getUserById, authenticateLocalUser, addUser, updateUser, deleteUser,
+  getUsers, getUserByEmail, getUserById, authenticateLocalUser, registerInitialHost, addUser, updateUser, deleteUser,
   // Messages
   getMessages, getMessagesBetween, saveMessage, markMessageRead,
   // Empresas
