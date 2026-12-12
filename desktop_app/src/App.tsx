@@ -423,7 +423,7 @@ function App() {
       void (async () => {
         const mobileId = String(empData.id || '')
         const ruc = String(empData.ruc || '').replace(/\D/g, '')
-        if (ruc.length !== 13 && ruc.length !== 10) {
+        if ((ruc.length !== 13 && ruc.length !== 10) || /^0+$/.test(ruc) || ruc === '0000000001') {
           addNotif({ type: 'sistema', title: 'Empresa móvil pendiente', message: 'La empresa recibida no tiene un RUC o cédula fiscal válido; corrige el dato en el móvil antes de incorporarla.', icon: '⚠️' })
           return
         }
