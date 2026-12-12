@@ -116,6 +116,8 @@ describe('integración SQLite de Mis Empresas', () => {
     const result = database.initDatabase(app, '');
     expect(result.ok).toBe(true);
 
+    database.addEmpresa({ id: '101', nombre: 'Cliente 101', ruc: '1790012345001' });
+    database.addEmpresa({ id: '202', nombre: 'Cliente 202', ruc: '1790012346001' });
     database.addUser({
       id: 'contador-1',
       nombre: 'Contador Uno',
@@ -136,6 +138,7 @@ describe('integración SQLite de Mis Empresas', () => {
 
     database.updateUser('contador-1', { empresasAsignadas: ['202'] });
     expect(database.getUserById('contador-1').empresasAsignadas).toEqual(['202']);
+    expect(() => database.updateUser('contador-1', { empresasAsignadas: ['999'] })).toThrow(/no existen/);
 
     const reauthenticated = database.authenticateLocalUser('contador@example.com', '123456', 'employee');
     expect(reauthenticated.user.empresasAsignadas).toEqual(['202']);
