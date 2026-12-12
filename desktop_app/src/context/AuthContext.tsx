@@ -357,20 +357,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   // ── Registro de Nuevo Jefe (Local) ──────────────────────────────────────────
   const registerHost = async (nombre: string, email: string, password: string, codigoDespacho: string): Promise<boolean> => {
     try {
-      const type = await checkEmail(email)
-      if (type !== 'not_found') return false
-      // No borramos las empresas ni datos de despacho existentes al registrarse
-
-      const newUser: Omit<User, 'id'> = {
-        nombre,
-        email,
-        password,
-        role: 'jefe',
-        cargo: 'Propietario / Jefe de Despacho',
-        codigoDespacho
-      }
-
-      const user = await addTeamMember(newUser)
+      // El proceso principal valida los campos, comprueba que no exista ningún
+      // usuario y crea al jefe dentro de una transacción SQLite atómica.
+      // La sesión se establece allí mismo; el renderer no puede autoconcederse rol.
+      if (!electronDB?.registerInitialHost) return false
+      const user = await electronDB.registerInitialHost({ nombre, email, password, codigoDespacho }) as User
+      if (!user?.id || user.role !== 'jefe') return false
       const fullUser = { ...user, codigoDespacho }
       setCurrentUser(fullUser)
       setIsHost(true)
@@ -378,11 +370,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       localStorage.removeItem('maki_saved_user')
       localStorage.setItem('maki_session_user_id', user.id)
 
-      if (electronDB) {
-        await electronDB.setConfig('codigo_despacho', codigoDespacho)
-        await electronDB.setConfig('session_user_id', user.id)
-        electronDB.logAudit(user.id, user.nombre, 'registro', 'Sistema', 'Nuevo Jefe registrado localmente')
-      }
+      await electronDB.setConfig('codigo_despacho', codigoDespacho)
+      await electronDB.setConfig('session_user_id', user.id)
+      electronDB.logAudit(user.id, user.nombre, 'registro', 'Sistema', 'Nuevo Jefe registrado localmente')
+      await reloadTeam()
       return true
     } catch (e) {
       console.error('[Auth] Error registrando jefe:', e)
