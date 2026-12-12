@@ -17,15 +17,15 @@ describe('database RRHH canonical identity', () => {
     expect(initialized.ok).toBe(true)
     const admin = database.registerInitialHost({
       nombre: 'Administración',
-      email: 'admin@example.test',
+      email: 'admin@example.com',
       password: 'SecurePass123',
       codigoDespacho: 'RRHH-TEST'
     })
     adminId = admin.id
     database.addEmpresa({ id: 'company-a', nombre: 'Empresa A', ruc: '1790000000001' })
     database.addEmpresa({ id: 'company-b', nombre: 'Empresa B', ruc: '1790000000002' })
-    database.addUser({ id: 'employee-a', nombre: 'Empleado A', email: 'employee-a@example.test', role: 'empleado_full' })
-    database.addUser({ id: 'employee-b', nombre: 'Empleado B', email: 'employee-b@example.test', role: 'empleado_full' })
+    database.addUser({ id: 'employee-a', nombre: 'Empleado A', email: 'employee-a@example.com', role: 'empleado_full' })
+    database.addUser({ id: 'employee-b', nombre: 'Empleado B', email: 'employee-b@example.com', role: 'empleado_full' })
   })
 
   afterEach(() => {
