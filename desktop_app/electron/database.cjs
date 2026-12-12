@@ -10,6 +10,7 @@ const { loadEncryptedSqliteDriver } = require('./sqliteDriver.cjs')
 const { createSqliteSnapshot } = require('./sqliteSnapshot.cjs')
 const { createBackupContainer } = require('./backupContainer.cjs')
 const { assertWalCheckpointComplete } = require('./sqliteBackupSafety.cjs')
+const { serializarCamposFiscalesEmpresa, deserializarCamposFiscalesEmpresa } = require('./empresaFiscalPersistence.cjs')
 const { hashSecret, isPasswordHash, verifyCredential, verifyEmployeePin, authenticateUserRecord, stripCredentials } = require('./authSecurity.cjs')
 
 const MAKI_PUBLIC_KEY = `-----BEGIN PUBLIC KEY-----
@@ -38,7 +39,10 @@ const ALLOWED_USUARIO_COLS = new Set([
 const ALLOWED_EMPRESA_COLS = new Set([
   'nombre', 'ruc', 'tipo', 'sector', 'categoriaNegocio', 'responsable', 'email',
   'telefono', 'ciudad', 'fechaInicio', 'estado', 'salud', 'pendientes',
-  'completados', 'ultimaActividad', 'regimen', 'obligadoContabilidad', 'is_locked'
+  'completados', 'ultimaActividad', 'regimen', 'obligadoContabilidad', 'is_locked',
+  'responsabilidadesTributarias', 'esContribuyenteEspecial', 'esAgenteRetencion',
+  'esSectorPublico', 'domicilioGalapagos', 'feriadosLocales', 'fuenteFeriadosLocales',
+  'provincia', 'canton'
 ])
 const ALLOWED_INVENTARIO_COLS = new Set([
   // Campos históricos y actuales: conservar compatibilidad de inventario legado.
@@ -265,7 +269,16 @@ function createSchema() {
     "ALTER TABLE empresas ADD COLUMN pendientes INTEGER DEFAULT 0",
     "ALTER TABLE empresas ADD COLUMN completados INTEGER DEFAULT 0",
     "ALTER TABLE empresas ADD COLUMN ultimaActividad TEXT DEFAULT 'Ahora'",
-    "ALTER TABLE empresas ADD COLUMN obligadoContabilidad INTEGER DEFAULT 0"
+    "ALTER TABLE empresas ADD COLUMN obligadoContabilidad INTEGER DEFAULT 0",
+    "ALTER TABLE empresas ADD COLUMN responsabilidadesTributarias TEXT",
+    "ALTER TABLE empresas ADD COLUMN esContribuyenteEspecial INTEGER",
+    "ALTER TABLE empresas ADD COLUMN esAgenteRetencion INTEGER",
+    "ALTER TABLE empresas ADD COLUMN esSectorPublico INTEGER",
+    "ALTER TABLE empresas ADD COLUMN domicilioGalapagos INTEGER",
+    "ALTER TABLE empresas ADD COLUMN feriadosLocales TEXT DEFAULT '[]'",
+    "ALTER TABLE empresas ADD COLUMN fuenteFeriadosLocales TEXT DEFAULT ''",
+    "ALTER TABLE empresas ADD COLUMN provincia TEXT DEFAULT ''",
+    "ALTER TABLE empresas ADD COLUMN canton TEXT DEFAULT ''"
   ];
   for (const sql of cols) {
     try { db.exec(sql) } catch {}
@@ -469,20 +482,24 @@ function markMessageRead(msgId) {
 // ─── API de Empresas ─────────────────────────────────────────────────────────
 
 function getEmpresas() {
-  return db.prepare('SELECT * FROM empresas ORDER BY nombre').all()
+  return db.prepare('SELECT * FROM empresas ORDER BY nombre').all().map(deserializarCamposFiscalesEmpresa)
 }
 
 function addEmpresa(emp) {
   const id = String(emp.id || ('emp' + Date.now()))
+  const fiscal = serializarCamposFiscalesEmpresa(emp)
   db.prepare(`
     INSERT OR REPLACE INTO empresas (
       id, nombre, ruc, tipo, regimen, email, telefono, direccion, ciudad,
       contacto, responsable, sector, categoriaNegocio, fechaInicio, estado,
-      salud, pendientes, completados, ultimaActividad, obligadoContabilidad, notas, is_locked
+      salud, pendientes, completados, ultimaActividad, obligadoContabilidad, notas, is_locked,
+      responsabilidadesTributarias, esContribuyenteEspecial, esAgenteRetencion,
+      esSectorPublico, domicilioGalapagos, feriadosLocales, fuenteFeriadosLocales, provincia, canton
     ) VALUES (
       ?, ?, ?, ?, ?, ?, ?, ?, ?,
       ?, ?, ?, ?, ?, ?,
-      ?, ?, ?, ?, ?, ?, ?
+      ?, ?, ?, ?, ?, ?, ?,
+      ?, ?, ?, ?, ?, ?, ?, ?, ?
     )
   `).run(
     id,
@@ -506,13 +523,23 @@ function addEmpresa(emp) {
     emp.ultimaActividad || 'Ahora',
     emp.obligadoContabilidad ? 1 : 0,
     emp.notas || '',
-    emp.is_locked ? 1 : 0
+    emp.is_locked ? 1 : 0,
+    fiscal.responsabilidadesTributarias ?? null,
+    fiscal.esContribuyenteEspecial ?? null,
+    fiscal.esAgenteRetencion ?? null,
+    fiscal.esSectorPublico ?? null,
+    fiscal.domicilioGalapagos ?? null,
+    fiscal.feriadosLocales ?? '[]',
+    fiscal.fuenteFeriadosLocales ?? '',
+    fiscal.provincia ?? '',
+    fiscal.canton ?? ''
   )
   return { ...emp, id }
 }
 
 function updateEmpresa(id, data) {
-  const { clause, values } = buildSafeSetClause(data, ALLOWED_EMPRESA_COLS)
+  const normalized = { ...data, ...serializarCamposFiscalesEmpresa(data) }
+  const { clause, values } = buildSafeSetClause(normalized, ALLOWED_EMPRESA_COLS)
   db.prepare(`UPDATE empresas SET ${clause} WHERE id = ? AND is_locked = 0`).run(...values, id)
 }
 
