@@ -116,13 +116,15 @@ export async function syncDeadlinesToCloud(
   codigoDespacho: string,
   deadlines: Array<{
     id: string
-    empresaId?: string
-    title: string
-    date: string
-    clientNombre: string
-    clientRuc: string
-    type: string
-    status: string
+    empresaId: string
+    empresaNombre: string
+    ruc: string
+    tipoObligacion: string
+    periodo: string
+    fechaLimite: string
+    novenoDigito?: string
+    estado: 'pendiente' | 'declarado' | 'vencido' | 'urgente'
+    notas?: string
   }>
 ): Promise<void> {
   const c = cleanCode(codigoDespacho)
