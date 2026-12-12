@@ -20,7 +20,7 @@ describe('políticas P2P', () => {
 
   it('normaliza subrutas P2P y rechaza traversal, rutas absolutas y segmentos vacíos', () => {
     expect(normalizeRelativePath('RRHH/empresa-1/empleado-2')).toBe('RRHH/empresa-1/empleado-2');
-    expect(normalizeRelativePath('RRHH\\\\empresa-1')).toBe('RRHH/empresa-1');
+    expect(normalizeRelativePath('RRHH\\empresa-1')).toBe('RRHH/empresa-1');
     expect(normalizeRelativePath('../privado')).toBe(null);
     expect(normalizeRelativePath('/raiz')).toBe(null);
     expect(normalizeRelativePath('RRHH//empleado')).toBe(null);
