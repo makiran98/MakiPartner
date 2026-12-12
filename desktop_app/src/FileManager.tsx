@@ -432,7 +432,7 @@ export default function FileManager() {
     // Nunca enviar todo el disco/carpeta raíz a la empresa activa por defecto.
     const scopedNodes = list.filter(node => {
       const origen = normalizar([carpetaActual, node.fullPath || '', node.name].join('/'))
-      const origenNumerico = origen.replace(/\\D/g, '')
+      const origenNumerico = origen.replace(/\D/g, '')
       return (rucClave.length >= 10 && origenNumerico.includes(rucClave)) ||
         (nombreClave.length >= 5 && origen.includes(nombreClave))
     })
