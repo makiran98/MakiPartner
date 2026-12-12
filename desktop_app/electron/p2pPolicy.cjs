@@ -4,6 +4,13 @@ const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
 
+const USER_PROFILE_UPDATE_FIELDS = new Set(['nombre', 'email', 'password', 'pin', 'avatar', 'cargo', 'telefono', 'ciudad', 'descripcion']);
+
+function sanitizeUserProfileUpdate(data) {
+  if (!data || typeof data !== 'object' || Array.isArray(data)) throw new TypeError('INVALID_USER_UPDATE');
+  return Object.fromEntries(Object.entries(data).filter(([key]) => USER_PROFILE_UPDATE_FIELDS.has(key)));
+}
+
 const SYNCABLE_TABLES = new Set(['empresas', 'activosEstudio', 'inventarioCliente', 'eventosFiscales', 'cuentasContables', 'asientosContables', 'cobrosPagos', 'inventarioProductos', 'inventarioBodegas', 'inventarioMovimientos', 'inventarioExistencias', 'inventarioOperaciones', 'inventarioLotes', 'inventarioConfigContable', 'inventarioFacturasOCR']);
 
 function createInviteToken(prefix = 'MP') {
@@ -138,4 +145,4 @@ function isPathInside(basePath, targetPath, fsImpl = fs) {
   }
 }
 
-module.exports = { SYNCABLE_TABLES, createInviteToken, isValidSyncMutation, isValidSyncSnapshot, isPrivateNetworkAddress, isValidDeviceIdentity, isFolderAllowed, isFolderAccessible, isFolderVisible, isSafeFileName, isPathInside };
+module.exports = { USER_PROFILE_UPDATE_FIELDS, sanitizeUserProfileUpdate, SYNCABLE_TABLES, createInviteToken, isValidSyncMutation, isValidSyncSnapshot, isPrivateNetworkAddress, isValidDeviceIdentity, isFolderAllowed, isFolderAccessible, isFolderVisible, isSafeFileName, isPathInside };
