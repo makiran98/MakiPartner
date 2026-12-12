@@ -99,9 +99,6 @@ function Dashboard() {
   // Tareas y asientos reales desde la base de datos local
   const [totalPendientes, setTotalPendientes] = useState(0)
   const [totalCompletadas, setTotalCompletadas] = useState(0)
-  // No existe aún una señal de presencia en tiempo real fiable para el equipo.
-  const empleadosOnline: number | null = null
-
   useEffect(() => {
     let cancelled = false
     async function loadContables() {
