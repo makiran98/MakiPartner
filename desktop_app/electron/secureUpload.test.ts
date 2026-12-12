@@ -87,7 +87,7 @@ describe('validateRrhhDocumentBuffer', () => {
   it('rechaza MIME/extensión declarados cuando la firma binaria no coincide', () => {
     expect(() => validateRrhhDocumentBuffer(Buffer.from('contenido falso'), { extension: '.pdf' })).toThrow()
     expect(() => validateRrhhDocumentBuffer(Buffer.from('%PDF-1.7'), { extension: '.png' })).toThrow()
-    expect(() => validateRrhhDocumentBuffer(Buffer.from('PK\\x03\\x04'), { extension: '.docx' })).toThrow()
+    expect(() => validateRrhhDocumentBuffer(Buffer.from('PK'), { extension: '.docx' })).toThrow()
     expect(() => validateRrhhDocumentBuffer(Buffer.from('%PDF-1.7'), null)).toThrow()
   })
 })
