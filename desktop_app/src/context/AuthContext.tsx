@@ -262,6 +262,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         if (chatApi) chatApi.startServer(safeUser.id, safeUser.nombre).catch(() => {})
         if (p2pApi) p2pApi.startServer(codigo).catch(() => {})
         electronDB.logAudit(safeUser.id, safeUser.nombre, 'login', 'Sistema', 'Inicio de sesión local exitoso')
+        await reloadTeam()
         return true
       } catch (error) {
         console.error('[Auth] Error en loginAsHost:', error)
@@ -290,6 +291,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         localStorage.setItem('maki_session_user_id', safeUser.id)
         await electronDB.setConfig('session_user_id', safeUser.id)
         electronDB.logAudit(safeUser.id, safeUser.nombre, 'login', 'Sistema', 'Empleado inició sesión')
+        await reloadTeam()
         return true
       } catch (error) {
         console.error('[Auth] Error en loginAsClient:', error)
