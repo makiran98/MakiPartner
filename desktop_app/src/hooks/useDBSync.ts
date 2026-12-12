@@ -2,6 +2,7 @@ import { useEffect, useCallback, useRef } from 'react';
 import { db } from '../db/database';
 import { exportDB } from 'dexie-export-import';
 import { TABLES_TO_SYNC } from '../services/syncTables';
+import { filtrarDumpPorCartera, puedeMutarRegistroDeEmpresa } from '../services/empresaAccess';
 
 export function useDBSync(isHost: boolean, currentUser: any, wsClient: WebSocket | null) {
   const isElectron = typeof window !== 'undefined' && !!(window as any).makiElectron?.p2p;
@@ -26,7 +27,15 @@ export function useDBSync(isHost: boolean, currentUser: any, wsClient: WebSocket
       const allowed = new Set<string>(TABLES_TO_SYNC);
       dumpData.data.tables = dumpData.data.tables.filter((table: any) => allowed.has(table.name));
       dumpData.data.data = dumpData.data.data.filter((table: any) => allowed.has(table.tableName));
-      const filteredDump = JSON.stringify(dumpData);
+      // Resolver al empleado desde la sesión P2P autenticada en el servidor.
+      const electronDB = (window as any).makiElectron?.db;
+      const userId = await p2pApi?.getConnectedClientUserId?.(data.clientId);
+      const user = userId && electronDB?.getUserById ? await electronDB.getUserById(userId) : null;
+      if (!user || user.role === 'jefe' || !Array.isArray(user.empresasAsignadas)) {
+        throw new Error('No se pudo verificar la cartera de empresas del colaborador');
+      }
+      const scopedDump = filtrarDumpPorCartera(dumpData, user.empresasAsignadas);
+      const filteredDump = JSON.stringify(scopedDump);
       if (p2pApi) {
         await p2pApi.sendDbSyncResponse(data.clientId, filteredDump);
         console.log(`[DB Sync] Snapshot contable limitado enviado a ${data.clientId}`);
@@ -138,13 +147,25 @@ export function useDBSync(isHost: boolean, currentUser: any, wsClient: WebSocket
   }, [isHost, wsClient, currentUser]);
 
   // ─── 3. Recibir mutaciones incrementales en tiempo real ───────────────────
-  const handleMutationReceived = useCallback(async (mutation: any) => {
+  const handleMutationReceived = useCallback(async (mutation: any, clientId?: string) => {
     try {
       const { table, action, key, obj } = mutation;
       console.log(`[DB Sync] Mutación remota: ${action} en ${table}`, key);
 
       const dbTable = (db as any)[table];
-      if (!dbTable) return;
+      if (!dbTable || !clientId || !p2pApi?.getConnectedClientUserId) return;
+
+      // La autorización se comprueba en el host con la identidad del socket,
+      // no con senderId enviado por el renderer remoto.
+      const electronDB = (window as any).makiElectron?.db;
+      const userId = await p2pApi.getConnectedClientUserId(clientId);
+      const user = userId && electronDB?.getUserById ? await electronDB.getUserById(userId) : null;
+      const assignedIds = Array.isArray(user?.empresasAsignadas) ? user.empresasAsignadas : [];
+      const existing = action === 'delete' ? await dbTable.get(key) : obj;
+      if (!user || user.role === 'jefe' || !puedeMutarRegistroDeEmpresa(table, existing, assignedIds)) {
+        console.warn('[DB Sync] Mutación rechazada: usuario sin asignación para esa empresa.');
+        return;
+      }
 
       isApplyingRemoteMutation.current = true;
 
@@ -278,7 +299,7 @@ export function useDBSync(isHost: boolean, currentUser: any, wsClient: WebSocket
     if (isElectron && p2pApi) {
       if (!isHost) return;
       p2pApi.onDbSyncRequest(handleSyncRequest);
-      p2pApi.onDbMutationReceived((data: any) => handleMutationReceived(data.mutation));
+      p2pApi.onDbMutationReceived((data: any) => handleMutationReceived(data.mutation, data.clientId));
     }
     return () => {};
   }, [p2pApi, isHost, handleSyncRequest, handleMutationReceived]);
