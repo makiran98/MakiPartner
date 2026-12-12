@@ -38,11 +38,16 @@ export async function saveEmpresaFromMobile(
   despachoCode: string,
   empresa: Partial<EmpresaMobile> & { razonSocial: string; ruc: string }
 ): Promise<string> {
+  const rucNormalizado = String(empresa.ruc || '').replace(/\\D/g, '');
+  if ((rucNormalizado.length !== 10 && rucNormalizado.length !== 13) || /^0+$/.test(rucNormalizado) || rucNormalizado === '0000000001') {
+    throw new Error('Ingresa un RUC o cédula fiscal válido de 10 o 13 dígitos.');
+  }
   // IDs numéricos permiten que Desktop use la misma clave primaria local.
   const id = empresa.id || String(Date.now());
   const docRef = doc(db, 'despachos', despachoCode, 'empresas', id);
   await setDoc(docRef, {
     ...empresa,
+    ruc: rucNormalizado,
     id,
     _creadoDesdeMovil: true,
     _procesadoDesktop: false,
