@@ -286,10 +286,11 @@ export function listenToMobileVencimientos(
   }
 }
 
-export async function markMobileVencimientoProcessed(codigoDespacho: string, vencimientoId: string): Promise<void> {
+export async function markMobileVencimientoProcessed(codigoDespacho: string, vencimientoId: string, eventoId?: string): Promise<void> {
   const c = cleanCode(codigoDespacho)
   if (!c || !vencimientoId) return
   await updateDoc(doc(firestore, 'despachos', c, 'vencimientos', vencimientoId), {
+    eventoId: eventoId || vencimientoId,
     _updatedByMobile: false,
     _creadoDesdeMovil: false,
     _procesadoDesktop: true,
