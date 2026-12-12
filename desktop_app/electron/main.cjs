@@ -195,7 +195,7 @@ function setupDatabaseIPC() {
   })
   ipcMain.handle('db:getUserById', (_, id) => db.getUserById(id))
   ipcMain.handle('db:addUser', (_, user) => {
-    const before = user?.id ? db.getUserById(user.id) : null
+    const before = user?.id ? db.getUserById(user.id) : (user?.email ? db.getUserByEmail(user.email) : null)
     const result = db.addUser(user)
     const userId = result?.id || result?.user?.id || user?.id
     const after = userId ? db.getUserById(userId) : null
