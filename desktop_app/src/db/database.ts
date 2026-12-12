@@ -217,6 +217,14 @@ export interface ArchiveroDocumentoEntity {
   revisionAprobadaEn?: string;
 }
 
+export interface ArchiveroConfigEntity {
+  id: string;
+  empresaId: number;
+  tolerancias: Record<string, unknown>;
+  reglas: Array<Record<string, unknown>>;
+  updatedAt: string;
+}
+
 export interface SyncQueueEntity {
   id?: number;        // autoincremental
   table: string;      // nombre de la tabla afectada
@@ -253,6 +261,7 @@ export class MakiDatabase extends Dexie {
   inventarioLotes!: Table<any, string>;
   inventarioConfigContable!: Table<any, string>;
   inventarioFacturasOCR!: Table<any, string>;
+  archiveroConfig!: Table<ArchiveroConfigEntity, string>;
 
   constructor() {
     super('MakiPartnerDB');
@@ -367,6 +376,11 @@ export class MakiDatabase extends Dexie {
       vacacionesCliente: '++id, empleado, estado, empresaId',
       referenciasCliente: '++id, empleado, estado, empresaId'
     });
+
+    // Esquema versión 18: reglas del Archivero separadas por empresa y sincronizables.
+    this.version(18).stores({
+      archiveroConfig: 'id, empresaId, updatedAt'
+    });
   }
 }
 
@@ -404,6 +418,7 @@ export async function unlockDatabase(password: string) {
     inventarioLotes: NON_INDEXED_FIELDS,
     inventarioConfigContable: NON_INDEXED_FIELDS,
     inventarioFacturasOCR: NON_INDEXED_FIELDS,
+    archiveroConfig: NON_INDEXED_FIELDS,
   }, async () => {});
 
   await db.open();
