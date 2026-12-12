@@ -105,7 +105,7 @@ export async function updateVencimientoEstado(
   estado: 'pendiente' | 'declarado' | 'vencido'
 ) {
   const docRef = doc(db, 'despachos', despachoCode, 'vencimientos', vencimientoId);
-  await updateDoc(docRef, { estado, _updatedByMobile: true });
+  await updateDoc(docRef, { estado, _updatedByMobile: true, _procesadoDesktop: false, updatedAt: serverTimestamp() });
 }
 
 /** Guarda en lote múltiples vencimientos generados (SRI 2026) */
