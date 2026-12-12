@@ -274,7 +274,7 @@ function Dashboard() {
       )}
 
       {/* ── Activos del Estudio ─────────────────────── */}
-      {!busqueda && <ActivosEstudio empresaId={Number(activeEmpresaId || empresas[0]?.id || 0) || undefined} />}
+      {!busqueda && activeEmpresaId !== null && <ActivosEstudio empresaId={activeEmpresaId} />}
     </div>
   )
 }
