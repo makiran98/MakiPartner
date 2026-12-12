@@ -434,12 +434,14 @@ function App() {
             return empresasAplicables.map(empresa => ({
               id: `${ev.id || 'venc'}_${empresa.id}`,
               empresaId: String(empresa.id),
-              title: ev.titulo || ev.title || '',
-              date: ev.fecha || ev.date || '',
-              clientNombre: empresa.nombre || '',
-              clientRuc: empresa.ruc || '',
-              type: ev.tipo || 'general',
-              status: ev.declaradoPor?.[String(empresa.id)] ? 'declarado' : 'pendiente'
+              empresaNombre: empresa.nombre || '',
+              ruc: empresa.ruc || '',
+              tipoObligacion: ev.obligacion || ev.titulo || ev.tipo || 'Obligación tributaria',
+              periodo: ev.periodo || String(ev.fecha || '').slice(0, 7),
+              fechaLimite: ev.fecha || ev.date || '',
+              novenoDigito: String(empresa.ruc || '').replace(/\\D/g, '').charAt(8) || undefined,
+              estado: ev.declaradoPor?.[String(empresa.id)] ? 'declarado' : 'pendiente',
+              notas: ev.descripcion || ''
             }))
           })
           await syncDeadlinesToCloud(codigo, deadlines)
