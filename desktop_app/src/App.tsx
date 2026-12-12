@@ -452,7 +452,7 @@ function App() {
             email: empData.email || '',
             telefono: empData.telefono || '',
             ciudad: empData.ciudad || '',
-            fechaInicio: empData.fechaInicio || new Date().toISOString().slice(0, 10),
+            fechaInicio: empData.fechaInicio || '',
             estado: empData.estado || 'Al día',
             salud: 100,
             pendientes: 0,
