@@ -284,3 +284,13 @@ Se excluyeron las tres tablas, junto con `asistenciaNovedades`, tanto de `TABLES
 - El autor de un registro de auditoría y el remitente de un mensaje se derivan de la sesión IPC, no de la identidad que envíe el renderer.
 - El acceso previo al login queda limitado a desbloqueo de base de datos, consulta pública de correo y autenticación/registro inicial.
 - Pendiente de validar: compatibilidad funcional de pantallas que consulten datos SQLite como empleado, pruebas IPC automatizadas, pruebas de integración SQLite y CI sobre el último commit. No se declara listo para producción.
+
+### Endurecimiento de IPC de archivos y sistema — 12-12-2026
+
+- Las operaciones de carpeta compartida (selección, listado, subdirectorios, vista previa, lectura y recepción de archivos) requieren sesión local con rol `jefe`.
+- Vigía de carpetas e indexador/escáner (inicio, detención, consulta y estadísticas) requieren rol `jefe`.
+- Archivero/organizador local (selección de raíz, escaneo, lectura, escritura, movimiento, creación de directorios y apertura en explorador) requiere rol `jefe`.
+- Exportación PDF, descarga local, consulta de identificador de máquina y controles de energía requieren sesión autenticada; configuración de inicio automático y verificación de licencia requieren rol `jefe`.
+- Apertura de enlaces externos requiere sesión y valida protocolo HTTPS mediante URL parseada.
+- La protección se aplica en el proceso principal; la exposición de métodos en preload no se considera autorización.
+- Pendiente: pruebas automatizadas de autorización IPC para estos canales, pruebas de regresión UI por rol y revisión manual de flujos de recepción P2P. No se declara validado para producción hasta ejecutar CI/E2E en el HEAD final.
