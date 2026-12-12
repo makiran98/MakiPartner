@@ -546,7 +546,7 @@ async function handleDownloadFile(clientId, msg) {
   const relativeParts = String(relativeRequested || '').split(/[\\/]/).filter(Boolean)
   const requestedDir = relativeParts.slice(0, -1).join(path.sep)
   const authorizedDir = normalizeCompanySubdir(requestedDir, portfolio)
-  if (authorizedDir === null || !isSafeCompanyFileName(fileName) || !relativeParts.length) {
+  if (authorizedDir === null || !authorizedDir || !isSafeCompanyFileName(fileName) || !relativeParts.length) {
     publishToClient(clientId, { type: 'fs_download_error', message: 'No tienes acceso a este archivo o empresa.' })
     return
   }
@@ -669,7 +669,7 @@ async function handleRetryChunks(clientId, msg) {
   const relativeParts = String(relativeRequested || '').split(/[\\/]/).filter(Boolean)
   const requestedDir = relativeParts.slice(0, -1).join(path.sep)
   const authorizedDir = normalizeCompanySubdir(requestedDir, portfolio)
-  if (authorizedDir === null || !isSafeCompanyFileName(fileNameSafe) || !relativeParts.length) {
+  if (authorizedDir === null || !authorizedDir || !isSafeCompanyFileName(fileNameSafe) || !relativeParts.length) {
     publishToClient(clientId, { type: 'fs_error', message: 'No tienes acceso a este archivo o empresa.' })
     return
   }
@@ -780,7 +780,7 @@ async function handleUploadFile(clientId, msg) {
   const portfolio = getAssignedCompanyContext(clientId)
   const upSubdir = msg.subdir || ''
   const authorizedSubdir = normalizeCompanySubdir(upSubdir, portfolio)
-  if (authorizedSubdir === null || !isSafeCompanyFileName(msg.fileName)) {
+  if (authorizedSubdir === null || !authorizedSubdir || !isSafeCompanyFileName(msg.fileName)) {
     publishToClient(clientId, { type: 'fs_upload_error', message: 'No tienes permiso para subir a esta empresa o carpeta.' })
     return
   }
@@ -841,7 +841,7 @@ function handleUploadStart(clientId, msg) {
   const { transferId, fileName, totalChunks, subdir, authorName } = msg
   const portfolio = getAssignedCompanyContext(clientId)
   const authorizedSubdir = normalizeCompanySubdir(subdir || '', portfolio)
-  if (!transferId || authorizedSubdir === null || !isSafeCompanyFileName(fileName)
+  if (!transferId || authorizedSubdir === null || !authorizedSubdir || !isSafeCompanyFileName(fileName)
       || !Number.isInteger(totalChunks) || totalChunks < 1 || totalChunks > 10000) {
     publishToClient(clientId, { type: 'fs_upload_error', message: 'Transferencia no autorizada o inválida.' })
     return
