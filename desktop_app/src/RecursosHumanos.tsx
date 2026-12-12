@@ -1021,7 +1021,7 @@ function ModalNuevo({ tab, empleadosNombres, empresas, empresaInicialId, onSave,
                   <Upload size={15} style={{ color: '#00aaff' }} /><span>{form.archNombre || r.seleccionarArchivo}</span>
                   <input type="file" accept=".pdf,image/*" style={{ display: 'none' }} onChange={e => { if (e.target.files?.[0]) set('archNombre', e.target.files[0].name) }} />
                 </label>
-                <div style={{ color: '#f59e0b', fontSize: 10, marginTop: 5 }}>El nombre se guarda como referencia; el documento todavía no se carga al Archivero.</div>
+                <div style={{ color: '#f59e0b', fontSize: 10, marginTop: 5 }}>Este campo conserva solo el nombre histórico. Los archivos reales se gestionan en Identidades laborales, dentro del expediente cifrado.</div>
               </div>
             </>
           )}
@@ -1045,6 +1045,101 @@ function TabButton({ active, icon, label, onClick }: any) {
 }
 
 // ─── Componente Principal ──────────────────────────────────────────────────────
+
+function RrhhIdentityDocuments({ employeeId, active }: { employeeId: string; active: boolean }) {
+  const api = (window as any).makiElectron?.db?.rrhhDocuments
+  const [documents, setDocuments] = useState<any[]>([])
+  const [file, setFile] = useState<File | null>(null)
+  const [category, setCategory] = useState('documentos')
+  const [notice, setNotice] = useState('')
+  const [busy, setBusy] = useState(false)
+
+  const load = async () => {
+    if (!api || !active) return
+    try {
+      const rows = await api.list(employeeId)
+      setDocuments(Array.isArray(rows) ? rows : [])
+    } catch (error: any) { setNotice(error?.message || 'No se pudieron consultar los documentos privados.') }
+  }
+  useEffect(() => { void load() }, [employeeId, active])
+
+  const upload = async () => {
+    if (!file || !api || !active) return
+    if (file.size < 1 || file.size > 50 * 1024 * 1024) {
+      setNotice('El archivo debe pesar entre 1 byte y 50 MiB.')
+      return
+    }
+    const extension = file.name.split('.').pop()?.toLowerCase()
+    const mimeTypes: Record<string, string> = {
+      pdf: 'application/pdf', doc: 'application/msword',
+      docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+      jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png'
+    }
+    const mimeType = file.type || mimeTypes[extension || ''] || ''
+    setBusy(true); setNotice('')
+    try {
+      await api.upload({
+        employeeId, fileName: file.name, category, mimeType,
+        buffer: new Uint8Array(await file.arrayBuffer())
+      })
+      setFile(null)
+      setNotice('Documento cifrado y guardado en el expediente privado.')
+      await load()
+    } catch (error: any) { setNotice(error?.message || 'No se pudo guardar el documento.') }
+    finally { setBusy(false) }
+  }
+
+  const download = async (documentId: string) => {
+    if (!api) return
+    setBusy(true)
+    try {
+      const result = await api.read(documentId)
+      const bytes = new Uint8Array(result.buffer)
+      const blob = new Blob([bytes.buffer as ArrayBuffer], { type: result.metadata.mimeType })
+      const url = URL.createObjectURL(blob)
+      const anchor = document.createElement('a')
+      anchor.href = url; anchor.download = result.metadata.fileName; anchor.click()
+      URL.revokeObjectURL(url)
+    } catch (error: any) { setNotice(error?.message || 'No se pudo descargar el documento.') }
+    finally { setBusy(false) }
+  }
+
+  const remove = async (documentId: string) => {
+    if (!api || !window.confirm('¿Eliminar definitivamente este documento del expediente privado?')) return
+    setBusy(true)
+    try { await api.remove(documentId); setNotice('Documento eliminado.'); await load() }
+    catch (error: any) { setNotice(error?.message || 'No se pudo eliminar el documento.') }
+    finally { setBusy(false) }
+  }
+
+  return (
+    <div style={{ marginTop: 12, padding: 12, background: 'rgba(0,0,0,0.18)', borderRadius: 8, minWidth: 250 }}>
+      <div style={{ color: '#dbeafe', fontSize: 12, fontWeight: 700, marginBottom: 8 }}>Expediente documental privado</div>
+      {!active ? <div style={{ color: '#9ca3af', fontSize: 11 }}>Ficha inactiva: documentos conservados, acceso operativo bloqueado.</div> : <>
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
+          <select value={category} onChange={e => setCategory(e.target.value)} style={{ ...IS, width: 145 }}>
+            <option value="documentos">Documentos</option><option value="contratos">Contratos</option>
+            <option value="certificados">Certificados</option><option value="identificacion">Identificación</option>
+          </select>
+          <input type="file" accept=".pdf,.doc,.docx,.jpg,.jpeg,.png" onChange={e => setFile(e.target.files?.[0] || null)} style={{ color: '#9ca3af', fontSize: 11, maxWidth: 210 }} />
+          <button disabled={!file || busy} onClick={() => void upload()} style={{ padding: '7px 10px', background: '#00aaff', color: '#06101a', border: 0, borderRadius: 6, fontWeight: 700, cursor: busy ? 'wait' : 'pointer' }}>Cifrar y guardar</button>
+        </div>
+        <div style={{ color: '#6b7280', fontSize: 10, marginTop: 5 }}>PDF, DOC, DOCX, JPG o PNG · máximo 50 MiB · cifrado en reposo con clave protegida por el sistema.</div>
+        <div style={{ marginTop: 8 }}>
+          {documents.map(doc => <div key={doc.id} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, padding: '7px 0', borderTop: '1px solid rgba(255,255,255,0.06)' }}>
+            <div style={{ minWidth: 0 }}><div style={{ color: '#e5e7eb', fontSize: 11, overflowWrap: 'anywhere' }}>{doc.fileName}</div><div style={{ color: '#6b7280', fontSize: 10 }}>{doc.category} · {(doc.size / 1024).toFixed(1)} KiB</div></div>
+            <div style={{ display: 'flex', gap: 5, flexShrink: 0 }}>
+              <button disabled={busy} onClick={() => void download(doc.id)} style={{ padding: '5px 7px', color: '#7dd3fc', background: 'transparent', border: '1px solid rgba(125,211,252,0.25)', borderRadius: 5, cursor: 'pointer' }}>Abrir</button>
+              <button disabled={busy} onClick={() => void remove(doc.id)} style={{ padding: '5px 7px', color: '#fca5a5', background: 'transparent', border: '1px solid rgba(252,165,165,0.25)', borderRadius: 5, cursor: 'pointer' }}>Eliminar</button>
+            </div>
+          </div>)}
+          {documents.length === 0 && <div style={{ color: '#6b7280', fontSize: 11 }}>No hay documentos guardados.</div>}
+        </div>
+      </>}
+      {notice && <div role="status" style={{ color: '#fbbf24', fontSize: 11, marginTop: 8 }}>{notice}</div>}
+    </div>
+  )
+}
 
 function IdentidadesLaborales({ empresas }: { empresas: Array<{ id?: string | number; nombre: string }> }) {
   const [identities, setIdentities] = useState<any[]>([])
@@ -1110,7 +1205,7 @@ function IdentidadesLaborales({ empresas }: { empresas: Array<{ id?: string | nu
         <div style={{ padding: 16, color: '#fff', fontWeight: 700 }}>Fichas canónicas ({identities.length})</div>
         {identities.length === 0 && <div style={{ padding: 18, color: '#9ca3af', fontSize: 12 }}>No hay identidades canónicas registradas.</div>}
         {identities.map(row => <div key={row.employee_id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, padding: 14, borderTop: '1px solid rgba(255,255,255,0.05)' }}>
-          <div><div style={{ color: '#fff', fontWeight: 700, fontSize: 13 }}>{row.display_name}</div><div style={{ color: '#9ca3af', fontSize: 11 }}>{row.company_name} · {row.account_name || 'Sin cuenta vinculada'} · {row.status === 'active' ? 'Activa' : 'Inactiva'}</div><div style={{ color: '#6b7280', fontSize: 10 }}>ID canónico: {row.employee_id}{row.legacy_employee_id ? ' · Ref. histórica: ' + row.legacy_employee_id : ''}</div></div>
+          <div style={{ flex: 1, minWidth: 0 }}><div style={{ color: '#fff', fontWeight: 700, fontSize: 13 }}>{row.display_name}</div><div style={{ color: '#9ca3af', fontSize: 11 }}>{row.company_name} · {row.account_name || 'Sin cuenta vinculada'} · {row.status === 'active' ? 'Activa' : 'Inactiva'}</div><div style={{ color: '#6b7280', fontSize: 10 }}>ID canónico: {row.employee_id}{row.legacy_employee_id ? ' · Ref. histórica: ' + row.legacy_employee_id : ''}</div><RrhhIdentityDocuments employeeId={row.employee_id} active={row.status === 'active'} /></div>
           {row.status === 'active' && <button disabled={loading} onClick={() => void revoke(row.employee_id)} style={{ padding: '7px 10px', color: '#ef4444', background: 'transparent', border: '1px solid rgba(239,68,68,0.3)', borderRadius: 6, cursor: 'pointer' }}>Revocar</button>}
         </div>)}
       </div>
