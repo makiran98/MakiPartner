@@ -65,6 +65,12 @@ export function useDBSync(isHost: boolean, currentUser: any, wsClient: WebSocket
       if (!dumpData?.data || !Array.isArray(dumpData.data.tables) || !Array.isArray(dumpData.data.data)) {
         throw new Error('El snapshot no contiene el esquema Dexie esperado');
       }
+      // Defensa en profundidad: el cliente también filtra el snapshot recibido,
+      // aunque un host antiguo o un transporte alternativo envíe filas de más.
+      dumpData = filtrarDumpPorCartera(
+        dumpData,
+        Array.isArray(currentUser?.empresasAsignadas) ? currentUser.empresasAsignadas : []
+      );
       const allowedNames = new Set<string>(TABLES_TO_SYNC);
       const schemaNames = new Set<string>(dumpData.data.tables
         .map((table: any) => table?.name)
