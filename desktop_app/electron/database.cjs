@@ -34,7 +34,7 @@ let db = null
 // Solo se permiten estas columnas en operaciones UPDATE dinámicas.
 const ALLOWED_USUARIO_COLS = new Set([
   'nombre', 'email', 'role', 'password', 'pin', 'avatar', 'cargo', 'activo',
-  'telefono', 'ciudad', 'descripcion', 'permisos', 'codigoDespacho'
+  'telefono', 'ciudad', 'descripcion', 'permisos', 'codigoDespacho', 'empresasAsignadas'
 ])
 const ALLOWED_EMPRESA_COLS = new Set([
   'nombre', 'ruc', 'tipo', 'sector', 'categoriaNegocio', 'responsable', 'email',
@@ -289,6 +289,11 @@ function createSchema() {
   } catch (e) {
     // Column might already exist, ignore
   }
+  try {
+    db.exec("ALTER TABLE usuarios ADD COLUMN empresasAsignadas TEXT NOT NULL DEFAULT '[]'");
+  } catch (e) {
+    // Column might already exist, ignore
+  }
 }
 
 function seedInitialData() {
@@ -319,9 +324,25 @@ function seedInitialData() {
 
 // ─── API de Usuarios ────────────────────────────────────────────────────────
 
+function parseEmpresasAsignadas(user) {
+  if (!user) return user
+  let empresasAsignadas = []
+  try {
+    const parsed = typeof user.empresasAsignadas === 'string' ? JSON.parse(user.empresasAsignadas) : user.empresasAsignadas
+    if (Array.isArray(parsed)) empresasAsignadas = [...new Set(parsed.filter(id => (typeof id === 'string' || typeof id === 'number') && String(id).trim()).map(String))]
+  } catch {}
+  return { ...user, empresasAsignadas }
+}
+
+function serializarEmpresasAsignadas(value) {
+  if (!Array.isArray(value)) throw new Error('La cartera asignada debe ser una lista de IDs de empresas')
+  const ids = [...new Set(value.filter(id => (typeof id === 'string' || typeof id === 'number') && String(id).trim()).map(id => String(id).trim()))]
+  return JSON.stringify(ids)
+}
+
 function getUsers() {
   try {
-    return db.prepare('SELECT id, nombre, email, role, cargo, avatar, activo, codigoDespacho FROM usuarios WHERE activo = 1').all()
+    return db.prepare('SELECT id, nombre, email, role, cargo, avatar, activo, codigoDespacho, empresasAsignadas FROM usuarios WHERE activo = 1').all().map(parseEmpresasAsignadas)
   } catch (err) {
     if (err.message.includes('file is not a database') || err.message.includes('malformed') || err.message.includes('encrypted')) return { error: 'locked' }
     throw err
@@ -330,7 +351,7 @@ function getUsers() {
 
 function getUserByEmail(email) {
   try {
-    return stripCredentials(db.prepare('SELECT id, nombre, email, role, cargo, avatar, activo, codigoDespacho FROM usuarios WHERE LOWER(email) = LOWER(?) AND activo = 1').get(String(email || '').trim()))
+    return parseEmpresasAsignadas(stripCredentials(db.prepare('SELECT id, nombre, email, role, cargo, avatar, activo, codigoDespacho, empresasAsignadas FROM usuarios WHERE LOWER(email) = LOWER(?) AND activo = 1').get(String(email || '').trim())))
   } catch (err) {
     if (err.message.includes('file is not a database') || err.message.includes('malformed') || err.message.includes('encrypted')) return { error: 'locked' }
     throw err
@@ -351,12 +372,12 @@ function authenticateLocalUser(email, secret, mode) {
     db.prepare(`UPDATE usuarios SET ${result.credentialField} = ?, updated_at = datetime('now') WHERE id = ?`)
       .run(result.replacement, user.id)
   }
-  return { ok: true, user: result.user }
+  return { ok: true, user: parseEmpresasAsignadas(result.user) }
 }
 
 function getUserById(id) {
   try {
-    return stripCredentials(db.prepare('SELECT id, nombre, email, role, cargo, avatar, activo, codigoDespacho FROM usuarios WHERE id = ? AND activo = 1').get(id))
+    return parseEmpresasAsignadas(stripCredentials(db.prepare('SELECT id, nombre, email, role, cargo, avatar, activo, codigoDespacho, empresasAsignadas FROM usuarios WHERE id = ? AND activo = 1').get(id)))
   } catch (err) {
     if (err.message.includes('file is not a database') || err.message.includes('malformed') || err.message.includes('encrypted')) return { error: 'locked' }
     throw err
@@ -366,7 +387,7 @@ function getUserById(id) {
 function addUser(user) {
   try {
     const cleanEmail = (user.email || '').trim().toLowerCase()
-    const existing = db.prepare('SELECT id, nombre, email, role, pin, cargo, avatar, activo FROM usuarios WHERE LOWER(email) = LOWER(?)').get(cleanEmail)
+    const existing = db.prepare('SELECT id, nombre, email, role, pin, cargo, avatar, activo, empresasAsignadas FROM usuarios WHERE LOWER(email) = LOWER(?)').get(cleanEmail)
     if (existing) {
       if (existing.role === 'jefe') {
         throw new Error('Este correo pertenece a la cuenta principal del Jefe del despacho y no puede registrarse como empleado.')
@@ -376,12 +397,13 @@ function addUser(user) {
       const cleanPin = user.pin ? hashSecret(String(user.pin).trim()) : (existing.pin || null)
       const cleanCargo = user.cargo !== undefined ? user.cargo : (existing.cargo || '')
       const cleanAvatar = user.avatar !== undefined ? user.avatar : (existing.avatar || '')
+      const cleanEmpresas = user.empresasAsignadas !== undefined ? serializarEmpresasAsignadas(user.empresasAsignadas) : (existing.empresasAsignadas || '[]')
 
       db.prepare(`
         UPDATE usuarios 
-        SET nombre = ?, role = ?, pin = ?, cargo = ?, avatar = ?, activo = 1, updated_at = datetime('now')
+        SET nombre = ?, role = ?, pin = ?, cargo = ?, avatar = ?, empresasAsignadas = ?, activo = 1, updated_at = datetime('now')
         WHERE id = ?
-      `).run(cleanNombre, cleanRole, cleanPin, cleanCargo, cleanAvatar, existing.id)
+      `).run(cleanNombre, cleanRole, cleanPin, cleanCargo, cleanAvatar, cleanEmpresas, existing.id)
 
       return { 
         ...stripCredentials(user), 
@@ -395,8 +417,8 @@ function addUser(user) {
       const id = user.id || ('u' + Date.now())
       const cleanPin = user.pin ? hashSecret(String(user.pin).trim()) : null
       db.prepare(`
-        INSERT INTO usuarios (id, nombre, email, role, password, pin, cargo, avatar, activo)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1)
+        INSERT INTO usuarios (id, nombre, email, role, password, pin, cargo, avatar, empresasAsignadas, activo)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1)
       `).run(
         id, 
         (user.nombre || '').trim(), 
@@ -405,9 +427,10 @@ function addUser(user) {
         user.password ? hashSecret(String(user.password)) : null, 
         cleanPin, 
         user.cargo || '', 
-        user.avatar || ''
+        user.avatar || '',
+        serializarEmpresasAsignadas(user.empresasAsignadas || [])
       )
-      return stripCredentials({ ...user, id, email: cleanEmail, activo: 1 })
+      return parseEmpresasAsignadas(stripCredentials({ ...user, id, email: cleanEmail, activo: 1 }))
     }
   } catch (err) {
     console.error('[DB] Error in addUser:', err.message)
@@ -428,6 +451,7 @@ function updateUser(id, data) {
       }
     }
     const safeData = { ...(data || {}) }
+    if (Object.prototype.hasOwnProperty.call(safeData, 'empresasAsignadas')) safeData.empresasAsignadas = serializarEmpresasAsignadas(safeData.empresasAsignadas)
     if (Object.prototype.hasOwnProperty.call(safeData, 'password')) safeData.password = safeData.password ? hashSecret(String(safeData.password)) : null
     if (Object.prototype.hasOwnProperty.call(safeData, 'pin')) safeData.pin = safeData.pin ? hashSecret(String(safeData.pin).trim()) : null
     const { clause, values } = buildSafeSetClause(safeData, ALLOWED_USUARIO_COLS)
