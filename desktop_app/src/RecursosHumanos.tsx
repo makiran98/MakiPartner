@@ -1046,7 +1046,7 @@ function TabButton({ active, icon, label, onClick }: any) {
 
 // ─── Componente Principal ──────────────────────────────────────────────────────
 
-function RrhhIdentityDocuments({ employeeId, active }: { employeeId: string; active: boolean }) {
+function RrhhIdentityDocuments({ employeeId, active }: { employeeId?: string; active: boolean }) {
   const api = (window as any).makiElectron?.db?.rrhhDocuments
   const [documents, setDocuments] = useState<any[]>([])
   const [file, setFile] = useState<File | null>(null)
@@ -1079,7 +1079,7 @@ function RrhhIdentityDocuments({ employeeId, active }: { employeeId: string; act
     setBusy(true); setNotice('')
     try {
       await api.upload({
-        employeeId, fileName: file.name, category, mimeType,
+        ...(employeeId ? { employeeId } : {}), fileName: file.name, category, mimeType,
         buffer: new Uint8Array(await file.arrayBuffer())
       })
       setFile(null)
@@ -1130,7 +1130,7 @@ function RrhhIdentityDocuments({ employeeId, active }: { employeeId: string; act
             <div style={{ minWidth: 0 }}><div style={{ color: '#e5e7eb', fontSize: 11, overflowWrap: 'anywhere' }}>{doc.fileName}</div><div style={{ color: '#6b7280', fontSize: 10 }}>{doc.category} · {(doc.size / 1024).toFixed(1)} KiB</div></div>
             <div style={{ display: 'flex', gap: 5, flexShrink: 0 }}>
               <button disabled={busy} onClick={() => void download(doc.id)} style={{ padding: '5px 7px', color: '#7dd3fc', background: 'transparent', border: '1px solid rgba(125,211,252,0.25)', borderRadius: 5, cursor: 'pointer' }}>Abrir</button>
-              <button disabled={busy} onClick={() => void remove(doc.id)} style={{ padding: '5px 7px', color: '#fca5a5', background: 'transparent', border: '1px solid rgba(252,165,165,0.25)', borderRadius: 5, cursor: 'pointer' }}>Eliminar</button>
+              {employeeId && <button disabled={busy} onClick={() => void remove(doc.id)} style={{ padding: '5px 7px', color: '#fca5a5', background: 'transparent', border: '1px solid rgba(252,165,165,0.25)', borderRadius: 5, cursor: 'pointer' }}>Eliminar</button>}
             </div>
           </div>)}
           {documents.length === 0 && <div style={{ color: '#6b7280', fontSize: 11 }}>No hay documentos guardados.</div>}
@@ -1607,6 +1607,8 @@ export default function RecursosHumanos() {
                   </table>
                 </div>
               )}
+
+              {currentUser?.role !== 'jefe' && activeTab === 'vacaciones' && <RrhhIdentityDocuments active />}
 
               {/* VACACIONES */}
               {activeTab === 'vacaciones' && (
