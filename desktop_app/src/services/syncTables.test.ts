@@ -18,6 +18,7 @@ describe('política de sincronización local-first', () => {
     expect(TABLES_TO_SYNC).toContain('inventarioLotes');
     expect(TABLES_TO_SYNC).toContain('inventarioConfigContable');
     expect(TABLES_TO_SYNC).toContain('inventarioFacturasOCR');
+    expect(TABLES_TO_SYNC).toContain('archiveroConfig');
     expect(TABLES_TO_SYNC).toContain('vacacionesCliente');
     expect(TABLES_TO_SYNC).toContain('referenciasCliente');
   });
