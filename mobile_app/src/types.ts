@@ -10,7 +10,12 @@ export interface UserProfile {
 export interface EmpresaMobile {
   responsabilidadesTributarias?: import('../../shared/calendarioFiscalRules').ResponsabilidadesTributarias;
   esContribuyenteEspecial?: boolean | null;
+  esAgenteRetencion?: boolean | null;
   esSectorPublico?: boolean | null;
+  obligadoContabilidad?: boolean;
+  sector?: string;
+  responsable?: string;
+  fechaInicio?: string;
   domicilioGalapagos?: boolean | null;
   feriadosLocales?: string[];
   fuenteFeriadosLocales?: string;

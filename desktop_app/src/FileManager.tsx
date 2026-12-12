@@ -128,12 +128,12 @@ function classifyNodesForCloud(nodes: FileNode[], empresaId: string, empresaNomb
     }
 
     const cleanName = node.name.replace(/[^a-zA-Z0-9._-]/g, '_')
-    const id = `disk_${empresaId || 'gen'}_${cleanName}`
+    const id = `disk_${empresaId}_${cleanName}`
 
     items.push({
       id,
-      empresaId: empresaId || 'general',
-      empresaNombre: empresaNombre || 'General',
+      empresaId,
+      empresaNombre,
       nombre: node.name,
       carpeta,
       extension,
@@ -416,11 +416,34 @@ export default function FileManager() {
     if (!code) return
     const list = nodesToSync || currentNodes
     const targetEmpresa = empresas.find(e => String(e.id) === String(activeEmpresaId))
-    const empresaId = targetEmpresa ? String(targetEmpresa.id || targetEmpresa.ruc) : (activeEmpresaId ? String(activeEmpresaId) : 'general')
-    const empresaNombre = targetEmpresa?.nombre || 'General'
-
-    const items = classifyNodesForCloud(list, empresaId, empresaNombre)
-    if (items.length === 0) return
+    // No publicar documentos en un espacio global: cada archivo debe quedar
+    // vinculado a una empresa explícita.
+    if (!targetEmpresa?.id) {
+      setMobileSyncStatus('idle')
+      return
+    }
+    const empresaId = String(targetEmpresa.id)
+    const empresaNombre = targetEmpresa.nombre
+    const normalizar = (value: string) => value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
+    const rucClave = String(targetEmpresa.ruc || '').replace(/\D/g, '')
+    const nombreClave = normalizar(empresaNombre).trim()
+    const carpetaActual = normalizar(pathHandles.map(item => item.name).join('/'))
+    // La carpeta o el archivo debe identificar inequívocamente a la empresa.
+    // Nunca enviar todo el disco/carpeta raíz a la empresa activa por defecto.
+    const scopedNodes = list.filter(node => {
+      const origen = normalizar([carpetaActual, node.fullPath || '', node.name].join('/'))
+      const origenNumerico = origen.replace(/\D/g, '')
+      const segmentos = origen.split(/[\\/]/).map(segmento => segmento.trim())
+      return (rucClave.length >= 10 && origenNumerico.includes(rucClave)) ||
+        (nombreClave.length >= 5 && segmentos.includes(nombreClave))
+    })
+    const items = classifyNodesForCloud(scopedNodes, empresaId, empresaNombre)
+    if (items.length === 0) {
+      setMobileSyncStatus('idle')
+      setSyncedCount(0)
+      console.info('[FileManager] Sincronización omitida: no se identificaron archivos de la empresa activa.')
+      return
+    }
 
     setMobileSyncStatus('syncing')
     try {
@@ -432,7 +455,7 @@ export default function FileManager() {
       console.warn('[FileManager] Error sincronizando a móvil:', err)
       setMobileSyncStatus('idle')
     }
-  }, [currentUser?.codigoDespacho, currentNodes, empresas, activeEmpresaId])
+  }, [currentUser?.codigoDespacho, currentNodes, empresas, activeEmpresaId, pathHandles])
 
   // Refresca la lista de archivos del Jefe desde el proceso principal (con paginación)
   const refreshHostFolder = async (page = 0) => {
@@ -1662,7 +1685,8 @@ export default function FileManager() {
           </div>
           <div>
             <div style={{ fontSize: 11, color: '#9ca3af', letterSpacing: '0.05em', textTransform: 'uppercase', marginBottom: 2 }}>{i.contextoActual}</div>
-            <select value={activeEmpresaId || ''} onChange={e=>setActiveEmpresaId(Number(e.target.value))} style={{ background: 'transparent', border: 'none', color: '#fff', fontSize: 18, fontWeight: 800, outline: 'none', cursor: 'pointer', appearance: 'none' }}>
+            <select value={activeEmpresaId || ''} onChange={e=>setActiveEmpresaId(e.target.value ? Number(e.target.value) : null)} style={{ background: 'transparent', border: 'none', color: '#fff', fontSize: 18, fontWeight: 800, outline: 'none', cursor: 'pointer', appearance: 'none' }}>
+              <option value="" style={{ background: '#1a1d2d' }}>Seleccionar empresa</option>
               {empresas.map(e => <option key={e.id} value={e.id} style={{ background: '#1a1d2d' }}>{e.nombre}</option>)}
             </select>
           </div>

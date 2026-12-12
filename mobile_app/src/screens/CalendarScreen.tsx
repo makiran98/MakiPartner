@@ -50,8 +50,9 @@ export const CalendarScreen: React.FC<CalendarScreenProps> = ({
   const [selectedPreliq, setSelectedPreliq] = useState<PreliquidacionFiscalMobile | null>(null);
 
   useEffect(() => {
-    notificarVencimientosDelCalendario(vencimientos);
-  }, [vencimientos]);
+    const vinculados = vencimientos.filter(v => v.empresaId && empresas.some(empresa => empresa.id === v.empresaId));
+    notificarVencimientosDelCalendario(vinculados);
+  }, [vencimientos, empresas]);
 
   const [form, setForm] = useState({
     empresaId: empresas[0]?.id || '',
@@ -62,6 +63,7 @@ export const CalendarScreen: React.FC<CalendarScreenProps> = ({
   });
 
   const filtered = vencimientos.filter(v => {
+    if (!v.empresaId || !empresas.some(empresa => empresa.id === v.empresaId)) return false;
     if (filterStatus !== 'todos' && v.estado !== filterStatus) return false;
     if (filterEmpresaId !== 'todas' && v.empresaId !== filterEmpresaId) return false;
     return true;

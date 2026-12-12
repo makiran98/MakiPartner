@@ -179,6 +179,14 @@ function setupDatabaseIPC() {
   ipcMain.handle('db:unlock', (_, password) => db.initDatabase(global._makiApp, password))
 
   // ── Usuarios ──
+  const notifyIfCompanyPortfolioChanged = (userId, before, after) => {
+    if (!userId || !before || !after) return
+    const previous = Array.isArray(before.empresasAsignadas) ? before.empresasAsignadas.map(String).sort() : []
+    const current = Array.isArray(after.empresasAsignadas) ? after.empresasAsignadas.map(String).sort() : []
+    if (previous.length !== current.length || previous.some((id, index) => id !== current[index])) {
+      p2p.notifyUserPortfolioChanged(userId)
+    }
+  }
   ipcMain.handle('db:getUsers', () => db.getUsers())
   ipcMain.handle('db:getUserByEmail', (_, email) => db.getUserByEmail(email))
   ipcMain.handle('auth:loginLocal', (_, credentials) => {
@@ -186,8 +194,21 @@ function setupDatabaseIPC() {
     return db.authenticateLocalUser(credentials.email, credentials.secret, credentials.mode)
   })
   ipcMain.handle('db:getUserById', (_, id) => db.getUserById(id))
-  ipcMain.handle('db:addUser', (_, user) => db.addUser(user))
-  ipcMain.handle('db:updateUser', (_, id, data) => db.updateUser(id, data))
+  ipcMain.handle('db:addUser', (_, user) => {
+    const before = user?.id ? db.getUserById(user.id) : (user?.email ? db.getUserByEmail(user.email) : null)
+    const result = db.addUser(user)
+    const userId = result?.id || result?.user?.id || user?.id
+    const after = userId ? db.getUserById(userId) : null
+    notifyIfCompanyPortfolioChanged(userId, before, after)
+    return result
+  })
+  ipcMain.handle('db:updateUser', (_, id, data) => {
+    const before = db.getUserById(id)
+    const result = db.updateUser(id, data)
+    const after = db.getUserById(id)
+    notifyIfCompanyPortfolioChanged(id, before, after)
+    return result
+  })
   ipcMain.handle('db:deleteUser', (_, id) => db.deleteUser(id))
 
   // ── Mensajes ──
@@ -313,6 +334,8 @@ function setupP2PIPC() {
   })
 
   ipcMain.handle('p2p:getServerInfo', () => p2p.getServerInfo())
+  ipcMain.handle('p2p:getConnectedClientUserId', (_, clientId) =>
+    p2p.getConnectedClientUserId(clientId) || bridge.getConnectedClientUserId(clientId))
 
   // El renderer (Jefe) responde a una solicitud de auth de un empleado
   ipcMain.handle('p2p:respondToAuth', (_, clientId, success, payload) => {
@@ -333,9 +356,9 @@ function setupP2PIPC() {
 
   // Responder con BD sincronizada al empleado
   ipcMain.handle('p2p:sendDbSyncResponse', (_, clientId, dbDump) => {
-    // Enviar exclusivamente por la sesión P2P autenticada (LAN/WireGuard).
-    p2p.sendDbSyncResponse(clientId, dbDump)
-    return true
+    // Enviar por el transporte cuya sesión autenticada pertenece al destinatario.
+    if (bridge.getConnectedClientUserId(clientId)) return bridge.sendDbSyncResponse(clientId, dbDump)
+    return p2p.sendDbSyncResponse(clientId, dbDump)
   })
 
   // Broadcast de mutación de BD a todos los empleados

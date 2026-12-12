@@ -11,6 +11,7 @@ import {
   doc,
   setDoc,
   updateDoc,
+  deleteDoc,
   onSnapshot,
   query,
   where,
@@ -73,9 +74,25 @@ export async function syncEmpresasToCloud(
       const payload = {
         id: emp.id || docId,
         nombre: emp.nombre || 'Sin Nombre',
+        razonSocial: emp.nombre || 'Sin Nombre',
+        representanteLegal: emp.responsable || '',
         ruc: emp.ruc || '',
         tipo: emp.tipo || 'General',
         regimen: emp.regimen || 'General',
+        categoriaNegocio: emp.categoriaNegocio || '',
+        sector: emp.sector || '',
+        responsable: emp.responsable || '',
+        fechaInicio: emp.fechaInicio || '',
+        obligadoContabilidad: emp.obligadoContabilidad ?? false,
+        responsabilidadesTributarias: emp.responsabilidadesTributarias ?? null,
+        esContribuyenteEspecial: emp.esContribuyenteEspecial ?? null,
+        esAgenteRetencion: emp.esAgenteRetencion ?? null,
+        esSectorPublico: emp.esSectorPublico ?? null,
+        domicilioGalapagos: emp.domicilioGalapagos ?? null,
+        feriadosLocales: emp.feriadosLocales ?? [],
+        fuenteFeriadosLocales: emp.fuenteFeriadosLocales || '',
+        provincia: emp.provincia || '',
+        canton: emp.canton || '',
         telefono: emp.telefono || '',
         email: emp.email || '',
         ciudad: emp.ciudad || '',
@@ -102,24 +119,32 @@ export async function syncDeadlinesToCloud(
   codigoDespacho: string,
   deadlines: Array<{
     id: string
-    title: string
-    date: string
-    clientNombre: string
-    clientRuc: string
-    type: string
-    status: string
+    empresaId: string
+    eventoId: string
+    empresaNombre: string
+    ruc: string
+    tipoObligacion: string
+    periodo: string
+    fechaLimite: string
+    novenoDigito?: string
+    estado: 'pendiente' | 'declarado' | 'vencido' | 'urgente'
+    notas?: string
   }>
 ): Promise<void> {
   const c = cleanCode(codigoDespacho)
   if (!c || !deadlines) return
 
   try {
-    for (const d of deadlines) {
-      const deadlineRef = doc(firestore, 'despachos', c, 'vencimientos', d.id)
-      await setDoc(deadlineRef, {
-        ...d,
-        updatedAt: serverTimestamp()
-      }, { merge: true })
+    const batchSize = 20
+    for (let i = 0; i < deadlines.length; i += batchSize) {
+      const chunk = deadlines.slice(i, i + batchSize)
+      await Promise.all(chunk.map(d => {
+        const deadlineRef = doc(firestore, 'despachos', c, 'vencimientos', d.id)
+        return setDoc(deadlineRef, {
+          ...d,
+          updatedAt: serverTimestamp()
+        }, { merge: true })
+      }))
     }
     console.log(`[MobileRelay] ✅ ${deadlines.length} vencimientos sincronizados en la nube`)
   } catch (err) {
@@ -221,9 +246,79 @@ export async function markScanProcessed(
   }
 }
 
+export interface MobileVencimientoUpdate {
+  id: string
+  eventoId: string
+  empresaId: string
+  estado: 'pendiente' | 'declarado' | 'vencido' | 'urgente'
+  creadoDesdeMovil?: boolean
+  tipoObligacion?: string
+  periodo?: string
+  fechaLimite?: string
+  notas?: string
+}
+
+export function listenToMobileVencimientos(
+  codigoDespacho: string,
+  onUpdate: (item: MobileVencimientoUpdate) => void
+): Unsubscribe | null {
+  const c = cleanCode(codigoDespacho)
+  if (!c) return null
+  try {
+    return onSnapshot(collection(firestore, 'despachos', c, 'vencimientos'), snapshot => {
+      snapshot.docChanges().forEach(change => {
+        if (change.type !== 'added' && change.type !== 'modified') return
+        const data = change.doc.data() as any
+        const creadoDesdeMovil = Boolean(data._creadoDesdeMovil)
+        if ((!data._updatedByMobile && !creadoDesdeMovil) || data._procesadoDesktop || !data.empresaId) return
+        onUpdate({
+          id: change.doc.id,
+          eventoId: data.eventoId ? String(data.eventoId) : '',
+          empresaId: String(data.empresaId),
+          estado: data.estado || 'pendiente',
+          creadoDesdeMovil,
+          tipoObligacion: data.tipoObligacion || '',
+          periodo: data.periodo || '',
+          fechaLimite: data.fechaLimite || '',
+          notas: data.notas || ''
+        })
+      })
+    }, error => console.warn('[MobileRelay] Error escuchando cambios de vencimientos:', error))
+  } catch (error) {
+    console.warn('[MobileRelay] No se pudo escuchar cambios de vencimientos móviles:', error)
+    return null
+  }
+}
+
+export async function markMobileVencimientoProcessed(codigoDespacho: string, vencimientoId: string, eventoId?: string): Promise<void> {
+  const c = cleanCode(codigoDespacho)
+  if (!c || !vencimientoId) return
+  await updateDoc(doc(firestore, 'despachos', c, 'vencimientos', vencimientoId), {
+    eventoId: eventoId || vencimientoId,
+    _updatedByMobile: false,
+    _creadoDesdeMovil: false,
+    _procesadoDesktop: true,
+    updatedAt: serverTimestamp()
+  })
+}
+
 /**
  * Escucha empresas o clientes creados desde el celular para sincronizarlos al Desktop
  */
+export async function markMobileEmpresaProcessed(codigoDespacho: string, empresaId: string, canonicalEmpresaId?: string | number): Promise<void> {
+  const c = cleanCode(codigoDespacho)
+  if (!c || !empresaId) return
+  if (canonicalEmpresaId !== undefined && String(canonicalEmpresaId) !== String(empresaId)) {
+    await deleteDoc(doc(firestore, 'despachos', c, 'empresas', empresaId))
+    return
+  }
+  await updateDoc(doc(firestore, 'despachos', c, 'empresas', empresaId), {
+    _creadoDesdeMovil: false,
+    _procesadoDesktop: true,
+    updatedAt: serverTimestamp()
+  })
+}
+
 export function listenToMobileEmpresas(
   codigoDespacho: string,
   onNewEmpresa: (empresa: any) => void
@@ -237,7 +332,7 @@ export function listenToMobileEmpresas(
       snapshot.docChanges().forEach((change) => {
         if (change.type === 'added' || change.type === 'modified') {
           const data = change.doc.data() as any
-          if (data._creadoDesdeMovil) {
+          if (data._creadoDesdeMovil && !data._procesadoDesktop) {
             console.log('[MobileRelay] 🏢 Empresa recibida desde móvil:', data)
             onNewEmpresa({ id: change.doc.id, ...data })
           }

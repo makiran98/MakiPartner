@@ -7,7 +7,7 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 const require = createRequire(import.meta.url);
-const { SYNCABLE_TABLES, createInviteToken, isValidSyncMutation, isPrivateNetworkAddress, isValidDeviceIdentity, isFolderAllowed, isFolderAccessible, isFolderVisible, isSafeFileName, isPathInside } = require('./p2pPolicy.cjs');
+const { SYNCABLE_TABLES, createInviteToken, isValidSyncMutation, isPrivateNetworkAddress, isValidDeviceIdentity, isFolderAllowed, isFolderAccessible, isFolderVisible, isSafeFileName, isPathInside, normalizeAssignedCompanySubdir, isSafeCompanyFileName, filterAssignedCompanyRootEntries } = require('./p2pPolicy.cjs');
 
 describe('políticas P2P', () => {
   it('mantiene el servidor P2P sintácticamente válido para que Electron pueda cargarlo', () => {
@@ -30,7 +30,8 @@ describe('políticas P2P', () => {
     expect(isValidSyncMutation({ table: 'miembrosEquipo', action: 'put', key: 1, obj: { id: 1 } })).toBe(false);
     expect(isValidSyncMutation({ table: 'asientosContables', action: 'drop', key: 1 })).toBe(false);
     expect(isValidSyncMutation({ table: 'asientosContables', action: 'put', key: 1, obj: [] })).toBe(false);
-    expect(SYNCABLE_TABLES.size).toBe(18);
+    expect(SYNCABLE_TABLES.size).toBe(20);
+    expect(SYNCABLE_TABLES.has('archiveroDocumentos')).toBe(true);
     expect(SYNCABLE_TABLES.has('inventarioProductos')).toBe(true);
     expect(SYNCABLE_TABLES.has('inventarioBodegas')).toBe(true);
     expect(SYNCABLE_TABLES.has('inventarioMovimientos')).toBe(true);
@@ -102,5 +103,43 @@ describe('políticas P2P', () => {
       fs.rmSync(root, { recursive: true, force: true });
       fs.rmSync(outside, { recursive: true, force: true });
     }
+  });
+});
+
+
+describe('aislamiento de carpetas MQTT por cartera de empresas', () => {
+  const companies = [
+    { id: '1', nombre: 'Cliente Uno', ruc: '1790012345001' },
+    { id: '2', nombre: 'Cliente Dos', ruc: '0990012345001' },
+  ];
+
+  it('autoriza solo carpetas raíz de empresas asignadas y sus subdirectorios', () => {
+    expect(normalizeAssignedCompanySubdir('Cliente Uno/Facturas', [companies[0]], 'Documentos')).toBe(path.join('Cliente Uno', 'Facturas'));
+    expect(normalizeAssignedCompanySubdir('1790012345001/2026', [companies[0]], 'Documentos')).toBe(path.join('1790012345001', '2026'));
+    expect(normalizeAssignedCompanySubdir('Cliente Dos/Facturas', [companies[0]], 'Documentos')).toBeNull();
+    expect(normalizeAssignedCompanySubdir('Documentos/Cliente Uno', [companies[0]], 'Documentos')).toBe(path.join('Cliente Uno'));
+    expect(normalizeAssignedCompanySubdir('../privado', [companies[0]], 'Documentos')).toBeNull();
+    expect(normalizeAssignedCompanySubdir('Cliente Uno/../../privado', [companies[0]], 'Documentos')).toBeNull();
+    expect(normalizeAssignedCompanySubdir('', [], 'Documentos')).toBeNull();
+  });
+
+  it('solo lista directorios de clientes asignados en la raíz compartida', () => {
+    const entries = [
+      { name: 'Cliente Uno', isDirectory: () => true },
+      { name: 'Cliente Dos', isDirectory: () => true },
+      { name: '1790012345001', isDirectory: () => true },
+      { name: 'nomina', isDirectory: () => true },
+      { name: 'balance.pdf', isDirectory: () => false },
+    ];
+    expect(filterAssignedCompanyRootEntries(entries, [companies[0]]).map(entry => entry.name))
+      .toEqual(['Cliente Uno', '1790012345001']);
+  });
+
+  it('rechaza nombres de archivo inseguros y transferencias a la raíz', () => {
+    expect(isSafeCompanyFileName('factura.pdf')).toBe(true);
+    expect(isSafeCompanyFileName('../factura.pdf')).toBe(false);
+    expect(isSafeCompanyFileName('subdir/factura.pdf')).toBe(false);
+    expect(isSafeCompanyFileName('')).toBe(false);
+    expect(normalizeAssignedCompanySubdir('', [companies[0]], 'Documentos')).toBe('');
   });
 });

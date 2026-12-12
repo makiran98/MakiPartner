@@ -1,5 +1,6 @@
 import React, { createContext, useContext, useState, useEffect, ReactNode } from 'react'
 import * as SecureStore from 'expo-secure-store'
+import { clearFirebaseCredentials, getFirebaseIdToken } from '../services/firebaseAuth'
 
 export type RoleType = 'jefe' | 'empleado_full'
 
@@ -30,11 +31,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     // Restaurar sesión guardada
-    SecureStore.getItemAsync(STORAGE_KEY).then(stored => {
+    SecureStore.getItemAsync(STORAGE_KEY).then(async stored => {
       if (stored) {
         try {
-          setCurrentUser(JSON.parse(stored))
-        } catch {}
+          const user = JSON.parse(stored) as MobileUser
+          await getFirebaseIdToken()
+          setCurrentUser(user)
+        } catch {
+          await SecureStore.deleteItemAsync(STORAGE_KEY)
+          await clearFirebaseCredentials()
+        }
       }
       setIsLoading(false)
     }).catch(() => setIsLoading(false))
@@ -49,6 +55,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const logout = async () => {
     setCurrentUser(null)
     await SecureStore.deleteItemAsync(STORAGE_KEY)
+    await clearFirebaseCredentials()
   }
 
   return (

@@ -5,6 +5,8 @@ import type { EmpresaEntity } from '../db/database'
 
 import { useAuth } from './AuthContext'
 import { EmpresaSchema } from '../schemas/empresaSchema'
+import { obtenerEmpresasFaltantesDeDexie } from './empresaRestore'
+import { buscarEmpresaDuplicadaPorRuc } from '../services/empresaScope'
 
 // ─── Tipos ────────────────────────────────────────────────────────────────────
 // Alias para mantener compatibilidad con el código existente
@@ -76,11 +78,15 @@ export function EmpresasProvider({ children }: { children: ReactNode }) {
   }, []);
 
   // useLiveQuery se suscribe automáticamente a los cambios de db.empresas
-  const rawEmpresas = useLiveQuery(() => db.empresas.toArray()) || [];
-  const empresas = currentUser ? rawEmpresas : [];
-  // isLoading: verdadero sólo mientras useLiveQuery todavía no ha resuelto su primera promesa
-  // (rawEmpresas será undefined antes de resolver, y [] después)
-  const isLoading = currentUser ? (rawEmpresas as any) === undefined : false;
+  const rawEmpresas = useLiveQuery(() => db.empresas.toArray());
+  const empresasAsignadas = new Set((currentUser?.empresasAsignadas || []).map(String));
+  // El empleado solo ve las empresas cuya asignación fue autenticada por el host.
+  // El jefe conserva acceso a todo el catálogo del despacho.
+  const empresas = currentUser
+    ? (rawEmpresas ?? []).filter(empresa => isHost || empresasAsignadas.has(String(empresa.id)))
+    : [];
+  // Conservar undefined hasta que Dexie responda: usar `|| []` aquí ocultaba la carga inicial.
+  const isLoading = currentUser ? rawEmpresas === undefined : false;
 
   const [activeEmpresaId, setActiveEmpresaId] = useState<number | null>(null);
 
@@ -119,76 +125,41 @@ export function EmpresasProvider({ children }: { children: ReactNode }) {
   }, [])
 
   // ─── Restauración desde SQLite (sólo al montar, una única vez) ──────────────
-  // Asegura que las empresas jamás se pierdan ni se borren al cerrar sesión.
-  // Nota: sin dependencia en currentUser para no re-ejecutarse en cada login/logout.
+  // La cantidad total no demuestra que Dexie contenga las mismas empresas:
+  // se comparan IDs persistentes e identificadores fiscales, no solo conteos.
   useEffect(() => {
     let cancelled = false
     async function restoreFromSQLite() {
       try {
-        const electronDB = (window as any).makiElectron?.db;
-        if (!electronDB?.getEmpresas) return;
+        const electronDB = (window as any).makiElectron?.db
+        if (!electronDB?.getEmpresas) return
 
-        // Verificar si Dexie ya tiene datos antes de intentar restaurar
-        const dexieCount = await db.empresas.count();
-        const sqliteList = await electronDB.getEmpresas();
-        if (!Array.isArray(sqliteList) || sqliteList.length === 0) return;
-        if (cancelled) return;
+        const sqliteList = await electronDB.getEmpresas()
+        if (!Array.isArray(sqliteList) || sqliteList.length === 0 || cancelled) return
 
-        // Si Dexie ya tiene la misma cantidad o más, omitir (datos ya presentes)
-        if (dexieCount >= sqliteList.length) return;
+        const assignedIds = new Set((currentUser?.empresasAsignadas || []).map(String))
+        const empresasRestaurables = isHost
+          ? sqliteList
+          : sqliteList.filter((empresa: Empresa) => assignedIds.has(String(empresa.id)))
+        const currentDexie = await db.empresas.toArray()
+        if (cancelled) return
 
-        const currentDexie = await db.empresas.toArray();
-        const dexieRucs = new Set(currentDexie.map(e => (e.ruc || '').trim()));
-        const dexieIds = new Set(currentDexie.map(e => String(e.id)));
-
-        for (const item of sqliteList) {
-          if (cancelled) break;
-          const ruc = (item.ruc || '').trim();
-          const idMatch = dexieIds.has(String(item.id));
-          const rucMatch = ruc && dexieRucs.has(ruc);
-
-          if (!idMatch && !rucMatch) {
-            console.log('[Empresas] Restaurando empresa desde SQLite permanente a Dexie:', item.nombre);
-            const entity = {
-              id: Number(item.id) || Date.now() + Math.floor(Math.random() * 1000),
-              nombre: item.nombre || 'Empresa',
-              ruc: item.ruc || '',
-              tipo: item.tipo || 'cliente',
-              sector: item.sector || '',
-              categoriaNegocio: item.categoriaNegocio || 'Sociedad',
-              responsable: item.responsable || item.contacto || '',
-              email: item.email || '',
-              telefono: item.telefono || '',
-              ciudad: item.ciudad || item.direccion || '',
-              fechaInicio: item.fechaInicio || new Date().toISOString().split('T')[0],
-              estado: item.estado || 'Al día',
-              salud: item.salud ?? 100,
-              pendientes: item.pendientes ?? 0,
-              completados: item.completados ?? 0,
-              ultimaActividad: item.ultimaActividad || 'Ahora',
-              regimen: item.regimen || 'Régimen General',
-              obligadoContabilidad: Boolean(item.obligadoContabilidad),
-              responsabilidadesTributarias: item.responsabilidadesTributarias,
-              esContribuyenteEspecial: item.esContribuyenteEspecial ?? null,
-              esAgenteRetencion: item.esAgenteRetencion ?? null,
-              esSectorPublico: item.esSectorPublico ?? null,
-              domicilioGalapagos: item.domicilioGalapagos ?? null,
-              is_locked: item.is_locked ? 1 : 0
-            };
-            await db.empresas.put(entity as any);
-          }
+        const missing = obtenerEmpresasFaltantesDeDexie(empresasRestaurables, currentDexie)
+        for (const entity of missing) {
+          if (cancelled) break
+          await db.empresas.add(entity)
+        }
+        if (missing.length > 0) {
+          console.info(`[Empresas] Restauradas ${missing.length} empresas faltantes desde SQLite.`)
         }
       } catch (err) {
-        console.warn('[Empresas] Error en restauración de empresas desde SQLite:', err);
+        console.warn('[Empresas] Error en restauración de empresas desde SQLite:', err)
       }
     }
 
-    // Esperar 500ms para no interferir con el arranque inicial del renderer
-    const timer = setTimeout(() => { restoreFromSQLite() }, 500)
+    const timer = setTimeout(() => { void restoreFromSQLite() }, 500)
     return () => { cancelled = true; clearTimeout(timer) }
-  // Sin dependencias: sólo se ejecuta una vez al montar el contexto
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [currentUser?.id, isHost, currentUser?.empresasAsignadas])
 
   // ─── Funciones de escritura: soporta tanto Empleado como Jefe ────
   const addEmpresa = async (e: Omit<Empresa, 'id'>) => {
@@ -196,6 +167,8 @@ export function EmpresasProvider({ children }: { children: ReactNode }) {
       const id = (e as any).id || Date.now();
       const entity = { ...e, id };
       const validated = EmpresaSchema.parse(entity);
+      const duplicada = buscarEmpresaDuplicadaPorRuc(await db.empresas.toArray(), validated.ruc, id);
+      if (duplicada) throw new Error('Ya existe otra empresa registrada con ese RUC. Revisa el identificador fiscal antes de guardar.');
 
       // Si es Empleado (no es host): enviar al Jefe y aplicar optimista localmente
       if (!isHost || currentUser?.role !== 'jefe') {
@@ -203,14 +176,16 @@ export function EmpresasProvider({ children }: { children: ReactNode }) {
         try {
           await db.empresas.put(validated as Empresa);
           const { sembrarCalendarioFiscal } = await import('../services/calendarioAutoSeeder')
-          const tieneEmpleados = await db.empleadosCliente.where('estado').equals('Activo').count() > 0
+          const tieneEmpleados = await db.empleadosCliente.where('empresaId').equals(String(id)).and(empleado => empleado.estado === 'Activo').count() > 0
           await sembrarCalendarioFiscal(
             String(id),
-            validated.ruc || '0000000001',
+            validated.ruc || '',
             validated.nombre,
             new Date().getFullYear(),
             tieneEmpleados,
-            validated.responsabilidadesTributarias
+            validated.responsabilidadesTributarias,
+            validated.feriadosLocales || [],
+            validated.fuenteFeriadosLocales || ''
           )
           window.dispatchEvent(new CustomEvent('calendario_fiscal_refresh', { detail: { empresaId: id, ruc: validated.ruc } }))
         } catch (dexieErr) {
@@ -225,14 +200,16 @@ export function EmpresasProvider({ children }: { children: ReactNode }) {
       // 📅 Auto-sembrar Calendario Fiscal con todos los vencimientos del año
       try {
         const { sembrarCalendarioFiscal } = await import('../services/calendarioAutoSeeder')
-        const tieneEmpleados = await db.empleadosCliente.where('estado').equals('Activo').count() > 0
+        const tieneEmpleados = await db.empleadosCliente.where('empresaId').equals(String(id)).and(empleado => empleado.estado === 'Activo').count() > 0
         await sembrarCalendarioFiscal(
           String(id),
-          validated.ruc || '0000000001',
+          validated.ruc || '',
           validated.nombre,
           new Date().getFullYear(),
           tieneEmpleados,
-          validated.responsabilidadesTributarias
+          validated.responsabilidadesTributarias,
+            validated.feriadosLocales || [],
+            validated.fuenteFeriadosLocales || ''
         )
       } catch (calErr) {
         console.warn('[Empresas] Error sembrando calendario fiscal:', calErr)
@@ -258,19 +235,23 @@ export function EmpresasProvider({ children }: { children: ReactNode }) {
     if (e.id !== undefined) {
       try {
         const validated = EmpresaSchema.parse(e);
+        const duplicada = buscarEmpresaDuplicadaPorRuc(await db.empresas.toArray(), validated.ruc, e.id);
+        if (duplicada) throw new Error('Ya existe otra empresa registrada con ese RUC. Revisa el identificador fiscal antes de guardar.');
         if (!isHost || currentUser?.role !== 'jefe') {
           sendMutationToHost('put', validated, e.id, currentUser?.id);
           try {
             await db.empresas.put(validated as Empresa);
             const { sembrarCalendarioFiscal } = await import('../services/calendarioAutoSeeder')
-            const tieneEmpleados = await db.empleadosCliente.where('estado').equals('Activo').count() > 0
+            const tieneEmpleados = await db.empleadosCliente.where('empresaId').equals(String(e.id)).and(empleado => empleado.estado === 'Activo').count() > 0
             await sembrarCalendarioFiscal(
               String(e.id),
-              validated.ruc || '0000000001',
+              validated.ruc || '',
               validated.nombre,
               new Date().getFullYear(),
               tieneEmpleados,
-              validated.responsabilidadesTributarias
+              validated.responsabilidadesTributarias,
+            validated.feriadosLocales || [],
+            validated.fuenteFeriadosLocales || ''
             )
             window.dispatchEvent(new CustomEvent('calendario_fiscal_refresh', { detail: { empresaId: e.id, ruc: validated.ruc } }))
           } catch (dexieErr) {
@@ -284,14 +265,16 @@ export function EmpresasProvider({ children }: { children: ReactNode }) {
         // 📅 Auto-actualizar Calendario Fiscal con todos los vencimientos del año
         try {
           const { sembrarCalendarioFiscal } = await import('../services/calendarioAutoSeeder')
-          const tieneEmpleados = await db.empleadosCliente.where('estado').equals('Activo').count() > 0
+          const tieneEmpleados = await db.empleadosCliente.where('empresaId').equals(String(e.id)).and(empleado => empleado.estado === 'Activo').count() > 0
           await sembrarCalendarioFiscal(
             String(e.id),
-            validated.ruc || '0000000001',
+            validated.ruc || '',
             validated.nombre,
             new Date().getFullYear(),
             tieneEmpleados,
-            validated.responsabilidadesTributarias
+            validated.responsabilidadesTributarias,
+            validated.feriadosLocales || [],
+            validated.fuenteFeriadosLocales || ''
           )
           window.dispatchEvent(new CustomEvent('calendario_fiscal_refresh', { detail: { empresaId: e.id, ruc: validated.ruc } }))
         } catch (calErr) {
@@ -317,26 +300,33 @@ export function EmpresasProvider({ children }: { children: ReactNode }) {
 
   const removeEmpresa = async (id: number) => {
     if (!isHost || currentUser?.role !== 'jefe') {
-      sendMutationToHost('delete', null, id, currentUser?.id);
-      try { await db.empresas.delete(id) } catch {}
-      if (activeEmpresaId === id) setActiveEmpresaId(null);
-      return;
+      throw new Error('Solo el responsable del despacho puede eliminar empresas.')
     }
 
-    await db.empresas.delete(id);
-    const electronDB = (window as any).makiElectron?.db;
-    if (electronDB?.deleteEmpresa) {
-      try {
-        await electronDB.deleteEmpresa(String(id));
-      } catch (sqlErr) {
-        console.warn('[Empresas] Eliminación en SQLite:', sqlErr);
-      }
+    // No permitir que se borre el registro maestro y queden asientos,
+    // documentos, nómina o inventario huérfanos en los demás módulos.
+    const linkedTables: string[] = []
+    for (const table of db.tables) {
+      if (['empresas', 'mensajesChat', 'normativasFiscales', 'miembrosEquipo', 'syncQueue'].includes(table.name)) continue
+      const rows = await table.toArray() as any[]
+      const hasLinkedData = rows.some(row =>
+        String(row?.empresaId ?? '') === String(id) ||
+        (Array.isArray(row?.clientesIds) && row.clientesIds.map(String).includes(String(id))) ||
+        row?.declaradoPor?.[String(id)] === true ||
+        (Array.isArray(row?.aplicadaA) && row.aplicadaA.some((item: any) => String(item?.empresaId) === String(id)))
+      )
+      if (hasLinkedData) linkedTables.push(table.name)
     }
-    // Broadcast en tiempo real a todos los empleados conectados
-    sendMutationToHost('delete', null, id, currentUser?.id);
-    if (activeEmpresaId === id) {
-      setActiveEmpresaId(null);
+    if (linkedTables.length > 0) {
+      throw new Error('Esta empresa tiene información vinculada en otros módulos (' + linkedTables.join(', ') + '). Bloquéala o conserva su ficha; no se puede eliminar sin un proceso de archivo y migración.')
     }
+
+    const electronDB = (window as any).makiElectron?.db
+    // Persistir primero en SQLite: si falla, conservar la ficha Dexie intacta.
+    if (electronDB?.deleteEmpresa) await electronDB.deleteEmpresa(String(id))
+    await db.empresas.delete(id)
+    sendMutationToHost('delete', null, id, currentUser?.id)
+    if (activeEmpresaId === id) setActiveEmpresaId(null)
   }
 
   const toggleLock = async (id: number) => {

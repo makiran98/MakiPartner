@@ -4,7 +4,7 @@ const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
 
-const SYNCABLE_TABLES = new Set(['empresas', 'activosEstudio', 'empleadosCliente', 'inventarioCliente', 'eventosFiscales', 'vacacionesCliente', 'referenciasCliente', 'cuentasContables', 'asientosContables', 'cobrosPagos', 'inventarioProductos', 'inventarioBodegas', 'inventarioMovimientos', 'inventarioExistencias', 'inventarioOperaciones', 'inventarioLotes', 'inventarioConfigContable', 'inventarioFacturasOCR']);
+const SYNCABLE_TABLES = new Set(['empresas', 'activosEstudio', 'empleadosCliente', 'inventarioCliente', 'eventosFiscales', 'vacacionesCliente', 'referenciasCliente', 'archiveroDocumentos', 'cuentasContables', 'asientosContables', 'cobrosPagos', 'inventarioProductos', 'inventarioBodegas', 'inventarioMovimientos', 'inventarioExistencias', 'inventarioOperaciones', 'inventarioLotes', 'inventarioConfigContable', 'inventarioFacturasOCR', 'archiveroConfig']);
 
 function createInviteToken(prefix = 'MP') {
   return `${prefix}-${crypto.randomBytes(16).toString('hex').toUpperCase()}`;
@@ -123,4 +123,39 @@ function isPathInside(basePath, targetPath, fsImpl = fs) {
   }
 }
 
-module.exports = { SYNCABLE_TABLES, createInviteToken, isValidSyncMutation, isPrivateNetworkAddress, isValidDeviceIdentity, isFolderAllowed, isFolderAccessible, isFolderVisible, isSafeFileName, isPathInside };
+
+function normalizeAssignedCompanySubdir(subdir, companies, rootFolderName = '') {
+  if (!Array.isArray(companies) || companies.length === 0 || typeof subdir !== 'string') return null;
+  const parts = subdir.split(/[\\/]/).filter(Boolean);
+  if (parts.some(part => part === '.' || part === '..' || part.includes(':'))) return null;
+  if (parts.length && rootFolderName && parts[0].toLowerCase() === String(rootFolderName).toLowerCase()) parts.shift();
+  if (!parts.length) return '';
+  const root = parts[0].normalize('NFKC').trim().toLocaleLowerCase();
+  const allowed = companies.some(company => {
+    const name = String(company?.nombre || '').normalize('NFKC').trim().toLocaleLowerCase();
+    const ruc = String(company?.ruc || '').replace(/\D/g, '');
+    return (!!name && root === name) || (!!ruc && root === ruc);
+  });
+  return allowed ? parts.join(path.sep) : null;
+}
+
+function isSafeCompanyFileName(name) {
+  return typeof name === 'string' && !!name.trim() && name === name.trim() &&
+    name !== '.' && name !== '..' && !/[\\/\u0000-\u001f:]/.test(name);
+}
+
+function filterAssignedCompanyRootEntries(entries, companies) {
+  const allowed = new Set();
+  for (const company of Array.isArray(companies) ? companies : []) {
+    if (company?.nombre) allowed.add(String(company.nombre).normalize('NFKC').trim().toLocaleLowerCase());
+    const ruc = String(company?.ruc || '').replace(/\D/g, '');
+    if (ruc) allowed.add(ruc);
+  }
+  return entries.filter(entry => {
+    if (!entry?.isDirectory?.()) return false;
+    const name = String(entry.name || '').normalize('NFKC').trim().toLocaleLowerCase();
+    return allowed.has(name) || allowed.has(name.replace(/\D/g, ''));
+  });
+}
+
+module.exports = { SYNCABLE_TABLES, createInviteToken, isValidSyncMutation, isPrivateNetworkAddress, isValidDeviceIdentity, isFolderAllowed, isFolderAccessible, isFolderVisible, isSafeFileName, isPathInside, normalizeAssignedCompanySubdir, isSafeCompanyFileName, filterAssignedCompanyRootEntries };

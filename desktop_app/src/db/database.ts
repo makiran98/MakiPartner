@@ -64,6 +64,7 @@ export interface ActivoEstudioEntity {
 
 export interface VacacionEntity {
   id?: number;
+  empresaId?: string;
   empleado: string;
   fechas: string;
   dias: number;
@@ -72,6 +73,7 @@ export interface VacacionEntity {
 
 export interface ReferenciaEntity {
   id?: number;
+  empresaId?: string;
   empleado: string;
   doc: string;
   estado: string; // 'Verificado' | 'Faltante'
@@ -215,6 +217,14 @@ export interface ArchiveroDocumentoEntity {
   revisionAprobadaEn?: string;
 }
 
+export interface ArchiveroConfigEntity {
+  id: string;
+  empresaId: number;
+  tolerancias: Record<string, unknown>;
+  reglas: Array<Record<string, unknown>>;
+  updatedAt: string;
+}
+
 export interface SyncQueueEntity {
   id?: number;        // autoincremental
   table: string;      // nombre de la tabla afectada
@@ -251,6 +261,7 @@ export class MakiDatabase extends Dexie {
   inventarioLotes!: Table<any, string>;
   inventarioConfigContable!: Table<any, string>;
   inventarioFacturasOCR!: Table<any, string>;
+  archiveroConfig!: Table<ArchiveroConfigEntity, string>;
 
   constructor() {
     super('MakiPartnerDB');
@@ -356,6 +367,20 @@ export class MakiDatabase extends Dexie {
     this.version(16).stores({
       inventarioFacturasOCR: 'id, empresaId, numeroComprobante, documentoRef, fecha, tipo, estado, [empresaId+numeroComprobante], &[empresaId+documentoRef]'
     });
+
+    // Esquema versión 17: separa vacaciones y referencias por empresa legal.
+    // Los registros históricos sin empresaId se conservan sin asignación y no
+    // se muestran dentro de la ficha de ninguna empresa hasta su revisión.
+    this.version(17).stores({
+      activosEstudio: 'id, categoria, estado, empresaId',
+      vacacionesCliente: '++id, empleado, estado, empresaId',
+      referenciasCliente: '++id, empleado, estado, empresaId'
+    });
+
+    // Esquema versión 18: reglas del Archivero separadas por empresa y sincronizables.
+    this.version(18).stores({
+      archiveroConfig: 'id, empresaId, updatedAt'
+    });
   }
 }
 
@@ -393,6 +418,7 @@ export async function unlockDatabase(password: string) {
     inventarioLotes: NON_INDEXED_FIELDS,
     inventarioConfigContable: NON_INDEXED_FIELDS,
     inventarioFacturasOCR: NON_INDEXED_FIELDS,
+    archiveroConfig: NON_INDEXED_FIELDS,
   }, async () => {});
 
   await db.open();

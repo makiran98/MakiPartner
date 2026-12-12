@@ -163,6 +163,7 @@ contextBridge.exposeInMainWorld('makiElectron', {
     startServer: (codigoDespacho) => ipcRenderer.invoke('p2p:startServer', codigoDespacho),
     stopServer: () => ipcRenderer.invoke('p2p:stopServer'),
     getServerInfo: () => ipcRenderer.invoke('p2p:getServerInfo'),
+    getConnectedClientUserId: (clientId) => ipcRenderer.invoke('p2p:getConnectedClientUserId', clientId),
     rotateToken: () => ipcRenderer.invoke('p2p:rotateToken'),
     authorizeDevice: (deviceId) => ipcRenderer.invoke('p2p:authorizeDevice', deviceId),
     revokeDevice: (deviceId) => ipcRenderer.invoke('p2p:revokeDevice', deviceId),

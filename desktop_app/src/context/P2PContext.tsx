@@ -2,6 +2,8 @@ import { createContext, useContext, useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import Peer from 'peerjs'
 import { useAuth } from './AuthContext'
+import { esMutacionSincronizable } from '../services/syncTables'
+import { esNombreArchivoSeguro, filtrarCarpetasPorCartera, filtrarDumpPorCartera, puedeAccederRutaEmpresa, puedeMutarRegistroDeEmpresa } from '../services/empresaAccess'
 
 interface P2PContextType {
   peerId: string | null
@@ -170,6 +172,8 @@ export const P2PProvider = ({ children }: { children: ReactNode }) => {
 
             if (authenticatedUser) {
               failedAttempts.current.delete(key)
+              // Guardar en el canal host la identidad y cartera autenticadas en SQLite.
+              ;(conn as any).__makiAuthenticatedUser = authenticatedUser
               conn.send({ type: 'auth_success', user: authenticatedUser })
             } else {
               const newCount    = rec.count + 1
@@ -188,18 +192,27 @@ export const P2PProvider = ({ children }: { children: ReactNode }) => {
 
           if (data.type === 'db_sync_request_p2p') {
             try {
-              let dbDumpText = ''
-              if ((window as any).makiElectron?.isElectron && (window as any).makiElectron?.db?.exportFullJSON) {
-                // Modo Jefe Escritorio (SQLite)
-                const dump = await (window as any).makiElectron.db.exportFullJSON()
-                dbDumpText = JSON.stringify(dump)
-              } else {
-                // Fallback (Navegador dev)
-                const { exportDB } = await import('dexie-export-import')
-                const { db }       = await import('../db/database')
-                const blob         = await exportDB(db, { prettyJson: false })
-                dbDumpText = await blob.text()
+              // Dexie es la fuente compartida de los módulos contables y operativos.
+              // El exportFullJSON de SQLite solo contenía un subconjunto histórico
+              // de tablas y dejaba fuera módulos completos.
+              const { exportDB } = await import('dexie-export-import')
+              const { db } = await import('../db/database')
+              const { TABLES_TO_SYNC } = await import('../services/syncTables')
+              const blob = await exportDB(db, { prettyJson: false })
+              const dump: any = JSON.parse(await blob.text())
+              const allowed = new Set<string>(TABLES_TO_SYNC)
+              if (!dump?.data || !Array.isArray(dump.data.tables) || !Array.isArray(dump.data.data)) {
+                throw new Error('Formato Dexie no válido para sincronización')
               }
+              dump.data.tables = dump.data.tables.filter((table: any) => allowed.has(table.name))
+              dump.data.data = dump.data.data.filter((table: any) => allowed.has(table.tableName))
+              // La cartera proviene del registro autenticado en SQLite, nunca del cliente.
+              const authenticatedUser = (conn as any).__makiAuthenticatedUser
+              const assignedIds = Array.isArray(authenticatedUser?.empresasAsignadas)
+                ? authenticatedUser.empresasAsignadas
+                : []
+              const scopedDump = filtrarDumpPorCartera(dump, assignedIds)
+              const dbDumpText = JSON.stringify(scopedDump)
               conn.send({ type: 'db_sync_response_p2p', dbDump: dbDumpText })
             } catch (err) {
               console.error(err)
@@ -209,80 +222,122 @@ export const P2PProvider = ({ children }: { children: ReactNode }) => {
           }
 
           if (data.type === 'db_mutation') {
+            if (!esMutacionSincronizable(data.mutation)) {
+              console.warn('[P2P Host] Mutación rechazada por política de tablas:', data.mutation?.table)
+              return
+            }
             try {
               const { db } = await import('../db/database')
-              const table  = (db as any)[data.mutation.table]
+              const table = (db as any)[data.mutation.table]
               if (!table) return
+              const authenticatedUser = (conn as any).__makiAuthenticatedUser
+              const assignedIds = Array.isArray(authenticatedUser?.empresasAsignadas)
+                ? authenticatedUser.empresasAsignadas
+                : []
               if (data.mutation.action === 'put' || data.mutation.action === 'add') {
+                if (!puedeMutarRegistroDeEmpresa(data.mutation.table, data.mutation.obj, assignedIds)) {
+                  console.warn('[P2P Host] Mutación fuera de la cartera asignada; rechazada.')
+                  return
+                }
                 await table.put(data.mutation.obj)
               } else if (data.mutation.action === 'delete') {
+                const existing = await table.get(data.mutation.key)
+                if (!puedeMutarRegistroDeEmpresa(data.mutation.table, existing, assignedIds)) {
+                  console.warn('[P2P Host] Eliminación fuera de la cartera asignada; rechazada.')
+                  return
+                }
                 await table.delete(data.mutation.key)
               }
               window.dispatchEvent(new Event('db_mutated'))
-              // Re-broadcast a los demás empleados conectados
-              const hostConns: any[] = (window as any).globalP2PHostConns || []
-              hostConns.forEach((c: any) => {
-                try { if (c.open && c.peer !== conn.peer) c.send({ type: 'db_mutation', mutation: data.mutation }) } catch {}
-              })
+              // No retransmitir a otros empleados: cada destinatario requiere
+              // su propio filtro de cartera, que se aplicará en un canal dedicado.
             } catch {}
             return
           }
 
           if (data.type === 'file_list_request') {
             const folder = (window as any).makiElectron?.folder
-            if (folder) {
-              try {
-                const result = await folder.getSubdir(data.subdir || '', data.page || 0)
-                if (result) conn.send({ type: 'file_list_response', nodes: result.nodes, path: data.subdir, page: result.page, pages: result.pages, total: result.total })
-              } catch {}
+            try {
+              const authenticatedUser = (conn as any).__makiAuthenticatedUser
+              const assignedIds = Array.isArray(authenticatedUser?.empresasAsignadas) ? authenticatedUser.empresasAsignadas.map(String) : []
+              if (!assignedIds.length || !folder) {
+                conn.send({ type: 'file_list_response', nodes: [], path: data.subdir, page: 0, pages: 0, total: 0 })
+                return
+              }
+              const { db } = await import('../db/database')
+              const companies = (await db.empresas.toArray()).filter(empresa => assignedIds.includes(String(empresa.id)))
+              const subdir = typeof data.subdir === 'string' ? data.subdir : ''
+              if (subdir && !puedeAccederRutaEmpresa(subdir, companies)) {
+                conn.send({ type: 'file_list_response', nodes: [], path: subdir, page: 0, pages: 0, total: 0 })
+                return
+              }
+              const result = await folder.getSubdir(subdir, data.page || 0)
+              if (result) {
+                const nodes = subdir ? result.nodes : filtrarCarpetasPorCartera(result.nodes, companies)
+                conn.send({ type: 'file_list_response', nodes, path: subdir, page: result.page, pages: result.pages, total: nodes.length })
+              }
+            } catch (error) {
+              console.error('[P2P Host] Error listando archivos autorizados:', error)
+              conn.send({ type: 'file_list_response', nodes: [], path: data.subdir, page: 0, pages: 0, total: 0 })
             }
             return
           }
 
           if (data.type === 'file_download_request') {
             const organizer = (window as any).makiElectron?.organizer
-            const folder    = (window as any).makiElectron?.folder
-            if (organizer && folder) {
-              try {
-                const active = await folder.getActive()
-                if (active) {
-                  // Soporta tanto el formato nuevo { subdir, name } como el antiguo { filePath }
-                  const subdir   = data.subdir || ''
-                  const fileName = data.name   || data.filePath?.split('/').pop() || ''
-                  const fullPath = subdir
-                    ? `${active.folderPath}/${subdir}/${fileName}`
-                    : `${active.folderPath}/${fileName}`
-                  const buffer = await organizer.readFileBuffer(fullPath)
-                  if (buffer) {
-                    conn.send({ type: 'file_download_response', fileId: data.fileId, buffer, ext: data.ext, name: fileName })
-                  } else {
-                    conn.send({ type: 'file_upload_response', ok: false, name: fileName, error: 'Archivo no encontrado en el servidor' })
-                  }
-                } else {
-                  conn.send({ type: 'file_upload_response', ok: false, name: data.name, error: 'El Jefe no tiene una carpeta activa' })
-                }
-              } catch (err: any) {
-                conn.send({ type: 'file_upload_response', ok: false, name: data.name, error: err?.message || 'Error al leer el archivo' })
+            const folder = (window as any).makiElectron?.folder
+            try {
+              const authenticatedUser = (conn as any).__makiAuthenticatedUser
+              const assignedIds = Array.isArray(authenticatedUser?.empresasAsignadas) ? authenticatedUser.empresasAsignadas.map(String) : []
+              const { db } = await import('../db/database')
+              const companies = (await db.empresas.toArray()).filter(empresa => assignedIds.includes(String(empresa.id)))
+              const subdir = typeof data.subdir === 'string' ? data.subdir : ''
+              const fileName = data.name || data.filePath?.split(/[\\/]/).pop() || ''
+              if (!assignedIds.length || !organizer || !folder || !puedeAccederRutaEmpresa(subdir, companies) || !esNombreArchivoSeguro(fileName)) {
+                conn.send({ type: 'file_download_response', fileId: data.fileId, error: 'Acceso denegado a la carpeta o archivo' })
+                return
               }
+              const active = await folder.getActive()
+              if (!active) {
+                conn.send({ type: 'file_download_response', fileId: data.fileId, error: 'No hay carpeta activa en el servidor' })
+                return
+              }
+              const fullPath = `${active.folderPath}/${subdir}/${fileName}`
+              const buffer = await organizer.readFileBuffer(fullPath)
+              if (buffer) conn.send({ type: 'file_download_response', fileId: data.fileId, buffer, ext: data.ext, name: fileName })
+              else conn.send({ type: 'file_download_response', fileId: data.fileId, error: 'Archivo no encontrado en el servidor' })
+            } catch (err: any) {
+              conn.send({ type: 'file_download_response', fileId: data.fileId, error: err?.message || 'Error al leer el archivo' })
             }
             return
           }
 
           if (data.type === 'file_upload_request') {
             const organizer = (window as any).makiElectron?.organizer
-            const folder    = (window as any).makiElectron?.folder
-            if (organizer && folder) {
-              try {
-                const active = await folder.getActive()
-                if (!active) { conn.send({ type: 'file_upload_response', ok: false, name: data.name, error: 'Sin carpeta activa' }); return }
-                const fullPath = data.subdir ? `${active.folderPath}/${data.subdir}/${data.name}` : `${active.folderPath}/${data.name}`
-                const res = await organizer.writeFileBuffer(fullPath, data.buffer)
-                conn.send({ type: 'file_upload_response', ok: !!res?.ok, name: data.name, error: res?.error })
-                if (res?.ok) window.dispatchEvent(new CustomEvent('host_file_received', { detail: { name: data.name, author: data.authorName } }))
-              } catch (err: any) {
-                conn.send({ type: 'file_upload_response', ok: false, name: data.name, error: err.message })
+            const folder = (window as any).makiElectron?.folder
+            try {
+              const authenticatedUser = (conn as any).__makiAuthenticatedUser
+              const assignedIds = Array.isArray(authenticatedUser?.empresasAsignadas) ? authenticatedUser.empresasAsignadas.map(String) : []
+              const { db } = await import('../db/database')
+              const companies = (await db.empresas.toArray()).filter(empresa => assignedIds.includes(String(empresa.id)))
+              const subdir = typeof data.subdir === 'string' ? data.subdir : ''
+              if (!assignedIds.length || !organizer || !folder || !puedeAccederRutaEmpresa(subdir, companies) || !esNombreArchivoSeguro(data.name)) {
+                conn.send({ type: 'file_upload_response', ok: false, name: data.name, error: 'Acceso denegado a la carpeta o archivo' })
+                return
               }
+              const active = await folder.getActive()
+              if (!active) {
+                conn.send({ type: 'file_upload_response', ok: false, name: data.name, error: 'Sin carpeta activa' })
+                return
+              }
+              const fullPath = `${active.folderPath}/${subdir}/${data.name}`
+              const res = await organizer.writeFileBuffer(fullPath, data.buffer)
+              conn.send({ type: 'file_upload_response', ok: !!res?.ok, name: data.name, error: res?.error })
+              if (res?.ok) window.dispatchEvent(new CustomEvent('host_file_received', { detail: { name: data.name, author: data.authorName } }))
+            } catch (err: any) {
+              conn.send({ type: 'file_upload_response', ok: false, name: data.name, error: err?.message || 'Error al guardar el archivo' })
             }
+            return
           }
         })
 
@@ -407,6 +462,10 @@ export const P2PProvider = ({ children }: { children: ReactNode }) => {
           }
 
           if (data.type === 'db_mutation') {
+            if (!esMutacionSincronizable(data.mutation)) {
+              console.warn('[P2P Client] Mutación rechazada por política de tablas:', data.mutation?.table)
+              return
+            }
             // Jefe nos envió un cambio en tiempo real (empresa creada, modificada, etc.)
             ;(async () => {
               try {

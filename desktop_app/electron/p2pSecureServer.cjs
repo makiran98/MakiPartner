@@ -17,7 +17,7 @@ const path = require('path')
 const crypto = require('crypto')
 const http = require('http')
 const { getConfig, getUserById } = require('./database.cjs')
-const { createInviteToken, isValidSyncMutation, isPrivateNetworkAddress, isValidDeviceIdentity, isFolderAllowed, isFolderAccessible, isFolderVisible, isSafeFileName, isPathInside: isPathSafelyInside } = require('./p2pPolicy.cjs')
+const { createInviteToken, isValidSyncMutation, isPrivateNetworkAddress, isValidDeviceIdentity, isFolderAllowed, isFolderAccessible, isFolderVisible, isSafeFileName, isPathInside: isPathSafelyInside, normalizeAssignedCompanySubdir, isSafeCompanyFileName, filterAssignedCompanyRootEntries } = require('./p2pPolicy.cjs')
 
 // ─── Constantes ──────────────────────────────────────────────────────────────
 const FILE_PORT = 7432
@@ -196,6 +196,32 @@ function setUserPermissions(userId, permissions) {
   return true
 }
 
+function getCompanyPortfolio(userId) {
+  try {
+    const database = require('./database.cjs')
+    const user = database.getUserById(userId)
+    if (!user) return null
+    const assignedIds = Array.isArray(user.empresasAsignadas) ? user.empresasAsignadas.map(String) : []
+    const companies = assignedIds.length
+      ? database.getEmpresas().filter(company => assignedIds.includes(String(company.id)))
+      : []
+    return { assignedIds, companies }
+  } catch (error) {
+    console.warn('[P2P Seguro] No se pudo validar cartera:', error.message)
+    return null
+  }
+}
+
+function getCompanyScopedSubdir(userId, subdir) {
+  const portfolio = getCompanyPortfolio(userId)
+  if (!portfolio || !portfolio.assignedIds.length) return null
+  return normalizeAssignedCompanySubdir(
+    subdir || '',
+    portfolio.companies,
+    activeFolderPath ? path.basename(activeFolderPath) : ''
+  )
+}
+
 // ─── Servidor WebSocket Seguro ───────────────────────────────────────────────
 
 /**
@@ -273,8 +299,14 @@ async function startSecureServer(mainWindow) {
 
         const targetFile = urlObj.searchParams.get('path') || ''
         const parts = targetFile.split('/').filter(Boolean)
-        const filePath = path.join(activeFolderPath, ...parts)
-        
+        const targetName = parts.pop() || ''
+        const requestedDir = parts.join(path.sep)
+        const authorizedDir = getCompanyScopedSubdir(tokenRecord.userId, requestedDir)
+        if (authorizedDir === null || !authorizedDir || !isSafeCompanyFileName(targetName)) {
+          res.writeHead(403, { 'Content-Type': 'application/json' })
+          return res.end(JSON.stringify({ error: 'Archivo fuera de la cartera asignada' }))
+        }
+        const filePath = path.join(activeFolderPath, authorizedDir, targetName)
         const resolvedTarget = path.resolve(filePath)
         const resolvedActive = path.resolve(activeFolderPath)
 
@@ -493,21 +525,11 @@ function handleSecureMessage(ws, msg, clientIP, authTimeout) {
         ws.send(JSON.stringify({ type: 'error', code: 'MUTATION_INVALID', message: 'Mutación inválida o fuera de las tablas compartidas.' }))
         break
       }
-      // Un cliente (o el Jefe local) hizo una mutación.
-      // Si vino de un empleado, se la mandamos al Jefe para que actualice su BD local,
-      // y también la retransmitimos a TODOS los demás empleados (excepto al que la envió).
+      // Entregar la mutación al host para autorización por empresa antes de persistir.
+      // No retransmitir aquí: la identidad y cartera del destinatario deben validarse
+      // individualmente; el broadcast indiscriminado filtraba datos entre contadores.
       if (mainWindowRef) {
-        mainWindowRef.webContents.send('p2p-db-mutation-received', msg)
-      }
-      
-      // Retransmitir a los demás clientes
-      for (const [id, c] of clients.entries()) {
-        if (id !== clientId && getUserPermissions(c.userId).canSyncDatabase) {
-          c.ws.send(JSON.stringify({
-            type: 'db_mutation_broadcast',
-            mutation: msg.mutation
-          }))
-        }
+        mainWindowRef.webContents.send('p2p-db-mutation-received', { ...msg, clientId })
       }
       break
     }
@@ -652,11 +674,15 @@ function handleListDir(ws, msg, client) {
     ws.send(JSON.stringify({ type: 'fs_error', message: 'No tienes permiso para acceder a archivos.' }))
     return
   }
-  let parts = (msg.subdir || '').split(/[\/\\]/).filter(Boolean)
-  const rootBase = path.basename(activeFolderPath).toLowerCase()
-  if (parts.length > 0 && parts[0].toLowerCase() === rootBase) {
-    parts.shift()
+  const portfolio = getCompanyPortfolio(client.userId)
+  const authorizedSubdir = portfolio && portfolio.assignedIds.length
+    ? normalizeAssignedCompanySubdir(msg.subdir || '', portfolio.companies, path.basename(activeFolderPath))
+    : null
+  if (authorizedSubdir === null) {
+    ws.send(JSON.stringify({ type: 'fs_dir_result', nodes: [], subdir: msg.subdir || null, canUpload: false, canDownload: false }))
+    return
   }
+  const parts = authorizedSubdir ? authorizedSubdir.split(path.sep) : []
   const targetPath = parts.length ? path.join(activeFolderPath, ...parts) : activeFolderPath
 
   // Seguridad: verificar que la ruta no salga de la carpeta activa
@@ -672,7 +698,8 @@ function handleListDir(ws, msg, client) {
   }
 
   try {
-    const entries = fs.readdirSync(targetPath, { withFileTypes: true })
+    let entries = fs.readdirSync(targetPath, { withFileTypes: true })
+    if (!authorizedSubdir) entries = filterAssignedCompanyRootEntries(entries, portfolio.companies)
     const nodes = entries
       .filter(e => !e.name.startsWith('.') && isFolderVisible(permissions.allowedFolders, parts.join(path.sep), e.name))
       .map(e => {
@@ -730,12 +757,13 @@ function handleDownloadFile(ws, msg, client) {
     return
   }
 
-  let parts = (msg.subdir || '').split(/[\/\\]/).filter(Boolean)
-  const rootBase = path.basename(activeFolderPath).toLowerCase()
-  if (parts.length > 0 && parts[0].toLowerCase() === rootBase) {
-    parts.shift()
+  const authorizedSubdir = getCompanyScopedSubdir(client.userId, msg.subdir || '')
+  if (authorizedSubdir === null || !authorizedSubdir || !isSafeCompanyFileName(msg.fileName)) {
+    ws.send(JSON.stringify({ type: 'fs_error', message: 'Archivo fuera de la cartera asignada o nombre inválido.' }))
+    return
   }
-  const filePath = parts.length ? path.join(activeFolderPath, ...parts, msg.fileName) : path.join(activeFolderPath, msg.fileName)
+  const parts = authorizedSubdir.split(path.sep)
+  const filePath = path.join(activeFolderPath, ...parts, msg.fileName)
 
   // Seguridad anti path-traversal
   if (!isFolderAllowed(permissions.allowedFolders, parts.join(path.sep)) || !isPathInside(activeFolderPath, filePath)) {
@@ -819,14 +847,14 @@ function handleUploadFile(ws, msg, client) {
 
   if (!activeFolderPath) return
 
-  const subdir = msg.subdir || ''
-  if (!isSafeFileName(msg.fileName)) {
-    ws.send(JSON.stringify({ type: 'fs_error', message: 'Nombre de archivo inválido.' }))
+  const authorizedSubdir = getCompanyScopedSubdir(client.userId, msg.subdir || '')
+  if (authorizedSubdir === null || !authorizedSubdir || !isSafeCompanyFileName(msg.fileName)) {
+    ws.send(JSON.stringify({ type: 'fs_error', message: 'No puedes subir archivos fuera de la cartera asignada.' }))
     return
   }
-  const filePath = path.join(activeFolderPath, subdir, msg.fileName)
+  const filePath = path.join(activeFolderPath, authorizedSubdir, msg.fileName)
 
-  if (!isFolderAllowed(permissions.allowedFolders, subdir) || !isPathInside(activeFolderPath, filePath)) {
+  if (!isFolderAllowed(permissions.allowedFolders, authorizedSubdir) || !isPathInside(activeFolderPath, filePath)) {
     ws.send(JSON.stringify({ type: 'fs_error', message: 'Acceso denegado.' }))
     return
   }
@@ -873,6 +901,35 @@ function getClientIdByWs(ws) {
 function setActiveFolderPath(folderPath) {
   activeFolderPath = folderPath
   console.log(`[P2P Seguro] Carpeta activa: ${folderPath}`)
+}
+
+function getConnectedClientUserId(clientId) {
+  const client = clients.get(clientId)
+  return client && typeof client.userId === 'string' ? client.userId : null
+}
+
+function notifyUserPortfolioChanged(userId) {
+  const normalizedUserId = String(userId || '')
+  if (!normalizedUserId) return 0
+  let assignedIds = []
+  try {
+    const user = require('./database.cjs').getUserById(normalizedUserId)
+    if (user && Array.isArray(user.empresasAsignadas)) assignedIds = user.empresasAsignadas.map(String)
+  } catch (error) {
+    console.warn('[P2P Seguro] No se pudo leer la cartera actualizada:', error.message)
+    return 0
+  }
+  let notified = 0
+  for (const client of clients.values()) {
+    if (String(client.userId) !== normalizedUserId) continue
+    try {
+      client.ws.send(JSON.stringify({ type: 'company_portfolio_changed', assignedCompanyIds: assignedIds }))
+      notified++
+    } catch (error) {
+      console.warn('[P2P Seguro] No se pudo notificar cambio de cartera:', error.message)
+    }
+  }
+  return notified
 }
 
 function getServerInfo() {
@@ -1010,12 +1067,35 @@ function sendDbSyncResponse(clientId, dbDump) {
  * Retransmitir una mutación iniciada localmente por el Jefe a todos los clientes
  */
 function broadcastLocalDbMutation(mutation) {
+  if (!mutation || !['add', 'put', 'delete'].includes(mutation.action)) return
+  // Las eliminaciones se recogen en la siguiente sincronización completa porque
+  // su clave primaria no contiene una empresa verificable de forma segura.
+  if (mutation.action === 'delete') return
+  const row = mutation.obj
+  if (!row || typeof row !== 'object' || Array.isArray(row)) return
   for (const [id, c] of clients.entries()) {
-    if (getUserPermissions(c.userId).canSyncDatabase) {
-      c.ws.send(JSON.stringify({
-        type: 'db_mutation_broadcast',
-        mutation
-      }))
+    if (!getUserPermissions(c.userId).canSyncDatabase) continue
+    try {
+      const user = require('./database.cjs').getUserById(c.userId)
+      const assigned = Array.isArray(user?.empresasAsignadas) ? user.empresasAsignadas.map(String) : []
+      let scopedMutation = mutation
+      if (mutation.table === 'empresas') {
+        if (!assigned.includes(String(row.id))) continue
+      } else if (mutation.table === 'eventosFiscales') {
+        if (!Array.isArray(row.clientesIds)) continue
+        const clientesIds = row.clientesIds.map(String).filter(companyId => assigned.includes(companyId))
+        if (!clientesIds.length) continue
+        const declaradoPor = row.declaradoPor && typeof row.declaradoPor === 'object'
+          ? Object.fromEntries(Object.entries(row.declaradoPor).filter(([companyId]) => assigned.includes(companyId)))
+          : {}
+        scopedMutation = { ...mutation, obj: { ...row, clientesIds, declaradoPor } }
+      } else {
+        if (typeof row.empresaId !== 'string' && typeof row.empresaId !== 'number') continue
+        if (!assigned.includes(String(row.empresaId))) continue
+      }
+      c.ws.send(JSON.stringify({ type: 'db_mutation_broadcast', mutation: scopedMutation }))
+    } catch (error) {
+      console.warn('[P2P Seguro] Broadcast omitido: no se pudo verificar la cartera.', error.message)
     }
   }
 }
@@ -1027,6 +1107,8 @@ module.exports = {
   setUserPermissions,
   getUserPermissions,
   getServerInfo,
+  getConnectedClientUserId,
+  notifyUserPortfolioChanged,
   rotateToken,
   authorizeDevice,
   revokeDevice,

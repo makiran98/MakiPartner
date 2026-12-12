@@ -2,6 +2,7 @@ import { useEffect, useCallback, useRef } from 'react';
 import { db } from '../db/database';
 import { exportDB } from 'dexie-export-import';
 import { TABLES_TO_SYNC } from '../services/syncTables';
+import { filtrarDumpPorCartera, puedeMutarRegistroDeEmpresa } from '../services/empresaAccess';
 
 export function useDBSync(isHost: boolean, currentUser: any, wsClient: WebSocket | null) {
   const isElectron = typeof window !== 'undefined' && !!(window as any).makiElectron?.p2p;
@@ -12,6 +13,14 @@ export function useDBSync(isHost: boolean, currentUser: any, wsClient: WebSocket
   const permissionsRef = useRef({ canSyncDatabase: false, canModifyData: false });
   const syncableTableNames = new Set<string>(TABLES_TO_SYNC);
   const syncChunksRef = useRef(new Map<string, { total: number; chunks: string[] }>());
+  const assignedCompanyIdsRef = useRef<string[]>(
+    Array.isArray(currentUser?.empresasAsignadas) ? currentUser.empresasAsignadas.map(String) : []
+  );
+  useEffect(() => {
+    if (Array.isArray(currentUser?.empresasAsignadas)) {
+      assignedCompanyIdsRef.current = currentUser.empresasAsignadas.map(String);
+    }
+  }, [currentUser]);
 
   // ─── 1. Exportar la BD completa (Solo el Jefe, llamado por IPC) ───────────
   const handleSyncRequest = useCallback(async (data: { clientId: string }) => {
@@ -26,7 +35,15 @@ export function useDBSync(isHost: boolean, currentUser: any, wsClient: WebSocket
       const allowed = new Set<string>(TABLES_TO_SYNC);
       dumpData.data.tables = dumpData.data.tables.filter((table: any) => allowed.has(table.name));
       dumpData.data.data = dumpData.data.data.filter((table: any) => allowed.has(table.tableName));
-      const filteredDump = JSON.stringify(dumpData);
+      // Resolver al empleado desde la sesión P2P autenticada en el servidor.
+      const electronDB = (window as any).makiElectron?.db;
+      const userId = await p2pApi?.getConnectedClientUserId?.(data.clientId);
+      const user = userId && electronDB?.getUserById ? await electronDB.getUserById(userId) : null;
+      if (!user || user.role === 'jefe' || !Array.isArray(user.empresasAsignadas)) {
+        throw new Error('No se pudo verificar la cartera de empresas del colaborador');
+      }
+      const scopedDump = filtrarDumpPorCartera(dumpData, user.empresasAsignadas);
+      const filteredDump = JSON.stringify(scopedDump);
       if (p2pApi) {
         await p2pApi.sendDbSyncResponse(data.clientId, filteredDump);
         console.log(`[DB Sync] Snapshot contable limitado enviado a ${data.clientId}`);
@@ -56,6 +73,12 @@ export function useDBSync(isHost: boolean, currentUser: any, wsClient: WebSocket
       if (!dumpData?.data || !Array.isArray(dumpData.data.tables) || !Array.isArray(dumpData.data.data)) {
         throw new Error('El snapshot no contiene el esquema Dexie esperado');
       }
+      // Defensa en profundidad: el cliente también filtra el snapshot recibido,
+      // aunque un host antiguo o un transporte alternativo envíe filas de más.
+      dumpData = filtrarDumpPorCartera(
+        dumpData,
+        assignedCompanyIdsRef.current
+      );
       const allowedNames = new Set<string>(TABLES_TO_SYNC);
       const schemaNames = new Set<string>(dumpData.data.tables
         .map((table: any) => table?.name)
@@ -80,13 +103,22 @@ export function useDBSync(isHost: boolean, currentUser: any, wsClient: WebSocket
         }
       });
       // D. REBASE: Aplicar mutaciones offline encima de la BD del Jefe
-      const shareablePendingMutations = pendingMutations.filter(mutation => syncableTableNames.has(mutation.table));
-      if (shareablePendingMutations.length > 0) {
+      const candidatePendingMutations = pendingMutations.filter(mutation => syncableTableNames.has(mutation.table));
+      const authorizedPendingMutations: typeof candidatePendingMutations = [];
+      if (candidatePendingMutations.length > 0) {
         console.log('[DB Sync] Aplicando rebase de cola offline...');
-        for (const mutation of shareablePendingMutations) {
+        const assignedIds = assignedCompanyIdsRef.current;
+        for (const mutation of candidatePendingMutations) {
           const dbTable = (db as any)[mutation.table];
           if (!dbTable) continue;
           try {
+            const existing = mutation.action === 'delete' ? await dbTable.get(mutation.key) : mutation.obj;
+            if (!puedeMutarRegistroDeEmpresa(mutation.table, existing, assignedIds)) {
+              console.warn(`[DB Sync] Mutación offline fuera de la cartera; eliminada de la cola: ${mutation.id}`);
+              if (typeof mutation.id === 'number') await db.syncQueue.delete(mutation.id);
+              continue;
+            }
+            authorizedPendingMutations.push(mutation);
             if (mutation.action === 'put' || mutation.action === 'add') {
               await dbTable.put(mutation.obj);
             } else if (mutation.action === 'delete') {
@@ -97,11 +129,11 @@ export function useDBSync(isHost: boolean, currentUser: any, wsClient: WebSocket
           }
         }
 
-        // E. Solo enviar cambios cuando el servidor haya concedido permiso de escritura.
+        // E. Solo enviar cambios autorizados cuando el servidor concedió escritura.
         const canSendMutations = !!wsClient && wsClient.readyState === WebSocket.OPEN &&
           permissionsRef.current.canModifyData;
         if (canSendMutations) {
-          for (const mutation of shareablePendingMutations) {
+          for (const mutation of authorizedPendingMutations) {
             if (!syncableTableNames.has(mutation.table)) continue;
             wsClient!.send(JSON.stringify({
               type: 'db_mutation',
@@ -118,12 +150,13 @@ export function useDBSync(isHost: boolean, currentUser: any, wsClient: WebSocket
           // No existe todavía un ACK de persistencia del equipo principal; por eso
           // nunca borrar automáticamente estas mutaciones por tiempo transcurrido.
           // Se conservan para auditoría/recuperación hasta implementar ACK durable.
-          await db.syncQueue.where('status').equals('pending').and(mutation => syncableTableNames.has(mutation.table)).modify({ status: 'sent' });
+          const sentIds = new Set(authorizedPendingMutations.map(mutation => mutation.id).filter((id): id is number => typeof id === 'number'));
+          await db.syncQueue.where('status').equals('pending').and(mutation => typeof mutation.id === 'number' && sentIds.has(mutation.id)).modify({ status: 'sent' });
         } else {
           console.log('[DB Sync] Cambios offline conservados: falta conexión directa o permiso de escritura.');
         }
 
-        console.log(`[DB Sync] Rebase local completado. ${shareablePendingMutations.length} cambios compartidos revisados.`);
+        console.log(`[DB Sync] Rebase local completado. ${authorizedPendingMutations.length} cambios compartidos revisados.`);
       }
 
       isApplyingRemoteMutation.current = false;
@@ -138,13 +171,25 @@ export function useDBSync(isHost: boolean, currentUser: any, wsClient: WebSocket
   }, [isHost, wsClient, currentUser]);
 
   // ─── 3. Recibir mutaciones incrementales en tiempo real ───────────────────
-  const handleMutationReceived = useCallback(async (mutation: any) => {
+  const handleMutationReceived = useCallback(async (mutation: any, clientId?: string) => {
     try {
       const { table, action, key, obj } = mutation;
       console.log(`[DB Sync] Mutación remota: ${action} en ${table}`, key);
 
       const dbTable = (db as any)[table];
-      if (!dbTable) return;
+      if (!dbTable || !clientId || !p2pApi?.getConnectedClientUserId) return;
+
+      // La autorización se comprueba en el host con la identidad del socket,
+      // no con senderId enviado por el renderer remoto.
+      const electronDB = (window as any).makiElectron?.db;
+      const userId = await p2pApi.getConnectedClientUserId(clientId);
+      const user = userId && electronDB?.getUserById ? await electronDB.getUserById(userId) : null;
+      const assignedIds = Array.isArray(user?.empresasAsignadas) ? user.empresasAsignadas : [];
+      const existing = action === 'delete' ? await dbTable.get(key) : obj;
+      if (!user || user.role === 'jefe' || !puedeMutarRegistroDeEmpresa(table, existing, assignedIds)) {
+        console.warn('[DB Sync] Mutación rechazada: usuario sin asignación para esa empresa.');
+        return;
+      }
 
       isApplyingRemoteMutation.current = true;
 
@@ -181,7 +226,7 @@ export function useDBSync(isHost: boolean, currentUser: any, wsClient: WebSocket
       console.error('[DB Sync] Error aplicando mutación remota:', err);
       isApplyingRemoteMutation.current = false;
     }
-  }, []);
+  }, [p2pApi]);
 
   // ─── 4. Capturar cambios locales y broadcast o encolar si offline ─────────
   useEffect(() => {
@@ -278,7 +323,7 @@ export function useDBSync(isHost: boolean, currentUser: any, wsClient: WebSocket
     if (isElectron && p2pApi) {
       if (!isHost) return;
       p2pApi.onDbSyncRequest(handleSyncRequest);
-      p2pApi.onDbMutationReceived((data: any) => handleMutationReceived(data.mutation));
+      p2pApi.onDbMutationReceived((data: any) => handleMutationReceived(data.mutation, data.clientId));
     }
     return () => {};
   }, [p2pApi, isHost, handleSyncRequest, handleMutationReceived]);
@@ -310,6 +355,14 @@ export function useDBSync(isHost: boolean, currentUser: any, wsClient: WebSocket
           handleSyncResponse(msg.dbDump);
         } else if (msg.type === 'db_mutation_broadcast') {
           handleMutationReceived(msg.mutation);
+        } else if (msg.type === 'company_portfolio_changed' &&
+                   Array.isArray(msg.assignedCompanyIds) &&
+                   permissionsRef.current.canSyncDatabase &&
+                   wsClient.readyState === WebSocket.OPEN) {
+          // Actualizar primero la cartera autoritativa para filtrar el snapshot y
+          // descartar cambios offline de empresas que acaban de ser revocadas.
+          assignedCompanyIdsRef.current = msg.assignedCompanyIds.map(String);
+          wsClient.send(JSON.stringify({ type: 'db_sync_request' }));
         }
       } catch (err) {}
     };

@@ -19,6 +19,7 @@ const mqtt = require('mqtt')
 const fs = require('fs')
 const path = require('path')
 const CryptoJS = require('crypto-js')
+const { normalizeAssignedCompanySubdir, isSafeCompanyFileName, filterAssignedCompanyRootEntries } = require('./p2pPolicy.cjs')
 
 // ─── Cifrado Extremo a Extremo (E2EE) para Brokers Públicos ──────────────────
 function getE2EEKey(codigo) {
@@ -86,6 +87,11 @@ function sendToWindow(channel, ...args) {
 }
 
 // ─── Construir topics según el código de despacho ────────────────────────────
+function getConnectedClientUserId(clientId) {
+  const client = connectedClients.get(clientId)
+  return client && typeof client.userId === 'string' ? client.userId : null
+}
+
 function getTopics(codigo) {
   const safe = (codigo || '').toUpperCase().replace(/[^A-Z0-9_-]/g, '_')
   return {
@@ -240,20 +246,17 @@ function handleHostMessage(topic, msg, client, topics) {
 
     // ── Solicitud de sincronización de BD ──────────────────────────────────
     case 'db_sync_request': {
+      if (!connectedClients.has(clientId)) break
       sendToWindow('p2p-db-sync-request', { clientId, requestMsg: msg })
       break
     }
 
     // ── Mutación de BD (empleado modificó algo) ─────────────────────────────
     case 'db_mutation': {
-      // Notificar al renderer del Jefe para que aplique la mutación
-      sendToWindow('p2p-db-mutation-received', msg)
-      // Retransmitir a todos los demás empleados conectados
-      for (const [id] of connectedClients.entries()) {
-        if (id !== clientId) {
-          publishToClient(id, { type: 'db_mutation_broadcast', mutation: msg.mutation })
-        }
-      }
+      if (!connectedClients.has(clientId)) break
+      // El host debe autorizar la mutación por cartera antes de persistirla.
+      // No retransmitir a otros empleados desde el broker.
+      sendToWindow('p2p-db-mutation-received', { ...msg, clientId })
       break
     }
 
@@ -340,6 +343,22 @@ function isPathInside(basePath, targetPath) {
   return !rel.startsWith('..') && !path.isAbsolute(rel)
 }
 
+function getAssignedCompanyContext(clientId) {
+  try {
+    const session = connectedClients.get(clientId)
+    if (!session?.userId) return null
+    const database = require('./database.cjs')
+    const user = database.getUserById(session.userId)
+    const assignedIds = Array.isArray(user?.empresasAsignadas) ? user.empresasAsignadas.map(String) : []
+    if (!assignedIds.length) return { assignedIds: [], companies: [] }
+    const companies = database.getEmpresas().filter(company => assignedIds.includes(String(company.id)))
+    return { assignedIds, companies }
+  } catch (error) {
+    console.warn('[MakiBridge] No se pudo verificar cartera:', error.message)
+    return null
+  }
+}
+
 // ─── Listar archivos para el Empleado via Bridge ──────────────────────────────
 async function handleListDir(clientId, msg) {
   if (!activeFolderPath) {
@@ -351,11 +370,13 @@ async function handleListDir(clientId, msg) {
     return
   }
 
-  let parts = (msg.subdir || '').split(/[\/\\]/).filter(Boolean)
-  const rootBase = path.basename(activeFolderPath).toLowerCase()
-  if (parts.length > 0 && parts[0].toLowerCase() === rootBase) {
-    parts.shift()
+  const portfolio = getAssignedCompanyContext(clientId)
+  const authorizedSubdir = normalizeAssignedCompanySubdir(msg.subdir || '', portfolio?.companies, path.basename(activeFolderPath))
+  if (authorizedSubdir === null) {
+    publishToClient(clientId, { type: 'fs_dir_result', nodes: [], total: 0, page: 0, pages: 0, error: 'No tienes acceso a carpetas de empresas fuera de tu cartera.' })
+    return
   }
+  const parts = authorizedSubdir ? authorizedSubdir.split(path.sep) : []
   const targetPath = parts.length ? path.join(activeFolderPath, ...parts) : activeFolderPath
   if (!isPathInside(activeFolderPath, targetPath)) {
     publishToClient(clientId, { type: 'fs_error', message: 'Acceso denegado.' })
@@ -390,6 +411,8 @@ async function handleListDir(clientId, msg) {
       'system volume information', 'pagefile.sys', 'hiberfil.sys', 'swapfile.sys',
       'recovery', '$windows.~ws', '$windows.~bt', 'msocache'
     ])
+
+    if (!authorizedSubdir) rawEntries = filterAssignedCompanyRootEntries(rawEntries, portfolio?.companies)
 
     const filtered = rawEntries.filter(e => {
       if (!e || !e.name) return false
@@ -482,17 +505,18 @@ async function handleDownloadFile(clientId, msg) {
     return
   }
   const fileName = msg.fileName || msg.name || (msg.path ? path.basename(msg.path) : 'archivo')
-  let filePath
-  if (msg.path) {
-    filePath = path.isAbsolute(msg.path) ? msg.path : path.join(activeFolderPath, msg.path)
-  } else {
-    let parts = (msg.subdir || '').split(/[\/\\]/).filter(Boolean)
-    const rootBase = path.basename(activeFolderPath).toLowerCase()
-    if (parts.length > 0 && parts[0].toLowerCase() === rootBase) {
-      parts.shift()
-    }
-    filePath = parts.length ? path.join(activeFolderPath, ...parts, fileName) : path.join(activeFolderPath, fileName)
+  const portfolio = getAssignedCompanyContext(clientId)
+  const relativeRequested = msg.path
+    ? (path.isAbsolute(msg.path) ? path.relative(activeFolderPath, msg.path) : msg.path)
+    : path.join(msg.subdir || '', fileName)
+  const relativeParts = String(relativeRequested || '').split(/[\\/]/).filter(Boolean)
+  const requestedDir = relativeParts.slice(0, -1).join(path.sep)
+  const authorizedDir = normalizeAssignedCompanySubdir(requestedDir, portfolio?.companies, path.basename(activeFolderPath))
+  if (authorizedDir === null || !authorizedDir || !isSafeCompanyFileName(fileName) || !relativeParts.length) {
+    publishToClient(clientId, { type: 'fs_download_error', message: 'No tienes acceso a este archivo o empresa.' })
+    return
   }
+  const filePath = path.join(activeFolderPath, authorizedDir, fileName)
   if (!isPathInside(activeFolderPath, filePath)) {
     publishToClient(clientId, { type: 'fs_download_error', message: 'Acceso denegado.' })
     return
@@ -603,18 +627,19 @@ async function handleRetryChunks(clientId, msg) {
   const { fileName, transferId, missingIndices, path: p, subdir } = msg
   if (!missingIndices || !Array.isArray(missingIndices) || missingIndices.length === 0) return
 
-  let filePath
-  if (p) {
-    filePath = path.isAbsolute(p) ? p : path.join(activeFolderPath, p)
-  } else {
-    let parts = (subdir || '').split(/[\/\\]/).filter(Boolean)
-    const rootBase = path.basename(activeFolderPath).toLowerCase()
-    if (parts.length > 0 && parts[0].toLowerCase() === rootBase) {
-      parts.shift()
-    }
-    filePath = parts.length ? path.join(activeFolderPath, ...parts, fileName) : path.join(activeFolderPath, fileName)
+  const fileNameSafe = fileName || (p ? path.basename(p) : '')
+  const portfolio = getAssignedCompanyContext(clientId)
+  const relativeRequested = p
+    ? (path.isAbsolute(p) ? path.relative(activeFolderPath, p) : p)
+    : path.join(subdir || '', fileNameSafe)
+  const relativeParts = String(relativeRequested || '').split(/[\\/]/).filter(Boolean)
+  const requestedDir = relativeParts.slice(0, -1).join(path.sep)
+  const authorizedDir = normalizeAssignedCompanySubdir(requestedDir, portfolio?.companies, path.basename(activeFolderPath))
+  if (authorizedDir === null || !authorizedDir || !isSafeCompanyFileName(fileNameSafe) || !relativeParts.length) {
+    publishToClient(clientId, { type: 'fs_error', message: 'No tienes acceso a este archivo o empresa.' })
+    return
   }
-  if (!isPathInside(activeFolderPath, filePath)) return
+  const filePath = path.join(activeFolderPath, authorizedDir, fileNameSafe)
 
   try {
     const stat = await fs.promises.stat(filePath)
@@ -718,11 +743,15 @@ async function handleUploadFile(clientId, msg) {
     return
   }
 
+  const portfolio = getAssignedCompanyContext(clientId)
   const upSubdir = msg.subdir || ''
-  const parts = upSubdir.split(/[\/\\]/).filter(Boolean)
-  const targetDir = parts.length ? path.join(activeFolderPath, ...parts) : activeFolderPath
+  const authorizedSubdir = normalizeAssignedCompanySubdir(upSubdir, portfolio?.companies, path.basename(activeFolderPath))
+  if (authorizedSubdir === null || !authorizedSubdir || !isSafeCompanyFileName(msg.fileName)) {
+    publishToClient(clientId, { type: 'fs_upload_error', message: 'No tienes permiso para subir a esta empresa o carpeta.' })
+    return
+  }
+  const targetDir = authorizedSubdir ? path.join(activeFolderPath, authorizedSubdir) : activeFolderPath
   const filePath = path.join(targetDir, msg.fileName)
-
   if (!isPathInside(activeFolderPath, filePath)) {
     publishToClient(clientId, { type: 'fs_upload_error', message: 'Acceso denegado para subir archivo.' })
     return
@@ -776,10 +805,18 @@ function handleUploadStart(clientId, msg) {
     return
   }
   const { transferId, fileName, totalChunks, subdir, authorName } = msg
+  const portfolio = getAssignedCompanyContext(clientId)
+  const authorizedSubdir = normalizeAssignedCompanySubdir(subdir || '', portfolio?.companies, path.basename(activeFolderPath))
+  if (!transferId || authorizedSubdir === null || !authorizedSubdir || !isSafeCompanyFileName(fileName)
+      || !Number.isInteger(totalChunks) || totalChunks < 1 || totalChunks > 10000) {
+    publishToClient(clientId, { type: 'fs_upload_error', message: 'Transferencia no autorizada o inválida.' })
+    return
+  }
   activeUploads.set(transferId, {
     clientId,
+    userId: connectedClients.get(clientId)?.userId || null,
     fileName,
-    subdir: subdir || '',
+    subdir: authorizedSubdir,
     authorName: authorName || 'Empleado',
     totalChunks,
     chunks: new Map(),
@@ -789,7 +826,7 @@ function handleUploadStart(clientId, msg) {
 
 function handleUploadChunk(clientId, msg) {
   const upload = activeUploads.get(msg.transferId)
-  if (!upload) return
+  if (!upload || upload.clientId !== clientId || upload.userId !== connectedClients.get(clientId)?.userId) return
   try {
     const chunkBuf = Buffer.from(msg.data, 'base64')
     upload.chunks.set(msg.chunkIndex, chunkBuf)
@@ -809,6 +846,13 @@ async function handleUploadComplete(clientId, msg) {
   }
 
   const { fileName, subdir, authorName, totalChunks, chunks } = upload
+  const portfolio = getAssignedCompanyContext(clientId)
+  const authorizedSubdir = normalizeAssignedCompanySubdir(subdir || '', portfolio?.companies, path.basename(activeFolderPath))
+  if (upload.clientId !== clientId || upload.userId !== connectedClients.get(clientId)?.userId
+      || authorizedSubdir === null || !authorizedSubdir || !isSafeCompanyFileName(fileName)) {
+    publishToClient(clientId, { type: 'fs_upload_error', message: 'La cartera cambió o la transferencia ya no está autorizada.' })
+    return
+  }
   if (chunks.size < totalChunks) {
     console.warn(`[MakiBridge] Subida incompleta: recibidos ${chunks.size}/${totalChunks} chunks`)
     publishToClient(clientId, { type: 'fs_upload_error', message: `Subida incompleta (${chunks.size}/${totalChunks} fragmentos). Por favor reintenta.` })
@@ -826,8 +870,7 @@ async function handleUploadComplete(clientId, msg) {
   }
   const finalBuffer = Buffer.concat(chunkList)
 
-  const parts = subdir.split(/[\/\\]/).filter(Boolean)
-  const targetDir = parts.length ? path.join(activeFolderPath, ...parts) : activeFolderPath
+  const targetDir = authorizedSubdir ? path.join(activeFolderPath, authorizedSubdir) : activeFolderPath
   const filePath = path.join(targetDir, fileName)
 
   if (!isPathInside(activeFolderPath, filePath)) {
@@ -966,6 +1009,7 @@ module.exports = {
   stopBridge,
   publishToClient,
   respondToAuth,
+  getConnectedClientUserId,
   sendDbSyncResponse,
   broadcastLocalDbMutation,
   sendWebRTCSignal,

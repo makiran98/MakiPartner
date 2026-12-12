@@ -28,6 +28,8 @@ export interface User {
   codigoDespacho?: string
   cargo?: string
   avatar?: string
+  /** IDs de empresas autorizadas por el Jefe del despacho. Vacío = sin acceso. */
+  empresasAsignadas?: string[]
 }
 
 interface AuthContextType {

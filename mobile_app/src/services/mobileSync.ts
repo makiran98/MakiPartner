@@ -38,13 +38,19 @@ export async function saveEmpresaFromMobile(
   despachoCode: string,
   empresa: Partial<EmpresaMobile> & { razonSocial: string; ruc: string }
 ): Promise<string> {
+  const rucNormalizado = String(empresa.ruc || '').replace(/\D/g, '');
+  if ((rucNormalizado.length !== 10 && rucNormalizado.length !== 13) || /^0+$/.test(rucNormalizado) || rucNormalizado === '0000000001') {
+    throw new Error('Ingresa un RUC o cédula fiscal válido de 10 o 13 dígitos.');
+  }
   // IDs numéricos permiten que Desktop use la misma clave primaria local.
   const id = empresa.id || String(Date.now());
   const docRef = doc(db, 'despachos', despachoCode, 'empresas', id);
   await setDoc(docRef, {
     ...empresa,
+    ruc: rucNormalizado,
     id,
     _creadoDesdeMovil: true,
+    _procesadoDesktop: false,
     updatedAt: serverTimestamp()
   }, { merge: true });
   return id;
@@ -92,6 +98,7 @@ export async function saveVencimientoFromMobile(
     ...vencimiento,
     id,
     _creadoDesdeMovil: true,
+    _procesadoDesktop: false,
     updatedAt: serverTimestamp()
   }, { merge: true });
   return id;
@@ -104,7 +111,7 @@ export async function updateVencimientoEstado(
   estado: 'pendiente' | 'declarado' | 'vencido'
 ) {
   const docRef = doc(db, 'despachos', despachoCode, 'vencimientos', vencimientoId);
-  await updateDoc(docRef, { estado, _updatedByMobile: true });
+  await updateDoc(docRef, { estado, _updatedByMobile: true, _procesadoDesktop: false, updatedAt: serverTimestamp() });
 }
 
 /** Guarda en lote múltiples vencimientos generados (SRI 2026) */
@@ -120,6 +127,8 @@ export async function saveBatchVencimientos(
       const docRef = doc(db, 'despachos', despachoCode, 'vencimientos', v.id);
       return getDoc(docRef).then(existing => setDoc(docRef, {
         ...v,
+        _creadoDesdeMovil: true,
+        _procesadoDesktop: false,
         // Recalcular la fecha no debe deshacer una obligación ya declarada.
         estado: existing.data()?.estado === 'declarado' ? 'declarado' : v.estado,
         _generadoSRI: true,

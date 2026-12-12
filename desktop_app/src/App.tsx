@@ -1,4 +1,5 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
+import { useLiveQuery } from 'dexie-react-hooks'
 import {
   Search, Settings,
   Monitor, LayoutDashboard, User,
@@ -33,7 +34,7 @@ import GestionEquipo from './GestionEquipo'
 import GeminiCopilot from './GeminiCopilot'
 import CalculadoraTributaria from './CalculadoraTributaria'
 import CalendarioFiscal from './CalendarioFiscal'
-import { syncEmpresasToCloud, syncDeadlinesToCloud, listenToMobileScans, listenToMobileLotes, listenToMobileEmpresas, markScanProcessed, type MobileScanItem, type MobileLoteItem } from './services/mobileRelay'
+import { syncEmpresasToCloud, syncDeadlinesToCloud, listenToMobileScans, listenToMobileLotes, listenToMobileEmpresas, listenToMobileVencimientos, markMobileVencimientoProcessed, markMobileEmpresaProcessed, markScanProcessed, type MobileScanItem, type MobileLoteItem } from './services/mobileRelay'
 import MobilePairingModal from './components/MobilePairingModal'
 import { listenToRemoteConciliaciones, type RemoteConciliacionItem } from './services/remoteConciliator'
 import { ErrorBoundary } from './components/ErrorBoundary'
@@ -103,8 +104,15 @@ function Dashboard() {
   useEffect(() => {
     async function loadContables() {
       try {
-        const p = await db.asientosContables.where('estado').equals('borrador').count()
-        const c = await db.asientosContables.where('estado').equals('asentado').count()
+        if (activeEmpresaId === null || activeEmpresaId === undefined) {
+          setTotalPendientes(0)
+          setTotalCompletadas(0)
+          return
+        }
+        const empresaId = String(activeEmpresaId)
+        const asientosEmpresa = await db.asientosContables.where('empresaId').equals(empresaId).toArray()
+        const p = asientosEmpresa.filter(asiento => asiento.estado === 'borrador').length
+        const c = asientosEmpresa.filter(asiento => asiento.estado === 'asentado').length
         setTotalPendientes(p)
         setTotalCompletadas(c)
       } catch (err) {
@@ -119,7 +127,7 @@ function Dashboard() {
       window.removeEventListener('maki_db_reload', handleReload)
       window.removeEventListener('maki_buzon_procesado', handleReload)
     }
-  }, [])
+  }, [activeEmpresaId])
 
   const empresasFiltradas = empresas.filter(e =>
     e.nombre.toLowerCase().includes(busqueda.toLowerCase()) ||
@@ -257,7 +265,7 @@ function Dashboard() {
       )}
 
       {/* ── Activos del Estudio ─────────────────────── */}
-      {!busqueda && <ActivosEstudio empresaId={Number(activeEmpresaId || empresas[0]?.id || 0) || undefined} />}
+      {!busqueda && activeEmpresaId !== null && activeEmpresaId !== undefined && <ActivosEstudio empresaId={Number(activeEmpresaId) || undefined} />}
     </div>
   )
 }
@@ -268,7 +276,13 @@ function App() {
   const { logout, currentUser, isHost, updateUser } = useAuth()
   const { config, updateConfig } = useConfig()
   const { addNotif } = useNotif()
-  const { empresas, activeEmpresaId, setActiveEmpresaId } = useEmpresas()
+  const { empresas, activeEmpresaId, setActiveEmpresaId, addEmpresa, updateEmpresa, isLoading: empresasLoading } = useEmpresas()
+  const eventosFiscalesActuales = useLiveQuery(() => db.eventosFiscales.toArray(), []) || []
+  const addEmpresaRef = useRef(addEmpresa)
+  const updateEmpresaRef = useRef(updateEmpresa)
+  const processedMobileEmpresaIds = useRef(new Set<string>())
+  addEmpresaRef.current = addEmpresa
+  updateEmpresaRef.current = updateEmpresa
   const [activeTab, setActiveTab] = useState<TabId>('dashboard')
   const t = useT()
 
@@ -332,7 +346,7 @@ function App() {
 
   // ─── Sincronización con MakiPartner Mobile (Firebase) ────────────────────────
   useEffect(() => {
-    if (!currentUser?.codigoDespacho) return
+    if (!currentUser?.codigoDespacho || empresasLoading) return
     const codigo = currentUser.codigoDespacho
 
     // 1. Sincronizar catálogo ligero de empresas con el móvil
@@ -413,43 +427,168 @@ function App() {
 
     // 5. Escuchar empresas nuevas creadas desde el celular
     const unsubEmp = listenToMobileEmpresas(codigo, (empData: any) => {
-      addNotif({
-        type: 'sistema',
-        title: '🏢 Nueva Empresa desde Móvil',
-        message: `${empData.razonSocial || empData.nombre || 'Cliente'} (RUC: ${empData.ruc || '—'}) agregada desde el celular.`,
-        icon: '📱'
+      void (async () => {
+        const mobileId = String(empData.id || '')
+        const ruc = String(empData.ruc || '').replace(/\D/g, '')
+        if ((ruc.length !== 13 && ruc.length !== 10) || /^0+$/.test(ruc) || ruc === '0000000001') {
+          addNotif({ type: 'sistema', title: 'Empresa móvil pendiente', message: 'La empresa recibida no tiene un RUC o cédula fiscal válido; corrige el dato en el móvil antes de incorporarla.', icon: '⚠️' })
+          return
+        }
+        if (!mobileId || processedMobileEmpresaIds.current.has(mobileId)) return
+        processedMobileEmpresaIds.current.add(mobileId)
+        try {
+          const duplicada = empresas.find(empresa => String(empresa.ruc || '').replace(/\D/g, '') === ruc)
+          const idMovil = Number(mobileId)
+          let idEmpresa = Number.isSafeInteger(idMovil) && idMovil > 0 ? idMovil : Date.now()
+          while (empresas.some(empresa => String(empresa.id) === String(idEmpresa))) idEmpresa += 1
+          const nuevaEmpresa = {
+            id: idEmpresa,
+            nombre: empData.razonSocial || empData.nombre || 'Empresa móvil',
+            ruc,
+            tipo: empData.tipo || 'General',
+            sector: empData.sector || '',
+            categoriaNegocio: empData.categoriaNegocio || '',
+            responsable: empData.responsable || empData.representanteLegal || '',
+            email: empData.email || '',
+            telefono: empData.telefono || '',
+            ciudad: empData.ciudad || '',
+            fechaInicio: empData.fechaInicio || '',
+            estado: empData.estado || 'Al día',
+            salud: 100,
+            pendientes: 0,
+            completados: 0,
+            ultimaActividad: 'Recibida desde móvil',
+            regimen: empData.regimen || 'Régimen General',
+            obligadoContabilidad: empData.obligadoContabilidad ?? false,
+            responsabilidadesTributarias: empData.responsabilidadesTributarias,
+            esContribuyenteEspecial: empData.esContribuyenteEspecial ?? null,
+            esAgenteRetencion: empData.esAgenteRetencion ?? null,
+            esSectorPublico: empData.esSectorPublico ?? null,
+            domicilioGalapagos: empData.domicilioGalapagos ?? null,
+            feriadosLocales: empData.feriadosLocales || [],
+            fuenteFeriadosLocales: empData.fuenteFeriadosLocales || '',
+            provincia: empData.provincia || '',
+            canton: empData.canton || '',
+            is_locked: 0
+          }
+          if (!duplicada) {
+            await addEmpresaRef.current(nuevaEmpresa as any)
+          } else {
+            await updateEmpresaRef.current({ ...duplicada, ...nuevaEmpresa, id: duplicada.id } as any)
+          }
+          await markMobileEmpresaProcessed(codigo, mobileId, duplicada?.id)
+          addNotif({
+            type: 'sistema',
+            title: duplicada ? 'Empresa móvil actualizada' : '🏢 Empresa móvil sincronizada',
+            message: duplicada
+              ? `${duplicada.nombre} se actualizó sin crear una empresa duplicada.`
+              : `${nuevaEmpresa.nombre} (RUC: ${ruc}) ya está disponible en Mis Empresas y sus módulos.`,
+            icon: '📱'
+          })
+        } catch (error) {
+          processedMobileEmpresaIds.current.delete(mobileId)
+          throw error
+        }
+      })().catch(error => {
+        console.warn('[App] No se pudo incorporar empresa móvil:', error)
+        addNotif({ type: 'sistema', title: 'Empresa móvil pendiente de sincronización', message: error instanceof Error ? error.message : String(error), icon: '⚠️' })
       })
     })
 
-    // 6. Sincronizar vencimientos tributarios hacia la nube
-    const syncDeadlines = async () => {
-      try {
-        const eventos = await db.eventosFiscales.toArray()
-        if (eventos && eventos.length > 0) {
-          const deadlines = eventos.slice(0, 100).map((ev: any) => ({
-            id: ev.id || `venc_${Date.now()}`,
-            title: ev.titulo || ev.title || '',
-            date: ev.fecha || ev.date || '',
-            clientNombre: ev.clientesIds?.join(', ') || 'Todos',
-            clientRuc: '',
-            type: ev.tipo || 'general',
-            status: 'pendiente'
-          }))
-          await syncDeadlinesToCloud(codigo, deadlines)
+    // Recibir desde el móvil los cambios de estado y aplicarlos solo a su empresa.
+    const unsubVenc = listenToMobileVencimientos(codigo, item => {
+      void (async () => {
+        const empresaId = String(item.empresaId)
+        const empresa = empresas.find(entry => String(entry.id) === empresaId)
+        if (!empresa) {
+          addNotif({ type: 'sistema', title: 'Cambio fiscal móvil pendiente', message: 'La empresa del vencimiento no existe en el catálogo del escritorio.', icon: '⚠️' })
+          return
         }
-      } catch (e) {
-        console.warn('[App] Error sincronizando vencimientos fiscales:', e)
-      }
-    }
-    syncDeadlines()
+        if (item.creadoDesdeMovil && !item.eventoId) {
+          if (!item.tipoObligacion || !item.fechaLimite) {
+            addNotif({ type: 'sistema', title: 'Vencimiento móvil incompleto', message: 'Falta el tipo de obligación o la fecha límite; no se incorporó al calendario.', icon: '⚠️' })
+            return
+          }
+          await db.eventosFiscales.put({
+            id: item.id,
+            fecha: item.fechaLimite,
+            titulo: item.tipoObligacion,
+            tipo: 'obligacion',
+            descripcion: item.notas || 'Obligación registrada desde móvil',
+            clientesIds: [empresaId],
+            declaradoPor: { [empresaId]: item.estado === 'declarado' },
+            periodo: item.periodo || item.fechaLimite.slice(0, 7),
+            obligacion: item.tipoObligacion,
+            fuente: 'Móvil'
+          })
+        } else {
+          const evento = item.eventoId ? await db.eventosFiscales.get(item.eventoId) : undefined
+          if (!evento) {
+            addNotif({ type: 'sistema', title: 'Cambio fiscal móvil pendiente', message: 'No se encontró el vencimiento correspondiente en el escritorio.', icon: '⚠️' })
+            return
+          }
+          const aplicaA = evento.clientesIds || []
+          if (!aplicaA.includes('all') && !aplicaA.map(String).includes(empresaId)) {
+            addNotif({ type: 'sistema', title: 'Cambio fiscal no aplicado', message: 'El vencimiento recibido no pertenece a la empresa indicada.', icon: '⚠️' })
+            return
+          }
+          await db.eventosFiscales.update(item.eventoId, {
+            declaradoPor: { ...(evento.declaradoPor || {}), [empresaId]: item.estado === 'declarado' }
+          })
+        }
+        await markMobileVencimientoProcessed(codigo, item.id, item.eventoId || item.id)
+        window.dispatchEvent(new CustomEvent('calendario_fiscal_refresh', { detail: { empresaId } }))
+        addNotif({ type: 'sistema', title: 'Calendario fiscal sincronizado', message: `El estado de ${empresaId} se actualizó desde el móvil: ${item.estado}.`, icon: '📱' })
+      })().catch(error => {
+        console.warn('[App] Error aplicando cambio de vencimiento móvil:', error)
+        addNotif({ type: 'sistema', title: 'Cambio fiscal pendiente', message: error instanceof Error ? error.message : String(error), icon: '⚠️' })
+      })
+    })
+
+
 
     return () => {
       if (unsubScans) unsubScans()
       if (unsubLotes) unsubLotes()
       if (unsubConcil) unsubConcil()
       if (unsubEmp) unsubEmp()
+      if (unsubVenc) unsubVenc()
     }
-  }, [currentUser?.codigoDespacho, empresas, addNotif])
+  }, [currentUser?.codigoDespacho, empresas, empresasLoading, addNotif])
+  
+  // Sincronizar cada cambio del calendario fiscal, no solo al abrir la aplicación.
+  useEffect(() => {
+    const codigo = currentUser?.codigoDespacho
+    if (!codigo || empresasLoading) return
+    const syncDeadlines = async () => {
+      try {
+        const deadlines = eventosFiscalesActuales.flatMap((ev: any) => {
+          const ids = (ev.clientesIds || []).map(String)
+          const empresasAplicables = ids.includes('all')
+            ? empresas
+            : empresas.filter(empresa => ids.includes(String(empresa.id)))
+          return empresasAplicables.map(empresa => ({
+            id: ev.id && ev.fuente === 'Móvil' && (ev.clientesIds || []).length === 1 ? String(ev.id) : `${ev.id || 'venc'}_${empresa.id}`,
+            eventoId: String(ev.id || ''),
+            empresaId: String(empresa.id),
+            empresaNombre: empresa.nombre || '',
+            ruc: empresa.ruc || '',
+            tipoObligacion: ev.obligacion || ev.titulo || ev.tipo || 'Obligación tributaria',
+            periodo: ev.periodo || String(ev.fecha || '').slice(0, 7),
+            fechaLimite: ev.fecha || ev.date || '',
+            novenoDigito: String(empresa.ruc || '').replace(/\D/g, '').charAt(8) || undefined,
+            estado: (ev.declaradoPor?.[String(empresa.id)] ? 'declarado' : 'pendiente') as 'declarado' | 'pendiente',
+            notas: ev.descripcion || ''
+          }))
+        })
+        await syncDeadlinesToCloud(codigo, deadlines)
+      } catch (error) {
+        console.warn('[App] Error sincronizando vencimientos fiscales:', error)
+      }
+    }
+    void syncDeadlines()
+  }, [currentUser?.codigoDespacho, empresas, empresasLoading, eventosFiscalesActuales])
+
 
 
   const [showMobilePairing, setShowMobilePairing] = useState(false)

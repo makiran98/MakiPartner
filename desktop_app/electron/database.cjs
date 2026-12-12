@@ -10,6 +10,7 @@ const { loadEncryptedSqliteDriver } = require('./sqliteDriver.cjs')
 const { createSqliteSnapshot } = require('./sqliteSnapshot.cjs')
 const { createBackupContainer } = require('./backupContainer.cjs')
 const { assertWalCheckpointComplete } = require('./sqliteBackupSafety.cjs')
+const { serializarCamposFiscalesEmpresa, deserializarCamposFiscalesEmpresa } = require('./empresaFiscalPersistence.cjs')
 const { hashSecret, isPasswordHash, verifyCredential, verifyEmployeePin, authenticateUserRecord, stripCredentials } = require('./authSecurity.cjs')
 
 const MAKI_PUBLIC_KEY = `-----BEGIN PUBLIC KEY-----
@@ -33,12 +34,15 @@ let db = null
 // Solo se permiten estas columnas en operaciones UPDATE dinámicas.
 const ALLOWED_USUARIO_COLS = new Set([
   'nombre', 'email', 'role', 'password', 'pin', 'avatar', 'cargo', 'activo',
-  'telefono', 'ciudad', 'descripcion', 'permisos', 'codigoDespacho'
+  'telefono', 'ciudad', 'descripcion', 'permisos', 'codigoDespacho', 'empresasAsignadas'
 ])
 const ALLOWED_EMPRESA_COLS = new Set([
   'nombre', 'ruc', 'tipo', 'sector', 'categoriaNegocio', 'responsable', 'email',
   'telefono', 'ciudad', 'fechaInicio', 'estado', 'salud', 'pendientes',
-  'completados', 'ultimaActividad', 'regimen', 'obligadoContabilidad', 'is_locked'
+  'completados', 'ultimaActividad', 'regimen', 'obligadoContabilidad', 'is_locked',
+  'responsabilidadesTributarias', 'esContribuyenteEspecial', 'esAgenteRetencion',
+  'esSectorPublico', 'domicilioGalapagos', 'feriadosLocales', 'fuenteFeriadosLocales',
+  'provincia', 'canton'
 ])
 const ALLOWED_INVENTARIO_COLS = new Set([
   // Campos históricos y actuales: conservar compatibilidad de inventario legado.
@@ -265,7 +269,16 @@ function createSchema() {
     "ALTER TABLE empresas ADD COLUMN pendientes INTEGER DEFAULT 0",
     "ALTER TABLE empresas ADD COLUMN completados INTEGER DEFAULT 0",
     "ALTER TABLE empresas ADD COLUMN ultimaActividad TEXT DEFAULT 'Ahora'",
-    "ALTER TABLE empresas ADD COLUMN obligadoContabilidad INTEGER DEFAULT 0"
+    "ALTER TABLE empresas ADD COLUMN obligadoContabilidad INTEGER DEFAULT 0",
+    "ALTER TABLE empresas ADD COLUMN responsabilidadesTributarias TEXT",
+    "ALTER TABLE empresas ADD COLUMN esContribuyenteEspecial INTEGER",
+    "ALTER TABLE empresas ADD COLUMN esAgenteRetencion INTEGER",
+    "ALTER TABLE empresas ADD COLUMN esSectorPublico INTEGER",
+    "ALTER TABLE empresas ADD COLUMN domicilioGalapagos INTEGER",
+    "ALTER TABLE empresas ADD COLUMN feriadosLocales TEXT DEFAULT '[]'",
+    "ALTER TABLE empresas ADD COLUMN fuenteFeriadosLocales TEXT DEFAULT ''",
+    "ALTER TABLE empresas ADD COLUMN provincia TEXT DEFAULT ''",
+    "ALTER TABLE empresas ADD COLUMN canton TEXT DEFAULT ''"
   ];
   for (const sql of cols) {
     try { db.exec(sql) } catch {}
@@ -273,6 +286,11 @@ function createSchema() {
 
   try {
     db.exec("ALTER TABLE usuarios ADD COLUMN codigoDespacho TEXT DEFAULT ''");
+  } catch (e) {
+    // Column might already exist, ignore
+  }
+  try {
+    db.exec("ALTER TABLE usuarios ADD COLUMN empresasAsignadas TEXT NOT NULL DEFAULT '[]'");
   } catch (e) {
     // Column might already exist, ignore
   }
@@ -306,9 +324,32 @@ function seedInitialData() {
 
 // ─── API de Usuarios ────────────────────────────────────────────────────────
 
+function parseEmpresasAsignadas(user) {
+  if (!user) return user
+  let empresasAsignadas = []
+  try {
+    const parsed = typeof user.empresasAsignadas === 'string' ? JSON.parse(user.empresasAsignadas) : user.empresasAsignadas
+    if (Array.isArray(parsed)) empresasAsignadas = [...new Set(parsed.filter(id => (typeof id === 'string' || typeof id === 'number') && String(id).trim()).map(String))]
+  } catch {}
+  return { ...user, empresasAsignadas }
+}
+
+function serializarEmpresasAsignadas(value) {
+  if (!Array.isArray(value)) throw new Error('La cartera asignada debe ser una lista de IDs de empresas')
+  const ids = [...new Set(value.filter(id => (typeof id === 'string' || typeof id === 'number') && String(id).trim()).map(id => String(id).trim()))]
+  if (ids.length) {
+    const placeholders = ids.map(() => '?').join(', ')
+    const existing = db.prepare(`SELECT id FROM empresas WHERE id IN (${placeholders})`).all(...ids)
+    if (existing.length !== ids.length) {
+      throw new Error('La asignación contiene empresas que no existen en el catálogo del despacho.')
+    }
+  }
+  return JSON.stringify(ids)
+}
+
 function getUsers() {
   try {
-    return db.prepare('SELECT id, nombre, email, role, cargo, avatar, activo, codigoDespacho FROM usuarios WHERE activo = 1').all()
+    return db.prepare('SELECT id, nombre, email, role, cargo, avatar, activo, codigoDespacho, empresasAsignadas FROM usuarios WHERE activo = 1').all().map(parseEmpresasAsignadas)
   } catch (err) {
     if (err.message.includes('file is not a database') || err.message.includes('malformed') || err.message.includes('encrypted')) return { error: 'locked' }
     throw err
@@ -317,7 +358,7 @@ function getUsers() {
 
 function getUserByEmail(email) {
   try {
-    return stripCredentials(db.prepare('SELECT id, nombre, email, role, cargo, avatar, activo, codigoDespacho FROM usuarios WHERE LOWER(email) = LOWER(?) AND activo = 1').get(String(email || '').trim()))
+    return parseEmpresasAsignadas(stripCredentials(db.prepare('SELECT id, nombre, email, role, cargo, avatar, activo, codigoDespacho, empresasAsignadas FROM usuarios WHERE LOWER(email) = LOWER(?) AND activo = 1').get(String(email || '').trim())))
   } catch (err) {
     if (err.message.includes('file is not a database') || err.message.includes('malformed') || err.message.includes('encrypted')) return { error: 'locked' }
     throw err
@@ -338,12 +379,12 @@ function authenticateLocalUser(email, secret, mode) {
     db.prepare(`UPDATE usuarios SET ${result.credentialField} = ?, updated_at = datetime('now') WHERE id = ?`)
       .run(result.replacement, user.id)
   }
-  return { ok: true, user: result.user }
+  return { ok: true, user: parseEmpresasAsignadas(result.user) }
 }
 
 function getUserById(id) {
   try {
-    return stripCredentials(db.prepare('SELECT id, nombre, email, role, cargo, avatar, activo, codigoDespacho FROM usuarios WHERE id = ? AND activo = 1').get(id))
+    return parseEmpresasAsignadas(stripCredentials(db.prepare('SELECT id, nombre, email, role, cargo, avatar, activo, codigoDespacho, empresasAsignadas FROM usuarios WHERE id = ? AND activo = 1').get(id)))
   } catch (err) {
     if (err.message.includes('file is not a database') || err.message.includes('malformed') || err.message.includes('encrypted')) return { error: 'locked' }
     throw err
@@ -353,7 +394,7 @@ function getUserById(id) {
 function addUser(user) {
   try {
     const cleanEmail = (user.email || '').trim().toLowerCase()
-    const existing = db.prepare('SELECT id, nombre, email, role, pin, cargo, avatar, activo FROM usuarios WHERE LOWER(email) = LOWER(?)').get(cleanEmail)
+    const existing = db.prepare('SELECT id, nombre, email, role, pin, cargo, avatar, activo, empresasAsignadas FROM usuarios WHERE LOWER(email) = LOWER(?)').get(cleanEmail)
     if (existing) {
       if (existing.role === 'jefe') {
         throw new Error('Este correo pertenece a la cuenta principal del Jefe del despacho y no puede registrarse como empleado.')
@@ -363,12 +404,13 @@ function addUser(user) {
       const cleanPin = user.pin ? hashSecret(String(user.pin).trim()) : (existing.pin || null)
       const cleanCargo = user.cargo !== undefined ? user.cargo : (existing.cargo || '')
       const cleanAvatar = user.avatar !== undefined ? user.avatar : (existing.avatar || '')
+      const cleanEmpresas = user.empresasAsignadas !== undefined ? serializarEmpresasAsignadas(user.empresasAsignadas) : (existing.empresasAsignadas || '[]')
 
       db.prepare(`
         UPDATE usuarios 
-        SET nombre = ?, role = ?, pin = ?, cargo = ?, avatar = ?, activo = 1, updated_at = datetime('now')
+        SET nombre = ?, role = ?, pin = ?, cargo = ?, avatar = ?, empresasAsignadas = ?, activo = 1, updated_at = datetime('now')
         WHERE id = ?
-      `).run(cleanNombre, cleanRole, cleanPin, cleanCargo, cleanAvatar, existing.id)
+      `).run(cleanNombre, cleanRole, cleanPin, cleanCargo, cleanAvatar, cleanEmpresas, existing.id)
 
       return { 
         ...stripCredentials(user), 
@@ -382,8 +424,8 @@ function addUser(user) {
       const id = user.id || ('u' + Date.now())
       const cleanPin = user.pin ? hashSecret(String(user.pin).trim()) : null
       db.prepare(`
-        INSERT INTO usuarios (id, nombre, email, role, password, pin, cargo, avatar, activo)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1)
+        INSERT INTO usuarios (id, nombre, email, role, password, pin, cargo, avatar, empresasAsignadas, activo)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1)
       `).run(
         id, 
         (user.nombre || '').trim(), 
@@ -392,9 +434,10 @@ function addUser(user) {
         user.password ? hashSecret(String(user.password)) : null, 
         cleanPin, 
         user.cargo || '', 
-        user.avatar || ''
+        user.avatar || '',
+        serializarEmpresasAsignadas(user.empresasAsignadas || [])
       )
-      return stripCredentials({ ...user, id, email: cleanEmail, activo: 1 })
+      return parseEmpresasAsignadas(stripCredentials({ ...user, id, email: cleanEmail, activo: 1 }))
     }
   } catch (err) {
     console.error('[DB] Error in addUser:', err.message)
@@ -415,6 +458,7 @@ function updateUser(id, data) {
       }
     }
     const safeData = { ...(data || {}) }
+    if (Object.prototype.hasOwnProperty.call(safeData, 'empresasAsignadas')) safeData.empresasAsignadas = serializarEmpresasAsignadas(safeData.empresasAsignadas)
     if (Object.prototype.hasOwnProperty.call(safeData, 'password')) safeData.password = safeData.password ? hashSecret(String(safeData.password)) : null
     if (Object.prototype.hasOwnProperty.call(safeData, 'pin')) safeData.pin = safeData.pin ? hashSecret(String(safeData.pin).trim()) : null
     const { clause, values } = buildSafeSetClause(safeData, ALLOWED_USUARIO_COLS)
@@ -469,20 +513,24 @@ function markMessageRead(msgId) {
 // ─── API de Empresas ─────────────────────────────────────────────────────────
 
 function getEmpresas() {
-  return db.prepare('SELECT * FROM empresas ORDER BY nombre').all()
+  return db.prepare('SELECT * FROM empresas ORDER BY nombre').all().map(deserializarCamposFiscalesEmpresa)
 }
 
 function addEmpresa(emp) {
   const id = String(emp.id || ('emp' + Date.now()))
+  const fiscal = serializarCamposFiscalesEmpresa(emp)
   db.prepare(`
-    INSERT OR REPLACE INTO empresas (
+    INSERT INTO empresas (
       id, nombre, ruc, tipo, regimen, email, telefono, direccion, ciudad,
       contacto, responsable, sector, categoriaNegocio, fechaInicio, estado,
-      salud, pendientes, completados, ultimaActividad, obligadoContabilidad, notas, is_locked
+      salud, pendientes, completados, ultimaActividad, obligadoContabilidad, notas, is_locked,
+      responsabilidadesTributarias, esContribuyenteEspecial, esAgenteRetencion,
+      esSectorPublico, domicilioGalapagos, feriadosLocales, fuenteFeriadosLocales, provincia, canton
     ) VALUES (
       ?, ?, ?, ?, ?, ?, ?, ?, ?,
       ?, ?, ?, ?, ?, ?,
-      ?, ?, ?, ?, ?, ?, ?
+      ?, ?, ?, ?, ?, ?, ?,
+      ?, ?, ?, ?, ?, ?, ?, ?, ?
     )
   `).run(
     id,
@@ -506,13 +554,23 @@ function addEmpresa(emp) {
     emp.ultimaActividad || 'Ahora',
     emp.obligadoContabilidad ? 1 : 0,
     emp.notas || '',
-    emp.is_locked ? 1 : 0
+    emp.is_locked ? 1 : 0,
+    fiscal.responsabilidadesTributarias ?? null,
+    fiscal.esContribuyenteEspecial ?? null,
+    fiscal.esAgenteRetencion ?? null,
+    fiscal.esSectorPublico ?? null,
+    fiscal.domicilioGalapagos ?? null,
+    fiscal.feriadosLocales ?? '[]',
+    fiscal.fuenteFeriadosLocales ?? '',
+    fiscal.provincia ?? '',
+    fiscal.canton ?? ''
   )
   return { ...emp, id }
 }
 
 function updateEmpresa(id, data) {
-  const { clause, values } = buildSafeSetClause(data, ALLOWED_EMPRESA_COLS)
+  const normalized = { ...data, ...serializarCamposFiscalesEmpresa(data) }
+  const { clause, values } = buildSafeSetClause(normalized, ALLOWED_EMPRESA_COLS)
   db.prepare(`UPDATE empresas SET ${clause} WHERE id = ? AND is_locked = 0`).run(...values, id)
 }
 
@@ -699,7 +757,7 @@ async function createFullBackup(dexieBytes, sqlitePassword, backupPassword, dial
     sqlite: sqliteSnapshot,
     dexie: Buffer.from(dexieBytes),
     appVersion,
-    dexieSchemaVersion: 16
+    dexieSchemaVersion: 18
   }, backupPassword)
 
   const defaultPath = `MakiPartner-Backup-${new Date().toISOString().slice(0, 10)}.makibak`

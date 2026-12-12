@@ -1,5 +1,6 @@
 import React, { createContext, useContext, useState, useEffect, useCallback, ReactNode } from 'react'
 import { useAuth } from './AuthContext'
+import { authenticatedFirestoreFetch } from '../services/firebaseAuth'
 
 // ── Tipos ──────────────────────────────────────────────────────────────────────
 export interface Empresa {
@@ -53,13 +54,6 @@ interface EmpresasContextType {
 
 const EmpresasContext = createContext<EmpresasContextType | undefined>(undefined)
 
-// ── Enviar mutación al Jefe via MQTT Bridge ─────────────────────────────────
-function sendMutation(action: 'add' | 'put' | 'delete', obj: any, key?: any, senderId?: string) {
-  // La app móvil envía eventos globales que la MakiBridgeContext del Jefe maneja
-  // En React Native, esto se hace via fetch al relay Firebase
-  console.log('[EmpresasCtx] sendMutation', action, obj)
-}
-
 const FIREBASE_BASE = 'https://firestore.googleapis.com/v1/projects/makipartner/databases/(default)/documents'
 
 export function EmpresasProvider({ children }: { children: ReactNode }) {
@@ -74,7 +68,7 @@ export function EmpresasProvider({ children }: { children: ReactNode }) {
     try {
       const codigo = currentUser.codigoDespacho
       const url = `${FIREBASE_BASE}/maki_sync/${codigo}/empresas`
-      const res = await fetch(url)
+      const res = await authenticatedFirestoreFetch(url)
       if (res.ok) {
         const data = await res.json()
         // Parsear documentos Firestore
@@ -131,14 +125,11 @@ export function EmpresasProvider({ children }: { children: ReactNode }) {
   const addEmpresa = async (e: Omit<Empresa, 'id'>) => {
     const id = Date.now()
     const nueva: Empresa = { ...e, id }
-    // Optimistic update
-    setEmpresas(prev => [...prev, nueva])
-    sendMutation('add', nueva, id, currentUser?.id)
-    // Guardar en Firebase relay
+    // La escritura remota debe confirmarse antes de reflejarla localmente.
+    const codigo = currentUser?.codigoDespacho
+    if (!codigo) throw new Error('No hay un despacho asociado a la sesión.')
     try {
-      const codigo = currentUser?.codigoDespacho
-      if (!codigo) return
-      await fetch(`${FIREBASE_BASE}/maki_sync/${codigo}/empresas/${id}`, {
+      const response = await authenticatedFirestoreFetch(`${FIREBASE_BASE}/maki_sync/${codigo}/empresas/${id}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -177,18 +168,19 @@ export function EmpresasProvider({ children }: { children: ReactNode }) {
           }
         })
       })
+      if (!response.ok) throw new Error(`Firestore rechazó el alta (${response.status}).`)
+      setEmpresas(prev => [...prev, nueva])
     } catch (err) {
       console.warn('[EmpresasCtx] Error guardando en Firebase:', err)
+      throw err
     }
   }
 
   const updateEmpresa = async (e: Empresa) => {
-    setEmpresas(prev => prev.map(x => x.id === e.id ? e : x))
-    sendMutation('put', e, e.id, currentUser?.id)
+    const codigo = currentUser?.codigoDespacho
+    if (!codigo) throw new Error('No hay un despacho asociado a la sesión.')
     try {
-      const codigo = currentUser?.codigoDespacho
-      if (!codigo) return
-      await fetch(`${FIREBASE_BASE}/maki_sync/${codigo}/empresas/${e.id}`, {
+      const response = await authenticatedFirestoreFetch(`${FIREBASE_BASE}/maki_sync/${codigo}/empresas/${e.id}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -226,14 +218,17 @@ export function EmpresasProvider({ children }: { children: ReactNode }) {
           }
         })
       })
+      if (!response.ok) throw new Error(`Firestore rechazó la actualización (${response.status}).`)
+      setEmpresas(prev => prev.map(x => x.id === e.id ? e : x))
     } catch (err) {
       console.warn('[EmpresasCtx] Error actualizando en Firebase:', err)
+      throw err
     }
   }
 
-  const removeEmpresa = async (id: number) => {
-    setEmpresas(prev => prev.filter(x => x.id !== id))
-    sendMutation('delete', null, id, currentUser?.id)
+  const removeEmpresa = async (_id: number) => {
+    // No borrar desde el espejo móvil: el escritorio comprueba dependencias antes de eliminar.
+    throw new Error('La eliminación debe realizarse desde el módulo de escritorio, que verifica primero los registros vinculados.')
   }
 
   return (
