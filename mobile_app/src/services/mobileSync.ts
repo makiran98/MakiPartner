@@ -93,6 +93,7 @@ export async function saveVencimientoFromMobile(
     ...vencimiento,
     id,
     _creadoDesdeMovil: true,
+    _procesadoDesktop: false,
     updatedAt: serverTimestamp()
   }, { merge: true });
   return id;
