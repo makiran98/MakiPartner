@@ -1,6 +1,6 @@
 export interface AsientoDashboard {
   empresaId: string
-  estado: 'borrador' | 'asentado'
+  estado: string
 }
 
 export interface MetricasAsientosDashboard {
