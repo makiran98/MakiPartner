@@ -59,6 +59,9 @@ describe('IPC privado de documentos RRHH', () => {
     })
     expect(metadata).toMatchObject({ companyId: 'company-a', employeeId: 'employee-a' })
     expect(h.handlers.get('rrhh:listDocuments')(h.event)).toHaveLength(1)
+    const read = h.handlers.get('rrhh:readDocument')(h.event, metadata.id)
+    expect(Buffer.from(read.buffer).toString()).toBe('%PDF-1.7')
+    expect(() => h.handlers.get('rrhh:deleteDocument')(h.event, metadata.id)).toThrow('UNAUTHORIZED')
     expect(() => h.handlers.get('rrhh:listDocuments')(h.event, 'employee-b')).toThrow('RRHH_DOCUMENT_SCOPE_DENIED')
   })
 
