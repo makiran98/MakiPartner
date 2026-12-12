@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createRequire } from 'node:module';
-import { PROTECTED_TABLES, TABLES_TO_SYNC } from './syncTables';
+import { esMutacionSincronizable, PROTECTED_TABLES, TABLES_TO_SYNC } from './syncTables';
 
 const require = createRequire(import.meta.url);
 const { SYNCABLE_TABLES } = require('../../electron/p2pPolicy.cjs');
@@ -37,5 +37,22 @@ describe('política de sincronización local-first', () => {
 
   it('no repite tablas en la lista compartida', () => {
     expect(new Set(TABLES_TO_SYNC).size).toBe(TABLES_TO_SYNC.length);
+  });
+});
+
+
+describe('validación de mutaciones P2P', () => {
+  it('acepta solo mutaciones de tablas empresariales permitidas', () => {
+    expect(esMutacionSincronizable({ table: 'asientosContables', action: 'put', obj: { id: 'a', empresaId: '1' } })).toBe(true);
+    expect(esMutacionSincronizable({ table: 'empresas', action: 'delete', key: 1 })).toBe(true);
+  });
+
+  it('rechaza tablas privadas, acciones inválidas y objetos mal formados', () => {
+    expect(esMutacionSincronizable({ table: 'miembrosEquipo', action: 'put', obj: { id: 1 } })).toBe(false);
+    expect(esMutacionSincronizable({ table: 'syncQueue', action: 'delete', key: 1 })).toBe(false);
+    expect(esMutacionSincronizable({ table: 'asientosContables', action: 'drop', key: 1 })).toBe(false);
+    expect(esMutacionSincronizable({ table: 'asientosContables', action: 'put', obj: [] })).toBe(false);
+    expect(esMutacionSincronizable({ table: 'asientosContables', action: 'delete' })).toBe(false);
+    expect(esMutacionSincronizable(null)).toBe(false);
   });
 });
