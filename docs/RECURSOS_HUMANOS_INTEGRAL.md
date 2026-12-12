@@ -402,3 +402,15 @@ Se excluyeron las tres tablas, junto con `asistenciaNovedades`, tanto de `TABLES
 - La interfaz no empareja por correo ni nombre, no migra automáticamente fichas Dexie y advierte que la referencia histórica no se verifica. El API de asignación sigue validando de nuevo en main.
 - El código de esta pantalla y sus nuevos handlers se publicó en el HEAD `be33ccdd8f7f123d7683595e158f5a398b76490e`. Aún requiere CI y pruebas de interfaz/IPC en ese HEAD; no se declara validada ni se habilitan adjuntos.
 - CI anterior: los cuatro workflows (Archivero, Calendario, Contabilidad/Conciliación y guard SQLite) terminaron correctamente en el HEAD `280d4dce90ac2c54219473ba14b5e4e8615e3a80`. Ese resultado no cubre los cambios posteriores de interfaz e IPC.
+
+
+## Adjuntos privados cifrados de Recursos Humanos — implementación en validación
+
+- Se incorpora un almacenamiento local privado bajo el directorio de datos de la aplicación, separado del Archivero compartido. Cada archivo se cifra con AES-256-GCM; la clave aleatoria de 256 bits se protege con safeStorage del sistema operativo. Si el cifrado del sistema no está disponible, la operación falla cerrada.
+- El contenedor cifra tanto el contenido binario como los metadatos del documento. Se admiten PDF, DOC, DOCX, JPG, JPEG y PNG, con límite de 50 MiB y comprobación de firma binaria.
+- Las rutas se derivan en Electron main de la identidad canónica SQLite (empresa y UUID de empleado); no se acepta una ruta física ni una empresa elegida por el renderer.
+- Los canales IPC de subida, listado y lectura permiten a un empleado operar solo sobre su identidad autenticada. Jefatura puede cargar, consultar y eliminar documentos de fichas activas. Cada operación de cambio registra auditoría sin incluir contenido documental.
+- El preload expone makiElectron.db.rrhhDocuments. La pestaña Identidades laborales incorpora gestión de archivos por ficha canónica; el empleado dispone de carga y consulta de su propio expediente.
+- Los archivos antiguos registrados solo por nombre en Dexie no se convierten ni se consideran adjuntos cargados. No se reutiliza folder:saveUploadedFile ni el Archivero compartido.
+- Se añadieron pruebas unitarias para cifrado en reposo, rechazo sin cifrado del sistema, validación de metadatos, permisos por rol, aislamiento entre empresas y auditoría.
+- Estado: código publicado en la rama feat/rrhh-integral; la ejecución CI del HEAD con los dos ajustes de pruebas aún debe terminar. No se declara esta integración aprobada hasta ver tests y compilación verdes. El PR permanece en borrador y sin fusionar.
