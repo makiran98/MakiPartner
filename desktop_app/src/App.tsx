@@ -110,10 +110,9 @@ function Dashboard() {
           return
         }
         const empresaId = String(activeEmpresaId)
-        const [p, c] = await Promise.all([
-          db.asientosContables.where('[empresaId+estado]').equals([empresaId, 'borrador']).count(),
-          db.asientosContables.where('[empresaId+estado]').equals([empresaId, 'asentado']).count()
-        ])
+        const asientosEmpresa = await db.asientosContables.where('empresaId').equals(empresaId).toArray()
+        const p = asientosEmpresa.filter(asiento => asiento.estado === 'borrador').length
+        const c = asientosEmpresa.filter(asiento => asiento.estado === 'asentado').length
         setTotalPendientes(p)
         setTotalCompletadas(c)
       } catch (err) {
