@@ -241,6 +241,16 @@ export async function markScanProcessed(
 /**
  * Escucha empresas o clientes creados desde el celular para sincronizarlos al Desktop
  */
+export async function markMobileEmpresaProcessed(codigoDespacho: string, empresaId: string): Promise<void> {
+  const c = cleanCode(codigoDespacho)
+  if (!c || !empresaId) return
+  await updateDoc(doc(firestore, 'despachos', c, 'empresas', empresaId), {
+    _creadoDesdeMovil: false,
+    _procesadoDesktop: true,
+    updatedAt: serverTimestamp()
+  })
+}
+
 export function listenToMobileEmpresas(
   codigoDespacho: string,
   onNewEmpresa: (empresa: any) => void
@@ -254,7 +264,7 @@ export function listenToMobileEmpresas(
       snapshot.docChanges().forEach((change) => {
         if (change.type === 'added' || change.type === 'modified') {
           const data = change.doc.data() as any
-          if (data._creadoDesdeMovil) {
+          if (data._creadoDesdeMovil && !data._procesadoDesktop) {
             console.log('[MobileRelay] 🏢 Empresa recibida desde móvil:', data)
             onNewEmpresa({ id: change.doc.id, ...data })
           }
