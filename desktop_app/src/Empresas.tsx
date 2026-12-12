@@ -16,6 +16,7 @@ import { getActiveModule } from './localAnalyzer'
 import { useT } from './context/i18nContext'
 import { useAuth } from './context/AuthContext'
 import { RESPONSABILIDADES_PENDIENTES } from '../../shared/calendarioFiscalRules'
+import { normalizarIdentificadorFiscalDetectado } from './services/empresaImport'
 
 // ─── Tipos locales de UI ──────────────────────────────────────────────────────
 export type CategoriaNegocio = string
@@ -392,10 +393,10 @@ export default function Empresas({ onNavigate }: { onNavigate?: (page: any) => v
         // 1. Intentar detectar múltiples filas (por ejemplo en un Excel o CSV con varias empresas)
         let multiRowMatches = 0
         for (const linea of lineas) {
-          const rMatch = linea.match(/\b(\d{10,13})\b/)
+          const rMatch = linea.match(/\b(\d{10}|\d{13})\b/)
           if (rMatch) {
-            const ruc = rMatch[1]
-            if (!rucsVistos.has(ruc)) {
+            const ruc = normalizarIdentificadorFiscalDetectado(rMatch[1])
+            if (ruc && !rucsVistos.has(ruc)) {
               const partes = linea.split(/[,;\t|]/).map(p => p.trim()).filter(p => p.length > 0)
               let nombre = ''
               let ciudad = 'Quito'
@@ -423,16 +424,16 @@ export default function Empresas({ onNavigate }: { onNavigate?: (page: any) => v
 
         // 2. Si no se detectaron filas tabulares, extraer como documento único (PDF/Word/etc.)
         if (multiRowMatches === 0) {
-          const rucMatch = texto.match(/\b(\d{10,13})\b/)
-          const ruc = rucMatch ? rucMatch[1] : ''
+          const rucMatch = texto.match(/\b(\d{10}|\d{13})\b/)
+          const ruc = rucMatch ? normalizarIdentificadorFiscalDetectado(rucMatch[1]) : null
           const lineasValidas = lineas.filter(l => l.length > 5 && !/^\d+$/.test(l))
           const nombre = lineasValidas[0] || file.name.replace(/\.[^.]+$/, '')
-          if ((nombre && nombre.length > 3) || ruc) {
-            if (!ruc || !rucsVistos.has(ruc)) {
-              if (ruc) rucsVistos.add(ruc)
-              empresasEncontradas.push({
+          // No crear empresas con un RUC ficticio cuando el documento no permite identificarla.
+          if (ruc && nombre && nombre.length > 3 && !rucsVistos.has(ruc)) {
+            rucsVistos.add(ruc)
+            empresasEncontradas.push({
                 nombre: nombre.substring(0, 70),
-                ruc: ruc || '0000000001',
+                ruc,
                 sector: detectarSector(texto),
                 ciudad: 'Quito',
                 responsable: ''
@@ -443,7 +444,7 @@ export default function Empresas({ onNavigate }: { onNavigate?: (page: any) => v
       }
 
       if (empresasEncontradas.length === 0) {
-        setEmpresasUploadError('No se detectaron empresas con RUC o nombre válido en los archivos analizados.')
+        setEmpresasUploadError('No se detectaron empresas con un identificador fiscal numérico de 10 o 13 dígitos y un nombre reconocible. No se crearán RUC ficticios.')
       } else {
         const displayFileName = files.length === 1 ? files[0].name : `${files.length} archivos analizados`
         setEmpresasUploadResult({
