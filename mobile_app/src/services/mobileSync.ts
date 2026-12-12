@@ -122,6 +122,8 @@ export async function saveBatchVencimientos(
       const docRef = doc(db, 'despachos', despachoCode, 'vencimientos', v.id);
       return getDoc(docRef).then(existing => setDoc(docRef, {
         ...v,
+        _creadoDesdeMovil: true,
+        _procesadoDesktop: false,
         // Recalcular la fecha no debe deshacer una obligación ya declarada.
         estado: existing.data()?.estado === 'declarado' ? 'declarado' : v.estado,
         _generadoSRI: true,
