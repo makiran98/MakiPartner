@@ -41,8 +41,12 @@ function createSessionRegistry(options = {}) {
     return session
   }
 
+  function requireSession(webContentsId) {
+    return get(webContentsId)
+  }
+
   function requireRole(webContentsId, allowedRoles) {
-    const session = get(webContentsId)
+    const session = requireSession(webContentsId)
     return session && Array.isArray(allowedRoles) && allowedRoles.includes(session.role) ? session : null
   }
 
@@ -51,7 +55,7 @@ function createSessionRegistry(options = {}) {
     return sessions.delete(webContentsId)
   }
 
-  return Object.freeze({ establish, get, requireRole, revoke })
+  return Object.freeze({ establish, get, requireSession, requireRole, revoke })
 }
 
 /**
