@@ -10,6 +10,7 @@ on:
       - feat/respaldo-integral-sqlite-dexie
     paths:
       - "desktop_app/electron/database.cjs"
+      - "desktop_app/electron/databaseRrhhMigration.test.ts"
       - "desktop_app/electron/sqliteDriver.cjs"
       - "desktop_app/electron/sqliteDriver.test.ts"
       - "desktop_app/electron/sqliteSnapshot.cjs"
@@ -125,6 +126,7 @@ on:
       - main
     paths:
       - "desktop_app/electron/database.cjs"
+      - "desktop_app/electron/databaseRrhhMigration.test.ts"
       - "desktop_app/electron/sqliteDriver.cjs"
       - "desktop_app/electron/sqliteDriver.test.ts"
       - "desktop_app/electron/sqliteSnapshot.cjs"
