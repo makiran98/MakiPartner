@@ -58,6 +58,7 @@ contextBridge.exposeInMainWorld('makiElectron', {
     rrhhIdentity: {
       assign: (input) => ipcRenderer.invoke('rrhh:assignIdentity', input),
       list: () => ipcRenderer.invoke('rrhh:listIdentities'),
+      listEligibleUsers: () => ipcRenderer.invoke('rrhh:listEligibleUsers'),
       getMine: () => ipcRenderer.invoke('rrhh:getMyIdentity'),
       revoke: (employeeId) => ipcRenderer.invoke('rrhh:revokeIdentity', employeeId),
     },
