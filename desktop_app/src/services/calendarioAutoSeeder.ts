@@ -10,6 +10,11 @@ import {
   type ResponsabilidadesTributarias
 } from '../../../shared/calendarioFiscalRules';
 
+export function tieneRucValidoParaCalendario(ruc: string): boolean {
+  const normalized = String(ruc || '').replace(/\\D/g, '');
+  return normalized.length === 13 && !/^0+$/.test(normalized);
+}
+
 export async function sembrarCalendarioFiscal(
   empresaId: string | number,
   ruc: string,
