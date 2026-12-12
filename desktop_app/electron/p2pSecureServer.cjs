@@ -875,6 +875,11 @@ function setActiveFolderPath(folderPath) {
   console.log(`[P2P Seguro] Carpeta activa: ${folderPath}`)
 }
 
+function getConnectedClientUserId(clientId) {
+  const client = clients.get(clientId)
+  return client && typeof client.userId === 'string' ? client.userId : null
+}
+
 function getServerInfo() {
   const localIP = getLocalIP()
   const timeRemaining = inviteExpires ? Math.max(0, inviteExpires - Date.now()) : 0
@@ -1027,6 +1032,7 @@ module.exports = {
   setUserPermissions,
   getUserPermissions,
   getServerInfo,
+  getConnectedClientUserId,
   rotateToken,
   authorizeDevice,
   revokeDevice,
