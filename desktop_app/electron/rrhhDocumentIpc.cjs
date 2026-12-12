@@ -1,6 +1,6 @@
 'use strict'
 
-const { validateUploadBuffer } = require('./secureUpload.cjs')
+const { validateUploadBuffer, validateRrhhDocumentMetadata } = require('./secureUpload.cjs')
 
 function registerRrhhDocumentIpc({ ipcMain, db, storage, requireLocalRole, registerMainFrameHandler }) {
   if (!db || !storage || typeof requireLocalRole !== 'function' ||
@@ -36,6 +36,7 @@ function registerRrhhDocumentIpc({ ipcMain, db, storage, requireLocalRole, regis
   registerMainFrameHandler(ipcMain, 'rrhh:uploadDocument', (event, input) => {
     if (!input || typeof input !== 'object') throw new Error('RRHH_DOCUMENT_INPUT_INVALID')
     const target = resolveTarget(event, input.employeeId)
+    validateRrhhDocumentMetadata(input.fileName, input.category, input.mimeType)
     const buffer = validateUploadBuffer(input.buffer)
     const metadata = storage.save({
       companyId: target.companyId,
