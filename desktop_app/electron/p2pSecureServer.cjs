@@ -17,7 +17,7 @@ const path = require('path')
 const crypto = require('crypto')
 const http = require('http')
 const { getConfig, getUserById } = require('./database.cjs')
-const { createInviteToken, isValidSyncMutation, isPrivateNetworkAddress, isValidDeviceIdentity, isFolderAllowed, isFolderAccessible, isFolderVisible, isSafeFileName, isPathInside: isPathSafelyInside } = require('./p2pPolicy.cjs')
+const { createInviteToken, isValidSyncMutation, isPrivateNetworkAddress, isValidDeviceIdentity, isFolderAllowed, isFolderAccessible, isFolderVisible, isSafeFileName, isPathInside: isPathSafelyInside, normalizeAssignedCompanySubdir, isSafeCompanyFileName, filterAssignedCompanyRootEntries } = require('./p2pPolicy.cjs')
 
 // ─── Constantes ──────────────────────────────────────────────────────────────
 const FILE_PORT = 7432
@@ -196,6 +196,32 @@ function setUserPermissions(userId, permissions) {
   return true
 }
 
+function getCompanyPortfolio(userId) {
+  try {
+    const database = require('./database.cjs')
+    const user = database.getUserById(userId)
+    if (!user) return null
+    const assignedIds = Array.isArray(user.empresasAsignadas) ? user.empresasAsignadas.map(String) : []
+    const companies = assignedIds.length
+      ? database.getEmpresas().filter(company => assignedIds.includes(String(company.id)))
+      : []
+    return { assignedIds, companies }
+  } catch (error) {
+    console.warn('[P2P Seguro] No se pudo validar cartera:', error.message)
+    return null
+  }
+}
+
+function getCompanyScopedSubdir(userId, subdir) {
+  const portfolio = getCompanyPortfolio(userId)
+  if (!portfolio || !portfolio.assignedIds.length) return null
+  return normalizeAssignedCompanySubdir(
+    subdir || '',
+    portfolio.companies,
+    activeFolderPath ? path.basename(activeFolderPath) : ''
+  )
+}
+
 // ─── Servidor WebSocket Seguro ───────────────────────────────────────────────
 
 /**
@@ -273,8 +299,14 @@ async function startSecureServer(mainWindow) {
 
         const targetFile = urlObj.searchParams.get('path') || ''
         const parts = targetFile.split('/').filter(Boolean)
-        const filePath = path.join(activeFolderPath, ...parts)
-        
+        const targetName = parts.pop() || ''
+        const requestedDir = parts.join(path.sep)
+        const authorizedDir = getCompanyScopedSubdir(tokenRecord.userId, requestedDir)
+        if (authorizedDir === null || !authorizedDir || !isSafeCompanyFileName(targetName)) {
+          res.writeHead(403, { 'Content-Type': 'application/json' })
+          return res.end(JSON.stringify({ error: 'Archivo fuera de la cartera asignada' }))
+        }
+        const filePath = path.join(activeFolderPath, authorizedDir, targetName)
         const resolvedTarget = path.resolve(filePath)
         const resolvedActive = path.resolve(activeFolderPath)
 
@@ -642,11 +674,15 @@ function handleListDir(ws, msg, client) {
     ws.send(JSON.stringify({ type: 'fs_error', message: 'No tienes permiso para acceder a archivos.' }))
     return
   }
-  let parts = (msg.subdir || '').split(/[\/\\]/).filter(Boolean)
-  const rootBase = path.basename(activeFolderPath).toLowerCase()
-  if (parts.length > 0 && parts[0].toLowerCase() === rootBase) {
-    parts.shift()
+  const portfolio = getCompanyPortfolio(client.userId)
+  const authorizedSubdir = portfolio && portfolio.assignedIds.length
+    ? normalizeAssignedCompanySubdir(msg.subdir || '', portfolio.companies, path.basename(activeFolderPath))
+    : null
+  if (authorizedSubdir === null) {
+    ws.send(JSON.stringify({ type: 'fs_dir_result', nodes: [], subdir: msg.subdir || null, canUpload: false, canDownload: false }))
+    return
   }
+  const parts = authorizedSubdir ? authorizedSubdir.split(path.sep) : []
   const targetPath = parts.length ? path.join(activeFolderPath, ...parts) : activeFolderPath
 
   // Seguridad: verificar que la ruta no salga de la carpeta activa
@@ -662,7 +698,8 @@ function handleListDir(ws, msg, client) {
   }
 
   try {
-    const entries = fs.readdirSync(targetPath, { withFileTypes: true })
+    let entries = fs.readdirSync(targetPath, { withFileTypes: true })
+    if (!authorizedSubdir) entries = filterAssignedCompanyRootEntries(entries, portfolio.companies)
     const nodes = entries
       .filter(e => !e.name.startsWith('.') && isFolderVisible(permissions.allowedFolders, parts.join(path.sep), e.name))
       .map(e => {
@@ -720,12 +757,13 @@ function handleDownloadFile(ws, msg, client) {
     return
   }
 
-  let parts = (msg.subdir || '').split(/[\/\\]/).filter(Boolean)
-  const rootBase = path.basename(activeFolderPath).toLowerCase()
-  if (parts.length > 0 && parts[0].toLowerCase() === rootBase) {
-    parts.shift()
+  const authorizedSubdir = getCompanyScopedSubdir(client.userId, msg.subdir || '')
+  if (authorizedSubdir === null || !authorizedSubdir || !isSafeCompanyFileName(msg.fileName)) {
+    ws.send(JSON.stringify({ type: 'fs_error', message: 'Archivo fuera de la cartera asignada o nombre inválido.' }))
+    return
   }
-  const filePath = parts.length ? path.join(activeFolderPath, ...parts, msg.fileName) : path.join(activeFolderPath, msg.fileName)
+  const parts = authorizedSubdir.split(path.sep)
+  const filePath = path.join(activeFolderPath, ...parts, msg.fileName)
 
   // Seguridad anti path-traversal
   if (!isFolderAllowed(permissions.allowedFolders, parts.join(path.sep)) || !isPathInside(activeFolderPath, filePath)) {
@@ -809,14 +847,14 @@ function handleUploadFile(ws, msg, client) {
 
   if (!activeFolderPath) return
 
-  const subdir = msg.subdir || ''
-  if (!isSafeFileName(msg.fileName)) {
-    ws.send(JSON.stringify({ type: 'fs_error', message: 'Nombre de archivo inválido.' }))
+  const authorizedSubdir = getCompanyScopedSubdir(client.userId, msg.subdir || '')
+  if (authorizedSubdir === null || !authorizedSubdir || !isSafeCompanyFileName(msg.fileName)) {
+    ws.send(JSON.stringify({ type: 'fs_error', message: 'No puedes subir archivos fuera de la cartera asignada.' }))
     return
   }
-  const filePath = path.join(activeFolderPath, subdir, msg.fileName)
+  const filePath = path.join(activeFolderPath, authorizedSubdir, msg.fileName)
 
-  if (!isFolderAllowed(permissions.allowedFolders, subdir) || !isPathInside(activeFolderPath, filePath)) {
+  if (!isFolderAllowed(permissions.allowedFolders, authorizedSubdir) || !isPathInside(activeFolderPath, filePath)) {
     ws.send(JSON.stringify({ type: 'fs_error', message: 'Acceso denegado.' }))
     return
   }
