@@ -651,10 +651,20 @@ function assignRrhhIdentity(input, actorUserId) {
     }
 
     if (legacyEmployeeId !== null) {
-      const duplicate = db.prepare(
-        'SELECT employee_id FROM rrhh_empleados WHERE company_id = ? AND legacy_employee_id = ?'
+      const legacyRecord = db.prepare(
+        'SELECT employee_id, user_id, status FROM rrhh_empleados WHERE company_id = ? AND legacy_employee_id = ?'
       ).get(companyId, legacyEmployeeId)
-      if (duplicate) throw new Error('RRHH_LEGACY_EMPLOYEE_ALREADY_LINKED')
+      if (legacyRecord) {
+        if (legacyRecord.user_id || legacyRecord.status !== 'inactive') {
+          throw new Error('RRHH_LEGACY_EMPLOYEE_ALREADY_LINKED')
+        }
+        db.prepare(`
+          UPDATE rrhh_empleados
+          SET user_id = ?, display_name = ?, status = 'active', updated_at = datetime('now')
+          WHERE employee_id = ?
+        `).run(userId, displayName, legacyRecord.employee_id)
+        return db.prepare('SELECT employee_id, company_id, user_id, display_name, legacy_employee_id, status, created_at, updated_at FROM rrhh_empleados WHERE employee_id = ?').get(legacyRecord.employee_id)
+      }
     }
     const employeeId = crypto.randomUUID()
     db.prepare(`
