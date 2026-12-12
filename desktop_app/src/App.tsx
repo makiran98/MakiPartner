@@ -33,7 +33,7 @@ import GestionEquipo from './GestionEquipo'
 import GeminiCopilot from './GeminiCopilot'
 import CalculadoraTributaria from './CalculadoraTributaria'
 import CalendarioFiscal from './CalendarioFiscal'
-import { syncEmpresasToCloud, syncDeadlinesToCloud, listenToMobileScans, listenToMobileLotes, listenToMobileEmpresas, markMobileEmpresaProcessed, markScanProcessed, type MobileScanItem, type MobileLoteItem } from './services/mobileRelay'
+import { syncEmpresasToCloud, syncDeadlinesToCloud, listenToMobileScans, listenToMobileLotes, listenToMobileEmpresas, listenToMobileVencimientos, markMobileVencimientoProcessed, markMobileEmpresaProcessed, markScanProcessed, type MobileScanItem, type MobileLoteItem } from './services/mobileRelay'
 import MobilePairingModal from './components/MobilePairingModal'
 import { listenToRemoteConciliaciones, type RemoteConciliacionItem } from './services/remoteConciliator'
 import { ErrorBoundary } from './components/ErrorBoundary'
@@ -484,6 +484,33 @@ function App() {
       })
     })
 
+    // Recibir desde el móvil los cambios de estado y aplicarlos solo a su empresa.
+    const unsubVenc = listenToMobileVencimientos(codigo, item => {
+      void (async () => {
+        const evento = await db.eventosFiscales.get(item.eventoId)
+        const empresaId = String(item.empresaId)
+        const empresaPermitida = empresas.some(empresa => String(empresa.id) === empresaId)
+        if (!evento || !empresaPermitida) {
+          addNotif({ type: 'sistema', title: 'Cambio fiscal móvil pendiente', message: 'No se encontró la empresa o el vencimiento correspondiente para aplicar el cambio.', icon: '⚠️' })
+          return
+        }
+        const aplicaA = evento.clientesIds || []
+        if (!aplicaA.includes('all') && !aplicaA.map(String).includes(empresaId)) {
+          addNotif({ type: 'sistema', title: 'Cambio fiscal no aplicado', message: 'El vencimiento recibido no pertenece a la empresa indicada.', icon: '⚠️' })
+          return
+        }
+        await db.eventosFiscales.update(item.eventoId, {
+          declaradoPor: { ...(evento.declaradoPor || {}), [empresaId]: item.estado === 'declarado' }
+        })
+        await markMobileVencimientoProcessed(codigo, item.id)
+        window.dispatchEvent(new CustomEvent('calendario_fiscal_refresh', { detail: { empresaId } }))
+        addNotif({ type: 'sistema', title: 'Calendario fiscal sincronizado', message: `El estado de ${empresaId} se actualizó desde el móvil: ${item.estado}.`, icon: '📱' })
+      })().catch(error => {
+        console.warn('[App] Error aplicando cambio de vencimiento móvil:', error)
+        addNotif({ type: 'sistema', title: 'Cambio fiscal pendiente', message: error instanceof Error ? error.message : String(error), icon: '⚠️' })
+      })
+    })
+
     // 6. Sincronizar vencimientos tributarios hacia la nube
     const syncDeadlines = async () => {
       try {
@@ -496,6 +523,7 @@ function App() {
               : empresas.filter(empresa => ids.includes(String(empresa.id)))
             return empresasAplicables.map(empresa => ({
               id: `${ev.id || 'venc'}_${empresa.id}`,
+              eventoId: String(ev.id || ''),
               empresaId: String(empresa.id),
               empresaNombre: empresa.nombre || '',
               ruc: empresa.ruc || '',
@@ -520,6 +548,7 @@ function App() {
       if (unsubLotes) unsubLotes()
       if (unsubConcil) unsubConcil()
       if (unsubEmp) unsubEmp()
+      if (unsubVenc) unsubVenc()
     }
   }, [currentUser?.codigoDespacho, empresas, addNotif])
 
