@@ -54,6 +54,14 @@ contextBridge.exposeInMainWorld('makiElectron', {
     saveMessage: (msg) => ipcRenderer.invoke('db:saveMessage', msg),
     markMessageRead: (msgId) => ipcRenderer.invoke('db:markMessageRead', msgId),
 
+    // Identidad laboral canónica (autorización y persistencia en Electron main).
+    rrhhIdentity: {
+      assign: (input) => ipcRenderer.invoke('rrhh:assignIdentity', input),
+      list: () => ipcRenderer.invoke('rrhh:listIdentities'),
+      getMine: () => ipcRenderer.invoke('rrhh:getMyIdentity'),
+      revoke: (employeeId) => ipcRenderer.invoke('rrhh:revokeIdentity', employeeId),
+    },
+
     // Empresas
     getEmpresas: () => ipcRenderer.invoke('db:getEmpresas'),
     addEmpresa: (emp) => ipcRenderer.invoke('db:addEmpresa', emp),
