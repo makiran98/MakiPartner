@@ -661,18 +661,19 @@ async function handleRetryChunks(clientId, msg) {
   const { fileName, transferId, missingIndices, path: p, subdir } = msg
   if (!missingIndices || !Array.isArray(missingIndices) || missingIndices.length === 0) return
 
-  let filePath
-  if (p) {
-    filePath = path.isAbsolute(p) ? p : path.join(activeFolderPath, p)
-  } else {
-    let parts = (subdir || '').split(/[\/\\]/).filter(Boolean)
-    const rootBase = path.basename(activeFolderPath).toLowerCase()
-    if (parts.length > 0 && parts[0].toLowerCase() === rootBase) {
-      parts.shift()
-    }
-    filePath = parts.length ? path.join(activeFolderPath, ...parts, fileName) : path.join(activeFolderPath, fileName)
+  const fileNameSafe = fileName || (p ? path.basename(p) : '')
+  const portfolio = getAssignedCompanyContext(clientId)
+  const relativeRequested = p
+    ? (path.isAbsolute(p) ? path.relative(activeFolderPath, p) : p)
+    : path.join(subdir || '', fileNameSafe)
+  const relativeParts = String(relativeRequested || '').split(/[\\/]/).filter(Boolean)
+  const requestedDir = relativeParts.slice(0, -1).join(path.sep)
+  const authorizedDir = normalizeCompanySubdir(requestedDir, portfolio)
+  if (authorizedDir === null || !isSafeCompanyFileName(fileNameSafe) || !relativeParts.length) {
+    publishToClient(clientId, { type: 'fs_error', message: 'No tienes acceso a este archivo o empresa.' })
+    return
   }
-  if (!isPathInside(activeFolderPath, filePath)) return
+  const filePath = path.join(activeFolderPath, authorizedDir, fileNameSafe)
 
   try {
     const stat = await fs.promises.stat(filePath)
