@@ -101,25 +101,42 @@ function Dashboard() {
   const empleadosOnline = 0
 
   useEffect(() => {
+    let cancelled = false
     async function loadContables() {
       try {
-        const p = await db.asientosContables.where('estado').equals('borrador').count()
-        const c = await db.asientosContables.where('estado').equals('asentado').count()
-        setTotalPendientes(p)
-        setTotalCompletadas(c)
+        // El panel nunca mezcla saldos de clientes distintos: sin empresa activa,
+        // los indicadores contables deben quedar en cero.
+        if (activeEmpresaId === null || activeEmpresaId === undefined) {
+          setTotalPendientes(0)
+          setTotalCompletadas(0)
+          return
+        }
+        const empresaId = String(activeEmpresaId)
+        const asientosEmpresa = await db.asientosContables
+          .where('empresaId')
+          .equals(empresaId)
+          .toArray()
+        if (cancelled) return
+        setTotalPendientes(asientosEmpresa.filter(asiento => asiento.estado === 'borrador').length)
+        setTotalCompletadas(asientosEmpresa.filter(asiento => asiento.estado === 'asentado').length)
       } catch (err) {
-        console.warn('Error fetching counts:', err)
+        if (!cancelled) {
+          setTotalPendientes(0)
+          setTotalCompletadas(0)
+          console.warn('Error fetching company dashboard counts:', err)
+        }
       }
     }
-    loadContables()
-    const handleReload = () => loadContables()
+    void loadContables()
+    const handleReload = () => { void loadContables() }
     window.addEventListener('maki_db_reload', handleReload)
     window.addEventListener('maki_buzon_procesado', handleReload)
     return () => {
+      cancelled = true
       window.removeEventListener('maki_db_reload', handleReload)
       window.removeEventListener('maki_buzon_procesado', handleReload)
     }
-  }, [])
+  }, [activeEmpresaId])
 
   const empresasFiltradas = empresas.filter(e =>
     e.nombre.toLowerCase().includes(busqueda.toLowerCase()) ||
