@@ -776,11 +776,15 @@ async function handleUploadFile(clientId, msg) {
     return
   }
 
+  const portfolio = getAssignedCompanyContext(clientId)
   const upSubdir = msg.subdir || ''
-  const parts = upSubdir.split(/[\/\\]/).filter(Boolean)
-  const targetDir = parts.length ? path.join(activeFolderPath, ...parts) : activeFolderPath
+  const authorizedSubdir = normalizeCompanySubdir(upSubdir, portfolio)
+  if (authorizedSubdir === null || !isSafeCompanyFileName(msg.fileName)) {
+    publishToClient(clientId, { type: 'fs_upload_error', message: 'No tienes permiso para subir a esta empresa o carpeta.' })
+    return
+  }
+  const targetDir = authorizedSubdir ? path.join(activeFolderPath, authorizedSubdir) : activeFolderPath
   const filePath = path.join(targetDir, msg.fileName)
-
   if (!isPathInside(activeFolderPath, filePath)) {
     publishToClient(clientId, { type: 'fs_upload_error', message: 'Acceso denegado para subir archivo.' })
     return
@@ -834,10 +838,18 @@ function handleUploadStart(clientId, msg) {
     return
   }
   const { transferId, fileName, totalChunks, subdir, authorName } = msg
+  const portfolio = getAssignedCompanyContext(clientId)
+  const authorizedSubdir = normalizeCompanySubdir(subdir || '', portfolio)
+  if (!transferId || authorizedSubdir === null || !isSafeCompanyFileName(fileName)
+      || !Number.isInteger(totalChunks) || totalChunks < 1 || totalChunks > 10000) {
+    publishToClient(clientId, { type: 'fs_upload_error', message: 'Transferencia no autorizada o inválida.' })
+    return
+  }
   activeUploads.set(transferId, {
     clientId,
+    userId: connectedClients.get(clientId)?.userId || null,
     fileName,
-    subdir: subdir || '',
+    subdir: authorizedSubdir,
     authorName: authorName || 'Empleado',
     totalChunks,
     chunks: new Map(),
@@ -847,7 +859,7 @@ function handleUploadStart(clientId, msg) {
 
 function handleUploadChunk(clientId, msg) {
   const upload = activeUploads.get(msg.transferId)
-  if (!upload) return
+  if (!upload || upload.clientId !== clientId || upload.userId !== connectedClients.get(clientId)?.userId) return
   try {
     const chunkBuf = Buffer.from(msg.data, 'base64')
     upload.chunks.set(msg.chunkIndex, chunkBuf)
