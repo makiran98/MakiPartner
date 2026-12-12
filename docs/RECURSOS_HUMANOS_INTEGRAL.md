@@ -331,3 +331,10 @@ Se excluyeron las tres tablas, junto con `asistenciaNovedades`, tanto de `TABLES
 - La comprobación de firma complementa, pero no sustituye, el análisis antivirus, la validación estructural profunda de documentos ni los límites de extracción/compresión para archivos Office.
 - Se agregan pruebas unitarias para firmas válidas y contenido cuyo encabezado no coincide con la extensión.
 - Esta capa todavía no se conecta a un IPC de carga: continúa pendiente la autorización confiable empresa/empleado desde Electron main y el almacenamiento privado con controles de enlaces simbólicos.
+
+## Estado de CI comprobado para el HEAD bba598dba57dadd37c94fea4ad8941a5c90ffc7e
+
+- GitHub Actions devuelve cuatro workflows completados con conclusión `success`: SQLite encrypted-driver guard, Archivero module validation, Calendar module validation y Accounting and bank reconciliation validation.
+- Los jobs reportados como exitosos incluyen desktop/mobile del Archivero, mobile/mobile-rn/desktop del Calendario, validate/validate-mobile y el instalador Windows de Contabilidad/Conciliación, además del guard del controlador SQLite.
+- El workflow de Contabilidad/Conciliación incluye rutas de RRHH y pruebas unitarias de alcance multiempresa, asistencia, reglas de nómina, período y auditoría. Esta ejecución aporta evidencia de CI para los filtros incluidos, pero no equivale a pruebas E2E de autorización IPC ni a una validación integral de todos los flujos de RRHH.
+- El PR #27 continúa abierto y en borrador. No se fusiona: siguen pendientes la identidad empresa/empleado verificable en Electron main, almacenamiento privado de adjuntos, pruebas IPC/E2E y revisión legal/operativa completa de nómina.
