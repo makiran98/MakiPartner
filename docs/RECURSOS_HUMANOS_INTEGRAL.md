@@ -338,3 +338,11 @@ Se excluyeron las tres tablas, junto con `asistenciaNovedades`, tanto de `TABLES
 - Los jobs reportados como exitosos incluyen desktop/mobile del Archivero, mobile/mobile-rn/desktop del Calendario, validate/validate-mobile y el instalador Windows de Contabilidad/Conciliación, además del guard del controlador SQLite.
 - El workflow de Contabilidad/Conciliación incluye rutas de RRHH y pruebas unitarias de alcance multiempresa, asistencia, reglas de nómina, período y auditoría. Esta ejecución aporta evidencia de CI para los filtros incluidos, pero no equivale a pruebas E2E de autorización IPC ni a una validación integral de todos los flujos de RRHH.
 - El PR #27 continúa abierto y en borrador. No se fusiona: siguen pendientes la identidad empresa/empleado verificable en Electron main, almacenamiento privado de adjuntos, pruebas IPC/E2E y revisión legal/operativa completa de nómina.
+
+## Refuerzo del aislamiento de registros RRHH — 11-12-2026
+
+- El servicio de alcance multiempresa ahora rechaza identificadores numéricos de empresa no seguros, no positivos o no finitos; los identificadores históricos de tipo texto siguen normalizándose sin asignación automática.
+- La resolución del empleado exige exactamente una coincidencia por ID y empresa. Si existen IDs duplicados dentro de la misma empresa, la operación se bloquea en lugar de seleccionar arbitrariamente el primer registro.
+- Se agregan pruebas de regresión para empresas con IDs numéricos inválidos y empleados duplicados.
+- Este control protege las operaciones que usan el servicio en renderer, pero no constituye por sí solo una autorización en Electron main. La vinculación de identidad local con empresa/empleado sigue pendiente y los adjuntos continúan deshabilitados hasta implementar el almacén privado y las pruebas IPC correspondientes.
+- Cambios publicados: `f35669d` y `95c1d90`. No se afirma que las pruebas hayan sido ejecutadas en este entorno; debe verificarse CI sobre el nuevo HEAD.
