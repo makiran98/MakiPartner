@@ -247,6 +247,11 @@ export interface MobileVencimientoUpdate {
   eventoId: string
   empresaId: string
   estado: 'pendiente' | 'declarado' | 'vencido' | 'urgente'
+  creadoDesdeMovil?: boolean
+  tipoObligacion?: string
+  periodo?: string
+  fechaLimite?: string
+  notas?: string
 }
 
 export function listenToMobileVencimientos(
@@ -260,12 +265,18 @@ export function listenToMobileVencimientos(
       snapshot.docChanges().forEach(change => {
         if (change.type !== 'added' && change.type !== 'modified') return
         const data = change.doc.data() as any
-        if (!data._updatedByMobile || data._procesadoDesktop || !data.eventoId || !data.empresaId) return
+        const creadoDesdeMovil = Boolean(data._creadoDesdeMovil)
+        if ((!data._updatedByMobile && !creadoDesdeMovil) || data._procesadoDesktop || !data.empresaId) return
         onUpdate({
           id: change.doc.id,
-          eventoId: String(data.eventoId),
+          eventoId: data.eventoId ? String(data.eventoId) : '',
           empresaId: String(data.empresaId),
-          estado: data.estado || 'pendiente'
+          estado: data.estado || 'pendiente',
+          creadoDesdeMovil,
+          tipoObligacion: data.tipoObligacion || '',
+          periodo: data.periodo || '',
+          fechaLimite: data.fechaLimite || '',
+          notas: data.notas || ''
         })
       })
     }, error => console.warn('[MobileRelay] Error escuchando cambios de vencimientos:', error))
@@ -280,6 +291,7 @@ export async function markMobileVencimientoProcessed(codigoDespacho: string, ven
   if (!c || !vencimientoId) return
   await updateDoc(doc(firestore, 'despachos', c, 'vencimientos', vencimientoId), {
     _updatedByMobile: false,
+    _creadoDesdeMovil: false,
     _procesadoDesktop: true,
     updatedAt: serverTimestamp()
   })
