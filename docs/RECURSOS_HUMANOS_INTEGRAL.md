@@ -276,3 +276,11 @@ Se excluyeron las tres tablas, junto con `asistenciaNovedades`, tanto de `TABLES
 - El inicio de sesión local vuelve a cargar el equipo después de que main haya establecido la sesión, evitando depender de una lectura prelogin.
 - El chequeo de correo por email se mantiene disponible antes del login y solo devuelve el perfil público, sin credenciales.
 - Pendiente: pruebas de integración SQLite para alta inicial, carrera concurrente, rechazo de segundo jefe, permisos por rol y regresiones del flujo de login; ejecutar CI completa sobre el HEAD final. Estos cambios no se consideran validados para producción hasta que esas pruebas pasen.
+
+### Ampliación de autorización IPC — 12-12-2026
+
+- Se amplió el control de sesión a los canales SQLite de mensajes, empresas, inventario, documentos, auditoría, configuración y respaldos.
+- Las operaciones administrativas y de respaldo requieren rol `jefe`; mensajes y escritura de auditoría requieren sesión de `jefe` o `empleado_full`.
+- El autor de un registro de auditoría y el remitente de un mensaje se derivan de la sesión IPC, no de la identidad que envíe el renderer.
+- El acceso previo al login queda limitado a desbloqueo de base de datos, consulta pública de correo y autenticación/registro inicial.
+- Pendiente de validar: compatibilidad funcional de pantallas que consulten datos SQLite como empleado, pruebas IPC automatizadas, pruebas de integración SQLite y CI sobre el último commit. No se declara listo para producción.
