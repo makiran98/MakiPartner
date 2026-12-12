@@ -19,6 +19,7 @@ const mqtt = require('mqtt')
 const fs = require('fs')
 const path = require('path')
 const CryptoJS = require('crypto-js')
+const { normalizeAssignedCompanySubdir, isSafeCompanyFileName, filterAssignedCompanyRootEntries } = require('./p2pPolicy.cjs')
 
 // ─── Cifrado Extremo a Extremo (E2EE) para Brokers Públicos ──────────────────
 function getE2EEKey(codigo) {
@@ -342,7 +343,6 @@ function isPathInside(basePath, targetPath) {
   return !rel.startsWith('..') && !path.isAbsolute(rel)
 }
 
-// ─── Autorización por cartera de empresas para transferencias MQTT ────────────
 function getAssignedCompanyContext(clientId) {
   try {
     const session = connectedClients.get(clientId)
@@ -359,40 +359,6 @@ function getAssignedCompanyContext(clientId) {
   }
 }
 
-function normalizeCompanySubdir(subdir, context) {
-  if (!context || !context.assignedIds.length || typeof subdir !== 'string') return null
-  const parts = subdir.split(/[\\/]/).filter(Boolean)
-  if (parts.some(part => part === '.' || part === '..' || part.includes(':'))) return null
-  if (parts.length && activeFolderPath && parts[0].toLowerCase() === path.basename(activeFolderPath).toLowerCase()) parts.shift()
-  if (!parts.length) return ''
-  const root = parts[0].normalize('NFKC').trim().toLocaleLowerCase()
-  const allowed = context.companies.some(company => {
-    const name = String(company.nombre || '').normalize('NFKC').trim().toLocaleLowerCase()
-    const ruc = String(company.ruc || '').replace(/\D/g, '')
-    return (!!name && root === name) || (!!ruc && root === ruc)
-  })
-  return allowed ? parts.join(path.sep) : null
-}
-
-function isSafeCompanyFileName(name) {
-  return typeof name === 'string' && !!name.trim() && name === name.trim()
-    && name !== '.' && name !== '..' && !/[\\/\u0000-\u001f:]/.test(name)
-}
-
-function filterCompanyRootEntries(entries, context) {
-  const allowed = new Set()
-  for (const company of context?.companies || []) {
-    if (company.nombre) allowed.add(String(company.nombre).normalize('NFKC').trim().toLocaleLowerCase())
-    const ruc = String(company.ruc || '').replace(/\D/g, '')
-    if (ruc) allowed.add(ruc)
-  }
-  return entries.filter(entry => {
-    if (!entry.isDirectory()) return false
-    const name = entry.name.normalize('NFKC').trim().toLocaleLowerCase()
-    return allowed.has(name) || allowed.has(name.replace(/\D/g, ''))
-  })
-}
-
 // ─── Listar archivos para el Empleado via Bridge ──────────────────────────────
 async function handleListDir(clientId, msg) {
   if (!activeFolderPath) {
@@ -405,7 +371,7 @@ async function handleListDir(clientId, msg) {
   }
 
   const portfolio = getAssignedCompanyContext(clientId)
-  const authorizedSubdir = normalizeCompanySubdir(msg.subdir || '', portfolio)
+  const authorizedSubdir = normalizeAssignedCompanySubdir(msg.subdir || '', portfolio?.companies, path.basename(activeFolderPath))
   if (authorizedSubdir === null) {
     publishToClient(clientId, { type: 'fs_dir_result', nodes: [], total: 0, page: 0, pages: 0, error: 'No tienes acceso a carpetas de empresas fuera de tu cartera.' })
     return
@@ -446,7 +412,7 @@ async function handleListDir(clientId, msg) {
       'recovery', '$windows.~ws', '$windows.~bt', 'msocache'
     ])
 
-    if (!authorizedSubdir) rawEntries = filterCompanyRootEntries(rawEntries, portfolio)
+    if (!authorizedSubdir) rawEntries = filterAssignedCompanyRootEntries(rawEntries, portfolio?.companies)
 
     const filtered = rawEntries.filter(e => {
       if (!e || !e.name) return false
