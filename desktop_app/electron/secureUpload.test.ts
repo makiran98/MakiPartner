@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { createRequire } from 'node:module'
 
 const require = createRequire(import.meta.url)
-const { MAX_UPLOAD_BYTES, validateUploadFileName, normalizeUploadSubPath, validateUploadBuffer, validateRrhhDocumentScope } = require('./secureUpload.cjs')
+const { MAX_UPLOAD_BYTES, validateUploadFileName, normalizeUploadSubPath, validateUploadBuffer, validateRrhhDocumentScope, validateRrhhDocumentMetadata } = require('./secureUpload.cjs')
 
 describe('secureUpload', () => {
   it('acepta nombres simples y conserva unicode', () => {
@@ -41,5 +41,34 @@ describe('validateRrhhDocumentScope', () => {
 
   it('rechaza identificadores de empleado no válidos', () => {
     expect(() => validateRrhhDocumentScope('empresa_01', '../42')).toThrow()
+  })
+})
+
+
+describe('validateRrhhDocumentMetadata', () => {
+  it('acepta documentos permitidos con categoría y MIME coincidentes', () => {
+    expect(validateRrhhDocumentMetadata('Contrato.pdf', 'contratos', 'application/pdf')).toEqual({
+      fileName: 'Contrato.pdf',
+      category: 'contratos',
+      extension: '.pdf',
+      mimeType: 'application/pdf',
+    })
+    expect(validateRrhhDocumentMetadata('cedula.jpg', 'identificacion', 'image/jpeg').extension).toBe('.jpg')
+  })
+
+  it.each([
+    ['archivo.exe', 'documentos', 'application/pdf'],
+    ['archivo.pdf', 'otra-categoria', 'application/pdf'],
+    ['archivo.pdf', 'documentos', 'text/plain'],
+    ['archivo.docx', 'contratos', 'application/pdf'],
+    ['../archivo.pdf', 'documentos', 'application/pdf'],
+  ])('rechaza metadatos inseguros o inconsistentes: %s', (name, category, mime) => {
+    expect(() => validateRrhhDocumentMetadata(name, category, mime)).toThrow()
+  })
+})
+
+describe('validateRrhhDocumentScope límites', () => {
+  it.each([NaN, Infinity, -1, 1.5, ' 42', '42 '])('rechaza identificadores ambiguos: %s', id => {
+    expect(() => validateRrhhDocumentScope(id, 42)).toThrow()
   })
 })
