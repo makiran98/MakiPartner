@@ -19,7 +19,7 @@ export async function sembrarCalendarioFiscal(
   responsabilidades?: ResponsabilidadesTributarias
 ): Promise<{ creados: number; actualizados: number }> {
   const eid = String(empresaId);
-  const normalizedRuc = String(ruc || '').replace(/\\D/g, '');
+  const normalizedRuc = String(ruc || '').replace(/\D/g, '');
   // No borrar ni regenerar obligaciones si falta un RUC ecuatoriano válido.
   // Un identificador incompleto no debe convertirse en obligaciones ficticias.
   if (normalizedRuc.length !== 13 || /^0+$/.test(normalizedRuc)) {
