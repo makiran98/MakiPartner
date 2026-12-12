@@ -17,7 +17,7 @@ const path = require('path')
 const crypto = require('crypto')
 const http = require('http')
 const { getConfig, getUserById } = require('./database.cjs')
-const { createInviteToken, isValidSyncMutation, isPrivateNetworkAddress, isValidDeviceIdentity, isFolderAllowed, isFolderAccessible, isFolderVisible, isSafeFileName, isPathInside: isPathSafelyInside } = require('./p2pPolicy.cjs')
+const { createInviteToken, isValidSyncMutation, isPrivateNetworkAddress, isValidDeviceIdentity, isFolderAllowed, isFolderAccessible, isFolderVisible, isSafeFileName, normalizeRelativePath, decodeP2PUploadBase64, isPathInside: isPathSafelyInside } = require('./p2pPolicy.cjs')
 
 // ─── Constantes ──────────────────────────────────────────────────────────────
 const FILE_PORT = 7432
@@ -819,12 +819,12 @@ function handleUploadFile(ws, msg, client) {
 
   if (!activeFolderPath) return
 
-  const subdir = msg.subdir || ''
-  if (!isSafeFileName(msg.fileName)) {
+  const subdir = normalizeRelativePath(msg.subdir || '')
+  if (subdir == null || !isSafeFileName(msg.fileName)) {
     ws.send(JSON.stringify({ type: 'fs_error', message: 'Nombre de archivo inválido.' }))
     return
   }
-  const filePath = path.join(activeFolderPath, subdir, msg.fileName)
+  const filePath = path.join(activeFolderPath, ...(subdir ? subdir.split('/') : []), msg.fileName)
 
   if (!isFolderAllowed(permissions.allowedFolders, subdir) || !isPathInside(activeFolderPath, filePath)) {
     ws.send(JSON.stringify({ type: 'fs_error', message: 'Acceso denegado.' }))
@@ -832,9 +832,11 @@ function handleUploadFile(ws, msg, client) {
   }
 
   try {
-    const buffer = Buffer.from(msg.fileData, 'base64')
-    if (buffer.length > 15 * 1024 * 1024) {
-      ws.send(JSON.stringify({ type: 'fs_error', message: 'Archivo excede el límite de 15 MB por transferencia.' }))
+    let buffer
+    try {
+      buffer = decodeP2PUploadBase64(msg.fileData)
+    } catch {
+      ws.send(JSON.stringify({ type: 'fs_error', message: 'Archivo vacío, mal codificado o excede el límite de 15 MB.' }))
       return
     }
     if (fs.existsSync(filePath) && !permissions.canDelete) {
