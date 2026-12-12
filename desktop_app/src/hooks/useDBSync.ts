@@ -147,7 +147,7 @@ export function useDBSync(isHost: boolean, currentUser: any, wsClient: WebSocket
           console.log('[DB Sync] Cambios offline conservados: falta conexión directa o permiso de escritura.');
         }
 
-        console.log(`[DB Sync] Rebase local completado. ${shareablePendingMutations.length} cambios compartidos revisados.`);
+        console.log(`[DB Sync] Rebase local completado. ${authorizedPendingMutations.length} cambios compartidos revisados.`);
       }
 
       isApplyingRemoteMutation.current = false;
