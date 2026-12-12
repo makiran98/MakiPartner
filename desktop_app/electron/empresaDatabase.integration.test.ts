@@ -71,6 +71,9 @@ describe('integración SQLite de Mis Empresas', () => {
     expect(columns).toContain('feriadosLocales');
     expect(columns).toContain('provincia');
     expect(columns).toContain('canton');
+    const userColumns = database.__dbInstance.prepare('PRAGMA table_info(usuarios)').all()
+      .map((column: any) => column.name);
+    expect(userColumns).toContain('empresasAsignadas');
   });
 
   it('persiste atributos fiscales y conserva campos no incluidos en una actualización parcial', () => {
@@ -107,6 +110,35 @@ describe('integración SQLite de Mis Empresas', () => {
     expect(empresa.esAgenteRetencion).toBe(false);
     expect(empresa.feriadosLocales).toEqual(['2027-01-01']);
     expect(empresa.provincia).toBe('Pichincha');
+  });
+
+  it('persiste y devuelve la cartera asignada al autenticar y actualizar un empleado', () => {
+    const result = database.initDatabase(app, '');
+    expect(result.ok).toBe(true);
+
+    database.addUser({
+      id: 'contador-1',
+      nombre: 'Contador Uno',
+      email: 'contador@example.com',
+      role: 'empleado_full',
+      pin: '123456',
+      empresasAsignadas: ['101', 202, '101']
+    });
+
+    const saved = database.getUserByEmail('contador@example.com');
+    expect(saved.empresasAsignadas).toEqual(['101', '202']);
+    expect(saved.pin).toBeUndefined();
+
+    const authenticated = database.authenticateLocalUser('contador@example.com', '123456', 'employee');
+    expect(authenticated.ok).toBe(true);
+    expect(authenticated.user.empresasAsignadas).toEqual(['101', '202']);
+    expect(authenticated.user.pin).toBeUndefined();
+
+    database.updateUser('contador-1', { empresasAsignadas: ['202'] });
+    expect(database.getUserById('contador-1').empresasAsignadas).toEqual(['202']);
+
+    const reauthenticated = database.authenticateLocalUser('contador@example.com', '123456', 'employee');
+    expect(reauthenticated.user.empresasAsignadas).toEqual(['202']);
   });
 
   it('no reemplaza silenciosamente una empresa cuando el RUC ya existe', () => {
