@@ -1643,18 +1643,20 @@ app.whenReady().then(() => {
   setupAuthIPC()
 
   // ─── Shell: Abrir URLs externas en el navegador del sistema ────────────────
-  registerMainFrameHandler(ipcMain, 'shell:openExternal', (_, url) => {
-    const allowed = ['https://www.sri.gob.ec', 'https://www.dgi.gov.py', 'https://www.sat.gob.mx', 'https://www.sunat.gob.pe', 'https://www.dian.gov.co']
-    const isAllowed = allowed.some(base => url.startsWith(base))
-    if (isAllowed || url.startsWith('https://')) {
-      shell.openExternal(url)
+  registerMainFrameHandler(ipcMain, 'shell:openExternal', (event, url) => {
+    if (!authSessions.requireSession(event.sender.id)) throw new Error('UNAUTHORIZED')
+    let parsedUrl
+    try { parsedUrl = new URL(url) } catch { return { ok: false, error: 'URL no permitida' } }
+    if (parsedUrl.protocol === 'https:') {
+      shell.openExternal(parsedUrl.toString())
       return { ok: true }
     }
     return { ok: false, error: 'URL no permitida' }
   })
 
   // ─── Exportar / Imprimir ventana actual a PDF ───────────────────────────────
-  registerMainFrameHandler(ipcMain, 'window:printToPDF', async () => {
+  registerMainFrameHandler(ipcMain, 'window:printToPDF', async (event) => {
+    if (!authSessions.requireSession(event.sender.id)) throw new Error('UNAUTHORIZED')
     try {
       const { canceled, filePath } = await dialog.showSaveDialog(mainWindow, {
         title: 'Exportar Estados Financieros',
@@ -1677,15 +1679,18 @@ app.whenReady().then(() => {
   })
 
   // Sistema
-  registerMainFrameHandler(ipcMain, 'set-login-item', (_, startOnLogin) => {
+  registerMainFrameHandler(ipcMain, 'set-login-item', (event, startOnLogin) => {
+    if (!authSessions.requireRole(event.sender.id, ['jefe'])) throw new Error('UNAUTHORIZED')
     app.setLoginItemSettings({ openAtLogin: startOnLogin, path: app.getPath('exe') })
   })
   registerMainFrameHandler(ipcMain, 'get-version', () => app.getVersion())
-  registerMainFrameHandler(ipcMain, 'system:getMachineId', () => {
+  registerMainFrameHandler(ipcMain, 'system:getMachineId', (event) => {
+    if (!authSessions.requireSession(event.sender.id)) throw new Error('UNAUTHORIZED')
     try { return machineIdSync() } 
     catch(e) { return 'unknown-machine-id-' + Math.random().toString(36).substr(2,9) }
   })
-  registerMainFrameHandler(ipcMain, 'system:saveDownloadedFile', async (_e, { fileName, base64, buffer }) => {
+  registerMainFrameHandler(ipcMain, 'system:saveDownloadedFile', async (event, { fileName, base64, buffer }) => {
+    if (!authSessions.requireSession(event.sender.id)) throw new Error('UNAUTHORIZED')
     try {
       const downloadsDir = app.getPath('downloads')
       let finalPath = path.join(downloadsDir, fileName || 'archivo_descargado')
@@ -1719,7 +1724,8 @@ app.whenReady().then(() => {
 
   // ─── Verificación de anclaje de licencia al hardware ─────────────────────────
   // Tecont: Versión libre y eterna (100% desbloqueada sin llaves ni cobros)
-  registerMainFrameHandler(ipcMain, 'license:verifyMachineBinding', async () => {
+  registerMainFrameHandler(ipcMain, 'license:verifyMachineBinding', async (event) => {
+    if (!authSessions.requireRole(event.sender.id, ['jefe'])) throw new Error('UNAUTHORIZED')
     try {
       db.setConfig('license_status', 'active')
       db.setConfig('license_plan', 'Pro (Ilimitado)')
@@ -1769,9 +1775,9 @@ app.whenReady().then(() => {
   })
 
   // IPC para que el renderer pueda consultar/controlar el bloqueador
-  registerMainFrameHandler(ipcMain, 'power:startBlocker', () => { startPowerBlocker(); return true })
-  registerMainFrameHandler(ipcMain, 'power:stopBlocker', () => { stopPowerBlocker(); return true })
-  registerMainFrameHandler(ipcMain, 'power:isBlocking', () => powerBlockerId !== -1 && powerSaveBlocker.isStarted(powerBlockerId))
+  registerMainFrameHandler(ipcMain, 'power:startBlocker', (event) => { if (!authSessions.requireSession(event.sender.id)) throw new Error('UNAUTHORIZED'); startPowerBlocker(); return true })
+  registerMainFrameHandler(ipcMain, 'power:stopBlocker', (event) => { if (!authSessions.requireSession(event.sender.id)) throw new Error('UNAUTHORIZED'); stopPowerBlocker(); return true })
+  registerMainFrameHandler(ipcMain, 'power:isBlocking', (event) => { if (!authSessions.requireSession(event.sender.id)) throw new Error('UNAUTHORIZED'); return powerBlockerId !== -1 && powerSaveBlocker.isStarted(powerBlockerId) })
 
   // ─── Auto-Backup Silencioso ──────────────────────────────────────────────────
   const runAutoBackup = () => {
