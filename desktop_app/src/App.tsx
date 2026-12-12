@@ -439,7 +439,7 @@ function App() {
               tipoObligacion: ev.obligacion || ev.titulo || ev.tipo || 'Obligación tributaria',
               periodo: ev.periodo || String(ev.fecha || '').slice(0, 7),
               fechaLimite: ev.fecha || ev.date || '',
-              novenoDigito: String(empresa.ruc || '').replace(/\\D/g, '').charAt(8) || undefined,
+              novenoDigito: String(empresa.ruc || '').replace(/\D/g, '').charAt(8) || undefined,
               estado: ev.declaradoPor?.[String(empresa.id)] ? 'declarado' : 'pendiente',
               notas: ev.descripcion || ''
             }))
