@@ -104,8 +104,16 @@ function Dashboard() {
   useEffect(() => {
     async function loadContables() {
       try {
-        const p = await db.asientosContables.where('estado').equals('borrador').count()
-        const c = await db.asientosContables.where('estado').equals('asentado').count()
+        if (activeEmpresaId === null || activeEmpresaId === undefined || activeEmpresaId === '') {
+          setTotalPendientes(0)
+          setTotalCompletadas(0)
+          return
+        }
+        const empresaId = String(activeEmpresaId)
+        const [p, c] = await Promise.all([
+          db.asientosContables.where('[empresaId+estado]').equals([empresaId, 'borrador']).count(),
+          db.asientosContables.where('[empresaId+estado]').equals([empresaId, 'asentado']).count()
+        ])
         setTotalPendientes(p)
         setTotalCompletadas(c)
       } catch (err) {
@@ -120,7 +128,7 @@ function Dashboard() {
       window.removeEventListener('maki_db_reload', handleReload)
       window.removeEventListener('maki_buzon_procesado', handleReload)
     }
-  }, [])
+  }, [activeEmpresaId])
 
   const empresasFiltradas = empresas.filter(e =>
     e.nombre.toLowerCase().includes(busqueda.toLowerCase()) ||
@@ -258,7 +266,7 @@ function Dashboard() {
       )}
 
       {/* ── Activos del Estudio ─────────────────────── */}
-      {!busqueda && <ActivosEstudio empresaId={Number(activeEmpresaId || empresas[0]?.id || 0) || undefined} />}
+      {!busqueda && activeEmpresaId !== null && activeEmpresaId !== undefined && activeEmpresaId !== '' && <ActivosEstudio empresaId={Number(activeEmpresaId) || undefined} />}
     </div>
   )
 }
