@@ -363,6 +363,7 @@ export class MakiDatabase extends Dexie {
     // Los registros históricos sin empresaId se conservan sin asignación y no
     // se muestran dentro de la ficha de ninguna empresa hasta su revisión.
     this.version(17).stores({
+      activosEstudio: 'id, categoria, estado, empresaId',
       vacacionesCliente: '++id, empleado, estado, empresaId',
       referenciasCliente: '++id, empleado, estado, empresaId'
     });
