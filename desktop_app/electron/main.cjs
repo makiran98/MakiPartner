@@ -8,7 +8,7 @@ const { app, BrowserWindow, Tray, Menu, nativeImage, ipcMain, dialog, protocol, 
 const path = require('path')
 const fs = require('fs')
 const { normalizeUploadSubPath, validateUploadFileName, validateUploadBuffer } = require('./secureUpload.cjs')
-const { isValidSyncMutation } = require('./p2pPolicy.cjs')
+const { isValidSyncMutation, sanitizeUserProfileUpdate } = require('./p2pPolicy.cjs')
 const http = require('http')
 const { pathToFileURL } = require('url')
 const { exec } = require('child_process')
@@ -226,7 +226,9 @@ function setupDatabaseIPC() {
   registerMainFrameHandler(ipcMain, 'db:updateUser', (event, id, data) => {
     requireLocalRole(event, ['jefe'])
     if (!data || typeof data !== 'object') throw new Error('INVALID_USER_UPDATE')
-    const { role: _untrustedRole, ...safeData } = data
+    // Los campos de privilegio y configuración de despacho no se modifican
+    // mediante el formulario genérico de perfil; solo flujos administrativos dedicados.
+    const safeData = sanitizeUserProfileUpdate(data)
     return db.updateUser(id, safeData)
   })
   registerMainFrameHandler(ipcMain, 'db:deleteUser', (event, id) => {
