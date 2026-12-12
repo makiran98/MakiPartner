@@ -1,6 +1,7 @@
 import { useState, useRef, useEffect } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { db } from './db/database'
+import { filtrarPorEmpresa } from './services/empresaScope'
 import { motion, AnimatePresence } from 'framer-motion'
 import {
   Users, Calendar as CalendarIcon,
@@ -992,9 +993,7 @@ export default function RecursosHumanos() {
   const empleadosDBTodos = useLiveQuery(() => db.empleadosCliente.toArray()) as Empleado[] || []
   // Aislamiento estricto: los registros sin empresa asignada no pertenecen
   // automáticamente a ninguna empresa y nunca se mezclan en esta vista.
-  const empleadosDB = activeEmpresaId
-    ? empleadosDBTodos.filter(emp => String(emp.empresaId || '') === String(activeEmpresaId))
-    : []
+  const empleadosDB = filtrarPorEmpresa(empleadosDBTodos, activeEmpresaId)
   // Mapear símbolo de moneda en tiempo de renderizado
   const empleados = empleadosDB.map(emp => ({
     ...emp,
@@ -1027,12 +1026,8 @@ export default function RecursosHumanos() {
 
   const vacacionesTodos = useLiveQuery(() => db.vacacionesCliente.toArray()) as Vacacion[] || []
   const referenciasTodas = useLiveQuery(() => db.referenciasCliente.toArray()) as Referencia[] || []
-  const vacaciones = activeEmpresaId
-    ? vacacionesTodos.filter(item => String(item.empresaId || '') === String(activeEmpresaId))
-    : []
-  const referencias = activeEmpresaId
-    ? referenciasTodas.filter(item => String(item.empresaId || '') === String(activeEmpresaId))
-    : []
+  const vacaciones = filtrarPorEmpresa(vacacionesTodos, activeEmpresaId)
+  const referencias = filtrarPorEmpresa(referenciasTodas, activeEmpresaId)
 
   // Handlers
   const handleSave = async (data: any) => {
