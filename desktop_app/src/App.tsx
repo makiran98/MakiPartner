@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import {
   Search, Settings,
   Monitor, LayoutDashboard, User,
@@ -33,7 +33,7 @@ import GestionEquipo from './GestionEquipo'
 import GeminiCopilot from './GeminiCopilot'
 import CalculadoraTributaria from './CalculadoraTributaria'
 import CalendarioFiscal from './CalendarioFiscal'
-import { syncEmpresasToCloud, syncDeadlinesToCloud, listenToMobileScans, listenToMobileLotes, listenToMobileEmpresas, markScanProcessed, type MobileScanItem, type MobileLoteItem } from './services/mobileRelay'
+import { syncEmpresasToCloud, syncDeadlinesToCloud, listenToMobileScans, listenToMobileLotes, listenToMobileEmpresas, markMobileEmpresaProcessed, markScanProcessed, type MobileScanItem, type MobileLoteItem } from './services/mobileRelay'
 import MobilePairingModal from './components/MobilePairingModal'
 import { listenToRemoteConciliaciones, type RemoteConciliacionItem } from './services/remoteConciliator'
 import { ErrorBoundary } from './components/ErrorBoundary'
@@ -268,7 +268,9 @@ function App() {
   const { logout, currentUser, isHost, updateUser } = useAuth()
   const { config, updateConfig } = useConfig()
   const { addNotif } = useNotif()
-  const { empresas, activeEmpresaId, setActiveEmpresaId } = useEmpresas()
+  const { empresas, activeEmpresaId, setActiveEmpresaId, addEmpresa } = useEmpresas()
+  const addEmpresaRef = useRef(addEmpresa)
+  addEmpresaRef.current = addEmpresa
   const [activeTab, setActiveTab] = useState<TabId>('dashboard')
   const t = useT()
 
@@ -413,11 +415,59 @@ function App() {
 
     // 5. Escuchar empresas nuevas creadas desde el celular
     const unsubEmp = listenToMobileEmpresas(codigo, (empData: any) => {
-      addNotif({
-        type: 'sistema',
-        title: '🏢 Nueva Empresa desde Móvil',
-        message: `${empData.razonSocial || empData.nombre || 'Cliente'} (RUC: ${empData.ruc || '—'}) agregada desde el celular.`,
-        icon: '📱'
+      void (async () => {
+        const ruc = String(empData.ruc || '').replace(/\\D/g, '')
+        if (ruc.length !== 13 && ruc.length !== 10) {
+          addNotif({ type: 'sistema', title: 'Empresa móvil pendiente', message: 'La empresa recibida no tiene un RUC o cédula fiscal válido; corrige el dato en el móvil antes de incorporarla.', icon: '⚠️' })
+          return
+        }
+        const duplicada = empresas.find(empresa => String(empresa.ruc || '').replace(/\\D/g, '') === ruc)
+        if (!duplicada) {
+          const idMovil = Number(empData.id)
+          const nuevaEmpresa = {
+            id: Number.isSafeInteger(idMovil) && idMovil > 0 ? idMovil : Date.now(),
+            nombre: empData.razonSocial || empData.nombre || 'Empresa móvil',
+            ruc,
+            tipo: empData.tipo || 'General',
+            sector: empData.sector || '',
+            categoriaNegocio: empData.categoriaNegocio || '',
+            responsable: empData.responsable || empData.representanteLegal || '',
+            email: empData.email || '',
+            telefono: empData.telefono || '',
+            ciudad: empData.ciudad || '',
+            fechaInicio: empData.fechaInicio || new Date().toISOString().slice(0, 10),
+            estado: empData.estado || 'Al día',
+            salud: 100,
+            pendientes: 0,
+            completados: 0,
+            ultimaActividad: 'Recibida desde móvil',
+            regimen: empData.regimen || 'Régimen General',
+            obligadoContabilidad: empData.obligadoContabilidad ?? false,
+            responsabilidadesTributarias: empData.responsabilidadesTributarias,
+            esContribuyenteEspecial: empData.esContribuyenteEspecial ?? null,
+            esAgenteRetencion: empData.esAgenteRetencion ?? null,
+            esSectorPublico: empData.esSectorPublico ?? null,
+            domicilioGalapagos: empData.domicilioGalapagos ?? null,
+            feriadosLocales: empData.feriadosLocales || [],
+            fuenteFeriadosLocales: empData.fuenteFeriadosLocales || '',
+            provincia: empData.provincia || '',
+            canton: empData.canton || '',
+            is_locked: 0
+          }
+          await addEmpresaRef.current(nuevaEmpresa as any)
+        }
+        await markMobileEmpresaProcessed(codigo, String(empData.id))
+        addNotif({
+          type: 'sistema',
+          title: duplicada ? 'Empresa móvil ya registrada' : '🏢 Empresa móvil sincronizada',
+          message: duplicada
+            ? `${duplicada.nombre} ya estaba registrada; se evitó crear un duplicado.`
+            : `${nuevaEmpresa.nombre} (RUC: ${ruc}) ya está disponible en Mis Empresas y sus módulos.`,
+          icon: '📱'
+        })
+      })().catch(error => {
+        console.warn('[App] No se pudo incorporar empresa móvil:', error)
+        addNotif({ type: 'sistema', title: 'Empresa móvil pendiente de sincronización', message: error instanceof Error ? error.message : String(error), icon: '⚠️' })
       })
     })
 
