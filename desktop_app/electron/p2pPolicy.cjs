@@ -66,7 +66,8 @@ function isValidDeviceIdentity(deviceId, userId, userName) {
 function normalizeRelativePath(value) {
   if (typeof value !== 'string') return null;
   const normalized = value.replace(/\\/g, '/').replace(/^\.\//, '').replace(/\/$/, '');
-  if (normalized.startsWith('/') || normalized.split('/').some(part => part === '..' || part === '.')) return null;
+  if (normalized === '') return '';
+  if (normalized.startsWith('/') || normalized.split('/').some(part => !part || part === '..' || part === '.')) return null;
   return normalized;
 }
 
