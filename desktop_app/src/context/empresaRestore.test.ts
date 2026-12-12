@@ -31,6 +31,16 @@ describe('restauración de empresas SQLite → Dexie', () => {
     expect(missing.map(item => item.id)).toEqual([12])
   })
 
+  it('conserva empresas históricas con ID textual usando una clave Dexie estable', () => {
+    const sqlite = [{ ...empresa(0, '1790012350004'), id: 'emp-legacy-42' }]
+    const first = obtenerEmpresasFaltantesDeDexie(sqlite, [])
+    const second = obtenerEmpresasFaltantesDeDexie(sqlite, [])
+
+    expect(first).toHaveLength(1)
+    expect(Number.isSafeInteger(first[0].id)).toBe(true)
+    expect(first[0].id).toBe(second[0].id)
+  })
+
   it('no inventa IDs para registros SQLite inválidos y conserva campos fiscales', () => {
     const sqlite = [{
       ...empresa(0, '1790012350001'),
