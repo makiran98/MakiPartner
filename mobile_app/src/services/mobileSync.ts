@@ -38,7 +38,7 @@ export async function saveEmpresaFromMobile(
   despachoCode: string,
   empresa: Partial<EmpresaMobile> & { razonSocial: string; ruc: string }
 ): Promise<string> {
-  const rucNormalizado = String(empresa.ruc || '').replace(/\\D/g, '');
+  const rucNormalizado = String(empresa.ruc || '').replace(/\D/g, '');
   if ((rucNormalizado.length !== 10 && rucNormalizado.length !== 13) || /^0+$/.test(rucNormalizado) || rucNormalizado === '0000000001') {
     throw new Error('Ingresa un RUC o cédula fiscal válido de 10 o 13 dígitos.');
   }
