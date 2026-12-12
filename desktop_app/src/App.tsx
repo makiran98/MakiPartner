@@ -545,7 +545,7 @@ function App() {
               ? empresas
               : empresas.filter(empresa => ids.includes(String(empresa.id)))
             return empresasAplicables.map(empresa => ({
-              id: ev.id && String(ev.id).startsWith('mob_venc_') && (ev.clientesIds || []).length === 1 ? String(ev.id) : `${ev.id || 'venc'}_${empresa.id}`,
+              id: ev.id && ev.fuente === 'Móvil' && (ev.clientesIds || []).length === 1 ? String(ev.id) : `${ev.id || 'venc'}_${empresa.id}`,
               eventoId: String(ev.id || ''),
               empresaId: String(empresa.id),
               empresaNombre: empresa.nombre || '',
