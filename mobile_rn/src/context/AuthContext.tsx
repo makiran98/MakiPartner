@@ -31,7 +31,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     // Restaurar sesión guardada
-    SecureStore.getItemAsync(STORAGE_KEY).then(stored => {
+    SecureStore.getItemAsync(STORAGE_KEY).then(async stored => {
       if (stored) {
         try {
           const user = JSON.parse(stored) as MobileUser
