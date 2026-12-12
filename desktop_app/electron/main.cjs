@@ -268,7 +268,7 @@ function setupDatabaseIPC() {
   })
   registerMainFrameHandler(ipcMain, 'rrhh:listEligibleUsers', (event) => {
     requireLocalRole(event, ['jefe'])
-    return db.getUsers().filter(user => user.role === 'empleado_full' && user.activo === 1)
+    return db.getEligibleRrhhUsers()
   })
   registerMainFrameHandler(ipcMain, 'rrhh:getMyIdentity', (event) => {
     const session = requireLocalRole(event, ['jefe', 'empleado_full'])
