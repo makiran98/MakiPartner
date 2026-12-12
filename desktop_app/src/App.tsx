@@ -539,7 +539,7 @@ function App() {
       try {
         const eventos = await db.eventosFiscales.toArray()
         if (eventos && eventos.length > 0) {
-          const deadlines = eventos.slice(0, 100).flatMap((ev: any) => {
+          const deadlines = eventos.flatMap((ev: any) => {
             const ids = (ev.clientesIds || []).map(String)
             const empresasAplicables = ids.includes('all')
               ? empresas
