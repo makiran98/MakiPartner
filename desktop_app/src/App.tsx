@@ -268,10 +268,12 @@ function App() {
   const { logout, currentUser, isHost, updateUser } = useAuth()
   const { config, updateConfig } = useConfig()
   const { addNotif } = useNotif()
-  const { empresas, activeEmpresaId, setActiveEmpresaId, addEmpresa } = useEmpresas()
+  const { empresas, activeEmpresaId, setActiveEmpresaId, addEmpresa, updateEmpresa } = useEmpresas()
   const addEmpresaRef = useRef(addEmpresa)
+  const updateEmpresaRef = useRef(updateEmpresa)
   const processedMobileEmpresaIds = useRef(new Set<string>())
   addEmpresaRef.current = addEmpresa
+  updateEmpresaRef.current = updateEmpresa
   const [activeTab, setActiveTab] = useState<TabId>('dashboard')
   const t = useT()
 
@@ -458,13 +460,17 @@ function App() {
             canton: empData.canton || '',
             is_locked: 0
           }
-          if (!duplicada) await addEmpresaRef.current(nuevaEmpresa as any)
-          await markMobileEmpresaProcessed(codigo, mobileId)
+          if (!duplicada) {
+            await addEmpresaRef.current(nuevaEmpresa as any)
+          } else {
+            await updateEmpresaRef.current({ ...duplicada, ...nuevaEmpresa, id: duplicada.id } as any)
+          }
+          await markMobileEmpresaProcessed(codigo, mobileId, duplicada?.id)
           addNotif({
             type: 'sistema',
-            title: duplicada ? 'Empresa móvil ya registrada' : '🏢 Empresa móvil sincronizada',
+            title: duplicada ? 'Empresa móvil actualizada' : '🏢 Empresa móvil sincronizada',
             message: duplicada
-              ? `${duplicada.nombre} ya estaba registrada; se evitó crear un duplicado.`
+              ? `${duplicada.nombre} se actualizó sin crear una empresa duplicada.`
               : `${nuevaEmpresa.nombre} (RUC: ${ruc}) ya está disponible en Mis Empresas y sus módulos.`,
             icon: '📱'
           })
