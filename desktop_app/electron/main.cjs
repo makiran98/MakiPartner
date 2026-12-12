@@ -190,7 +190,7 @@ function setupDatabaseIPC() {
     return session
   }
   registerMainFrameHandler(ipcMain, 'db:getUsers', (event) => {
-    requireLocalRole(event, ['jefe'])
+    if (!authSessions.requireSession(event.sender.id)) throw new Error('UNAUTHORIZED')
     return db.getUsers()
   })
   // Necesario para comprobar el correo antes de iniciar sesión; solo devuelve
@@ -214,7 +214,7 @@ function setupDatabaseIPC() {
   registerMainFrameHandler(ipcMain, 'auth:getSession', (event) => authSessions.get(event.sender.id))
   registerMainFrameHandler(ipcMain, 'auth:logout', (event) => authSessions.revoke(event.sender.id))
   registerMainFrameHandler(ipcMain, 'db:getUserById', (event, id) => {
-    requireLocalRole(event, ['jefe'])
+    if (!authSessions.requireSession(event.sender.id)) throw new Error('UNAUTHORIZED')
     return db.getUserById(id)
   })
   registerMainFrameHandler(ipcMain, 'db:addUser', (event, user) => {
