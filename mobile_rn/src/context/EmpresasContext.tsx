@@ -132,14 +132,11 @@ export function EmpresasProvider({ children }: { children: ReactNode }) {
   const addEmpresa = async (e: Omit<Empresa, 'id'>) => {
     const id = Date.now()
     const nueva: Empresa = { ...e, id }
-    // Optimistic update
-    setEmpresas(prev => [...prev, nueva])
-    sendMutation('add', nueva, id, currentUser?.id)
-    // Guardar en Firebase relay
+    // La escritura remota debe confirmarse antes de reflejarla localmente.
+    const codigo = currentUser?.codigoDespacho
+    if (!codigo) throw new Error('No hay un despacho asociado a la sesión.')
     try {
-      const codigo = currentUser?.codigoDespacho
-      if (!codigo) return
-      await authenticatedFirestoreFetch(`${FIREBASE_BASE}/maki_sync/${codigo}/empresas/${id}`, {
+      const response = await authenticatedFirestoreFetch(`${FIREBASE_BASE}/maki_sync/${codigo}/empresas/${id}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -178,18 +175,20 @@ export function EmpresasProvider({ children }: { children: ReactNode }) {
           }
         })
       })
+      if (!response.ok) throw new Error(`Firestore rechazó el alta (${response.status}).`)
+      setEmpresas(prev => [...prev, nueva])
+      sendMutation('add', nueva, id, currentUser?.id)
     } catch (err) {
       console.warn('[EmpresasCtx] Error guardando en Firebase:', err)
+      throw err
     }
   }
 
   const updateEmpresa = async (e: Empresa) => {
-    setEmpresas(prev => prev.map(x => x.id === e.id ? e : x))
-    sendMutation('put', e, e.id, currentUser?.id)
+    const codigo = currentUser?.codigoDespacho
+    if (!codigo) throw new Error('No hay un despacho asociado a la sesión.')
     try {
-      const codigo = currentUser?.codigoDespacho
-      if (!codigo) return
-      await authenticatedFirestoreFetch(`${FIREBASE_BASE}/maki_sync/${codigo}/empresas/${e.id}`, {
+      const response = await authenticatedFirestoreFetch(`${FIREBASE_BASE}/maki_sync/${codigo}/empresas/${e.id}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -227,12 +226,20 @@ export function EmpresasProvider({ children }: { children: ReactNode }) {
           }
         })
       })
+      if (!response.ok) throw new Error(`Firestore rechazó la actualización (${response.status}).`)
+      setEmpresas(prev => prev.map(x => x.id === e.id ? e : x))
+      sendMutation('put', e, e.id, currentUser?.id)
     } catch (err) {
       console.warn('[EmpresasCtx] Error actualizando en Firebase:', err)
+      throw err
     }
   }
 
   const removeEmpresa = async (id: number) => {
+    const codigo = currentUser?.codigoDespacho
+    if (!codigo) throw new Error('No hay un despacho asociado a la sesión.')
+    const response = await authenticatedFirestoreFetch(`${FIREBASE_BASE}/maki_sync/${codigo}/empresas/${id}`, { method: 'DELETE' })
+    if (!response.ok && response.status !== 404) throw new Error(`Firestore rechazó la eliminación (${response.status}).`)
     setEmpresas(prev => prev.filter(x => x.id !== id))
     sendMutation('delete', null, id, currentUser?.id)
   }
