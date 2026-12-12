@@ -292,7 +292,9 @@ function setupDatabaseIPC() {
 
 function setupChatIPC() {
   // Iniciar servidor de chat (solo el Jefe/Host lo inicia)
-  registerMainFrameHandler(ipcMain, 'chat:startServer', async (_, userId, userName) => {
+  registerMainFrameHandler(ipcMain, 'chat:startServer', async (event) => {
+    const session = authSessions.requireRole(event.sender.id, ['jefe'])
+    if (!session) throw new Error('UNAUTHORIZED')
     // Guardar mensaje en DB cuando llega uno por WebSocket
     chat.setMessageCallback((msg) => {
       try {
@@ -314,8 +316,10 @@ function setupChatIPC() {
   })
 
   // El host envía un mensaje desde su renderer
-  registerMainFrameHandler(ipcMain, 'chat:sendFromHost', (_, msg, hostUserId, hostUserName) => {
-    const packet = chat.sendFromHost(msg, hostUserId, hostUserName)
+  registerMainFrameHandler(ipcMain, 'chat:sendFromHost', (event, msg) => {
+    const session = authSessions.requireRole(event.sender.id, ['jefe'])
+    if (!session) throw new Error('UNAUTHORIZED')
+    const packet = chat.sendFromHost(msg, session.userId, session.name)
     try {
       db.saveMessage({
         autorId: packet.autorId,
@@ -330,18 +334,20 @@ function setupChatIPC() {
     return packet
   })
 
-  registerMainFrameHandler(ipcMain, 'chat:sendFSAction', (_, packet) => {
+  registerMainFrameHandler(ipcMain, 'chat:sendFSAction', (event, packet) => {
+    if (!authSessions.requireRole(event.sender.id, ['jefe'])) throw new Error('UNAUTHORIZED')
     chat.sendFSActionFromHost(packet)
     return true
   })
 
   // Info del servidor (IP, puerto, usuarios online)
-  registerMainFrameHandler(ipcMain, 'chat:getServerInfo', () => chat.getServerInfo())
-  registerMainFrameHandler(ipcMain, 'chat:getOnlineUsers', () => chat.getOnlineUsers())
-  registerMainFrameHandler(ipcMain, 'chat:getLocalIP', () => chat.getLocalIP())
+  registerMainFrameHandler(ipcMain, 'chat:getServerInfo', (event) => { if (!authSessions.requireSession(event.sender.id)) throw new Error('UNAUTHORIZED'); return chat.getServerInfo() })
+  registerMainFrameHandler(ipcMain, 'chat:getOnlineUsers', (event) => { if (!authSessions.requireSession(event.sender.id)) throw new Error('UNAUTHORIZED'); return chat.getOnlineUsers() })
+  registerMainFrameHandler(ipcMain, 'chat:getLocalIP', (event) => { if (!authSessions.requireSession(event.sender.id)) throw new Error('UNAUTHORIZED'); return chat.getLocalIP() })
 
   // Parar servidor
-  registerMainFrameHandler(ipcMain, 'chat:stopServer', () => {
+  registerMainFrameHandler(ipcMain, 'chat:stopServer', (event) => {
+    if (!authSessions.requireRole(event.sender.id, ['jefe'])) throw new Error('UNAUTHORIZED')
     chat.stopChatServer()
     return true
   })
@@ -351,7 +357,8 @@ function setupChatIPC() {
 function setupP2PIPC() {
   // El P2P se comunica directamente por LAN o por la VPN WireGuard.
   // No iniciar MQTT/Firebase automáticamente: la conectividad local/remota no depende de la nube.
-  registerMainFrameHandler(ipcMain, 'p2p:startServer', async () => {
+  registerMainFrameHandler(ipcMain, 'p2p:startServer', async (event) => {
+    if (!authSessions.requireRole(event.sender.id, ['jefe'])) throw new Error('UNAUTHORIZED')
     try {
       return await p2p.startSecureServer(mainWindow)
     } catch (e) {
@@ -362,51 +369,55 @@ function setupP2PIPC() {
   })
 
   // Obtener info del puente activo
-  registerMainFrameHandler(ipcMain, 'p2p:getBridgeInfo', () => bridge.getBridgeInfo())
+  registerMainFrameHandler(ipcMain, 'p2p:getBridgeInfo', (event) => { if (!authSessions.requireSession(event.sender.id)) throw new Error('UNAUTHORIZED'); return bridge.getBridgeInfo() })
 
   // Detener el servidor y el puente
-  registerMainFrameHandler(ipcMain, 'p2p:stopServer', () => {
+  registerMainFrameHandler(ipcMain, 'p2p:stopServer', (event) => {
+    if (!authSessions.requireRole(event.sender.id, ['jefe'])) throw new Error('UNAUTHORIZED')
     p2p.stopSecureServer()
     bridge.stopBridge()
     return true
   })
 
-  registerMainFrameHandler(ipcMain, 'p2p:getServerInfo', () => p2p.getServerInfo())
+  registerMainFrameHandler(ipcMain, 'p2p:getServerInfo', (event) => { if (!authSessions.requireSession(event.sender.id)) throw new Error('UNAUTHORIZED'); return p2p.getServerInfo() })
 
   // El renderer (Jefe) responde a una solicitud de auth de un empleado
-  registerMainFrameHandler(ipcMain, 'p2p:respondToAuth', (_, clientId, success, payload) => {
+  registerMainFrameHandler(ipcMain, 'p2p:respondToAuth', (event, clientId, success, payload) => {
+    if (!authSessions.requireRole(event.sender.id, ['jefe'])) throw new Error('UNAUTHORIZED')
     bridge.respondToAuth(clientId, success, payload)
     return true
   })
 
-  registerMainFrameHandler(ipcMain, 'p2p:rotateToken', () => p2p.rotateToken())
+  registerMainFrameHandler(ipcMain, 'p2p:rotateToken', (event) => { if (!authSessions.requireRole(event.sender.id, ['jefe'])) throw new Error('UNAUTHORIZED'); return p2p.rotateToken() })
 
-  registerMainFrameHandler(ipcMain, 'p2p:authorizeDevice', (_, deviceId) => p2p.authorizeDevice(deviceId))
+  registerMainFrameHandler(ipcMain, 'p2p:authorizeDevice', (event, deviceId) => { if (!authSessions.requireRole(event.sender.id, ['jefe'])) throw new Error('UNAUTHORIZED'); return p2p.authorizeDevice(deviceId) })
 
-  registerMainFrameHandler(ipcMain, 'p2p:revokeDevice', (_, deviceId) => {
+  registerMainFrameHandler(ipcMain, 'p2p:revokeDevice', (event, deviceId) => {
+    if (!authSessions.requireRole(event.sender.id, ['jefe'])) throw new Error('UNAUTHORIZED')
     p2p.revokeDevice(deviceId)
     return true
   })
 
-  registerMainFrameHandler(ipcMain, 'p2p:setPermissions', (_, userId, perms) => p2p.setUserPermissions(userId, perms))
+  registerMainFrameHandler(ipcMain, 'p2p:setPermissions', (event, userId, perms) => { if (!authSessions.requireRole(event.sender.id, ['jefe'])) throw new Error('UNAUTHORIZED'); return p2p.setUserPermissions(userId, perms) })
 
   // Responder con BD sincronizada al empleado
   registerMainFrameHandler(ipcMain, 'p2p:sendDbSyncResponse', (event, clientId, dbDump) => {
     // Solo la ventana principal y su frame principal pueden originar snapshots.
     // El servidor vuelve a comprobar la sesión P2P y el permiso del destinatario.
-    if (event.sender !== mainWindow?.webContents || event.senderFrame !== event.sender.mainFrame) return false
+    if (event.sender !== mainWindow?.webContents || event.senderFrame !== event.sender.mainFrame || !authSessions.requireRole(event.sender.id, ['jefe'])) return false
     return p2p.sendDbSyncResponse(clientId, dbDump) === true
   })
 
   // Broadcast de mutación de BD a todos los empleados
   registerMainFrameHandler(ipcMain, 'p2p:broadcastLocalDbMutation', (event, mutation) => {
-    if (event.sender !== mainWindow?.webContents || !isValidSyncMutation(mutation)) return false
+    if (event.sender !== mainWindow?.webContents || !authSessions.requireRole(event.sender.id, ['jefe']) || !isValidSyncMutation(mutation)) return false
     p2p.broadcastLocalDbMutation(mutation)
     return true
   })
 
   // Señalización WebRTC P2P (Jefe -> Empleado)
-  registerMainFrameHandler(ipcMain, 'p2p:sendWebRTCSignal', (_, clientId, signal) => {
+  registerMainFrameHandler(ipcMain, 'p2p:sendWebRTCSignal', (event, clientId, signal) => {
+    if (!authSessions.requireRole(event.sender.id, ['jefe'])) throw new Error('UNAUTHORIZED')
     bridge.sendWebRTCSignal(clientId, signal)
     return true
   })
