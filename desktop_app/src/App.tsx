@@ -551,7 +551,8 @@ function App() {
   
   // Sincronizar cada cambio del calendario fiscal, no solo al abrir la aplicación.
   useEffect(() => {
-    if (!currentUser?.codigoDespacho) return
+    const codigo = currentUser?.codigoDespacho
+    if (!codigo) return
     const syncDeadlines = async () => {
       try {
         const deadlines = eventosFiscalesActuales.flatMap((ev: any) => {
@@ -573,7 +574,7 @@ function App() {
             notas: ev.descripcion || ''
           }))
         })
-        await syncDeadlinesToCloud(currentUser.codigoDespacho, deadlines)
+        await syncDeadlinesToCloud(codigo, deadlines)
       } catch (error) {
         console.warn('[App] Error sincronizando vencimientos fiscales:', error)
       }
