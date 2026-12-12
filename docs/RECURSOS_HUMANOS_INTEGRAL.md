@@ -309,3 +309,10 @@ Se excluyeron las tres tablas, junto con `asistenciaNovedades`, tanto de `TABLES
 - Las subrutas se normalizan antes de construir el destino. Se rechazan rutas absolutas, traversal y segmentos vacíos; se mantienen las comprobaciones de permisos de carpeta y contención física, incluidos enlaces simbólicos.
 - Se añadieron pruebas unitarias para codificación, límites de tamaño y normalización de rutas Windows/POSIX.
 - La ejecución de estas pruebas sigue pendiente de CI: no hay evidencia de un workflow completado para el HEAD actual. La recepción P2P continúa limitada a las carpetas y permisos autorizados.
+
+## Corrección preventiva de interfaz de adjuntos — 11-12-2026
+
+- Se deshabilitaron los selectores de contrato en alta y edición: elegir un archivo solo guardaba su nombre y podía inducir a pensar que el binario estaba almacenado.
+- Las fichas que conservan un nombre histórico ahora lo identifican expresamente como nombre sin archivo almacenado.
+- No se habilita carga, lectura ni descarga de contratos hasta implementar el almacén privado en Electron main, con autorización por empresa/empleado y pruebas negativas de acceso cruzado.
+- Esta corrección reduce el riesgo de falsa confirmación, pero **no completa la integración de adjuntos** ni habilita producción.
