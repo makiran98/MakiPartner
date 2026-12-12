@@ -5,6 +5,7 @@ import { useAuth, type User as UserType, type RoleType } from './context/AuthCon
 import { useMakiBridge } from './context/MakiBridgeContext'
 import { useT } from './context/i18nContext'
 import { copyToClipboard } from './utils/clipboard'
+import { useEmpresas } from './context/EmpresasContext'
 
 const getRoles = (i: any): { id: RoleType; label: string; desc: string; color: string; icon: React.ReactNode; permisos: string[] }[] => [
   {
@@ -185,8 +186,9 @@ function ModalNuevoEmpleado({
 }
 
 // ─── Modal Editar Empleado ───────────────────────────────────────────────────
-function ModalEditarEmpleado({ emp, onSave, onClose }: { emp: UserType; onSave: (id: string, data: Partial<UserType>) => void; onClose: () => void }) {
+function ModalEditarEmpleado({ emp, empresas, onSave, onClose }: { emp: UserType; empresas: { id?: number; nombre: string; ruc: string }[]; onSave: (id: string, data: Partial<UserType>) => void; onClose: () => void }) {
   const [username, setUsername] = useState(emp.email)
+  const [empresasAsignadas, setEmpresasAsignadas] = useState<string[]>(emp.empresasAsignadas || [])
   const [newPin, setNewPin] = useState('')
   const [showPin, setShowPin] = useState(false)
 
@@ -194,6 +196,9 @@ function ModalEditarEmpleado({ emp, onSave, onClose }: { emp: UserType; onSave: 
     const updates: Partial<UserType> = {}
     if (username.trim() && username.trim() !== emp.email) updates.email = username.trim().toLowerCase()
     if (newPin.trim().length >= 6) updates.pin = newPin.trim()
+    const currentAssignments = [...(emp.empresasAsignadas || [])].map(String).sort()
+    const nextAssignments = [...empresasAsignadas].map(String).sort()
+    if (JSON.stringify(currentAssignments) !== JSON.stringify(nextAssignments)) updates.empresasAsignadas = empresasAsignadas
     if (Object.keys(updates).length === 0) { onClose(); return }
     onSave(emp.id, updates)
     onClose()
@@ -221,6 +226,29 @@ function ModalEditarEmpleado({ emp, onSave, onClose }: { emp: UserType; onSave: 
                 placeholder="nuevo@correo.com" style={inputStyle} autoFocus />
             </div>
             <p style={{ color: '#4b5563', fontSize: 11, margin: '4px 0 0' }}>Cambia el correo con el que el empleado inicia sesión</p>
+          </div>
+
+          {/* Cartera de empresas asignadas */}
+          <div>
+            <label style={{ display: 'block', color: '#9ca3af', fontSize: 11, marginBottom: 8, textTransform: 'uppercase', letterSpacing: '0.08em' }}>
+              Empresas asignadas al contador
+            </label>
+            <div style={{ maxHeight: 180, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 7, padding: 10, borderRadius: 8, border: '1px solid rgba(255,255,255,0.1)', background: 'rgba(0,0,0,0.2)' }}>
+              {empresas.length === 0 ? (
+                <span style={{ color: '#f59e0b', fontSize: 12 }}>Primero registra empresas en Mis Empresas.</span>
+              ) : empresas.map(empresa => {
+                const id = String(empresa.id)
+                const checked = empresasAsignadas.includes(id)
+                return (
+                  <label key={id} style={{ display: 'flex', alignItems: 'center', gap: 9, color: '#d1d5db', fontSize: 12, cursor: 'pointer' }}>
+                    <input type="checkbox" checked={checked}
+                      onChange={e => setEmpresasAsignadas(current => e.target.checked ? [...new Set([...current, id])] : current.filter(value => value !== id))} />
+                    <span>{empresa.nombre} <span style={{ color: '#6b7280' }}>· {empresa.ruc}</span></span>
+                  </label>
+                )
+              })}
+            </div>
+            <p style={{ color: '#6b7280', fontSize: 10, margin: '6px 0 0' }}>Sin empresas seleccionadas, el empleado no recibe datos de clientes. Los cambios se aplican al guardar.</p>
           </div>
 
           {/* Nuevo PIN */}
@@ -259,6 +287,7 @@ export default function GestionEquipo() {
   const i = t.equipo
   const ROLES = getRoles(i)
   const { team, addTeamMember, removeTeamMember, currentUser, updateCodigoDespacho, updateUser, reloadTeam } = useAuth()
+  const { empresas } = useEmpresas()
   const { isConnected, bridgeMode } = useMakiBridge()
   const isOnline = isConnected || bridgeMode === 'bridge' || bridgeMode === 'lan'
   const [showModal, setShowModal] = useState(false)
@@ -489,7 +518,7 @@ export default function GestionEquipo() {
         existingEmails={empleados.map(e => e.email.toLowerCase())}
         jefeEmail={jefe?.email || currentUser?.email || ''}
       />}
-      {editingEmpleado && <ModalEditarEmpleado emp={editingEmpleado} onSave={updateUser} onClose={() => setEditingEmpleado(null)} />}
+      {editingEmpleado && <ModalEditarEmpleado emp={editingEmpleado} empresas={empresas} onSave={updateUser} onClose={() => setEditingEmpleado(null)} />}
     </div>
   )
 }
