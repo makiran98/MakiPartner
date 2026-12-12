@@ -25,6 +25,7 @@ import { ejecutarOrganizadorMagico, type OrganizerProgress, type OrganizerResult
 import { useConfig } from './context/ConfigContext'
 import { useFiles } from './context/FilesContext'
 import { useT } from './context/i18nContext'
+import { useEmpresas } from './context/EmpresasContext'
 import { clasificarDocumento } from './localAnalyzer'
 
 const isElectron = typeof window !== 'undefined' && (window as any).makiElectron?.organizer
@@ -100,10 +101,10 @@ const DEFAULTS_TOLERANCIAS: ToleranciaConfig = {
 
 const ARCHIVERO_SETTINGS_KEY = 'makipartner_archivero_settings_v1'
 
-function leerConfiguracionArchivero() {
-  if (typeof window === 'undefined') return null
+function leerConfiguracionArchivero(empresaId: number | null) {
+  if (typeof window === 'undefined' || !empresaId) return null
   try {
-    const raw = window.localStorage.getItem(ARCHIVERO_SETTINGS_KEY)
+    const raw = window.localStorage.getItem(`${ARCHIVERO_SETTINGS_KEY}_${empresaId}`)
     if (!raw) return null
     const parsed = JSON.parse(raw)
     return parsed && typeof parsed === 'object' ? parsed : null
@@ -418,8 +419,10 @@ function TabOrganizador() {
 // ─── Tab: Reglas y Configuración ───────────────────────────────────────────────
 function TabReglas() {
   const { config } = useConfig()
+  const { activeEmpresaId, empresas } = useEmpresas()
+  const empresaActual = empresas.find(empresa => empresa.id === activeEmpresaId)
   const paisActual = config.pais || 'EC'
-  const stored = leerConfiguracionArchivero()
+  const stored = leerConfiguracionArchivero(activeEmpresaId)
   const [tolerancias, setToleranacias] = useState<ToleranciaConfig>(() => ({
     ...DEFAULTS_TOLERANCIAS,
     ivaEsperadoPct: IVA_POR_PAIS[({ ecuador: 'EC', peru: 'PE', colombia: 'CO', mexico: 'MX' } as Record<string, string>)[paisActual] || 'EC'] || 15,
@@ -438,8 +441,12 @@ function TabReglas() {
   const [nuevaRegla, setNuevaRegla] = useState<Omit<ReglaProveedor, 'id'>>({ patron: '', tipoBusqueda: 'nombre', cuentaId: '5.1.03', cuentaNombre: 'Suministros de Oficina', activa: true })
 
   const guardar = () => {
+    if (!activeEmpresaId) {
+      window.alert('Selecciona una empresa antes de guardar sus reglas contables.')
+      return
+    }
     try {
-      window.localStorage.setItem(ARCHIVERO_SETTINGS_KEY, JSON.stringify({
+      window.localStorage.setItem(`${ARCHIVERO_SETTINGS_KEY}_${activeEmpresaId}`, JSON.stringify({
         version: 1,
         tolerancias,
         reglas,
@@ -469,6 +476,7 @@ function TabReglas() {
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+      <div style={{ color: '#9ca3af', fontSize: 12 }}>Reglas y tolerancias exclusivas de: <strong style={{ color: '#fff' }}>{empresaActual?.nombre || 'Selecciona una empresa'}</strong></div>
       <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: 6 }}>
         <button onClick={guardar} style={{ display: 'flex', alignItems: 'center', gap: 6, background: saved ? '#22c55e' : 'linear-gradient(90deg,#00aaff,#0055ff)', border: 'none', borderRadius: 8, padding: '8px 18px', color: '#fff', fontWeight: 700, fontSize: 13, cursor: 'pointer' }}>
           {saved ? <><CheckCircle2 size={14} /> Guardado</> : <><Save size={14} /> Guardar Configuración</>}
@@ -540,6 +548,7 @@ function TabReglas() {
 
 // ─── Componente Principal ──────────────────────────────────────────────────────
 export default function Archivero() {
+  const { activeEmpresaId } = useEmpresas()
   const [activeTab, setActiveTab] = useState<'organizador' | 'reglas'>('organizador')
 
   const tabs = [
@@ -578,7 +587,7 @@ export default function Archivero() {
         <AnimatePresence mode="wait">
           <motion.div key={activeTab} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -8 }} transition={{ duration: 0.18 }}>
             {activeTab === 'organizador' && <TabOrganizador />}
-            {activeTab === 'reglas' && <TabReglas />}
+            {activeTab === 'reglas' && <TabReglas key={activeEmpresaId || 'sin-empresa'} />}
           </motion.div>
         </AnimatePresence>
       </div>
