@@ -50,7 +50,7 @@ describe('aislamiento de cartera P2P', () => {
 
   it('niega acceso cuando la cartera está vacía y excluye tablas privadas', () => {
     const result = filtrarDumpPorCartera(dump, []);
-    expect(result.data.data.every(item => item.rows.length === 0)).toBe(true);
+    expect(result.data.data.every(item => (item.rows || []).length === 0)).toBe(true);
   });
 
   it('rechaza mutaciones sin empresaId, fuera de cartera o en tablas privadas', () => {
