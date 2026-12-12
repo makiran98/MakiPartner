@@ -8,7 +8,7 @@ function registerRrhhDocumentIpc({ ipcMain, db, storage, requireLocalRole, regis
     throw new TypeError('Dependencias IPC de documentos RRHH inválidas')
   }
 
-  function resolveTarget(event, employeeId) {
+  function resolveTarget(event, employeeId, allowInactive = false) {
     const session = requireLocalRole(event, ['jefe', 'empleado_full'])
     if (session.role === 'empleado_full') {
       const identity = db.getMyRrhhIdentity(session.userId)
@@ -18,14 +18,14 @@ function registerRrhhDocumentIpc({ ipcMain, db, storage, requireLocalRole, regis
     }
     if (typeof employeeId !== 'string' || !employeeId) throw new Error('RRHH_EMPLOYEE_REQUIRED')
     const identity = db.getRrhhIdentities().find(item =>
-      item.employee_id === employeeId && item.status === 'active')
+      item.employee_id === employeeId && (allowInactive || item.status === 'active'))
     if (!identity) throw new Error('RRHH_IDENTITY_NOT_FOUND')
     return { companyId: identity.company_id, employeeId: identity.employee_id, actor: session }
   }
 
   function authorizeDocument(event, documentId) {
     const record = storage.read(documentId)
-    const target = resolveTarget(event, record.metadata.employeeId)
+    const target = resolveTarget(event, record.metadata.employeeId, true)
     if (String(target.companyId) !== String(record.metadata.companyId) ||
         target.employeeId !== record.metadata.employeeId) {
       throw new Error('RRHH_DOCUMENT_SCOPE_DENIED')
@@ -52,7 +52,7 @@ function registerRrhhDocumentIpc({ ipcMain, db, storage, requireLocalRole, regis
   })
 
   registerMainFrameHandler(ipcMain, 'rrhh:listDocuments', (event, employeeId) => {
-    const target = resolveTarget(event, employeeId)
+    const target = resolveTarget(event, employeeId, true)
     return storage.list({ companyId: target.companyId, employeeId: target.employeeId })
   })
 
