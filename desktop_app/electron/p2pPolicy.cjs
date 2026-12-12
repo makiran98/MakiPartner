@@ -70,6 +70,20 @@ function normalizeRelativePath(value) {
   return normalized;
 }
 
+function decodeP2PUploadBase64(value, maxBytes = 15 * 1024 * 1024) {
+  if (typeof value !== 'string' || value.length === 0 ||
+      value.length > Math.ceil(maxBytes / 3) * 4 ||
+      value.length % 4 !== 0 ||
+      !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(value)) {
+    throw new Error('INVALID_UPLOAD_BASE64');
+  }
+  const buffer = Buffer.from(value, 'base64');
+  if (buffer.length === 0 || buffer.length > maxBytes || buffer.toString('base64') !== value) {
+    throw new Error('INVALID_UPLOAD_SIZE_OR_ENCODING');
+  }
+  return buffer;
+}
+
 function isFolderAllowed(allowedFolders, requestedPath) {
   if (allowedFolders == null) return true;
   if (!Array.isArray(allowedFolders)) return false;
@@ -145,4 +159,4 @@ function isPathInside(basePath, targetPath, fsImpl = fs) {
   }
 }
 
-module.exports = { USER_PROFILE_UPDATE_FIELDS, sanitizeUserProfileUpdate, SYNCABLE_TABLES, createInviteToken, isValidSyncMutation, isValidSyncSnapshot, isPrivateNetworkAddress, isValidDeviceIdentity, isFolderAllowed, isFolderAccessible, isFolderVisible, isSafeFileName, isPathInside };
+module.exports = { decodeP2PUploadBase64, normalizeRelativePath, USER_PROFILE_UPDATE_FIELDS, sanitizeUserProfileUpdate, SYNCABLE_TABLES, createInviteToken, isValidSyncMutation, isValidSyncSnapshot, isPrivateNetworkAddress, isValidDeviceIdentity, isFolderAllowed, isFolderAccessible, isFolderVisible, isSafeFileName, isPathInside };
