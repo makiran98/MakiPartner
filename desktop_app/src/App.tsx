@@ -569,7 +569,7 @@ function App() {
             periodo: ev.periodo || String(ev.fecha || '').slice(0, 7),
             fechaLimite: ev.fecha || ev.date || '',
             novenoDigito: String(empresa.ruc || '').replace(/\D/g, '').charAt(8) || undefined,
-            estado: ev.declaradoPor?.[String(empresa.id)] ? 'declarado' : 'pendiente',
+            estado: (ev.declaradoPor?.[String(empresa.id)] ? 'declarado' : 'pendiente') as const,
             notas: ev.descripcion || ''
           }))
         })
