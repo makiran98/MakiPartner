@@ -89,13 +89,21 @@ export function useDBSync(isHost: boolean, currentUser: any, wsClient: WebSocket
         }
       });
       // D. REBASE: Aplicar mutaciones offline encima de la BD del Jefe
-      const shareablePendingMutations = pendingMutations.filter(mutation => syncableTableNames.has(mutation.table));
-      if (shareablePendingMutations.length > 0) {
+      const candidatePendingMutations = pendingMutations.filter(mutation => syncableTableNames.has(mutation.table));
+      const authorizedPendingMutations: typeof candidatePendingMutations = [];
+      if (candidatePendingMutations.length > 0) {
         console.log('[DB Sync] Aplicando rebase de cola offline...');
-        for (const mutation of shareablePendingMutations) {
+        const assignedIds = Array.isArray(currentUser?.empresasAsignadas) ? currentUser.empresasAsignadas : [];
+        for (const mutation of candidatePendingMutations) {
           const dbTable = (db as any)[mutation.table];
           if (!dbTable) continue;
           try {
+            const existing = mutation.action === 'delete' ? await dbTable.get(mutation.key) : mutation.obj;
+            if (!puedeMutarRegistroDeEmpresa(mutation.table, existing, assignedIds)) {
+              console.warn(`[DB Sync] Mutación offline fuera de la cartera; omitida: ${mutation.id}`);
+              continue;
+            }
+            authorizedPendingMutations.push(mutation);
             if (mutation.action === 'put' || mutation.action === 'add') {
               await dbTable.put(mutation.obj);
             } else if (mutation.action === 'delete') {
@@ -106,11 +114,11 @@ export function useDBSync(isHost: boolean, currentUser: any, wsClient: WebSocket
           }
         }
 
-        // E. Solo enviar cambios cuando el servidor haya concedido permiso de escritura.
+        // E. Solo enviar cambios autorizados cuando el servidor concedió escritura.
         const canSendMutations = !!wsClient && wsClient.readyState === WebSocket.OPEN &&
           permissionsRef.current.canModifyData;
         if (canSendMutations) {
-          for (const mutation of shareablePendingMutations) {
+          for (const mutation of authorizedPendingMutations) {
             if (!syncableTableNames.has(mutation.table)) continue;
             wsClient!.send(JSON.stringify({
               type: 'db_mutation',
@@ -127,7 +135,8 @@ export function useDBSync(isHost: boolean, currentUser: any, wsClient: WebSocket
           // No existe todavía un ACK de persistencia del equipo principal; por eso
           // nunca borrar automáticamente estas mutaciones por tiempo transcurrido.
           // Se conservan para auditoría/recuperación hasta implementar ACK durable.
-          await db.syncQueue.where('status').equals('pending').and(mutation => syncableTableNames.has(mutation.table)).modify({ status: 'sent' });
+          const sentIds = new Set(authorizedPendingMutations.map(mutation => mutation.id).filter((id): id is number => typeof id === 'number'));
+          await db.syncQueue.where('status').equals('pending').and(mutation => typeof mutation.id === 'number' && sentIds.has(mutation.id)).modify({ status: 'sent' });
         } else {
           console.log('[DB Sync] Cambios offline conservados: falta conexión directa o permiso de escritura.');
         }
@@ -202,7 +211,7 @@ export function useDBSync(isHost: boolean, currentUser: any, wsClient: WebSocket
       console.error('[DB Sync] Error aplicando mutación remota:', err);
       isApplyingRemoteMutation.current = false;
     }
-  }, []);
+  }, [p2pApi]);
 
   // ─── 4. Capturar cambios locales y broadcast o encolar si offline ─────────
   useEffect(() => {
