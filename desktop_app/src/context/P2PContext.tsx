@@ -188,18 +188,21 @@ export const P2PProvider = ({ children }: { children: ReactNode }) => {
 
           if (data.type === 'db_sync_request_p2p') {
             try {
-              let dbDumpText = ''
-              if ((window as any).makiElectron?.isElectron && (window as any).makiElectron?.db?.exportFullJSON) {
-                // Modo Jefe Escritorio (SQLite)
-                const dump = await (window as any).makiElectron.db.exportFullJSON()
-                dbDumpText = JSON.stringify(dump)
-              } else {
-                // Fallback (Navegador dev)
-                const { exportDB } = await import('dexie-export-import')
-                const { db }       = await import('../db/database')
-                const blob         = await exportDB(db, { prettyJson: false })
-                dbDumpText = await blob.text()
+              // Dexie es la fuente compartida de los módulos contables y operativos.
+              // El exportFullJSON de SQLite solo contenía un subconjunto histórico
+              // de tablas y dejaba fuera módulos completos.
+              const { exportDB } = await import('dexie-export-import')
+              const { db } = await import('../db/database')
+              const { TABLES_TO_SYNC } = await import('../services/syncTables')
+              const blob = await exportDB(db, { prettyJson: false })
+              const dump: any = JSON.parse(await blob.text())
+              const allowed = new Set<string>(TABLES_TO_SYNC)
+              if (!dump?.data || !Array.isArray(dump.data.tables) || !Array.isArray(dump.data.data)) {
+                throw new Error('Formato Dexie no válido para sincronización')
               }
+              dump.data.tables = dump.data.tables.filter((table: any) => allowed.has(table.name))
+              dump.data.data = dump.data.data.filter((table: any) => allowed.has(table.tableName))
+              const dbDumpText = JSON.stringify(dump)
               conn.send({ type: 'db_sync_response_p2p', dbDump: dbDumpText })
             } catch (err) {
               console.error(err)
