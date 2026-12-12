@@ -441,7 +441,6 @@ export default function Empresas({ onNavigate }: { onNavigate?: (page: any) => v
             }
           }
         }
-      }
 
       if (empresasEncontradas.length === 0) {
         setEmpresasUploadError('No se detectaron empresas con un identificador fiscal numérico de 10 o 13 dígitos y un nombre reconocible. No se crearán RUC ficticios.')
