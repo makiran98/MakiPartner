@@ -45,6 +45,7 @@ export async function saveEmpresaFromMobile(
     ...empresa,
     id,
     _creadoDesdeMovil: true,
+    _procesadoDesktop: false,
     updatedAt: serverTimestamp()
   }, { merge: true });
   return id;
