@@ -160,9 +160,17 @@ export default function CalendarioFiscal() {
   }
   
   // Cargar eventos declarados desde Dexie (persiste entre sesiones)
-  const eventosDeclaradosDexie = useLiveQuery(() =>
-    db.eventosFiscales.toArray().then(rows => rows.filter(r => Object.values(r.declaradoPor || {}).some(Boolean)).map(r => r.id!))
-  ) || []
+  const eventosDeclaradosDexie = useLiveQuery(async () => {
+    const rows = await db.eventosFiscales.toArray()
+    return rows.filter(evento => {
+      const declarados = evento.declaradoPor || {}
+      if (filterClient !== 'all') return Boolean(declarados[String(filterClient)])
+      const idsAplicables = evento.clientesIds?.includes('all')
+        ? empresas.map(empresa => String(empresa.id))
+        : (evento.clientesIds || []).map(String)
+      return idsAplicables.length > 0 && idsAplicables.every(id => Boolean(declarados[id]))
+    }).map(evento => evento.id!)
+  }, [filterClient, empresas]) || []
   const eventosDeclarados = eventosDeclaradosDexie
   const [selectedEvent, setSelectedEvent] = useState<TaxEvent | null>(null)
   
