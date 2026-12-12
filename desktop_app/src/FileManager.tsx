@@ -424,8 +424,8 @@ export default function FileManager() {
     }
     const empresaId = String(targetEmpresa.id)
     const empresaNombre = targetEmpresa.nombre
-    const normalizar = (value: string) => value.normalize('NFD').replace(/[\\u0300-\\u036f]/g, '').toLowerCase()
-    const rucClave = String(targetEmpresa.ruc || '').replace(/\\D/g, '')
+    const normalizar = (value: string) => value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
+    const rucClave = String(targetEmpresa.ruc || '').replace(/\D/g, '')
     const nombreClave = normalizar(empresaNombre).trim()
     const carpetaActual = normalizar(pathHandles.map(item => item.name).join('/'))
     // La carpeta o el archivo debe identificar inequívocamente a la empresa.
