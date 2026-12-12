@@ -137,10 +137,14 @@ export function EmpresasProvider({ children }: { children: ReactNode }) {
         const sqliteList = await electronDB.getEmpresas()
         if (!Array.isArray(sqliteList) || sqliteList.length === 0 || cancelled) return
 
+        const assignedIds = new Set((currentUser?.empresasAsignadas || []).map(String))
+        const empresasRestaurables = isHost
+          ? sqliteList
+          : sqliteList.filter((empresa: Empresa) => assignedIds.has(String(empresa.id)))
         const currentDexie = await db.empresas.toArray()
         if (cancelled) return
 
-        const missing = obtenerEmpresasFaltantesDeDexie(sqliteList, currentDexie)
+        const missing = obtenerEmpresasFaltantesDeDexie(empresasRestaurables, currentDexie)
         for (const entity of missing) {
           if (cancelled) break
           await db.empresas.add(entity)
@@ -155,7 +159,7 @@ export function EmpresasProvider({ children }: { children: ReactNode }) {
 
     const timer = setTimeout(() => { void restoreFromSQLite() }, 500)
     return () => { cancelled = true; clearTimeout(timer) }
-  }, [])
+  }, [currentUser?.id, isHost, currentUser?.empresasAsignadas])
 
   // ─── Funciones de escritura: soporta tanto Empleado como Jefe ────
   const addEmpresa = async (e: Omit<Empresa, 'id'>) => {
