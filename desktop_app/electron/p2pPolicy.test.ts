@@ -30,7 +30,8 @@ describe('políticas P2P', () => {
     expect(isValidSyncMutation({ table: 'miembrosEquipo', action: 'put', key: 1, obj: { id: 1 } })).toBe(false);
     expect(isValidSyncMutation({ table: 'asientosContables', action: 'drop', key: 1 })).toBe(false);
     expect(isValidSyncMutation({ table: 'asientosContables', action: 'put', key: 1, obj: [] })).toBe(false);
-    expect(SYNCABLE_TABLES.size).toBe(19);
+    expect(SYNCABLE_TABLES.size).toBe(20);
+    expect(SYNCABLE_TABLES.has('archiveroDocumentos')).toBe(true);
     expect(SYNCABLE_TABLES.has('inventarioProductos')).toBe(true);
     expect(SYNCABLE_TABLES.has('inventarioBodegas')).toBe(true);
     expect(SYNCABLE_TABLES.has('inventarioMovimientos')).toBe(true);
