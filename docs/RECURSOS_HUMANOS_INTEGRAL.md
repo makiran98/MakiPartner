@@ -353,3 +353,14 @@ Se excluyeron las tres tablas, junto con `asistenciaNovedades`, tanto de `TABLES
 - En Accounting and bank reconciliation validation, los jobs `validate` (pruebas y build de escritorio) y `validate-mobile` (build móvil) terminaron con `success`.
 - El job `Build Windows installer for accountant preview` seguía `in_progress` al consultar sus pasos; por tanto, el workflow completo aún no se considera finalizado.
 - Esta evidencia corresponde al HEAD indicado. No cubre pruebas E2E de autorización RRHH por empresa/empleado, integración de adjuntos ni validación legal integral de nómina. El PR #27 permanece abierto y en borrador, sin fusionar.
+
+
+## Auditoría de identidad multiempresa en Electron — 12-12-2026
+
+- La sesión local de Electron identifica al usuario por `usuarios.id` de SQLite y conserva su rol; no contiene una relación validada con una ficha de empleado RRHH.
+- Las fichas `empleadosCliente` viven en Dexie y usan IDs numéricos autoincrementales. No hay una tabla SQLite equivalente ni un identificador de empleado sincronizado y estable entre dispositivos.
+- La empresa tampoco tiene una clave interoperable garantizada: Dexie usa IDs numéricos, mientras SQLite conserva `empresas.id` como texto. La restauración desde SQLite convierte el ID con `Number(item.id)` y puede crear IDs alternativos cuando no es numérico; además puede emparejar por RUC. Por tanto, no se debe asumir que un ID de empresa de renderer es el mismo ID que Electron.
+- La sincronización de RRHH desde Gestión de Equipo crea fichas sin empresa asignada y los usuarios de Firebase se autentican en renderer; no existe evidencia de que Electron main verifique el token Firebase ni la relación Firestore empleado↔empresa.
+- Decisión de seguridad: no implementar todavía una tabla de permisos basada en `userId === empleadoId`, correo coincidente, ID Dexie recibido por IPC ni conversión numérica del ID de empresa. Cualquiera de esas suposiciones podría conceder acceso a la empresa o expediente equivocado.
+- Requisito previo para desbloquear adjuntos y autorización IPC: definir identificadores canónicos estables de empresa y empleado; establecer una operación administrativa autenticada que cree/revoque la vinculación en una fuente persistente autoritativa; sincronizarla de forma verificable entre dispositivos y respaldos; y validar en main cada acceso contra esa fuente. Los datos históricos sin vínculo deben permanecer bloqueados hasta revisión explícita.
+- La prueba añadida a `authSession.test.ts` confirma que campos extra `empresaId` y `empleadoId` enviados junto con el usuario no se copian a la sesión. Su ejecución CI sobre el HEAD más reciente aún debe confirmarse.
