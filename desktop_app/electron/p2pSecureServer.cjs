@@ -908,6 +908,30 @@ function getConnectedClientUserId(clientId) {
   return client && typeof client.userId === 'string' ? client.userId : null
 }
 
+function notifyUserPortfolioChanged(userId) {
+  const normalizedUserId = String(userId || '')
+  if (!normalizedUserId) return 0
+  let assignedIds = []
+  try {
+    const user = require('./database.cjs').getUserById(normalizedUserId)
+    if (user && Array.isArray(user.empresasAsignadas)) assignedIds = user.empresasAsignadas.map(String)
+  } catch (error) {
+    console.warn('[P2P Seguro] No se pudo leer la cartera actualizada:', error.message)
+    return 0
+  }
+  let notified = 0
+  for (const client of clients.values()) {
+    if (String(client.userId) !== normalizedUserId) continue
+    try {
+      client.ws.send(JSON.stringify({ type: 'company_portfolio_changed', assignedCompanyIds: assignedIds }))
+      notified++
+    } catch (error) {
+      console.warn('[P2P Seguro] No se pudo notificar cambio de cartera:', error.message)
+    }
+  }
+  return notified
+}
+
 function getServerInfo() {
   const localIP = getLocalIP()
   const timeRemaining = inviteExpires ? Math.max(0, inviteExpires - Date.now()) : 0
@@ -1084,6 +1108,7 @@ module.exports = {
   getUserPermissions,
   getServerInfo,
   getConnectedClientUserId,
+  notifyUserPortfolioChanged,
   rotateToken,
   authorizeDevice,
   revokeDevice,
