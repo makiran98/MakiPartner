@@ -4,7 +4,7 @@
  * servidor de chat P2P en LAN y el Puente Digital empresarial.
  */
 
-const { app, BrowserWindow, Tray, Menu, nativeImage, ipcMain, dialog, protocol, net, powerSaveBlocker, powerMonitor, shell } = require('electron')
+const { app, BrowserWindow, Tray, Menu, nativeImage, ipcMain, dialog, protocol, net, powerSaveBlocker, powerMonitor, shell, safeStorage } = require('electron')
 const path = require('path')
 const fs = require('fs')
 const { normalizeUploadSubPath, validateUploadFileName, validateUploadBuffer } = require('./secureUpload.cjs')
@@ -43,6 +43,8 @@ function sendToWindow(channel, ...args) {
 const db = require('./database.cjs')
 const { createSessionRegistry, bindSessionLifecycle, registerMainFrameHandler } = require('./authSession.cjs')
 const { registerRrhhIdentityIpc } = require('./rrhhIdentityIpc.cjs')
+const { createRrhhDocumentStore } = require('./rrhhDocumentStore.cjs')
+const { registerRrhhDocumentIpc } = require('./rrhhDocumentIpc.cjs')
 const authSessions = createSessionRegistry()
 const chat = require('./chatServer.cjs')
 const p2p = require('./p2pSecureServer.cjs')
@@ -257,6 +259,8 @@ function setupDatabaseIPC() {
 
   // ── Identidad laboral canónica: autorización y auditoría probadas por módulo. ──
   registerRrhhIdentityIpc({ ipcMain, db, requireLocalRole, registerMainFrameHandler })
+  const rrhhDocumentStore = createRrhhDocumentStore({ app, safeStorage })
+  registerRrhhDocumentIpc({ ipcMain, db, storage: rrhhDocumentStore, requireLocalRole, registerMainFrameHandler })
 
   // ── Empresas, inventario y documentos: operaciones administrativas. ──
   registerMainFrameHandler(ipcMain, 'db:getEmpresas', (event) => { requireLocalRole(event, ['jefe']); return db.getEmpresas() })
