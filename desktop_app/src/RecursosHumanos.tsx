@@ -646,7 +646,7 @@ function ContabilizadorNomina() {
 }
 
 // ─── Types ─────────────────────────────────────────────────────────────────────
-type RRHHTab = 'empleados' | 'vacaciones' | 'referencias' | 'asistencia' | 'nomina' | 'asientoNomina'
+type RRHHTab = 'empleados' | 'vacaciones' | 'referencias' | 'asistencia' | 'nomina' | 'asientoNomina' | 'identidades'
 
 interface Empleado {
   id: number; empresaId?: string; nombre: string; rol: string; departamento: string
@@ -1045,6 +1045,79 @@ function TabButton({ active, icon, label, onClick }: any) {
 }
 
 // ─── Componente Principal ──────────────────────────────────────────────────────
+
+function IdentidadesLaborales({ empresas }: { empresas: Array<{ id?: string | number; nombre: string }> }) {
+  const [identities, setIdentities] = useState<any[]>([])
+  const [users, setUsers] = useState<any[]>([])
+  const [companyId, setCompanyId] = useState('')
+  const [userId, setUserId] = useState('')
+  const [displayName, setDisplayName] = useState('')
+  const [legacyId, setLegacyId] = useState('')
+  const [loading, setLoading] = useState(false)
+  const [notice, setNotice] = useState('')
+  const api = (window as any).makiElectron?.db?.rrhhIdentity
+
+  const load = async () => {
+    if (!api) { setNotice('Esta función requiere la aplicación de escritorio actualizada.'); return }
+    setLoading(true)
+    try {
+      const [rows, candidates] = await Promise.all([api.list(), api.listEligibleUsers()])
+      setIdentities(Array.isArray(rows) ? rows : [])
+      setUsers(Array.isArray(candidates) ? candidates : [])
+    } catch (error: any) { setNotice(error?.message || 'No se pudieron cargar las identidades.') }
+    finally { setLoading(false) }
+  }
+  useEffect(() => { void load() }, [])
+
+  const assign = async () => {
+    if (!companyId || !userId || displayName.trim().length < 2) {
+      setNotice('Selecciona empresa, cuenta y nombre laboral válido.')
+      return
+    }
+    setLoading(true); setNotice('')
+    try {
+      await api.assign({ companyId, userId, displayName: displayName.trim(), ...(legacyId.trim() ? { legacyEmployeeId: legacyId.trim() } : {}) })
+      setUserId(''); setDisplayName(''); setLegacyId('')
+      setNotice('Vínculo laboral asignado. La referencia histórica es solo informativa.')
+      await load()
+    } catch (error: any) { setNotice(error?.message || 'No se pudo asignar la identidad.') }
+    finally { setLoading(false) }
+  }
+  const revoke = async (employeeId: string) => {
+    if (!window.confirm('¿Revocar el vínculo de acceso? La ficha canónica se conservará.')) return
+    setLoading(true); setNotice('')
+    try { await api.revoke(employeeId); setNotice('Vínculo revocado; la ficha se conserva.'); await load() }
+    catch (error: any) { setNotice(error?.message || 'No se pudo revocar el vínculo.') }
+    finally { setLoading(false) }
+  }
+
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
+      <div style={{ background: '#1a1d2d', border: '1px solid rgba(0,170,255,0.2)', borderRadius: 12, padding: 20 }}>
+        <h3 style={{ color: '#fff', fontSize: 16, margin: '0 0 8px' }}>Vincular cuenta a ficha laboral</h3>
+        <p style={{ color: '#9ca3af', fontSize: 12, lineHeight: 1.6 }}>Solo se muestran cuentas locales activas con rol empleado. La asignación es manual; no se emparejan personas por correo ni por nombre. La referencia histórica opcional no verifica ni migra registros de Dexie.</p>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(190px,1fr))', gap: 12, marginTop: 14 }}>
+          <div><label style={LS}>Empresa SQLite</label><select style={IS} value={companyId} onChange={e => setCompanyId(e.target.value)}><option value="">Seleccionar empresa</option>{empresas.map(e => <option key={e.id} value={String(e.id)}>{e.nombre}</option>)}</select></div>
+          <div><label style={LS}>Cuenta de empleado</label><select style={IS} value={userId} onChange={e => { setUserId(e.target.value); const u = users.find(x => x.id === e.target.value); setDisplayName(u?.nombre || '') }}><option value="">Seleccionar cuenta activa</option>{users.map(u => <option key={u.id} value={u.id}>{u.nombre} · {u.email}</option>)}</select></div>
+          <div><label style={LS}>Nombre en ficha laboral</label><input style={IS} value={displayName} onChange={e => setDisplayName(e.target.value)} placeholder="Nombre confirmado por jefatura" /></div>
+          <div><label style={LS}>ID histórico (opcional)</label><input style={IS} value={legacyId} onChange={e => setLegacyId(e.target.value)} placeholder="Referencia manual; no se verifica" /></div>
+        </div>
+        <button disabled={loading} onClick={() => void assign()} style={{ marginTop: 14, padding: '10px 16px', background: '#00aaff', color: '#06101a', border: 0, borderRadius: 7, fontWeight: 800, cursor: loading ? 'wait' : 'pointer' }}>Asignar vínculo</button>
+        <button disabled={loading} onClick={() => void load()} style={{ marginLeft: 8, padding: '10px 16px', background: 'transparent', color: '#9ca3af', border: '1px solid rgba(255,255,255,0.15)', borderRadius: 7, cursor: 'pointer' }}>Actualizar</button>
+        {notice && <div role="status" style={{ color: '#fbbf24', fontSize: 12, marginTop: 12 }}>{notice}</div>}
+      </div>
+      <div style={{ background: '#1a1d2d', border: '1px solid rgba(255,255,255,0.06)', borderRadius: 12, overflow: 'hidden' }}>
+        <div style={{ padding: 16, color: '#fff', fontWeight: 700 }}>Fichas canónicas ({identities.length})</div>
+        {identities.length === 0 && <div style={{ padding: 18, color: '#9ca3af', fontSize: 12 }}>No hay identidades canónicas registradas.</div>}
+        {identities.map(row => <div key={row.employee_id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, padding: 14, borderTop: '1px solid rgba(255,255,255,0.05)' }}>
+          <div><div style={{ color: '#fff', fontWeight: 700, fontSize: 13 }}>{row.display_name}</div><div style={{ color: '#9ca3af', fontSize: 11 }}>{row.company_name} · {row.account_name || 'Sin cuenta vinculada'} · {row.status === 'active' ? 'Activa' : 'Inactiva'}</div><div style={{ color: '#6b7280', fontSize: 10 }}>ID canónico: {row.employee_id}{row.legacy_employee_id ? ' · Ref. histórica: ' + row.legacy_employee_id : ''}</div></div>
+          {row.status === 'active' && <button disabled={loading} onClick={() => void revoke(row.employee_id)} style={{ padding: '7px 10px', color: '#ef4444', background: 'transparent', border: '1px solid rgba(239,68,68,0.3)', borderRadius: 6, cursor: 'pointer' }}>Revocar</button>}
+        </div>)}
+      </div>
+    </div>
+  )
+}
+
 export default function RecursosHumanos() {
   const { config } = useConfig()
   const t = useT()
@@ -1058,6 +1131,7 @@ export default function RecursosHumanos() {
     { id: 'asistencia',   label: 'Asistencia y novedades', icon: <CalendarIcon size={17} /> },
     { id: 'nomina',       label: 'Nómina Local',     icon: <Calculator size={17} /> },
     { id: 'asientoNomina',label: 'Contabilizar Rol', icon: <Sparkles size={17} style={{ color: '#00e5ff' }} /> },
+    { id: 'identidades',   label: 'Identidades laborales', icon: <UserCheck size={17} /> },
   ] as const
 
   const [activeTab, setActiveTab] = useState<RRHHTab>('empleados')
@@ -1379,6 +1453,11 @@ export default function RecursosHumanos() {
           <AnimatePresence mode="wait">
             <motion.div key={activeTab} initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -10 }} transition={{ duration: 0.18 }}>
 
+
+              {/* IDENTIDADES LABORALES — asignación explícita de cuenta SQLite */}
+              {activeTab === 'identidades' && currentUser?.role === 'jefe' && (
+                <IdentidadesLaborales empresas={empresas} />
+              )}
               {/* EMPLEADOS */}
               {activeTab === 'empleados' && (
                 <div style={{ background: '#1a1d2d', borderRadius: 12, border: '1px solid rgba(255,255,255,0.05)', overflow: 'visible' }}>
