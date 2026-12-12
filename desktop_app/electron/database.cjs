@@ -697,6 +697,7 @@ function getMyRrhhIdentity(userId) {
            e.user_id, e.display_name, e.status
     FROM rrhh_empleados e
     JOIN empresas c ON c.id = e.company_id
+    JOIN usuarios u ON u.id = e.user_id AND u.activo = 1 AND u.role = 'empleado_full'
     WHERE e.user_id = ? AND e.status = 'active'
   `).get(userId) || null
 }
