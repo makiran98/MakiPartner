@@ -525,9 +525,13 @@ export default function Empresas({ onNavigate }: { onNavigate?: (page: any) => v
     }
   }
 
-  const handleDelete = (id: number) => {
-    removeEmpresa(id)
-    setSelected(null)
+  const handleDelete = async (id: number) => {
+    try {
+      await removeEmpresa(id)
+      setSelected(null)
+    } catch (error: any) {
+      alert(error?.message || 'No se pudo eliminar la empresa.')
+    }
   }
 
   const estados = ['Todos', 'Al día', 'Pendiente', 'Urgente']
