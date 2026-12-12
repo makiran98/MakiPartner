@@ -1,5 +1,6 @@
 import React, { createContext, useContext, useState, useEffect, useCallback, ReactNode } from 'react'
 import { useAuth } from './AuthContext'
+import { authenticatedFirestoreFetch } from '../services/firebaseAuth'
 
 // ── Tipos ──────────────────────────────────────────────────────────────────────
 export interface Empresa {
@@ -74,7 +75,7 @@ export function EmpresasProvider({ children }: { children: ReactNode }) {
     try {
       const codigo = currentUser.codigoDespacho
       const url = `${FIREBASE_BASE}/maki_sync/${codigo}/empresas`
-      const res = await fetch(url)
+      const res = await authenticatedFirestoreFetch(url)
       if (res.ok) {
         const data = await res.json()
         // Parsear documentos Firestore
@@ -138,7 +139,7 @@ export function EmpresasProvider({ children }: { children: ReactNode }) {
     try {
       const codigo = currentUser?.codigoDespacho
       if (!codigo) return
-      await fetch(`${FIREBASE_BASE}/maki_sync/${codigo}/empresas/${id}`, {
+      await authenticatedFirestoreFetch(`${FIREBASE_BASE}/maki_sync/${codigo}/empresas/${id}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -188,7 +189,7 @@ export function EmpresasProvider({ children }: { children: ReactNode }) {
     try {
       const codigo = currentUser?.codigoDespacho
       if (!codigo) return
-      await fetch(`${FIREBASE_BASE}/maki_sync/${codigo}/empresas/${e.id}`, {
+      await authenticatedFirestoreFetch(`${FIREBASE_BASE}/maki_sync/${codigo}/empresas/${e.id}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
