@@ -19,10 +19,16 @@ export async function sembrarCalendarioFiscal(
   responsabilidades?: ResponsabilidadesTributarias
 ): Promise<{ creados: number; actualizados: number }> {
   const eid = String(empresaId);
+  const normalizedRuc = String(ruc || '').replace(/\\D/g, '');
+  // No borrar ni regenerar obligaciones si falta un RUC ecuatoriano válido.
+  // Un identificador incompleto no debe convertirse en obligaciones ficticias.
+  if (normalizedRuc.length !== 13 || /^0+$/.test(normalizedRuc)) {
+    return { creados: 0, actualizados: 0 };
+  }
   const generated = generarEventosEmpresa({
     id: eid,
     nombre: empresaNombre,
-    ruc,
+    ruc: normalizedRuc,
     responsabilidades
   }, anio);
 
@@ -52,7 +58,7 @@ export async function sembrarCalendarioFiscal(
       fecha: item.fechaBase,
       titulo: `${item.obligacion.toUpperCase()} — ${item.periodo} · ${empresaNombre}`,
       tipo: item.obligacion === 'ats' ? 'retencion' : 'impuesto',
-      descripcion: `RUC ${ruc}. Fecha base calculada por noveno dígito (${item.novenoDigito}). Confirmar fecha definitiva con calendario oficial SRI del ejercicio.`,
+      descripcion: `RUC ${normalizedRuc}. Fecha base calculada por noveno dígito (${item.novenoDigito}). Confirmar fecha definitiva con calendario oficial SRI del ejercicio.`,
       clientesIds: [eid],
       declaradoPor: existente?.declaradoPor || {},
       periodo: item.periodo,
@@ -69,7 +75,7 @@ export async function sembrarCalendarioFiscal(
     detail: { empresaId: eid, anio, creados, actualizados }
   }));
   window.dispatchEvent(new CustomEvent('calendario_fiscal_refresh', {
-    detail: { empresaId: eid, ruc }
+    detail: { empresaId: eid, ruc: normalizedRuc }
   }));
   return { creados, actualizados };
 }
