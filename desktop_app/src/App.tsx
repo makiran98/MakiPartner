@@ -426,15 +426,22 @@ function App() {
       try {
         const eventos = await db.eventosFiscales.toArray()
         if (eventos && eventos.length > 0) {
-          const deadlines = eventos.slice(0, 100).map((ev: any) => ({
-            id: ev.id || `venc_${Date.now()}`,
-            title: ev.titulo || ev.title || '',
-            date: ev.fecha || ev.date || '',
-            clientNombre: ev.clientesIds?.join(', ') || 'Todos',
-            clientRuc: '',
-            type: ev.tipo || 'general',
-            status: 'pendiente'
-          }))
+          const deadlines = eventos.slice(0, 100).flatMap((ev: any) => {
+            const ids = (ev.clientesIds || []).map(String)
+            const empresasAplicables = ids.includes('all')
+              ? empresas
+              : empresas.filter(empresa => ids.includes(String(empresa.id)))
+            return empresasAplicables.map(empresa => ({
+              id: `${ev.id || 'venc'}_${empresa.id}`,
+              empresaId: String(empresa.id),
+              title: ev.titulo || ev.title || '',
+              date: ev.fecha || ev.date || '',
+              clientNombre: empresa.nombre || '',
+              clientRuc: empresa.ruc || '',
+              type: ev.tipo || 'general',
+              status: ev.declaradoPor?.[String(empresa.id)] ? 'declarado' : 'pendiente'
+            }))
+          })
           await syncDeadlinesToCloud(codigo, deadlines)
         }
       } catch (e) {
