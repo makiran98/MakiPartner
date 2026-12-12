@@ -316,3 +316,12 @@ Se excluyeron las tres tablas, junto con `asistenciaNovedades`, tanto de `TABLES
 - Las fichas que conservan un nombre histórico ahora lo identifican expresamente como nombre sin archivo almacenado.
 - No se habilita carga, lectura ni descarga de contratos hasta implementar el almacén privado en Electron main, con autorización por empresa/empleado y pruebas negativas de acceso cruzado.
 - Esta corrección reduce el riesgo de falsa confirmación, pero **no completa la integración de adjuntos** ni habilita producción.
+
+## Validación previa para almacenamiento privado de expedientes — 12-12-2026
+
+- Se endurece la validación del ámbito de ruta empresa/empleado: rechaza identificadores numéricos no enteros/no seguros, negativos y cadenas con espacios externos.
+- Se incorpora una lista permitida de categorías de expediente (contratos, certificados, documentos, identificacion) y tipos PDF, DOC, DOCX, JPG y PNG; extensión y MIME deben coincidir.
+- Se amplían las pruebas unitarias para entradas ambiguas, extensiones no admitidas, MIME discordante y categorías inválidas.
+- La inspección de arquitectura confirma que la tabla empleadosCliente reside en Dexie del renderer y no existe como tabla equivalente en el esquema SQLite consultado por Electron main. Por tanto, el proceso principal todavía no puede verificar por sí solo la pertenencia real de un empleado a una empresa. No se implementa un IPC de carga/descarga que acepte esos identificadores sin una fuente de autorización confiable.
+- Pendiente: definir una fuente de identidad/empresa/empleado verificable en main (incluida la identidad Firebase/P2P si aplica), diseñar almacenamiento privado resistente a enlaces simbólicos y añadir pruebas IPC de aislamiento. Los selectores de adjuntos permanecen deshabilitados.
+- El HEAD actualizado no tiene ejecuciones de workflow ni estados de CI asociados en GitHub; las pruebas añadidas no se declaran ejecutadas ni aprobadas.
