@@ -489,7 +489,7 @@ function addEmpresa(emp) {
   const id = String(emp.id || ('emp' + Date.now()))
   const fiscal = serializarCamposFiscalesEmpresa(emp)
   db.prepare(`
-    INSERT OR REPLACE INTO empresas (
+    INSERT INTO empresas (
       id, nombre, ruc, tipo, regimen, email, telefono, direccion, ciudad,
       contacto, responsable, sector, categoriaNegocio, fechaInicio, estado,
       salud, pendientes, completados, ultimaActividad, obligadoContabilidad, notas, is_locked,
