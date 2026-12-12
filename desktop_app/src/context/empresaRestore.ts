@@ -37,7 +37,7 @@ export function obtenerEmpresasFaltantesDeDexie(
     const ruc = String(row.ruc ?? '').trim()
     if (ruc && identificadoresFiscales.has(ruc)) continue
     if (Number.isSafeInteger(numericId) && numericId > 0 && ids.has(String(numericId))) continue
-    if (!rawId || (/^\\d+$/.test(rawId) && (!Number.isSafeInteger(numericId) || numericId <= 0))) continue
+    if (!rawId || (/^\d+$/.test(rawId) && (!Number.isSafeInteger(numericId) || numericId <= 0))) continue
     const id = Number.isSafeInteger(numericId) && numericId > 0
       ? numericId
       : stableDexieId(rawId, ids)
