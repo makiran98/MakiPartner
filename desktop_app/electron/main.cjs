@@ -313,7 +313,8 @@ function setupP2PIPC() {
   })
 
   ipcMain.handle('p2p:getServerInfo', () => p2p.getServerInfo())
-  ipcMain.handle('p2p:getConnectedClientUserId', (_, clientId) => p2p.getConnectedClientUserId(clientId))
+  ipcMain.handle('p2p:getConnectedClientUserId', (_, clientId) =>
+    p2p.getConnectedClientUserId(clientId) || bridge.getConnectedClientUserId(clientId))
 
   // El renderer (Jefe) responde a una solicitud de auth de un empleado
   ipcMain.handle('p2p:respondToAuth', (_, clientId, success, payload) => {
@@ -334,9 +335,9 @@ function setupP2PIPC() {
 
   // Responder con BD sincronizada al empleado
   ipcMain.handle('p2p:sendDbSyncResponse', (_, clientId, dbDump) => {
-    // Enviar exclusivamente por la sesión P2P autenticada (LAN/WireGuard).
-    p2p.sendDbSyncResponse(clientId, dbDump)
-    return true
+    // Enviar por el transporte cuya sesión autenticada pertenece al destinatario.
+    if (bridge.getConnectedClientUserId(clientId)) return bridge.sendDbSyncResponse(clientId, dbDump)
+    return p2p.sendDbSyncResponse(clientId, dbDump)
   })
 
   // Broadcast de mutación de BD a todos los empleados
