@@ -493,21 +493,11 @@ function handleSecureMessage(ws, msg, clientIP, authTimeout) {
         ws.send(JSON.stringify({ type: 'error', code: 'MUTATION_INVALID', message: 'Mutación inválida o fuera de las tablas compartidas.' }))
         break
       }
-      // Un cliente (o el Jefe local) hizo una mutación.
-      // Si vino de un empleado, se la mandamos al Jefe para que actualice su BD local,
-      // y también la retransmitimos a TODOS los demás empleados (excepto al que la envió).
+      // Entregar la mutación al host para autorización por empresa antes de persistir.
+      // No retransmitir aquí: la identidad y cartera del destinatario deben validarse
+      // individualmente; el broadcast indiscriminado filtraba datos entre contadores.
       if (mainWindowRef) {
-        mainWindowRef.webContents.send('p2p-db-mutation-received', msg)
-      }
-      
-      // Retransmitir a los demás clientes
-      for (const [id, c] of clients.entries()) {
-        if (id !== clientId && getUserPermissions(c.userId).canSyncDatabase) {
-          c.ws.send(JSON.stringify({
-            type: 'db_mutation_broadcast',
-            mutation: msg.mutation
-          }))
-        }
+        mainWindowRef.webContents.send('p2p-db-mutation-received', { ...msg, clientId })
       }
       break
     }
@@ -1015,12 +1005,35 @@ function sendDbSyncResponse(clientId, dbDump) {
  * Retransmitir una mutación iniciada localmente por el Jefe a todos los clientes
  */
 function broadcastLocalDbMutation(mutation) {
+  if (!mutation || !['add', 'put', 'delete'].includes(mutation.action)) return
+  // Las eliminaciones se recogen en la siguiente sincronización completa porque
+  // su clave primaria no contiene una empresa verificable de forma segura.
+  if (mutation.action === 'delete') return
+  const row = mutation.obj
+  if (!row || typeof row !== 'object' || Array.isArray(row)) return
   for (const [id, c] of clients.entries()) {
-    if (getUserPermissions(c.userId).canSyncDatabase) {
-      c.ws.send(JSON.stringify({
-        type: 'db_mutation_broadcast',
-        mutation
-      }))
+    if (!getUserPermissions(c.userId).canSyncDatabase) continue
+    try {
+      const user = require('./database.cjs').getUserById(c.userId)
+      const assigned = Array.isArray(user?.empresasAsignadas) ? user.empresasAsignadas.map(String) : []
+      let scopedMutation = mutation
+      if (mutation.table === 'empresas') {
+        if (!assigned.includes(String(row.id))) continue
+      } else if (mutation.table === 'eventosFiscales') {
+        if (!Array.isArray(row.clientesIds)) continue
+        const clientesIds = row.clientesIds.map(String).filter(companyId => assigned.includes(companyId))
+        if (!clientesIds.length) continue
+        const declaradoPor = row.declaradoPor && typeof row.declaradoPor === 'object'
+          ? Object.fromEntries(Object.entries(row.declaradoPor).filter(([companyId]) => assigned.includes(companyId)))
+          : {}
+        scopedMutation = { ...mutation, obj: { ...row, clientesIds, declaradoPor } }
+      } else {
+        if (typeof row.empresaId !== 'string' && typeof row.empresaId !== 'number') continue
+        if (!assigned.includes(String(row.empresaId))) continue
+      }
+      c.ws.send(JSON.stringify({ type: 'db_mutation_broadcast', mutation: scopedMutation }))
+    } catch (error) {
+      console.warn('[P2P Seguro] Broadcast omitido: no se pudo verificar la cartera.', error.message)
     }
   }
 }
