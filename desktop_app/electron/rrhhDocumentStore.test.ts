@@ -74,7 +74,7 @@ describe('almacenamiento privado cifrado de documentos RRHH', () => {
     expect(() => storage.save({
       companyId: 'company_1', employeeId: '123e4567-e89b-42d3-a456-426614174000',
       fileName: 'contrato.pdf', category: 'contratos', mimeType: 'application/pdf', buffer: pdf()
-    })).toThrow('RRHH_ENCRYPTION_UNAVAILABLE')
+    })).toThrowError(expect.objectContaining({ code: 'RRHH_ENCRYPTION_UNAVAILABLE' }))
   })
 
   it('rechaza identificadores de empresa inseguros y traversal', () => {
