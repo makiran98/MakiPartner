@@ -11,6 +11,7 @@ import {
   doc,
   setDoc,
   updateDoc,
+  deleteDoc,
   onSnapshot,
   query,
   where,
@@ -243,9 +244,13 @@ export async function markScanProcessed(
 /**
  * Escucha empresas o clientes creados desde el celular para sincronizarlos al Desktop
  */
-export async function markMobileEmpresaProcessed(codigoDespacho: string, empresaId: string): Promise<void> {
+export async function markMobileEmpresaProcessed(codigoDespacho: string, empresaId: string, canonicalEmpresaId?: string | number): Promise<void> {
   const c = cleanCode(codigoDespacho)
   if (!c || !empresaId) return
+  if (canonicalEmpresaId !== undefined && String(canonicalEmpresaId) !== String(empresaId)) {
+    await deleteDoc(doc(firestore, 'despachos', c, 'empresas', empresaId))
+    return
+  }
   await updateDoc(doc(firestore, 'despachos', c, 'empresas', empresaId), {
     _creadoDesdeMovil: false,
     _procesadoDesktop: true,
