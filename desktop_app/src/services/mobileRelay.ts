@@ -116,6 +116,7 @@ export async function syncDeadlinesToCloud(
   codigoDespacho: string,
   deadlines: Array<{
     id: string
+    empresaId?: string
     title: string
     date: string
     clientNombre: string
