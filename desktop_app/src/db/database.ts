@@ -64,14 +64,33 @@ export interface ActivoEstudioEntity {
 
 export interface VacacionEntity {
   id?: number;
+  empresaId?: string;
+  empleadoId?: number;
   empleado: string;
   fechas: string;
   dias: number;
   estado: string; // 'pendiente' | 'aprobado' | 'rechazado'
 }
 
+export interface AsistenciaNovedadEntity {
+  id?: string;
+  empresaId: string;
+  empleadoId: number;
+  tipo: 'asistencia' | 'ausencia' | 'permiso' | 'horas_extra' | 'vacacion';
+  fechaInicio: string;
+  fechaFin: string;
+  horas: number;
+  motivo: string;
+  estado: 'pendiente' | 'aprobado' | 'rechazado';
+  aprobadoPor?: string;
+  creadoEn: string;
+  actualizadoEn: string;
+}
+
 export interface ReferenciaEntity {
   id?: number;
+  empresaId?: string;
+  empleadoId?: number;
   empleado: string;
   doc: string;
   estado: string; // 'Verificado' | 'Faltante'
@@ -141,6 +160,16 @@ export interface EmpleadoClienteEntity {
   ciudad?: string;
   direccion?: string;
   contratoNombre?: string;
+  fechaIngreso?: string;
+  fechaSalida?: string;
+  tipoContrato?: 'indefinido' | 'plazo_fijo' | 'ocasional' | 'jornada_parcial' | 'obra' | 'servicios' | 'otro';
+  jornada?: 'completa' | 'parcial' | 'por_horas' | 'otra';
+  horasSemanales?: number;
+  afiliacionIess?: 'afiliado' | 'pendiente' | 'no_aplica';
+  regionLaboral?: 'sierra' | 'costa' | 'galapagos' | 'amazonia';
+  decimoTerceroModalidad?: 'mensualizado' | 'acumulado';
+  decimoCuartoModalidad?: 'mensualizado' | 'acumulado';
+  fondoReservaModalidad?: 'mensualizado' | 'acumulado' | 'no_corresponde';
 }
 
 export interface HistorialInventarioEntity {
@@ -239,6 +268,7 @@ export class MakiDatabase extends Dexie {
   syncQueue!: Table<SyncQueueEntity, number>;
   vacacionesCliente!: Table<VacacionEntity, number>;
   referenciasCliente!: Table<ReferenciaEntity, number>;
+  asistenciaNovedades!: Table<AsistenciaNovedadEntity, string>;
   cuentasContables!: Table<CuentaContableEntity, string>;
   asientosContables!: Table<AsientoContableEntity, string>;
   cobrosPagos!: Table<CobroPagoDocumentoEntity, string>;
@@ -356,6 +386,19 @@ export class MakiDatabase extends Dexie {
     this.version(16).stores({
       inventarioFacturasOCR: 'id, empresaId, numeroComprobante, documentoRef, fecha, tipo, estado, [empresaId+numeroComprobante], &[empresaId+documentoRef]'
     });
+
+    // Esquema versión 17: aísla solicitudes y documentos RRHH por empresa y empleado.
+    // Los registros históricos conservan empresaId/empleadoId ausentes hasta revisión manual.
+    this.version(17).stores({
+      vacacionesCliente: '++id, empleado, estado, empresaId, empleadoId, [empresaId+empleadoId], [empresaId+estado]',
+      referenciasCliente: '++id, empleado, estado, empresaId, empleadoId, [empresaId+empleadoId], [empresaId+estado]'
+    });
+
+    // Esquema versión 18: asistencia y novedades laborales con aislamiento multiempresa.
+    // No se crean registros históricos ni se asocian automáticamente al migrar.
+    this.version(18).stores({
+      asistenciaNovedades: 'id, empresaId, empleadoId, tipo, estado, fechaInicio, fechaFin, [empresaId+empleadoId], [empresaId+estado], [empleadoId+fechaInicio]'
+    });
   }
 }
 
@@ -381,6 +424,7 @@ export async function unlockDatabase(password: string) {
     miembrosEquipo:    NON_INDEXED_FIELDS,
     vacacionesCliente: NON_INDEXED_FIELDS,
     referenciasCliente:NON_INDEXED_FIELDS,
+    asistenciaNovedades: NON_INDEXED_FIELDS,
     cuentasContables:  NON_INDEXED_FIELDS,
     asientosContables: NON_INDEXED_FIELDS,
     cobrosPagos: NON_INDEXED_FIELDS,

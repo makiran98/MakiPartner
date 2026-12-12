@@ -39,7 +39,10 @@ contextBridge.exposeInMainWorld('makiElectron', {
     // Usuarios
     getUsers: () => ipcRenderer.invoke('db:getUsers'),
     getUserByEmail: (email) => ipcRenderer.invoke('db:getUserByEmail', email),
+    registerInitialHost: (user) => ipcRenderer.invoke('auth:registerInitialHost', user),
     authenticateLocal: (credentials) => ipcRenderer.invoke('auth:loginLocal', credentials),
+    getSession: () => ipcRenderer.invoke('auth:getSession'),
+    logout: () => ipcRenderer.invoke('auth:logout'),
     getUserById: (id) => ipcRenderer.invoke('db:getUserById', id),
     addUser: (user) => ipcRenderer.invoke('db:addUser', user),
     updateUser: (id, data) => ipcRenderer.invoke('db:updateUser', id, data),
@@ -50,6 +53,21 @@ contextBridge.exposeInMainWorld('makiElectron', {
     getMessagesBetween: (id1, id2, limit) => ipcRenderer.invoke('db:getMessagesBetween', id1, id2, limit),
     saveMessage: (msg) => ipcRenderer.invoke('db:saveMessage', msg),
     markMessageRead: (msgId) => ipcRenderer.invoke('db:markMessageRead', msgId),
+
+    // Identidad laboral canónica (autorización y persistencia en Electron main).
+    rrhhIdentity: {
+      assign: (input) => ipcRenderer.invoke('rrhh:assignIdentity', input),
+      list: () => ipcRenderer.invoke('rrhh:listIdentities'),
+      listEligibleUsers: () => ipcRenderer.invoke('rrhh:listEligibleUsers'),
+      getMine: () => ipcRenderer.invoke('rrhh:getMyIdentity'),
+      revoke: (employeeId) => ipcRenderer.invoke('rrhh:revokeIdentity', employeeId),
+    },
+    rrhhDocuments: {
+      upload: (input) => ipcRenderer.invoke('rrhh:uploadDocument', input),
+      list: (employeeId) => ipcRenderer.invoke('rrhh:listDocuments', employeeId),
+      read: (documentId) => ipcRenderer.invoke('rrhh:readDocument', documentId),
+      remove: (documentId) => ipcRenderer.invoke('rrhh:deleteDocument', documentId),
+    },
 
     // Empresas
     getEmpresas: () => ipcRenderer.invoke('db:getEmpresas'),

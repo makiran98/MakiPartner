@@ -6,7 +6,7 @@ const require = createRequire(import.meta.url);
 const { SYNCABLE_TABLES } = require('../../electron/p2pPolicy.cjs');
 
 describe('política de sincronización local-first', () => {
-  it('incluye las tablas contables y de nómina en la sincronización entre equipos', () => {
+  it('incluye tablas compartibles de negocio y contabilidad, no expedientes laborales', () => {
     expect(TABLES_TO_SYNC).toContain('cuentasContables');
     expect(TABLES_TO_SYNC).toContain('asientosContables');
     expect(TABLES_TO_SYNC).toContain('cobrosPagos');
@@ -18,8 +18,6 @@ describe('política de sincronización local-first', () => {
     expect(TABLES_TO_SYNC).toContain('inventarioLotes');
     expect(TABLES_TO_SYNC).toContain('inventarioConfigContable');
     expect(TABLES_TO_SYNC).toContain('inventarioFacturasOCR');
-    expect(TABLES_TO_SYNC).toContain('vacacionesCliente');
-    expect(TABLES_TO_SYNC).toContain('referenciasCliente');
   });
 
   it('no sincroniza identidad, configuración ni cola local del dispositivo', () => {
@@ -29,8 +27,12 @@ describe('política de sincronización local-first', () => {
     expect(TABLES_TO_SYNC.some(table => PROTECTED_TABLES.has(table))).toBe(false);
   });
 
-  it('mantiene sincronizada la lista de tablas del cliente con la política del servidor', () => {
+  it('mantiene alineada la política cliente-servidor y excluye datos laborales privados', () => {
     expect(new Set(TABLES_TO_SYNC)).toEqual(SYNCABLE_TABLES);
+    for (const table of ['empleadosCliente', 'vacacionesCliente', 'referenciasCliente', 'asistenciaNovedades']) {
+      expect(TABLES_TO_SYNC).not.toContain(table);
+      expect(SYNCABLE_TABLES.has(table)).toBe(false);
+    }
   });
 
   it('no repite tablas en la lista compartida', () => {

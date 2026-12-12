@@ -4,9 +4,11 @@
  * servidor de chat P2P en LAN y el Puente Digital empresarial.
  */
 
-const { app, BrowserWindow, Tray, Menu, nativeImage, ipcMain, dialog, protocol, net, powerSaveBlocker, powerMonitor, shell } = require('electron')
+const { app, BrowserWindow, Tray, Menu, nativeImage, ipcMain, dialog, protocol, net, powerSaveBlocker, powerMonitor, shell, safeStorage } = require('electron')
 const path = require('path')
 const fs = require('fs')
+const { normalizeUploadSubPath, validateUploadFileName, validateUploadBuffer } = require('./secureUpload.cjs')
+const { isValidSyncMutation, sanitizeUserProfileUpdate } = require('./p2pPolicy.cjs')
 const http = require('http')
 const { pathToFileURL } = require('url')
 const { exec } = require('child_process')
@@ -39,6 +41,11 @@ function sendToWindow(channel, ...args) {
 
 // ─── Módulos locales ─────────────────────────────────────────────────────────
 const db = require('./database.cjs')
+const { createSessionRegistry, bindSessionLifecycle, registerMainFrameHandler } = require('./authSession.cjs')
+const { registerRrhhIdentityIpc } = require('./rrhhIdentityIpc.cjs')
+const { createRrhhDocumentStore } = require('./rrhhDocumentStore.cjs')
+const { registerRrhhDocumentIpc } = require('./rrhhDocumentIpc.cjs')
+const authSessions = createSessionRegistry()
 const chat = require('./chatServer.cjs')
 const p2p = require('./p2pSecureServer.cjs')
 const bridge = require('./mqttBridge.cjs')
@@ -83,7 +90,7 @@ const stopPowerBlocker = () => {
 // La aplicación no cambia la configuración global de energía de Windows.
 // El bloqueo prevent-app-suspension se activa solo mientras MakiPartner está ejecutándose.
 const disableHibernationIPC = () => {
-  ipcMain.handle('power:disableHibernation', () => ({
+  registerMainFrameHandler(ipcMain, 'power:disableHibernation', () => ({
     ok: true,
     msg: 'MakiPartner protege la sesión mientras está abierto sin modificar la suspensión, hibernación ni la configuración de energía de Windows.'
   }))
@@ -166,7 +173,8 @@ function setupAutoUpdater() {
     })
   })
 
-  ipcMain.on('install-update', () => {
+  ipcMain.on('install-update', (event) => {
+    if (event.sender !== mainWindow?.webContents || !event.senderFrame || event.senderFrame !== event.sender.mainFrame) return
     autoUpdater.quitAndInstall(false, true)
   })
 
@@ -176,64 +184,127 @@ function setupAutoUpdater() {
 }
 
 function setupDatabaseIPC() {
-  ipcMain.handle('db:unlock', (_, password) => db.initDatabase(global._makiApp, password))
+  registerMainFrameHandler(ipcMain, 'db:unlock', (_, password) => db.initDatabase(global._makiApp, password))
 
   // ── Usuarios ──
-  ipcMain.handle('db:getUsers', () => db.getUsers())
-  ipcMain.handle('db:getUserByEmail', (_, email) => db.getUserByEmail(email))
-  ipcMain.handle('auth:loginLocal', (_, credentials) => {
-    if (!credentials || typeof credentials !== 'object') return { ok: false, reason: 'INVALID_CREDENTIALS' }
-    return db.authenticateLocalUser(credentials.email, credentials.secret, credentials.mode)
+  const requireLocalRole = (event, roles) => {
+    const session = authSessions.requireRole(event.sender.id, roles)
+    if (!session) throw new Error('UNAUTHORIZED')
+    return session
+  }
+  registerMainFrameHandler(ipcMain, 'db:getUsers', (event) => {
+    if (!authSessions.requireSession(event.sender.id)) throw new Error('UNAUTHORIZED')
+    return db.getUsers()
   })
-  ipcMain.handle('db:getUserById', (_, id) => db.getUserById(id))
-  ipcMain.handle('db:addUser', (_, user) => db.addUser(user))
-  ipcMain.handle('db:updateUser', (_, id, data) => db.updateUser(id, data))
-  ipcMain.handle('db:deleteUser', (_, id) => db.deleteUser(id))
+  // Necesario para comprobar el correo antes de iniciar sesión; solo devuelve
+  // el perfil público y nunca credenciales.
+  registerMainFrameHandler(ipcMain, 'db:getUserByEmail', (_, email) => db.getUserByEmail(email))
+  registerMainFrameHandler(ipcMain, 'auth:registerInitialHost', (event, user) => {
+    const created = db.registerInitialHost(user || {})
+    if (!created?.id || created.role !== 'jefe') throw new Error('INITIAL_HOST_CREATION_FAILED')
+    authSessions.establish(event.sender.id, created)
+    bindSessionLifecycle(event.sender, authSessions, event.sender.id)
+    return created
+  })
+  registerMainFrameHandler(ipcMain, 'auth:loginLocal', (event, credentials) => {
+    if (!credentials || typeof credentials !== 'object') return { ok: false, reason: 'INVALID_CREDENTIALS' }
+    const result = db.authenticateLocalUser(credentials.email, credentials.secret, credentials.mode)
+    if (!result?.ok || !result.user?.id || !result.user?.role) return result
+    authSessions.establish(event.sender.id, result.user)
+    bindSessionLifecycle(event.sender, authSessions, event.sender.id)
+    return { ok: true, user: result.user }
+  })
+  registerMainFrameHandler(ipcMain, 'auth:getSession', (event) => authSessions.get(event.sender.id))
+  registerMainFrameHandler(ipcMain, 'auth:logout', (event) => authSessions.revoke(event.sender.id))
+  registerMainFrameHandler(ipcMain, 'db:getUserById', (event, id) => {
+    if (!authSessions.requireSession(event.sender.id)) throw new Error('UNAUTHORIZED')
+    return db.getUserById(id)
+  })
+  registerMainFrameHandler(ipcMain, 'db:addUser', (event, user) => {
+    requireLocalRole(event, ['jefe'])
+    if (!user || typeof user !== 'object') throw new Error('INVALID_USER')
+    // Nunca aceptar que el renderer otorgue privilegios administrativos.
+    return db.addUser({ ...user, role: 'empleado_full', password: undefined })
+  })
+  registerMainFrameHandler(ipcMain, 'db:updateUser', (event, id, data) => {
+    requireLocalRole(event, ['jefe'])
+    if (!data || typeof data !== 'object') throw new Error('INVALID_USER_UPDATE')
+    // Los campos de privilegio y configuración de despacho no se modifican
+    // mediante el formulario genérico de perfil; solo flujos administrativos dedicados.
+    const safeData = sanitizeUserProfileUpdate(data)
+    return db.updateUser(id, safeData)
+  })
+  registerMainFrameHandler(ipcMain, 'db:deleteUser', (event, id) => {
+    requireLocalRole(event, ['jefe'])
+    return db.deleteUser(id)
+  })
 
-  // ── Mensajes ──
-  ipcMain.handle('db:getMessages', (_, limit) => db.getMessages(limit))
-  ipcMain.handle('db:getMessagesBetween', (_, id1, id2, limit) => db.getMessagesBetween(id1, id2, limit))
-  ipcMain.handle('db:saveMessage', (_, msg) => db.saveMessage(msg))
-  ipcMain.handle('db:markMessageRead', (_, msgId) => db.markMessageRead(msgId))
+  // ── Mensajes: toda lectura/escritura requiere sesión local vigente. ──
+  registerMainFrameHandler(ipcMain, 'db:getMessages', (event, limit) => {
+    requireLocalRole(event, ['jefe', 'empleado_full'])
+    return db.getMessages(limit)
+  })
+  registerMainFrameHandler(ipcMain, 'db:getMessagesBetween', (event, id1, id2, limit) => {
+    requireLocalRole(event, ['jefe', 'empleado_full'])
+    return db.getMessagesBetween(id1, id2, limit)
+  })
+  registerMainFrameHandler(ipcMain, 'db:saveMessage', (event, msg) => {
+    const session = requireLocalRole(event, ['jefe', 'empleado_full'])
+    return db.saveMessage({ ...msg, autorId: session.userId, autorNombre: session.name })
+  })
+  registerMainFrameHandler(ipcMain, 'db:markMessageRead', (event, msgId) => {
+    requireLocalRole(event, ['jefe', 'empleado_full'])
+    return db.markMessageRead(msgId)
+  })
 
-  // ── Empresas ──
-  ipcMain.handle('db:getEmpresas', () => db.getEmpresas())
-  ipcMain.handle('db:addEmpresa', (_, emp) => db.addEmpresa(emp))
-  ipcMain.handle('db:updateEmpresa', (_, id, data) => db.updateEmpresa(id, data))
-  ipcMain.handle('db:bloquearEmpresa', (_, id) => db.bloquearEmpresa(id))
-  ipcMain.handle('db:desbloquearEmpresa', (_, id) => db.desbloquearEmpresa(id))
+  // ── Identidad laboral canónica: autorización y auditoría probadas por módulo. ──
+  registerRrhhIdentityIpc({ ipcMain, db, requireLocalRole, registerMainFrameHandler })
+  const rrhhDocumentStore = createRrhhDocumentStore({ app, safeStorage })
+  registerRrhhDocumentIpc({ ipcMain, db, storage: rrhhDocumentStore, requireLocalRole, registerMainFrameHandler })
 
-  // ── Inventario ──
-  ipcMain.handle('db:getInventario', () => db.getInventario())
-  ipcMain.handle('db:addInventarioItem', (_, item) => db.addInventarioItem(item))
-  ipcMain.handle('db:updateInventarioItem', (_, id, data) => db.updateInventarioItem(id, data))
+  // ── Empresas, inventario y documentos: operaciones administrativas. ──
+  registerMainFrameHandler(ipcMain, 'db:getEmpresas', (event) => { requireLocalRole(event, ['jefe']); return db.getEmpresas() })
+  registerMainFrameHandler(ipcMain, 'db:addEmpresa', (event, emp) => { requireLocalRole(event, ['jefe']); return db.addEmpresa(emp) })
+  registerMainFrameHandler(ipcMain, 'db:updateEmpresa', (event, id, data) => { requireLocalRole(event, ['jefe']); return db.updateEmpresa(id, data) })
+  registerMainFrameHandler(ipcMain, 'db:bloquearEmpresa', (event, id) => { requireLocalRole(event, ['jefe']); return db.bloquearEmpresa(id) })
+  registerMainFrameHandler(ipcMain, 'db:desbloquearEmpresa', (event, id) => { requireLocalRole(event, ['jefe']); return db.desbloquearEmpresa(id) })
 
-  // ── Documentos ──
-  ipcMain.handle('db:getDocumentos', () => db.getDocumentos())
-  ipcMain.handle('db:saveDocumento', (_, doc) => db.saveDocumento(doc))
+  registerMainFrameHandler(ipcMain, 'db:getInventario', (event) => { requireLocalRole(event, ['jefe']); return db.getInventario() })
+  registerMainFrameHandler(ipcMain, 'db:addInventarioItem', (event, item) => { requireLocalRole(event, ['jefe']); return db.addInventarioItem(item) })
+  registerMainFrameHandler(ipcMain, 'db:updateInventarioItem', (event, id, data) => { requireLocalRole(event, ['jefe']); return db.updateInventarioItem(id, data) })
 
-  // ── Auditoría ──
-  ipcMain.handle('db:logAudit', (_, userId, userName, accion, modulo, detalle) =>
-    db.logAudit(userId, userName, accion, modulo, detalle))
-  ipcMain.handle('db:getAuditLog', (_, limit) => db.getAuditLog(limit))
+  registerMainFrameHandler(ipcMain, 'db:getDocumentos', (event) => { requireLocalRole(event, ['jefe']); return db.getDocumentos() })
+  registerMainFrameHandler(ipcMain, 'db:saveDocumento', (event, doc) => { requireLocalRole(event, ['jefe']); return db.saveDocumento(doc) })
 
-  // ── Configuración ──
-  ipcMain.handle('db:getConfig', (_, key) => db.getConfig(key))
-  ipcMain.handle('db:setConfig', (_, key, value) => db.setConfig(key, value))
+  // La identidad auditada se toma de la sesión IPC, nunca de argumentos del renderer.
+  registerMainFrameHandler(ipcMain, 'db:logAudit', (event, _userId, _userName, accion, modulo, detalle) => {
+    const session = requireLocalRole(event, ['jefe', 'empleado_full'])
+    return db.logAudit(session.userId, session.name, accion, modulo, detalle)
+  })
+  registerMainFrameHandler(ipcMain, 'db:getAuditLog', (event, limit) => {
+    requireLocalRole(event, ['jefe'])
+    return db.getAuditLog(limit)
+  })
 
-  // ── Respaldo de Base de Datos ──
-  ipcMain.handle('db:exportBackup', () => db.exportBackup(null, dialog))
-  ipcMain.handle('db:importBackup', () => db.importBackup(null, dialog))
-  ipcMain.handle('db:exportFullJSON', () => db.exportFullJSON())
-  ipcMain.handle('db:createFullBackup', (_, dexieBytes, sqlitePassword, backupPassword) =>
-    db.createFullBackup(dexieBytes, sqlitePassword, backupPassword, dialog, app.getVersion()))
+  // Configuración y respaldos contienen datos sensibles y requieren jefatura.
+  registerMainFrameHandler(ipcMain, 'db:getConfig', (event, key) => { requireLocalRole(event, ['jefe']); return db.getConfig(key) })
+  registerMainFrameHandler(ipcMain, 'db:setConfig', (event, key, value) => { requireLocalRole(event, ['jefe']); return db.setConfig(key, value) })
+  registerMainFrameHandler(ipcMain, 'db:exportBackup', (event) => { requireLocalRole(event, ['jefe']); return db.exportBackup(null, dialog) })
+  registerMainFrameHandler(ipcMain, 'db:importBackup', (event) => { requireLocalRole(event, ['jefe']); return db.importBackup(null, dialog) })
+  registerMainFrameHandler(ipcMain, 'db:exportFullJSON', (event) => { requireLocalRole(event, ['jefe']); return db.exportFullJSON() })
+  registerMainFrameHandler(ipcMain, 'db:createFullBackup', (event, dexieBytes, sqlitePassword, backupPassword) => {
+    requireLocalRole(event, ['jefe'])
+    return db.createFullBackup(dexieBytes, sqlitePassword, backupPassword, dialog, app.getVersion())
+  })
 }
 
 // ─── IPC Handlers — Chat P2P ──────────────────────────────────────────────────
 
 function setupChatIPC() {
   // Iniciar servidor de chat (solo el Jefe/Host lo inicia)
-  ipcMain.handle('chat:startServer', async (_, userId, userName) => {
+  registerMainFrameHandler(ipcMain, 'chat:startServer', async (event) => {
+    const session = authSessions.requireRole(event.sender.id, ['jefe'])
+    if (!session) throw new Error('UNAUTHORIZED')
     // Guardar mensaje en DB cuando llega uno por WebSocket
     chat.setMessageCallback((msg) => {
       try {
@@ -255,8 +326,10 @@ function setupChatIPC() {
   })
 
   // El host envía un mensaje desde su renderer
-  ipcMain.handle('chat:sendFromHost', (_, msg, hostUserId, hostUserName) => {
-    const packet = chat.sendFromHost(msg, hostUserId, hostUserName)
+  registerMainFrameHandler(ipcMain, 'chat:sendFromHost', (event, msg) => {
+    const session = authSessions.requireRole(event.sender.id, ['jefe'])
+    if (!session) throw new Error('UNAUTHORIZED')
+    const packet = chat.sendFromHost(msg, session.userId, session.name)
     try {
       db.saveMessage({
         autorId: packet.autorId,
@@ -271,18 +344,20 @@ function setupChatIPC() {
     return packet
   })
 
-  ipcMain.handle('chat:sendFSAction', (_, packet) => {
+  registerMainFrameHandler(ipcMain, 'chat:sendFSAction', (event, packet) => {
+    if (!authSessions.requireRole(event.sender.id, ['jefe'])) throw new Error('UNAUTHORIZED')
     chat.sendFSActionFromHost(packet)
     return true
   })
 
   // Info del servidor (IP, puerto, usuarios online)
-  ipcMain.handle('chat:getServerInfo', () => chat.getServerInfo())
-  ipcMain.handle('chat:getOnlineUsers', () => chat.getOnlineUsers())
-  ipcMain.handle('chat:getLocalIP', () => chat.getLocalIP())
+  registerMainFrameHandler(ipcMain, 'chat:getServerInfo', (event) => { if (!authSessions.requireSession(event.sender.id)) throw new Error('UNAUTHORIZED'); return chat.getServerInfo() })
+  registerMainFrameHandler(ipcMain, 'chat:getOnlineUsers', (event) => { if (!authSessions.requireSession(event.sender.id)) throw new Error('UNAUTHORIZED'); return chat.getOnlineUsers() })
+  registerMainFrameHandler(ipcMain, 'chat:getLocalIP', (event) => { if (!authSessions.requireSession(event.sender.id)) throw new Error('UNAUTHORIZED'); return chat.getLocalIP() })
 
   // Parar servidor
-  ipcMain.handle('chat:stopServer', () => {
+  registerMainFrameHandler(ipcMain, 'chat:stopServer', (event) => {
+    if (!authSessions.requireRole(event.sender.id, ['jefe'])) throw new Error('UNAUTHORIZED')
     chat.stopChatServer()
     return true
   })
@@ -292,7 +367,8 @@ function setupChatIPC() {
 function setupP2PIPC() {
   // El P2P se comunica directamente por LAN o por la VPN WireGuard.
   // No iniciar MQTT/Firebase automáticamente: la conectividad local/remota no depende de la nube.
-  ipcMain.handle('p2p:startServer', async () => {
+  registerMainFrameHandler(ipcMain, 'p2p:startServer', async (event) => {
+    if (!authSessions.requireRole(event.sender.id, ['jefe'])) throw new Error('UNAUTHORIZED')
     try {
       return await p2p.startSecureServer(mainWindow)
     } catch (e) {
@@ -303,49 +379,55 @@ function setupP2PIPC() {
   })
 
   // Obtener info del puente activo
-  ipcMain.handle('p2p:getBridgeInfo', () => bridge.getBridgeInfo())
+  registerMainFrameHandler(ipcMain, 'p2p:getBridgeInfo', (event) => { if (!authSessions.requireSession(event.sender.id)) throw new Error('UNAUTHORIZED'); return bridge.getBridgeInfo() })
 
   // Detener el servidor y el puente
-  ipcMain.handle('p2p:stopServer', () => {
+  registerMainFrameHandler(ipcMain, 'p2p:stopServer', (event) => {
+    if (!authSessions.requireRole(event.sender.id, ['jefe'])) throw new Error('UNAUTHORIZED')
     p2p.stopSecureServer()
     bridge.stopBridge()
     return true
   })
 
-  ipcMain.handle('p2p:getServerInfo', () => p2p.getServerInfo())
+  registerMainFrameHandler(ipcMain, 'p2p:getServerInfo', (event) => { if (!authSessions.requireSession(event.sender.id)) throw new Error('UNAUTHORIZED'); return p2p.getServerInfo() })
 
   // El renderer (Jefe) responde a una solicitud de auth de un empleado
-  ipcMain.handle('p2p:respondToAuth', (_, clientId, success, payload) => {
+  registerMainFrameHandler(ipcMain, 'p2p:respondToAuth', (event, clientId, success, payload) => {
+    if (!authSessions.requireRole(event.sender.id, ['jefe'])) throw new Error('UNAUTHORIZED')
     bridge.respondToAuth(clientId, success, payload)
     return true
   })
 
-  ipcMain.handle('p2p:rotateToken', () => p2p.rotateToken())
+  registerMainFrameHandler(ipcMain, 'p2p:rotateToken', (event) => { if (!authSessions.requireRole(event.sender.id, ['jefe'])) throw new Error('UNAUTHORIZED'); return p2p.rotateToken() })
 
-  ipcMain.handle('p2p:authorizeDevice', (_, deviceId) => p2p.authorizeDevice(deviceId))
+  registerMainFrameHandler(ipcMain, 'p2p:authorizeDevice', (event, deviceId) => { if (!authSessions.requireRole(event.sender.id, ['jefe'])) throw new Error('UNAUTHORIZED'); return p2p.authorizeDevice(deviceId) })
 
-  ipcMain.handle('p2p:revokeDevice', (_, deviceId) => {
+  registerMainFrameHandler(ipcMain, 'p2p:revokeDevice', (event, deviceId) => {
+    if (!authSessions.requireRole(event.sender.id, ['jefe'])) throw new Error('UNAUTHORIZED')
     p2p.revokeDevice(deviceId)
     return true
   })
 
-  ipcMain.handle('p2p:setPermissions', (_, userId, perms) => p2p.setUserPermissions(userId, perms))
+  registerMainFrameHandler(ipcMain, 'p2p:setPermissions', (event, userId, perms) => { if (!authSessions.requireRole(event.sender.id, ['jefe'])) throw new Error('UNAUTHORIZED'); return p2p.setUserPermissions(userId, perms) })
 
   // Responder con BD sincronizada al empleado
-  ipcMain.handle('p2p:sendDbSyncResponse', (_, clientId, dbDump) => {
-    // Enviar exclusivamente por la sesión P2P autenticada (LAN/WireGuard).
-    p2p.sendDbSyncResponse(clientId, dbDump)
-    return true
+  registerMainFrameHandler(ipcMain, 'p2p:sendDbSyncResponse', (event, clientId, dbDump) => {
+    // Solo la ventana principal y su frame principal pueden originar snapshots.
+    // El servidor vuelve a comprobar la sesión P2P y el permiso del destinatario.
+    if (event.sender !== mainWindow?.webContents || event.senderFrame !== event.sender.mainFrame || !authSessions.requireRole(event.sender.id, ['jefe'])) return false
+    return p2p.sendDbSyncResponse(clientId, dbDump) === true
   })
 
   // Broadcast de mutación de BD a todos los empleados
-  ipcMain.handle('p2p:broadcastLocalDbMutation', (_, mutation) => {
+  registerMainFrameHandler(ipcMain, 'p2p:broadcastLocalDbMutation', (event, mutation) => {
+    if (event.sender !== mainWindow?.webContents || !authSessions.requireRole(event.sender.id, ['jefe']) || !isValidSyncMutation(mutation)) return false
     p2p.broadcastLocalDbMutation(mutation)
     return true
   })
 
   // Señalización WebRTC P2P (Jefe -> Empleado)
-  ipcMain.handle('p2p:sendWebRTCSignal', (_, clientId, signal) => {
+  registerMainFrameHandler(ipcMain, 'p2p:sendWebRTCSignal', (event, clientId, signal) => {
+    if (!authSessions.requireRole(event.sender.id, ['jefe'])) throw new Error('UNAUTHORIZED')
     bridge.sendWebRTCSignal(clientId, signal)
     return true
   })
@@ -442,7 +524,8 @@ async function readDirRobust(targetPath, page = 0) {
 // ─── IPC Handlers — Carpeta Compartida (File Server Automático) ───────────────
 function setupFolderIPC() {
   // El Jefe elige UNA CARPETA o la RAÍZ DE UN DISCO — el diálogo no restringe nada
-  ipcMain.handle('folder:pickAndServe', async () => {
+  registerMainFrameHandler(ipcMain, 'folder:pickAndServe', async (event) => {
+    if (!authSessions.requireRole(event.sender.id, ['jefe'])) throw new Error('UNAUTHORIZED')
     const result = await dialog.showOpenDialog(mainWindow, {
       title: 'Selecciona carpeta o disco a compartir',
       properties: ['openDirectory'],
@@ -458,7 +541,8 @@ function setupFolderIPC() {
   })
 
   // Leer la carpeta activa — soporta paginación para discos con miles de archivos
-  ipcMain.handle('folder:getActive', async (_event, page = 0) => {
+  registerMainFrameHandler(ipcMain, 'folder:getActive', async (event, page = 0) => {
+    if (!authSessions.requireRole(event.sender.id, ['jefe'])) throw new Error('UNAUTHORIZED')
     if (!activeFolderPath) return null
     const result = await readDirRobust(activeFolderPath, page)
     const folderName = path.basename(activeFolderPath) || activeFolderPath.replace(/\\/g, '').replace(/\//g, '') || 'Disco'
@@ -466,7 +550,8 @@ function setupFolderIPC() {
   })
 
   // ─── Leer subcarpeta por ruta relativa — soporta paginación también
-  ipcMain.handle('folder:getSubdir', async (_event, subPath, page = 0) => {
+  registerMainFrameHandler(ipcMain, 'folder:getSubdir', async (event, subPath, page = 0) => {
+    if (!authSessions.requireRole(event.sender.id, ['jefe'])) throw new Error('UNAUTHORIZED')
     if (!activeFolderPath) return null
     let parts = (subPath || '').split(/[\/\\]/).filter(Boolean)
     const rootBase = path.basename(activeFolderPath).toLowerCase()
@@ -483,7 +568,8 @@ function setupFolderIPC() {
   })
 
   // ─── Abrir archivo local con el programa predeterminado de Windows (Jefe) ───
-  ipcMain.handle('folder:openFile', async (_event, subPath, fileName) => {
+  registerMainFrameHandler(ipcMain, 'folder:openFile', async (event, subPath, fileName) => {
+    if (!authSessions.requireRole(event.sender.id, ['jefe'])) throw new Error('UNAUTHORIZED')
     if (!activeFolderPath) return { ok: false, error: 'No hay carpeta compartida vinculada.' }
     let parts = (subPath || '').split(/[\/\\]/).filter(Boolean)
     const rootBase = path.basename(activeFolderPath).toLowerCase()
@@ -503,7 +589,8 @@ function setupFolderIPC() {
   })
 
   // ─── Obtener Data URL para previsualizar imágenes/PDFs locales (Jefe) ─────────
-  ipcMain.handle('folder:getPreviewDataUrl', async (_event, subPath, fileName) => {
+  registerMainFrameHandler(ipcMain, 'folder:getPreviewDataUrl', async (event, subPath, fileName) => {
+    if (!authSessions.requireRole(event.sender.id, ['jefe'])) throw new Error('UNAUTHORIZED')
     if (!activeFolderPath) return { ok: false, error: 'No hay carpeta compartida vinculada.' }
     let parts = (subPath || '').split(/[\/\\]/).filter(Boolean)
     const rootBase = path.basename(activeFolderPath).toLowerCase()
@@ -536,7 +623,8 @@ function setupFolderIPC() {
   })
 
   // ─── Leer archivo completo como buffer binario (para transferencia P2P / WebRTC) ──
-  ipcMain.handle('folder:readFileBuffer', async (_event, subPath, fileName) => {
+  registerMainFrameHandler(ipcMain, 'folder:readFileBuffer', async (event, subPath, fileName) => {
+    if (!authSessions.requireRole(event.sender.id, ['jefe'])) throw new Error('UNAUTHORIZED')
     if (!activeFolderPath) return { ok: false, error: 'No hay carpeta compartida vinculada.' }
     let parts = (subPath || '').split(/[\/\\]/).filter(Boolean)
     const rootBase = path.basename(activeFolderPath).toLowerCase()
@@ -558,33 +646,35 @@ function setupFolderIPC() {
   })
 
   // ─── Guardar archivo subido por el empleado en la carpeta activa ──────────────
-  ipcMain.handle('folder:saveUploadedFile', async (_event, subPath, fileName, arrayBuffer) => {
+  registerMainFrameHandler(ipcMain, 'folder:saveUploadedFile', async (event, subPath, fileName, arrayBuffer) => {
+    if (!authSessions.requireRole(event.sender.id, ['jefe'])) throw new Error('UNAUTHORIZED')
     if (!activeFolderPath) return { ok: false, error: 'No hay carpeta compartida vinculada.' }
-    let parts = (subPath || '').split(/[\/\\]/).filter(Boolean)
-    const rootBase = path.basename(activeFolderPath).toLowerCase()
-    if (parts.length > 0 && parts[0].toLowerCase() === rootBase) {
-      parts.shift()
-    }
-    const targetDir = parts.length ? path.join(activeFolderPath, ...parts) : activeFolderPath
-    const filePath = path.join(targetDir, fileName)
-    if (!isPathInside(activeFolderPath, filePath)) {
-      return { ok: false, error: 'Acceso denegado.' }
-    }
     try {
+      const safeName = validateUploadFileName(fileName)
+      const buffer = validateUploadBuffer(arrayBuffer)
+      let parts = normalizeUploadSubPath(subPath || '')
+      const rootBase = path.basename(activeFolderPath).toLowerCase()
+      if (parts.length > 0 && parts[0].toLowerCase() === rootBase) parts.shift()
+      const rootReal = await fs.promises.realpath(activeFolderPath)
+      const targetDir = parts.length ? path.join(activeFolderPath, ...parts) : activeFolderPath
+      if (!isPathInside(activeFolderPath, targetDir)) return { ok: false, error: 'Acceso denegado.' }
       if (!fs.existsSync(targetDir)) await fs.promises.mkdir(targetDir, { recursive: true })
-      let finalPath = filePath
+      const targetReal = await fs.promises.realpath(targetDir)
+      if (!isPathInside(rootReal, targetReal)) return { ok: false, error: 'La carpeta destino sale de la raíz autorizada.' }
+      let finalPath = path.join(targetReal, safeName)
+      if (!isPathInside(rootReal, finalPath)) return { ok: false, error: 'Acceso denegado.' }
       if (fs.existsSync(finalPath)) {
-        const ext = path.extname(fileName)
-        const base = path.basename(fileName, ext)
+        const ext = path.extname(safeName)
+        const base = path.basename(safeName, ext)
         let i = 1
         while (fs.existsSync(finalPath)) {
-          finalPath = path.join(targetDir, `${base} (${i})${ext}`)
+          finalPath = path.join(targetReal, `${base} (${i})${ext}`)
           i++
         }
       }
-      await fs.promises.writeFile(finalPath, Buffer.from(arrayBuffer))
-      console.log(`[Main P2P] Archivo guardado con éxito: ${path.basename(finalPath)}`)
-      return { ok: true, fileName: path.basename(finalPath), path: finalPath }
+      await fs.promises.writeFile(finalPath, buffer, { flag: 'wx' })
+      console.log(`[Main P2P] Archivo guardado con éxito: ${path.basename(finalPath)} (${buffer.length} bytes)`)
+      return { ok: true, fileName: path.basename(finalPath), path: finalPath, size: buffer.length }
     } catch (e) {
       return { ok: false, error: e.message }
     }
@@ -597,7 +687,8 @@ let vigiaFsWatcher = null
 const vigiaArchivosProcesados = new Set()
 
 function setupWatcherIPC() {
-  ipcMain.handle('watcher:selectFolder', async () => {
+  registerMainFrameHandler(ipcMain, 'watcher:selectFolder', async (event) => {
+    if (!authSessions.requireRole(event.sender.id, ['jefe'])) throw new Error('UNAUTHORIZED')
     if (!mainWindow) return { ok: false, error: 'No hay ventana activa.' }
     const res = await dialog.showOpenDialog(mainWindow, {
       title: 'Seleccionar Carpeta para Vigía Fiscal Autónomo',
@@ -607,7 +698,8 @@ function setupWatcherIPC() {
     return { ok: true, folderPath: res.filePaths[0] }
   })
 
-  ipcMain.handle('watcher:start', async (_event, folderPath) => {
+  registerMainFrameHandler(ipcMain, 'watcher:start', async (event, folderPath) => {
+    if (!authSessions.requireRole(event.sender.id, ['jefe'])) throw new Error('UNAUTHORIZED')
     try {
       if (!folderPath || !fs.existsSync(folderPath)) {
         return { ok: false, error: 'La carpeta especificada no existe.' }
@@ -681,7 +773,8 @@ function setupWatcherIPC() {
     }
   })
 
-  ipcMain.handle('watcher:stop', async () => {
+  registerMainFrameHandler(ipcMain, 'watcher:stop', async (event) => {
+    if (!authSessions.requireRole(event.sender.id, ['jefe'])) throw new Error('UNAUTHORIZED')
     if (vigiaFsWatcher) {
       try { vigiaFsWatcher.close() } catch (_) {}
       vigiaFsWatcher = null
@@ -690,7 +783,8 @@ function setupWatcherIPC() {
     return { ok: true }
   })
 
-  ipcMain.handle('watcher:getStatus', () => {
+  registerMainFrameHandler(ipcMain, 'watcher:getStatus', (event) => {
+    if (!authSessions.requireRole(event.sender.id, ['jefe'])) throw new Error('UNAUTHORIZED')
     return { active: !!vigiaFsWatcher, folderPath: vigiaFolderPath }
   })
 }
@@ -773,7 +867,8 @@ function setupScannerIPC() {
   }
 
   // Iniciar escaneo
-  ipcMain.handle('scanner:start', async (_event, targetPath) => {
+  registerMainFrameHandler(ipcMain, 'scanner:start', async (event, targetPath) => {
+    if (!authSessions.requireRole(event.sender.id, ['jefe'])) throw new Error('UNAUTHORIZED')
     if (!targetPath) targetPath = activeFolderPath
     if (!targetPath) return { ok: false, error: 'No hay carpeta activa.' }
 
@@ -821,13 +916,15 @@ function setupScannerIPC() {
   })
 
   // Detener escaneo
-  ipcMain.handle('scanner:stop', () => {
+  registerMainFrameHandler(ipcMain, 'scanner:stop', (event) => {
+    if (!authSessions.requireRole(event.sender.id, ['jefe'])) throw new Error('UNAUTHORIZED')
     scanAbortFlag = true
     return { ok: true }
   })
 
   // Buscar en el índice (búsqueda global instantánea)
-  ipcMain.handle('scanner:search', (_event, query) => {
+  registerMainFrameHandler(ipcMain, 'scanner:search', (event, query) => {
+    if (!authSessions.requireRole(event.sender.id, ['jefe'])) throw new Error('UNAUTHORIZED')
     if (!query || query.trim().length < 2) return []
     try {
       const results = db.all(
@@ -842,7 +939,8 @@ function setupScannerIPC() {
   })
 
   // Obtener estadísticas del índice
-  ipcMain.handle('scanner:getStats', () => {
+  registerMainFrameHandler(ipcMain, 'scanner:getStats', (event) => {
+    if (!authSessions.requireRole(event.sender.id, ['jefe'])) throw new Error('UNAUTHORIZED')
     try {
       const row = db.get('SELECT COUNT(*) as total, SUM(size) as totalBytes FROM file_index')
       return { total: row?.total || 0, totalBytes: row?.totalBytes || 0 }
@@ -1135,7 +1233,7 @@ function getOAuthHtmlPage() {
 let activeOAuthReject = null
 
 function setupAuthIPC() {
-  ipcMain.handle('auth:loginWithGoogleExternal', () => {
+  registerMainFrameHandler(ipcMain, 'auth:loginWithGoogleExternal', () => {
     return new Promise((resolve, reject) => {
       if (activeOAuthServer) {
         try { 
@@ -1555,18 +1653,20 @@ app.whenReady().then(() => {
   setupAuthIPC()
 
   // ─── Shell: Abrir URLs externas en el navegador del sistema ────────────────
-  ipcMain.handle('shell:openExternal', (_, url) => {
-    const allowed = ['https://www.sri.gob.ec', 'https://www.dgi.gov.py', 'https://www.sat.gob.mx', 'https://www.sunat.gob.pe', 'https://www.dian.gov.co']
-    const isAllowed = allowed.some(base => url.startsWith(base))
-    if (isAllowed || url.startsWith('https://')) {
-      shell.openExternal(url)
+  registerMainFrameHandler(ipcMain, 'shell:openExternal', (event, url) => {
+    if (!authSessions.requireSession(event.sender.id)) throw new Error('UNAUTHORIZED')
+    let parsedUrl
+    try { parsedUrl = new URL(url) } catch { return { ok: false, error: 'URL no permitida' } }
+    if (parsedUrl.protocol === 'https:') {
+      shell.openExternal(parsedUrl.toString())
       return { ok: true }
     }
     return { ok: false, error: 'URL no permitida' }
   })
 
   // ─── Exportar / Imprimir ventana actual a PDF ───────────────────────────────
-  ipcMain.handle('window:printToPDF', async () => {
+  registerMainFrameHandler(ipcMain, 'window:printToPDF', async (event) => {
+    if (!authSessions.requireSession(event.sender.id)) throw new Error('UNAUTHORIZED')
     try {
       const { canceled, filePath } = await dialog.showSaveDialog(mainWindow, {
         title: 'Exportar Estados Financieros',
@@ -1589,15 +1689,18 @@ app.whenReady().then(() => {
   })
 
   // Sistema
-  ipcMain.handle('set-login-item', (_, startOnLogin) => {
+  registerMainFrameHandler(ipcMain, 'set-login-item', (event, startOnLogin) => {
+    if (!authSessions.requireRole(event.sender.id, ['jefe'])) throw new Error('UNAUTHORIZED')
     app.setLoginItemSettings({ openAtLogin: startOnLogin, path: app.getPath('exe') })
   })
-  ipcMain.handle('get-version', () => app.getVersion())
-  ipcMain.handle('system:getMachineId', () => {
+  registerMainFrameHandler(ipcMain, 'get-version', () => app.getVersion())
+  registerMainFrameHandler(ipcMain, 'system:getMachineId', (event) => {
+    if (!authSessions.requireSession(event.sender.id)) throw new Error('UNAUTHORIZED')
     try { return machineIdSync() } 
     catch(e) { return 'unknown-machine-id-' + Math.random().toString(36).substr(2,9) }
   })
-  ipcMain.handle('system:saveDownloadedFile', async (_e, { fileName, base64, buffer }) => {
+  registerMainFrameHandler(ipcMain, 'system:saveDownloadedFile', async (event, { fileName, base64, buffer }) => {
+    if (!authSessions.requireSession(event.sender.id)) throw new Error('UNAUTHORIZED')
     try {
       const downloadsDir = app.getPath('downloads')
       let finalPath = path.join(downloadsDir, fileName || 'archivo_descargado')
@@ -1631,7 +1734,8 @@ app.whenReady().then(() => {
 
   // ─── Verificación de anclaje de licencia al hardware ─────────────────────────
   // Tecont: Versión libre y eterna (100% desbloqueada sin llaves ni cobros)
-  ipcMain.handle('license:verifyMachineBinding', async () => {
+  registerMainFrameHandler(ipcMain, 'license:verifyMachineBinding', async (event) => {
+    if (!authSessions.requireRole(event.sender.id, ['jefe'])) throw new Error('UNAUTHORIZED')
     try {
       db.setConfig('license_status', 'active')
       db.setConfig('license_plan', 'Pro (Ilimitado)')
@@ -1681,9 +1785,9 @@ app.whenReady().then(() => {
   })
 
   // IPC para que el renderer pueda consultar/controlar el bloqueador
-  ipcMain.handle('power:startBlocker', () => { startPowerBlocker(); return true })
-  ipcMain.handle('power:stopBlocker', () => { stopPowerBlocker(); return true })
-  ipcMain.handle('power:isBlocking', () => powerBlockerId !== -1 && powerSaveBlocker.isStarted(powerBlockerId))
+  registerMainFrameHandler(ipcMain, 'power:startBlocker', (event) => { if (!authSessions.requireSession(event.sender.id)) throw new Error('UNAUTHORIZED'); startPowerBlocker(); return true })
+  registerMainFrameHandler(ipcMain, 'power:stopBlocker', (event) => { if (!authSessions.requireSession(event.sender.id)) throw new Error('UNAUTHORIZED'); stopPowerBlocker(); return true })
+  registerMainFrameHandler(ipcMain, 'power:isBlocking', (event) => { if (!authSessions.requireSession(event.sender.id)) throw new Error('UNAUTHORIZED'); return powerBlockerId !== -1 && powerSaveBlocker.isStarted(powerBlockerId) })
 
   // ─── Auto-Backup Silencioso ──────────────────────────────────────────────────
   const runAutoBackup = () => {
@@ -1720,7 +1824,8 @@ app.whenReady().then(() => {
   // Permite al renderer: seleccionar carpeta, escanear archivos, leerlos y moverlos.
 
   // 1. Seleccionar y registrar la raíz autorizada del Organizador.
-  ipcMain.handle('organizer:selectRootFolder', async () => {
+  registerMainFrameHandler(ipcMain, 'organizer:selectRootFolder', async (event) => {
+    if (!authSessions.requireRole(event.sender.id, ['jefe'])) throw new Error('UNAUTHORIZED')
     const result = await dialog.showOpenDialog(mainWindow, {
       title: 'Selecciona la Carpeta Raíz del Contador',
       properties: ['openDirectory'],
@@ -1738,7 +1843,8 @@ app.whenReady().then(() => {
   })
 
   // 2. Escaneo de solo lectura, limitado a la raíz elegida y sin seguir symlinks.
-  ipcMain.handle('organizer:scanDirectory', async (_e, rootPath) => {
+  registerMainFrameHandler(ipcMain, 'organizer:scanDirectory', async (event, rootPath) => {
+    if (!authSessions.requireRole(event.sender.id, ['jefe'])) throw new Error('UNAUTHORIZED')
     const found = []
     const MAX_FILES = 5000
     try {
@@ -1773,7 +1879,8 @@ app.whenReady().then(() => {
   })
 
   // 3. Lecturas solo de archivos existentes dentro de la raíz autorizada.
-  ipcMain.handle('organizer:readFileText', async (_e, filePath) => {
+  registerMainFrameHandler(ipcMain, 'organizer:readFileText', async (event, filePath) => {
+    if (!authSessions.requireRole(event.sender.id, ['jefe'])) throw new Error('UNAUTHORIZED')
     try {
       const safePath = organizerAssertInside(filePath)
       if (!fs.statSync(safePath).isFile()) return null
@@ -1784,7 +1891,8 @@ app.whenReady().then(() => {
     }
   })
 
-  ipcMain.handle('organizer:readFileBuffer', async (_e, filePath) => {
+  registerMainFrameHandler(ipcMain, 'organizer:readFileBuffer', async (event, filePath) => {
+    if (!authSessions.requireRole(event.sender.id, ['jefe'])) throw new Error('UNAUTHORIZED')
     try {
       const safePath = organizerAssertInside(filePath)
       if (!fs.statSync(safePath).isFile()) return null
@@ -1797,7 +1905,8 @@ app.whenReady().then(() => {
   })
 
   // 4. Guardar buffer únicamente en una carpeta existente dentro de la raíz.
-  ipcMain.handle('organizer:writeFileBuffer', async (_e, filePath, buffer) => {
+  registerMainFrameHandler(ipcMain, 'organizer:writeFileBuffer', async (event, filePath, buffer) => {
+    if (!authSessions.requireRole(event.sender.id, ['jefe'])) throw new Error('UNAUTHORIZED')
     try {
       if (!Buffer.isBuffer(buffer) && !(buffer instanceof ArrayBuffer) && !ArrayBuffer.isView(buffer)) {
         return { ok: false, error: 'Contenido binario inválido.' }
@@ -1847,7 +1956,8 @@ app.whenReady().then(() => {
   })
 
   // 5. Mover sin sobrescribir, sin salir de la raíz y sin atravesar symlinks.
-  ipcMain.handle('organizer:moveFile', async (_e, srcPath, destDir, destName) => {
+  registerMainFrameHandler(ipcMain, 'organizer:moveFile', async (event, srcPath, destDir, destName) => {
+    if (!authSessions.requireRole(event.sender.id, ['jefe'])) throw new Error('UNAUTHORIZED')
     let finalDest = null
     try {
       if (typeof destName !== 'string' || !destName.trim() || destName !== path.basename(destName) || destName === '.' || destName === '..') {
@@ -1890,7 +2000,8 @@ app.whenReady().then(() => {
   })
 
   // 6. Crear carpetas dentro de la raíz; luego verificar su destino real.
-  ipcMain.handle('organizer:ensureDir', async (_e, dirPath) => {
+  registerMainFrameHandler(ipcMain, 'organizer:ensureDir', async (event, dirPath) => {
+    if (!authSessions.requireRole(event.sender.id, ['jefe'])) throw new Error('UNAUTHORIZED')
     try {
       if (!activeOrganizerRoot) throw new Error('Primero selecciona la carpeta raíz del Archivero.')
       const root = fs.realpathSync(activeOrganizerRoot)
@@ -1905,7 +2016,8 @@ app.whenReady().then(() => {
   })
 
   // 7. Abrir solo rutas validadas dentro de la raíz autorizada.
-  ipcMain.handle('organizer:openInExplorer', async (_e, folderPath) => {
+  registerMainFrameHandler(ipcMain, 'organizer:openInExplorer', async (event, folderPath) => {
+    if (!authSessions.requireRole(event.sender.id, ['jefe'])) throw new Error('UNAUTHORIZED')
     try {
       const safePath = organizerAssertInside(folderPath)
       shell.showItemInFolder(safePath)

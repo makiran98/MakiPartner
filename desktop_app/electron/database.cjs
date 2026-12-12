@@ -175,6 +175,24 @@ function createSchema() {
       created_at TEXT DEFAULT (datetime('now'))
     );
 
+    -- Identidad laboral canónica, independiente de los IDs locales de Dexie.
+    CREATE TABLE IF NOT EXISTS rrhh_empleados (
+      employee_id TEXT PRIMARY KEY,
+      company_id TEXT NOT NULL REFERENCES empresas(id) ON UPDATE CASCADE ON DELETE RESTRICT,
+      user_id TEXT UNIQUE REFERENCES usuarios(id) ON UPDATE CASCADE ON DELETE SET NULL,
+      display_name TEXT NOT NULL,
+      legacy_employee_id TEXT,
+      status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'inactive')),
+      created_by TEXT NOT NULL REFERENCES usuarios(id) ON UPDATE CASCADE ON DELETE RESTRICT,
+      created_at TEXT NOT NULL DEFAULT (datetime('now')),
+      updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+    CREATE INDEX IF NOT EXISTS idx_rrhh_empleados_company_status
+      ON rrhh_empleados(company_id, status);
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_rrhh_empleados_legacy
+      ON rrhh_empleados(company_id, legacy_employee_id)
+      WHERE legacy_employee_id IS NOT NULL;
+
     -- Mensajes del chat P2P
     CREATE TABLE IF NOT EXISTS mensajes (
       id TEXT PRIMARY KEY,
@@ -305,6 +323,32 @@ function seedInitialData() {
 }
 
 // ─── API de Usuarios ────────────────────────────────────────────────────────
+
+function registerInitialHost(user) {
+  if (!db) throw new Error('DATABASE_LOCKED')
+  const nombre = typeof user?.nombre === 'string' ? user.nombre.trim() : ''
+  const email = typeof user?.email === 'string' ? user.email.trim().toLowerCase() : ''
+  const password = typeof user?.password === 'string' ? user.password : ''
+  const codigoDespacho = typeof user?.codigoDespacho === 'string' ? user.codigoDespacho.trim().toUpperCase() : ''
+  if (nombre.length < 2 || nombre.length > 100) throw new Error('INVALID_NAME')
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254) throw new Error('INVALID_EMAIL')
+  if (password.length < 8 || password.length > 256) throw new Error('INVALID_PASSWORD')
+  if (codigoDespacho.length < 2 || codigoDespacho.length > 64) throw new Error('INVALID_DISPATCH_CODE')
+
+  // La comprobación y el INSERT viven en una sola transacción para impedir
+  // que dos ventanas creen simultáneamente dos cuentas iniciales.
+  const create = db.transaction(() => {
+    const count = db.prepare('SELECT COUNT(*) AS total FROM usuarios').get()
+    if (Number(count?.total || 0) !== 0) throw new Error('INITIAL_HOST_ALREADY_EXISTS')
+    const id = 'u' + crypto.randomUUID()
+    db.prepare(`
+      INSERT INTO usuarios (id, nombre, email, role, password, pin, cargo, avatar, activo, codigoDespacho)
+      VALUES (?, ?, ?, 'jefe', ?, NULL, ?, '', 1, ?)
+    `).run(id, nombre, email, hashSecret(password), 'Propietario / Jefe de Despacho', codigoDespacho)
+    return getUserById(id)
+  })
+  return create()
+}
 
 function getUsers() {
   try {
@@ -563,6 +607,126 @@ function saveDocumento(doc) {
   return id
 }
 
+// ─── Identidad canónica de Recursos Humanos ─────────────────────────────────
+function assignRrhhIdentity(input, actorUserId) {
+  if (!db) throw new Error('DATABASE_LOCKED')
+  const userId = typeof input?.userId === 'string' ? input.userId.trim() : ''
+  const companyId = typeof input?.companyId === 'string' ? input.companyId.trim() : ''
+  const displayName = typeof input?.displayName === 'string' ? input.displayName.trim() : ''
+  const legacyEmployeeId = input?.legacyEmployeeId == null || input.legacyEmployeeId === ''
+    ? null
+    : String(input.legacyEmployeeId).trim()
+  if (!userId || userId.length > 128 || !companyId || companyId.length > 128 ||
+      !actorUserId || typeof actorUserId !== 'string' ||
+      displayName.length < 2 || displayName.length > 160 ||
+      (legacyEmployeeId !== null && (legacyEmployeeId.length > 128 || legacyEmployeeId.includes('/') || legacyEmployeeId.split('').some(character => character.charCodeAt(0) === 92 || character.charCodeAt(0) === 0)))) {
+    throw new Error('INVALID_RRHH_IDENTITY')
+  }
+
+  const assign = db.transaction(() => {
+    const user = db.prepare('SELECT id, role, activo FROM usuarios WHERE id = ?').get(userId)
+    if (!user || Number(user.activo) !== 1 || user.role !== 'empleado_full') {
+      throw new Error('RRHH_USER_NOT_ELIGIBLE')
+    }
+    const company = db.prepare('SELECT id FROM empresas WHERE id = ?').get(companyId)
+    if (!company) throw new Error('RRHH_COMPANY_NOT_FOUND')
+
+    const existing = db.prepare('SELECT * FROM rrhh_empleados WHERE user_id = ?').get(userId)
+    if (existing && existing.company_id !== companyId) {
+      throw new Error('RRHH_USER_ALREADY_ASSIGNED')
+    }
+    if (existing) {
+      if (legacyEmployeeId !== null) {
+        const duplicate = db.prepare(
+          'SELECT employee_id FROM rrhh_empleados WHERE company_id = ? AND legacy_employee_id = ? AND employee_id <> ?'
+        ).get(companyId, legacyEmployeeId, existing.employee_id)
+        if (duplicate) throw new Error('RRHH_LEGACY_EMPLOYEE_ALREADY_LINKED')
+      }
+      db.prepare(`
+        UPDATE rrhh_empleados
+        SET display_name = ?, legacy_employee_id = ?, status = 'active', updated_at = datetime('now')
+        WHERE employee_id = ?
+      `).run(displayName, legacyEmployeeId, existing.employee_id)
+      return db.prepare('SELECT employee_id, company_id, user_id, display_name, legacy_employee_id, status, created_at, updated_at FROM rrhh_empleados WHERE employee_id = ?').get(existing.employee_id)
+    }
+
+    if (legacyEmployeeId !== null) {
+      const legacyRecord = db.prepare(
+        'SELECT employee_id, user_id, status FROM rrhh_empleados WHERE company_id = ? AND legacy_employee_id = ?'
+      ).get(companyId, legacyEmployeeId)
+      if (legacyRecord) {
+        if (legacyRecord.user_id || legacyRecord.status !== 'inactive') {
+          throw new Error('RRHH_LEGACY_EMPLOYEE_ALREADY_LINKED')
+        }
+        db.prepare(`
+          UPDATE rrhh_empleados
+          SET user_id = ?, display_name = ?, status = 'active', updated_at = datetime('now')
+          WHERE employee_id = ?
+        `).run(userId, displayName, legacyRecord.employee_id)
+        return db.prepare('SELECT employee_id, company_id, user_id, display_name, legacy_employee_id, status, created_at, updated_at FROM rrhh_empleados WHERE employee_id = ?').get(legacyRecord.employee_id)
+      }
+    }
+    const employeeId = crypto.randomUUID()
+    db.prepare(`
+      INSERT INTO rrhh_empleados
+        (employee_id, company_id, user_id, display_name, legacy_employee_id, status, created_by)
+      VALUES (?, ?, ?, ?, ?, 'active', ?)
+    `).run(employeeId, companyId, userId, displayName, legacyEmployeeId, actorUserId)
+    return db.prepare('SELECT employee_id, company_id, user_id, display_name, legacy_employee_id, status, created_at, updated_at FROM rrhh_empleados WHERE employee_id = ?').get(employeeId)
+  })
+  return assign()
+}
+
+function getRrhhIdentities() {
+  if (!db) throw new Error('DATABASE_LOCKED')
+  return db.prepare(`
+    SELECT e.employee_id, e.company_id, c.nombre AS company_name, e.user_id,
+           u.nombre AS account_name, e.display_name, e.legacy_employee_id,
+           e.status, e.created_at, e.updated_at
+    FROM rrhh_empleados e
+    JOIN empresas c ON c.id = e.company_id
+    LEFT JOIN usuarios u ON u.id = e.user_id
+    ORDER BY c.nombre COLLATE NOCASE, e.display_name COLLATE NOCASE
+  `).all()
+}
+
+function getEligibleRrhhUsers() {
+  if (!db) throw new Error('DATABASE_LOCKED')
+  return db.prepare(`
+    SELECT id, nombre, email, role, cargo, avatar, activo, codigoDespacho
+    FROM usuarios
+    WHERE activo = 1 AND role = 'empleado_full'
+      AND NOT EXISTS (
+        SELECT 1 FROM rrhh_empleados e
+        WHERE e.user_id = usuarios.id AND e.status = 'active'
+      )
+    ORDER BY nombre COLLATE NOCASE
+  `).all()
+}
+
+function getMyRrhhIdentity(userId) {
+  if (!db || typeof userId !== 'string' || !userId) throw new Error('INVALID_RRHH_USER')
+  return db.prepare(`
+    SELECT e.employee_id, e.company_id, c.nombre AS company_name,
+           e.user_id, e.display_name, e.status
+    FROM rrhh_empleados e
+    JOIN empresas c ON c.id = e.company_id
+    JOIN usuarios u ON u.id = e.user_id AND u.activo = 1 AND u.role = 'empleado_full'
+    WHERE e.user_id = ? AND e.status = 'active'
+  `).get(userId) || null
+}
+
+function revokeRrhhIdentity(employeeId) {
+  if (!db || typeof employeeId !== 'string' || !employeeId.trim() || employeeId.length > 64) {
+    throw new Error('INVALID_RRHH_EMPLOYEE_ID')
+  }
+  const result = db.prepare(`
+    UPDATE rrhh_empleados SET user_id = NULL, status = 'inactive', updated_at = datetime('now')
+    WHERE employee_id = ? AND status = 'active'
+  `).run(employeeId.trim())
+  return result.changes === 1
+}
+
 // ─── API de Auditoría ────────────────────────────────────────────────────────
 
 function logAudit(userId, userName, accion, modulo, detalle = '') {
@@ -699,7 +863,7 @@ async function createFullBackup(dexieBytes, sqlitePassword, backupPassword, dial
     sqlite: sqliteSnapshot,
     dexie: Buffer.from(dexieBytes),
     appVersion,
-    dexieSchemaVersion: 16
+    dexieSchemaVersion: 18
   }, backupPassword)
 
   const defaultPath = `MakiPartner-Backup-${new Date().toISOString().slice(0, 10)}.makibak`
@@ -733,7 +897,7 @@ async function createFullBackup(dexieBytes, sqlitePassword, backupPassword, dial
 module.exports = {
   initDatabase: (app, password) => { _appRef = app; return initDatabase(app, password) },
   // Users
-  getUsers, getUserByEmail, getUserById, authenticateLocalUser, addUser, updateUser, deleteUser,
+  getUsers, getUserByEmail, getUserById, authenticateLocalUser, registerInitialHost, addUser, updateUser, deleteUser,
   // Messages
   getMessages, getMessagesBetween, saveMessage, markMessageRead,
   // Empresas
@@ -742,6 +906,8 @@ module.exports = {
   getInventario, addInventarioItem, updateInventarioItem,
   // Documentos
   getDocumentos, saveDocumento,
+  // Identidad RRHH
+  assignRrhhIdentity, getRrhhIdentities, getEligibleRrhhUsers, getMyRrhhIdentity, revokeRrhhIdentity,
   // Auditoría
   logAudit, getAuditLog,
   // Config

@@ -27,6 +27,7 @@ export const RTC_CONFIG: RTCConfiguration = {
 
 const CHUNK_SIZE = 64 * 1024 // 64 KB por fragmento binario
 const BUFFERED_THRESHOLD = 256 * 1024 // 256 KB límite de contrapresión (backpressure)
+const MAX_FILE_TRANSFER_BYTES = 50 * 1024 * 1024
 
 // ─── Helper de Contrapresión (Evita saturar el buffer SCTP del canal) ─────────
 async function waitForBufferedAmountLow(channel: RTCDataChannel): Promise<void> {
@@ -162,6 +163,10 @@ export function startWebRTCHostListener(): () => void {
 
                 const buffer: ArrayBuffer = fileResult.buffer
                 const totalBytes = buffer.byteLength
+                if (!Number.isSafeInteger(totalBytes) || totalBytes <= 0 || totalBytes > MAX_FILE_TRANSFER_BYTES) {
+                  dc.send(JSON.stringify({ type: 'download_error', reqId, error: 'El archivo supera el límite permitido de 50 MB o está vacío.' }))
+                  return
+                }
 
                 // Anunciar inicio de la descarga
                 dc.send(JSON.stringify({
@@ -183,6 +188,18 @@ export function startWebRTCHostListener(): () => void {
               // Solicitud de subida de archivo por parte del empleado
               else if (req.type === 'upload_start') {
                 const { reqId, fileName, subdir, totalBytes } = req
+                const validName = typeof fileName === 'string' && fileName.length > 0 &&
+                  fileName.length <= 180 && fileName === fileName.trim() &&
+                  !/[\\/\\\\<>:"|?*\\x00-\\x1f]/.test(fileName) &&
+                  fileName !== '.' && fileName !== '..' && !/[. ]$/.test(fileName)
+                const validSize = Number.isSafeInteger(totalBytes) &&
+                  totalBytes > 0 && totalBytes <= MAX_FILE_TRANSFER_BYTES
+                if (typeof reqId !== 'string' || reqId.length > 120 || !validName || !validSize ||
+                    (subdir !== undefined && (typeof subdir !== 'string' || subdir.length > 1024 || /^[\\/\\\\]/.test(subdir) || subdir.split(/[\\/\\\\]+/).some((part: string) => part === '..' || part === '.')))) {
+                  session!.activeUpload = null
+                  dc.send(JSON.stringify({ type: 'upload_ack', reqId, ok: false, error: 'Nombre, ruta o tamaño de archivo no permitido (máximo 50 MB).' }))
+                  return
+                }
                 console.log(`[WebRTC Host] Iniciando recepción de subida: ${fileName} (${totalBytes} bytes)`)
                 session!.activeUpload = {
                   reqId,
@@ -199,8 +216,12 @@ export function startWebRTCHostListener(): () => void {
                 const { reqId } = req
                 const upload = session!.activeUpload
                 if (upload && upload.reqId === reqId) {
-                  const fullBuffer = concatArrayBuffers(upload.chunks, upload.receivedBytes)
                   session!.activeUpload = null
+                  if (upload.receivedBytes !== upload.totalBytes) {
+                    dc.send(JSON.stringify({ type: 'upload_ack', reqId, ok: false, error: 'La transferencia llegó incompleta o con tamaño inconsistente.' }))
+                    return
+                  }
+                  const fullBuffer = concatArrayBuffers(upload.chunks, upload.receivedBytes)
 
                   if (electronFolder) {
                     const saveRes = await electronFolder.saveUploadedFile(upload.subdir, upload.fileName, fullBuffer)
@@ -227,8 +248,14 @@ export function startWebRTCHostListener(): () => void {
           else if (msgEvt.data instanceof ArrayBuffer) {
             const upload = session!.activeUpload
             if (upload) {
+              const nextBytes = upload.receivedBytes + msgEvt.data.byteLength
+              if (nextBytes > upload.totalBytes || nextBytes > MAX_FILE_TRANSFER_BYTES) {
+                session!.activeUpload = null
+                dc.send(JSON.stringify({ type: 'upload_ack', reqId: upload.reqId, ok: false, error: 'La transferencia excede el tamaño declarado o el límite de 50 MB.' }))
+                return
+              }
               upload.chunks.push(msgEvt.data)
-              upload.receivedBytes += msgEvt.data.byteLength
+              upload.receivedBytes = nextBytes
             }
           }
         }
@@ -438,6 +465,14 @@ export async function getWebRTCDataChannel(
             if (res.type === 'download_start') {
               const pending = pendingDownloads.get(res.reqId)
               if (pending) {
+                if (!Number.isSafeInteger(res.totalBytes) || res.totalBytes <= 0 ||
+                    res.totalBytes > MAX_FILE_TRANSFER_BYTES || typeof res.fileName !== 'string' ||
+                    res.fileName.length === 0 || res.fileName.length > 180) {
+                  clearTimeout(pending.timeoutId)
+                  pendingDownloads.delete(res.reqId)
+                  pending.reject(new Error('El servidor anunció un archivo inválido o superior a 50 MB.'))
+                  return
+                }
                 pending.totalBytes = res.totalBytes
                 pending.fileName = res.fileName
                 if (pending.onProgress) pending.onProgress(0)
@@ -450,6 +485,10 @@ export async function getWebRTCDataChannel(
               if (pending) {
                 clearTimeout(pending.timeoutId)
                 pendingDownloads.delete(res.reqId)
+                if (pending.receivedBytes !== pending.totalBytes) {
+                  pending.reject(new Error('La descarga llegó incompleta o con tamaño inconsistente.'))
+                  return
+                }
                 const fullBuffer = concatArrayBuffers(pending.chunks, pending.receivedBytes)
                 if (pending.onProgress) pending.onProgress(100)
                 pending.resolve({ buffer: fullBuffer, fileName: pending.fileName })
@@ -488,8 +527,15 @@ export async function getWebRTCDataChannel(
         else if (msgEvt.data instanceof ArrayBuffer) {
           // El chunk pertenece a la descarga activa
           for (const pending of pendingDownloads.values()) {
+            const nextBytes = pending.receivedBytes + msgEvt.data.byteLength
+            if (nextBytes > pending.totalBytes || nextBytes > MAX_FILE_TRANSFER_BYTES) {
+              clearTimeout(pending.timeoutId)
+              pendingDownloads.delete([...pendingDownloads.entries()].find(([, value]) => value === pending)?.[0] || '')
+              pending.reject(new Error('La descarga excede el tamaño anunciado o el límite de 50 MB.'))
+              break
+            }
             pending.chunks.push(msgEvt.data)
-            pending.receivedBytes += msgEvt.data.byteLength
+            pending.receivedBytes = nextBytes
             if (pending.onProgress && pending.totalBytes > 0) {
               const pct = Math.min(99, Math.round((pending.receivedBytes / pending.totalBytes) * 100))
               pending.onProgress(pct)
@@ -572,6 +618,20 @@ export async function uploadFileWebRTC(
   subdir: string,
   onProgress?: (pct: number) => void
 ): Promise<{ ok: boolean; fileName: string }> {
+  if (!(file instanceof File)) throw new Error('Selecciona un archivo válido.')
+  if (file.size <= 0 || file.size > MAX_FILE_TRANSFER_BYTES) {
+    throw new Error('El archivo debe pesar entre 1 byte y 50 MB.')
+  }
+  if (!file.name || file.name.length > 180 || file.name !== file.name.trim() ||
+      /[\\/\\<>:"|?*\\x00-\\x1f]/.test(file.name) || file.name === '.' ||
+      file.name === '..' || /[. ]$/.test(file.name)) {
+    throw new Error('El nombre del archivo contiene caracteres no permitidos.')
+  }
+  if (typeof subdir !== 'string' || subdir.length > 1024 ||
+      /^[\\/\\]/.test(subdir) ||
+      subdir.split(/[\\/\\]+/).some(part => part === '.' || part === '..')) {
+    throw new Error('La carpeta de destino no es válida.')
+  }
   const dc = await getWebRTCDataChannel(clientId, sendSignalFn)
   const reqId = 'up_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6)
 
