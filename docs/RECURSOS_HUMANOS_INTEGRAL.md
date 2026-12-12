@@ -414,3 +414,5 @@ Se excluyeron las tres tablas, junto con `asistenciaNovedades`, tanto de `TABLES
 - Los archivos antiguos registrados solo por nombre en Dexie no se convierten ni se consideran adjuntos cargados. No se reutiliza folder:saveUploadedFile ni el Archivero compartido.
 - Se añadieron pruebas unitarias para cifrado en reposo, rechazo sin cifrado del sistema, validación de metadatos, permisos por rol, aislamiento entre empresas y auditoría.
 - Estado: código publicado en la rama feat/rrhh-integral; la ejecución CI del HEAD con los dos ajustes de pruebas aún debe terminar. No se declara esta integración aprobada hasta ver tests y compilación verdes. El PR permanece en borrador y sin fusionar.
+
+- Limitación crítica pendiente: los archivos privados locales todavía no se incorporan al respaldo integral SQLite + Dexie ni a la sincronización P2P. No debe asumirse recuperación en otro equipo o tras reinstalar Windows; antes de producción hay que implementar backup/restore cifrado portable, rotación/recuperación de clave y pruebas de restauración.
