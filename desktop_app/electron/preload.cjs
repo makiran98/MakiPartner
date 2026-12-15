@@ -167,6 +167,7 @@ contextBridge.exposeInMainWorld('makiElectron', {
     authorizeDevice: (deviceId) => ipcRenderer.invoke('p2p:authorizeDevice', deviceId),
     revokeDevice: (deviceId) => ipcRenderer.invoke('p2p:revokeDevice', deviceId),
     setPermissions: (userId, perms) => ipcRenderer.invoke('p2p:setPermissions', userId, perms),
+    authorizeFileOperation: (clientId, operation, subdir) => ipcRenderer.invoke('p2p:authorizeFileOperation', clientId, operation, subdir),
     sendDbSyncResponse: (clientId, dbDump) => ipcRenderer.invoke('p2p:sendDbSyncResponse', clientId, dbDump),
     broadcastLocalDbMutation: (mutation) => ipcRenderer.invoke('p2p:broadcastLocalDbMutation', mutation),
 

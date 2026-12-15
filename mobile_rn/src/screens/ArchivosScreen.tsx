@@ -100,7 +100,7 @@ function ArchivoCard({ archivo, onDownload }: { archivo: ArchivoItem; onDownload
 
 // ── Pantalla principal de Archivos ─────────────────────────────────────────────
 export default function ArchivosScreen() {
-  const { currentUser } = useAuth()
+  const { currentUser, getIdToken } = useAuth()
   const [archivos, setArchivos] = useState<ArchivoItem[]>([])
   const [isLoading, setIsLoading] = useState(false)
   const [busqueda, setBusqueda] = useState('')
@@ -115,7 +115,13 @@ export default function ArchivosScreen() {
     try {
       const codigo = currentUser.codigoDespacho
       const url = `${FIREBASE_BASE}/despachos/${codigo.toUpperCase().trim().replace(/[^A-Z0-9_-]/g, '_')}/archivos_digitales`
-      const res = await fetch(url)
+      const token = await getIdToken()
+      if (!token) {
+        setArchivos([])
+        Alert.alert('Sesión vencida', 'Vuelve a iniciar sesión para consultar los archivos del despacho.')
+        return
+      }
+      const res = await fetch(url, { headers: { Authorization: `Bearer ${token}` } })
       if (res.ok) {
         const data = await res.json()
         const docs = data.documents || []

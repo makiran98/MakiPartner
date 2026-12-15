@@ -8,7 +8,7 @@ import { Colors, Radius } from '../theme/colors'
 import { useAuth, type MobileUser } from '../context/AuthContext'
 
 // ── Firebase Auth REST API ─────────────────────────────────────────────────────
-const FIREBASE_API_KEY = 'AIzaSyCp0iOyLMQcFHJFeFIwF9oTGDf9E0m7jeo' // tu API key de Firebase
+const FIREBASE_API_KEY = 'AIzaSyD7rr4OQ_QK0UDG2HQryqm0Lk_0ASfs05I' // tu API key de Firebase
 const FB_BASE = `https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=${FIREBASE_API_KEY}`
 const FS_BASE = 'https://firestore.googleapis.com/v1/projects/makipartner/databases/(default)/documents'
 
@@ -101,6 +101,9 @@ export default function LoginScreen() {
         role: 'jefe',
         codigoDespacho: codigoDS,
         cargo,
+        idToken: data.idToken,
+        refreshToken: data.refreshToken,
+        tokenExpiresAt: Date.now() + Number(data.expiresIn || 3600) * 1000,
       }
       await login(user)
     } catch (err: any) {

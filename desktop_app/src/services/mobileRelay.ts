@@ -15,6 +15,7 @@ import {
   query,
   where,
   serverTimestamp,
+  writeBatch,
   type Unsubscribe
 } from 'firebase/firestore'
 import type { EmpresaEntity } from '../db/database'
@@ -363,21 +364,36 @@ export async function syncArchivosToCloud(
   if (!c || !archivos || archivos.length === 0) return
 
   try {
-    for (const arch of archivos) {
-      const archRef = doc(firestore, 'despachos', c, 'archivos_digitales', arch.id)
-      // La ruta absoluta pertenece únicamente al disco del equipo anfitrión.
-      // No debe publicarse en Firestore ni exponerse a dispositivos móviles.
-      const cloudMetadata = { ...arch }
-      delete cloudMetadata.fullPath
-
-      await setDoc(archRef, {
-        ...cloudMetadata,
-        origen: 'disco_duro',
-        updatedAt: serverTimestamp()
-      }, { merge: true })
+    // Firestore limita cada batch a 500 escrituras; dejamos margen para futuras
+    // operaciones auxiliares y publicamos únicamente metadatos no sensibles.
+    for (let offset = 0; offset < archivos.length; offset += 400) {
+      const batch = writeBatch(firestore)
+      const chunk = archivos.slice(offset, offset + 400)
+      for (const arch of chunk) {
+        if (!arch.id || typeof arch.nombre !== 'string' || !arch.nombre.trim()) continue
+        const archRef = doc(firestore, 'despachos', c, 'archivos_digitales', arch.id)
+        batch.set(archRef, {
+          id: arch.id,
+          empresaId: arch.empresaId,
+          empresaNombre: arch.empresaNombre,
+          nombre: arch.nombre,
+          carpeta: arch.carpeta,
+          extension: arch.extension,
+          smartTag: arch.smartTag || null,
+          tamanioBytes: Math.max(0, Number(arch.tamanioBytes) || 0),
+          fechaCreacion: arch.fechaCreacion,
+          subidoPor: arch.subidoPor || '',
+          estadoContable: arch.estadoContable || 'pendiente',
+          origen: 'disco_duro',
+          // No enviar fullPath ni URL de descarga persistente al catálogo móvil.
+          updatedAt: serverTimestamp()
+        }, { merge: true })
+      }
+      await batch.commit()
     }
-    console.log(`[MobileRelay] 📁 ${archivos.length} archivos del disco duro sincronizados para el móvil`)
+    console.log(`[MobileRelay] 📁 ${archivos.length} metadatos de archivos sincronizados para el móvil`)
   } catch (err) {
     console.warn('[MobileRelay] Error sincronizando archivos del disco a Firestore:', err)
+    throw err
   }
 }

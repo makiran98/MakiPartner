@@ -153,6 +153,11 @@ export function startWebRTCHostListener(): () => void {
                   dc.send(JSON.stringify({ type: 'download_error', reqId, error: 'Electron folder no disponible' }))
                   return
                 }
+                const permitted = await electronP2P.authorizeFileOperation(clientId, 'download', subdir || '')
+                if (!permitted) {
+                  dc.send(JSON.stringify({ type: 'download_error', reqId, error: 'No tienes permiso para descargar desde esta carpeta.' }))
+                  return
+                }
 
                 const fileResult = await electronFolder.readFileBuffer(subdir || '', fileName)
                 if (!fileResult.ok || !fileResult.buffer) {
@@ -183,6 +188,13 @@ export function startWebRTCHostListener(): () => void {
               // Solicitud de subida de archivo por parte del empleado
               else if (req.type === 'upload_start') {
                 const { reqId, fileName, subdir, totalBytes } = req
+                const permitted = await electronP2P.authorizeFileOperation(clientId, 'upload', subdir || '')
+                if (!permitted || typeof reqId !== 'string' || !reqId || typeof fileName !== 'string' ||
+                    !Number.isSafeInteger(totalBytes) || totalBytes <= 0 || totalBytes > 15 * 1024 * 1024) {
+                  session!.activeUpload = null
+                  dc.send(JSON.stringify({ type: 'upload_ack', reqId, ok: false, error: 'Subida no autorizada o tamaño inválido (máximo 15 MB).' }))
+                  return
+                }
                 console.log(`[WebRTC Host] Iniciando recepción de subida: ${fileName} (${totalBytes} bytes)`)
                 session!.activeUpload = {
                   reqId,
@@ -199,8 +211,17 @@ export function startWebRTCHostListener(): () => void {
                 const { reqId } = req
                 const upload = session!.activeUpload
                 if (upload && upload.reqId === reqId) {
-                  const fullBuffer = concatArrayBuffers(upload.chunks, upload.receivedBytes)
                   session!.activeUpload = null
+                  const stillPermitted = await electronP2P.authorizeFileOperation(clientId, 'upload', upload.subdir)
+                  if (!stillPermitted) {
+                    dc.send(JSON.stringify({ type: 'upload_ack', reqId, ok: false, error: 'El permiso de subida fue revocado durante la transferencia.' }))
+                    return
+                  }
+                  if (upload.receivedBytes !== upload.totalBytes) {
+                    dc.send(JSON.stringify({ type: 'upload_ack', reqId, ok: false, error: 'La transferencia llegó incompleta; no se guardó el archivo.' }))
+                    return
+                  }
+                  const fullBuffer = concatArrayBuffers(upload.chunks, upload.receivedBytes)
 
                   if (electronFolder) {
                     const saveRes = await electronFolder.saveUploadedFile(upload.subdir, upload.fileName, fullBuffer)
@@ -227,8 +248,13 @@ export function startWebRTCHostListener(): () => void {
           else if (msgEvt.data instanceof ArrayBuffer) {
             const upload = session!.activeUpload
             if (upload) {
-              upload.chunks.push(msgEvt.data)
               upload.receivedBytes += msgEvt.data.byteLength
+              if (upload.receivedBytes > upload.totalBytes || upload.receivedBytes > 15 * 1024 * 1024) {
+                session!.activeUpload = null
+                dc.send(JSON.stringify({ type: 'upload_ack', reqId: upload.reqId, ok: false, error: 'La transferencia superó el tamaño declarado.' }))
+                return
+              }
+              upload.chunks.push(msgEvt.data)
             }
           }
         }
