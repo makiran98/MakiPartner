@@ -7,9 +7,57 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 const require = createRequire(import.meta.url);
-const { SYNCABLE_TABLES, createInviteToken, isValidSyncMutation, isPrivateNetworkAddress, isValidDeviceIdentity, isFolderAllowed, isFolderAccessible, isFolderVisible, isSafeFileName, isPathInside } = require('./p2pPolicy.cjs');
+const { USER_PROFILE_UPDATE_FIELDS, sanitizeUserProfileUpdate, decodeP2PUploadBase64, normalizeRelativePath, SYNCABLE_TABLES, createInviteToken, isValidSyncMutation, isValidSyncSnapshot, isPrivateNetworkAddress, isValidDeviceIdentity, isFolderAllowed, isFolderAccessible, isFolderVisible, isSafeFileName, isPathInside } = require('./p2pPolicy.cjs');
 
 describe('políticas P2P', () => {
+  it('valida Base64 y limita el tamaño antes de aceptar la carga P2P', () => {
+    expect(decodeP2PUploadBase64(Buffer.from('documento').toString('base64')).toString()).toBe('documento');
+    expect(() => decodeP2PUploadBase64('@@@')).toThrow('INVALID_UPLOAD_BASE64');
+    expect(() => decodeP2PUploadBase64('')).toThrow('INVALID_UPLOAD_BASE64');
+    expect(() => decodeP2PUploadBase64(Buffer.from('abc').toString('base64'), 2)).toThrow();
+    expect(() => decodeP2PUploadBase64('YWJj====')).toThrow();
+  });
+
+  it('normaliza subrutas P2P y rechaza traversal, rutas absolutas y segmentos vacíos', () => {
+    expect(normalizeRelativePath('RRHH/empresa-1/empleado-2')).toBe('RRHH/empresa-1/empleado-2');
+    expect(normalizeRelativePath('RRHH\\empresa-1')).toBe('RRHH/empresa-1');
+    expect(normalizeRelativePath('../privado')).toBe(null);
+    expect(normalizeRelativePath('/raiz')).toBe(null);
+    expect(normalizeRelativePath('RRHH//empleado')).toBe(null);
+  });
+
+
+  it('limita las ediciones de perfil y descarta campos de privilegio', () => {
+    const submitted = {
+      nombre: 'Empleado actualizado',
+      email: 'empleado@example.com',
+      role: 'jefe',
+      permisos: { canSyncDatabase: true },
+      codigoDespacho: 'ROOT-SECRET',
+      activo: 0,
+      telefono: '0990000000',
+    };
+    const safe = sanitizeUserProfileUpdate(submitted);
+    expect(safe).toEqual({
+      nombre: 'Empleado actualizado',
+      email: 'empleado@example.com',
+      telefono: '0990000000',
+    });
+    expect(safe).not.toHaveProperty('role');
+    expect(safe).not.toHaveProperty('permisos');
+    expect(safe).not.toHaveProperty('codigoDespacho');
+    expect(safe).not.toHaveProperty('activo');
+    expect(submitted.role).toBe('jefe');
+    expect(USER_PROFILE_UPDATE_FIELDS.has('role')).toBe(false);
+    expect(USER_PROFILE_UPDATE_FIELDS.has('permisos')).toBe(false);
+  });
+
+  it('rechaza payloads de actualización de perfil que no sean objetos', () => {
+    expect(() => sanitizeUserProfileUpdate(null)).toThrow('INVALID_USER_UPDATE');
+    expect(() => sanitizeUserProfileUpdate([])).toThrow('INVALID_USER_UPDATE');
+  });
+
+
   it('mantiene el servidor P2P sintácticamente válido para que Electron pueda cargarlo', () => {
     const serverPath = path.join(path.dirname(fileURLToPath(import.meta.url)), 'p2pSecureServer.cjs');
     const result = spawnSync(process.execPath, ['--check', serverPath], { encoding: 'utf8' });
@@ -27,10 +75,15 @@ describe('políticas P2P', () => {
   it('solo acepta mutaciones para las tablas contables y de negocio compartidas', () => {
     expect(isValidSyncMutation({ table: 'asientosContables', action: 'put', key: 1, obj: { id: 1 } })).toBe(true);
     expect(isValidSyncMutation({ table: 'cuentasContables', action: 'delete', key: 2 })).toBe(true);
+    for (const table of ['empleadosCliente', 'vacacionesCliente', 'referenciasCliente', 'asistenciaNovedades']) {
+      expect(isValidSyncMutation({ table, action: 'put', key: 'sensitive-1', obj: { id: 'sensitive-1', empresaId: '10', empleadoId: 2, identificacion: 'fixture', numeroCuentaBancaria: 'fixture' } })).toBe(false);
+      expect(isValidSyncMutation({ table, action: 'delete', key: 'sensitive-1' })).toBe(false);
+      expect(SYNCABLE_TABLES.has(table)).toBe(false);
+    }
     expect(isValidSyncMutation({ table: 'miembrosEquipo', action: 'put', key: 1, obj: { id: 1 } })).toBe(false);
     expect(isValidSyncMutation({ table: 'asientosContables', action: 'drop', key: 1 })).toBe(false);
     expect(isValidSyncMutation({ table: 'asientosContables', action: 'put', key: 1, obj: [] })).toBe(false);
-    expect(SYNCABLE_TABLES.size).toBe(18);
+    expect(SYNCABLE_TABLES.size).toBe(15);
     expect(SYNCABLE_TABLES.has('inventarioProductos')).toBe(true);
     expect(SYNCABLE_TABLES.has('inventarioBodegas')).toBe(true);
     expect(SYNCABLE_TABLES.has('inventarioMovimientos')).toBe(true);
@@ -39,6 +92,25 @@ describe('políticas P2P', () => {
     expect(SYNCABLE_TABLES.has('inventarioLotes')).toBe(true);
     expect(SYNCABLE_TABLES.has('inventarioConfigContable')).toBe(true);
     expect(SYNCABLE_TABLES.has('inventarioFacturasOCR')).toBe(true);
+  });
+
+  it('rechaza snapshots P2P que contengan tablas fuera de la allowlist', () => {
+    const safe = JSON.stringify({ data: {
+      tables: [{ name: 'empresas' }, { name: 'asientosContables' }],
+      data: [{ tableName: 'empresas', rows: [{ id: 1 }] }, { tableName: 'asientosContables', rows: [] }]
+    } });
+    expect(isValidSyncSnapshot(safe)).toBe(true);
+    for (const tableName of ['empleadosCliente', 'vacacionesCliente', 'referenciasCliente', 'asistenciaNovedades']) {
+      const unsafe = JSON.stringify({ data: {
+        tables: [{ name: 'empresas' }, { name: tableName }],
+        data: [{ tableName: 'empresas', rows: [] }, { tableName, rows: [{ id: 'private' }] }]
+      } });
+      expect(isValidSyncSnapshot(unsafe)).toBe(false);
+    }
+    expect(isValidSyncSnapshot('{invalid')).toBe(false);
+    expect(isValidSyncSnapshot(JSON.stringify({ data: { tables: [{ name: 'empresas' }, { name: 'privateTable' }], data: [] } }))).toBe(false);
+    expect(isValidSyncSnapshot(JSON.stringify({ data: { tables: [{ name: 'empresas' }], data: [{ tableName: 'unknown', rows: [] }] } }))).toBe(false);
+    expect(isValidSyncSnapshot(JSON.stringify({ data: { tables: [], data: [] } }))).toBe(false);
   });
 
   it('solo acepta conexiones directas desde LAN, loopback o rangos privados VPN', () => {

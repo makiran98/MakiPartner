@@ -13,6 +13,7 @@ import {
   type FirebaseUser
 } from '../firebase/config'
 import { onAuthStateChanged } from 'firebase/auth'
+import { isFirebaseSelfRegistrationAllowed } from '../services/firebaseRegistrationPolicy'
 import { doc, getDoc, setDoc, updateDoc, serverTimestamp } from 'firebase/firestore'
 import { enviarCorreoBienvenida } from '../services/googleCalendar'
 
@@ -109,7 +110,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }
 
   // ── Sincronizar usuario de Firebase con Firestore y estado local ───────────
-  const syncFirebaseUser = async (fbUser: FirebaseUser, customCodigo?: string) => {
+  const syncFirebaseUser = async (fbUser: FirebaseUser, customCodigo?: string): Promise<boolean> => {
     try {
       const userDocRef = doc(firestore, 'usuarios', fbUser.uid)
       const userDocSnap = await getDoc(userDocRef)
@@ -130,7 +131,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           uid: fbUser.uid,
           nombre: fbUser.displayName || fbUser.email?.split('@')[0] || 'Usuario',
           email: fbUser.email || '',
-          role: 'jefe',
+          // El autorregistro no puede conceder privilegios administrativos.
+          // Un jefe debe recibir su rol mediante un proceso de alta confiable.
+          role: 'empleado_full',
           codigoDespacho: finalCode,
           avatar: fbUser.photoURL || '',
           cargo: 'Director de Despacho',
@@ -142,11 +145,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         }
       }
 
+      if (typeof profileData.role !== 'string' || !profileData.role.trim()) {
+        throw new Error('El perfil de Firebase no contiene un rol verificable.')
+      }
+
       const mappedUser: User = {
         id: fbUser.uid,
         nombre: profileData.nombre || fbUser.displayName || 'Usuario',
         email: fbUser.email || '',
-        role: (profileData.role as RoleType) || 'jefe',
+        role: profileData.role as RoleType,
         codigoDespacho: profileData.codigoDespacho || '',
         avatar: profileData.avatar || fbUser.photoURL || '',
         cargo: profileData.cargo || (profileData.role === 'jefe' ? 'Director de Despacho' : 'Asistente Contable')
@@ -182,22 +189,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         await electronDB.setConfig('session_user_id', mappedUser.id)
         await electronDB.setConfig('codigo_despacho', mappedUser.codigoDespacho || '')
       }
+      return true
     } catch (err) {
       console.error('[Auth] Error sincronizando usuario de Firebase:', err)
-      // Fallback básico usando solo datos del Auth de Firebase
-      const fallbackUser: User = {
-        id: fbUser.uid,
-        nombre: fbUser.displayName || fbUser.email?.split('@')[0] || 'Usuario',
-        email: fbUser.email || '',
-        role: 'jefe',
-        codigoDespacho: 'MAKI-' + fbUser.uid.substring(0, 5).toUpperCase(),
-        avatar: fbUser.photoURL || ''
-      }
-      setCurrentUser(fallbackUser)
-      setIsHost(true)
-      if (fallbackUser.email) localStorage.setItem('maki_remembered_email', fallbackUser.email)
+      // Fallar cerrado: Firebase Auth por sí solo no acredita rol ni pertenencia.
+      // Si Firestore no entrega un perfil verificable, no crear un usuario jefe ficticio.
+      setCurrentUser(null)
+      setIsHost(false)
+      localStorage.removeItem('maki_session_user_id')
       localStorage.removeItem('maki_saved_user')
-      localStorage.setItem('maki_session_user_id', fallbackUser.id)
+      if (electronDB) {
+        try { await electronDB.setConfig('session_user_id', '') } catch {}
+      }
+      return false
     }
   }
 
@@ -258,6 +262,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         if (chatApi) chatApi.startServer(safeUser.id, safeUser.nombre).catch(() => {})
         if (p2pApi) p2pApi.startServer(codigo).catch(() => {})
         electronDB.logAudit(safeUser.id, safeUser.nombre, 'login', 'Sistema', 'Inicio de sesión local exitoso')
+        await reloadTeam()
         return true
       } catch (error) {
         console.error('[Auth] Error en loginAsHost:', error)
@@ -286,6 +291,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         localStorage.setItem('maki_session_user_id', safeUser.id)
         await electronDB.setConfig('session_user_id', safeUser.id)
         electronDB.logAudit(safeUser.id, safeUser.nombre, 'login', 'Sistema', 'Empleado inició sesión')
+        await reloadTeam()
         return true
       } catch (error) {
         console.error('[Auth] Error en loginAsClient:', error)
@@ -301,8 +307,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const loginWithGoogle = async (customCodigoDespacho?: string): Promise<boolean> => {
     try {
       const fbUser = await fbLoginWithGoogle()
-      await syncFirebaseUser(fbUser, customCodigoDespacho)
-      return true
+      return await syncFirebaseUser(fbUser, customCodigoDespacho)
     } catch (error) {
       console.error('[Auth] Error en loginWithGoogle:', error)
       return false
@@ -312,8 +317,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const loginWithEmail = async (email: string, pass: string): Promise<boolean> => {
     try {
       const fbUser = await fbLoginWithEmail(email, pass)
-      await syncFirebaseUser(fbUser)
-      return true
+      return await syncFirebaseUser(fbUser)
     } catch (error) {
       console.error('[Auth] Error en loginWithEmail:', error)
       return false
@@ -324,12 +328,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     nombre: string,
     email: string,
     pass: string,
-    role: RoleType = 'jefe',
+    role: RoleType = 'empleado_full',
     codigoDespacho?: string
   ): Promise<boolean> => {
     try {
+      // El rol administrativo no se puede autoconceder desde el renderer.
+      // El alta de jefatura requiere invitación/provisionamiento confiable.
+      if (!isFirebaseSelfRegistrationAllowed(role)) {
+        throw new Error('El registro de jefatura requiere una invitación administrativa.')
+      }
       const fbUser = await fbRegisterWithEmail(email, pass, nombre)
-      await syncFirebaseUser(fbUser, codigoDespacho)
+      const synced = await syncFirebaseUser(fbUser, codigoDespacho)
+      if (!synced) return false
       if (role !== 'jefe') {
         await updateDoc(doc(firestore, 'usuarios', fbUser.uid), { role })
         setCurrentUser(prev => prev ? { ...prev, role } : prev)
@@ -349,20 +359,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   // ── Registro de Nuevo Jefe (Local) ──────────────────────────────────────────
   const registerHost = async (nombre: string, email: string, password: string, codigoDespacho: string): Promise<boolean> => {
     try {
-      const type = await checkEmail(email)
-      if (type !== 'not_found') return false
-      // No borramos las empresas ni datos de despacho existentes al registrarse
-
-      const newUser: Omit<User, 'id'> = {
-        nombre,
-        email,
-        password,
-        role: 'jefe',
-        cargo: 'Propietario / Jefe de Despacho',
-        codigoDespacho
-      }
-
-      const user = await addTeamMember(newUser)
+      // El proceso principal valida los campos, comprueba que no exista ningún
+      // usuario y crea al jefe dentro de una transacción SQLite atómica.
+      // La sesión se establece allí mismo; el renderer no puede autoconcederse rol.
+      if (!electronDB?.registerInitialHost) return false
+      const user = await electronDB.registerInitialHost({ nombre, email, password, codigoDespacho }) as User
+      if (!user?.id || user.role !== 'jefe') return false
       const fullUser = { ...user, codigoDespacho }
       setCurrentUser(fullUser)
       setIsHost(true)
@@ -370,11 +372,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       localStorage.removeItem('maki_saved_user')
       localStorage.setItem('maki_session_user_id', user.id)
 
-      if (electronDB) {
-        await electronDB.setConfig('codigo_despacho', codigoDespacho)
-        await electronDB.setConfig('session_user_id', user.id)
-        electronDB.logAudit(user.id, user.nombre, 'registro', 'Sistema', 'Nuevo Jefe registrado localmente')
-      }
+      await electronDB.setConfig('codigo_despacho', codigoDespacho)
+      await electronDB.setConfig('session_user_id', user.id)
+      electronDB.logAudit(user.id, user.nombre, 'registro', 'Sistema', 'Nuevo Jefe registrado localmente')
+      await reloadTeam()
       return true
     } catch (e) {
       console.error('[Auth] Error registrando jefe:', e)
@@ -436,6 +437,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }
 
   const logout = async () => {
+    // Revocar primero la sesión IPC local mantenida por Electron main.
+    try { await electronDB?.logout?.() } catch (e) {
+      console.warn('[Auth] Error revocando sesión IPC local:', e)
+    }
+
     // Cerrar sesión en Firebase si existía
     try {
       await fbLogoutFirebase()

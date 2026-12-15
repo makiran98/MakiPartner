@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { calcularAportesIess, obtenerEmpleadosDeEmpresa, parsearSalarioNomina } from './nominaEmployeeRules'
+import { calcularAportesIess, obtenerEmpleadosDeEmpresa, parsearSalarioNomina, validarExpedientesNominaEcuador } from './nominaEmployeeRules'
 
 describe('nominaEmployeeRules', () => {
   it('filtra empleados por empresa sin mezclar nóminas', () => {
@@ -19,14 +19,20 @@ describe('nominaEmployeeRules', () => {
     ], 10)).toThrow(/sin empresa asignada/i)
   })
 
-  it('no cuenta postulantes, inactivos ni empleados sin salario definido', () => {
+  it('excluye postulantes e inactivos del período', () => {
     const result = obtenerEmpleadosDeEmpresa([
       { nombre: 'Activo', empresaId: '10', estado: 'Activo', salario: '800' },
       { nombre: 'Postulante', empresaId: '10', estado: 'Postulante', salario: '900' },
       { nombre: 'Inactivo', empresaId: '10', estado: 'Inactivo', salario: '1000' },
-      { nombre: 'Sin salario', empresaId: '10', estado: 'Activo', salario: 'Por definir' },
     ], 10)
     expect(result.map(e => e.nombre)).toEqual(['Activo'])
+  })
+
+  it('bloquea nómina si un empleado activo de la empresa no tiene salario', () => {
+    expect(() => obtenerEmpleadosDeEmpresa([
+      { nombre: 'Activo', empresaId: '10', estado: 'Activo', salario: '800' },
+      { nombre: 'Sin salario', empresaId: '10', estado: 'Activo', salario: 'Por definir' },
+    ], 10)).toThrow(/sin salario válido/i)
   })
 
   it('lee sueldos con símbolos de moneda y separadores locales', () => {
@@ -35,6 +41,8 @@ describe('nominaEmployeeRules', () => {
     expect(parsearSalarioNomina('S/ 2.500')).toBe(2500)
     expect(parsearSalarioNomina('800')).toBe(800)
     expect(parsearSalarioNomina('Por definir')).toBe(0)
+    expect(() => parsearSalarioNomina('-800')).toThrow(/salario/i)
+    expect(() => parsearSalarioNomina('800abc')).toThrow(/formato numérico/i)
   })
 })
 
@@ -47,5 +55,49 @@ describe('calcularAportesIess', () => {
   it('rechaza una remuneración negativa o no numérica', () => {
     expect(() => calcularAportesIess(-1)).toThrow(/remuneración/i)
     expect(() => calcularAportesIess(Number.NaN)).toThrow(/remuneración/i)
+  })
+})
+
+
+describe('validarExpedientesNominaEcuador', () => {
+  const completo = {
+    nombre: 'Ana',
+    empresaId: '10',
+    estado: 'Activo',
+    salario: '800',
+    fechaIngreso: '2026-01-01',
+    tipoContrato: 'indefinido',
+    jornada: 'completa',
+    horasSemanales: 40,
+    afiliacionIess: 'afiliado',
+    regionLaboral: 'sierra',
+    decimoTerceroModalidad: 'acumulado',
+    decimoCuartoModalidad: 'acumulado',
+    fondoReservaModalidad: 'no_corresponde',
+  }
+
+  it('acepta únicamente expedientes completos y períodos sin prorrateo pendiente', () => {
+    expect(() => validarExpedientesNominaEcuador([completo], 12, 2026, 482)).not.toThrow()
+  })
+
+  it('bloquea datos laborales incompletos, contratos y jornadas no soportados', () => {
+    expect(() => validarExpedientesNominaEcuador([{ ...completo, fechaIngreso: undefined }], 12, 2026, 482)).toThrow(/fecha de ingreso/i)
+    expect(() => validarExpedientesNominaEcuador([{ ...completo, jornada: 'parcial' }], 12, 2026, 482)).toThrow(/prorrateo/i)
+    expect(() => validarExpedientesNominaEcuador([{ ...completo, afiliacionIess: 'pendiente' }], 12, 2026, 482)).toThrow(/IESS/i)
+    expect(() => validarExpedientesNominaEcuador([{ ...completo, regionLaboral: 'desconocida' }], 12, 2026, 482)).toThrow(/región/i)
+    expect(() => validarExpedientesNominaEcuador([{ ...completo, horasSemanales: 200 }], 12, 2026, 482)).toThrow(/jornada/i)
+    expect(() => validarExpedientesNominaEcuador([{ ...completo, fechaIngreso: '2026-02-30' }], 12, 2026, 482)).toThrow(/ingreso/i)
+    expect(() => validarExpedientesNominaEcuador([{ ...completo, tipoContrato: 'servicios' }], 12, 2026, 482)).toThrow(/fuera del alcance/i)
+    expect(() => validarExpedientesNominaEcuador([{ ...completo, decimoTerceroModalidad: 'mensualizado' }], 12, 2026, 482)).toThrow(/décimos mensualizados/i)
+  })
+
+  it('bloquea ingresos o salidas dentro del período que requieren prorrateo', () => {
+    expect(() => validarExpedientesNominaEcuador([{ ...completo, fechaIngreso: '2026-12-10' }], 12, 2026, 482)).toThrow(/ingreso posterior/i)
+    expect(() => validarExpedientesNominaEcuador([{ ...completo, fechaSalida: '2026-12-20' }], 12, 2026, 482)).toThrow(/salida dentro/i)
+  })
+
+  it('bloquea salarios por debajo del SBU y empleados elegibles para fondos de reserva', () => {
+    expect(() => validarExpedientesNominaEcuador([{ ...completo, salario: '450' }], 12, 2026, 482)).toThrow(/inferior al SBU/i)
+    expect(() => validarExpedientesNominaEcuador([{ ...completo, fechaIngreso: '2024-01-01' }], 12, 2026, 482)).toThrow(/fondo de reserva/i)
   })
 })

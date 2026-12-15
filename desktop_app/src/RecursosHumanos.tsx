@@ -11,6 +11,7 @@ import {
   Calculator, Sparkles, Loader2, BookOpen, Download
 } from 'lucide-react'
 import { useAuth } from './context/AuthContext'
+import { useNotif } from './context/NotifContext'
 import { useConfig } from './context/ConfigContext'
 import { useT } from './context/i18nContext'
 import { useEmpresas } from './context/EmpresasContext'
@@ -25,6 +26,10 @@ import {
   type BancoSoporteCash
 } from './services/cashManagementGenerator'
 import { calcularAportesIess } from './services/nominaEmployeeRules'
+import { exigirEmpleadoDeEmpresa, filtrarRegistrosRrhhPorEmpresa } from './services/rrhhScope'
+import { validarNovedadRrhh, validarSinSolapamientoNovedad, type NovedadRrhh } from './services/rrhhAttendance'
+import { validarPerfilLaboralBasico } from './services/rrhhEmployeeProfile'
+import { registrarAuditoriaRrhh } from './services/rrhhAudit'
 
 // ─── Panel de Nómina Localizada ────────────────────────────────────────────────
 function NominaLocalizada({ pais }: { pais: string }) {
@@ -149,6 +154,7 @@ function NominaLocalizada({ pais }: { pais: string }) {
       <div style={{ background: 'rgba(0,170,255,0.05)', border: '1px solid rgba(0,170,255,0.15)', borderRadius: 12, padding: 20 }}>
         <div style={{ color: '#9ca3af', fontSize: 12, marginBottom: 8 }}>CALCULADORA DE BENEFICIOS SOCIALES</div>
         <h2 style={{ color: '#fff', fontWeight: 800, fontSize: 17, margin: '0 0 16px' }}>{pc.titulo}</h2>
+        <div style={{ color: '#fbbf24', fontSize: 11, lineHeight: 1.5, marginBottom: 14 }}>Cálculo orientativo. No constituye liquidación laboral ni debe utilizarse para pagar o contabilizar. Los perfiles distintos de Ecuador son referencias aproximadas y no están validados como motor legal del módulo.</div>
         <div style={{ display: 'flex', gap: 12, alignItems: 'center' }}>
           <div style={{ flex: 1 }}>
             <label style={{ display: 'block', color: '#9ca3af', fontSize: 11, marginBottom: 6 }}>SALARIO MENSUAL BRUTO ({pc.moneda})</label>
@@ -216,6 +222,7 @@ function NominaLocalizada({ pais }: { pais: string }) {
 // ─── Panel de Contabilización Automática de Rol de Pagos (GAP G) ─────────────
 function ContabilizadorNomina() {
   const { activeEmpresaId, empresas } = useEmpresas()
+  const { currentUser } = useAuth()
   const [mes, setMes] = useState<number>(new Date().getMonth() + 1)
   const [anio, setAnio] = useState<number>(new Date().getFullYear())
   const [resumen, setResumen] = useState<ResumenNominaMes | null>(null)
@@ -227,6 +234,10 @@ function ContabilizadorNomina() {
   const [descargandoCash, setDescargandoCash] = useState(false)
 
   const handleDescargarCash = async () => {
+    if (currentUser?.role !== 'jefe') {
+      setNotif({ tipo: 'err', mensaje: 'Solo la jefatura puede generar archivos bancarios de nómina.' })
+      return
+    }
     if (!activeEmpresaId) return
     if (!/^\d{1,11}$/.test(cuentaDebitoEmpresa.replace(/\D/g, ''))) {
       setNotif({ tipo: 'err', mensaje: 'Ingresa la cuenta bancaria de Produbanco de la empresa (máximo 11 dígitos).' })
@@ -241,6 +252,7 @@ function ContabilizadorNomina() {
       }
       const periodoStr = `${String(mes).padStart(2, '0')}_${anio}`
       descargarArchivoCash(bancoCash, items, cuentaDebitoEmpresa, true, periodoStr)
+      await registrarAuditoriaRrhh({ actorId: currentUser?.id || currentUser?.email, actorName: currentUser?.nombre, action: 'exportar_archivo_bancario_nomina', empresaId: activeEmpresaId, recordId: `ROL-${anio}-${String(mes).padStart(2, '0')}` })
       setNotif({ tipo: 'ok', mensaje: `✅ Archivo Pagos Full TXT de Produbanco generado para ${items.length} colaboradores.` })
     } catch (e: any) {
       setNotif({ tipo: 'err', mensaje: `Error generando archivo bancario: ${e.message}` })
@@ -252,7 +264,7 @@ function ContabilizadorNomina() {
   const empresaActual = empresas.find(e => String(e.id) === String(activeEmpresaId))
 
   const cargarNomina = async () => {
-    if (!activeEmpresaId) return
+    if (!activeEmpresaId || currentUser?.role !== 'jefe') return
     setLoading(true)
     setNotif(null)
     try {
@@ -270,12 +282,17 @@ function ContabilizadorNomina() {
   }, [activeEmpresaId, mes, anio])
 
   const handleAsentar = async () => {
+    if (currentUser?.role !== 'jefe') {
+      setNotif({ tipo: 'err', mensaje: 'Solo la jefatura puede generar borradores contables de nómina.' })
+      return
+    }
     if (!activeEmpresaId) return
     setAsentando(true)
     setNotif(null)
     try {
       const res = await generarAsientoContableNomina(String(activeEmpresaId), mes, anio, false)
       if (res.ok) {
+        await registrarAuditoriaRrhh({ actorId: currentUser?.id || currentUser?.email, actorName: currentUser?.nombre, action: 'generar_borrador_contable_nomina', empresaId: activeEmpresaId, recordId: `ROL-${anio}-${String(mes).padStart(2, '0')}` })
         setNotif({ tipo: 'ok', mensaje: res.mensaje })
       } else {
         setNotif({ tipo: 'err', mensaje: res.mensaje })
@@ -285,6 +302,14 @@ function ContabilizadorNomina() {
     } finally {
       setAsentando(false)
     }
+  }
+
+  if (currentUser?.role !== 'jefe') {
+    return (
+      <div style={{ padding: 24, border: '1px solid rgba(239,68,68,0.35)', borderRadius: 12, color: '#fca5a5' }}>
+        Acceso restringido. La liquidación, los borradores contables y los archivos bancarios de nómina son funciones exclusivas de jefatura.
+      </div>
+    )
   }
 
   const fmt = (n: number) => n.toLocaleString('es-EC', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
@@ -621,7 +646,7 @@ function ContabilizadorNomina() {
 }
 
 // ─── Types ─────────────────────────────────────────────────────────────────────
-type RRHHTab = 'empleados' | 'vacaciones' | 'referencias' | 'nomina' | 'asientoNomina'
+type RRHHTab = 'empleados' | 'vacaciones' | 'referencias' | 'asistencia' | 'nomina' | 'asientoNomina' | 'identidades'
 
 interface Empleado {
   id: number; empresaId?: string; nombre: string; rol: string; departamento: string
@@ -630,14 +655,23 @@ interface Empleado {
   identificacion?: string; codigoBanco?: string
   tipoCuentaBancaria?: 'AHO' | 'CTE'; numeroCuentaBancaria?: string
   contratoNombre?: string
+  fechaIngreso?: string; fechaSalida?: string
+  tipoContrato?: 'indefinido' | 'plazo_fijo' | 'ocasional' | 'jornada_parcial' | 'obra' | 'servicios' | 'otro'
+  jornada?: 'completa' | 'parcial' | 'por_horas' | 'otra'
+  horasSemanales?: number
+  afiliacionIess?: 'afiliado' | 'pendiente' | 'no_aplica'
+  regionLaboral?: 'sierra' | 'costa' | 'galapagos' | 'amazonia'
+  decimoTerceroModalidad?: 'mensualizado' | 'acumulado'
+  decimoCuartoModalidad?: 'mensualizado' | 'acumulado'
+  fondoReservaModalidad?: 'mensualizado' | 'acumulado' | 'no_corresponde'
 }
 
 interface Vacacion {
-  id: number; empleado: string; fechas: string; dias: number; estado: string
+  id: number; empresaId?: string; empleadoId?: number; empleado: string; fechas: string; dias: number; estado: string
 }
 
 interface Referencia {
-  id: number; empleado: string; doc: string; estado: string; fecha: string; archNombre?: string
+  id: number; empresaId?: string; empleadoId?: number; empleado: string; doc: string; estado: string; fecha: string; archNombre?: string
 }
 
 // ─── Data ─────────────────────────────────────────────────────────────────────
@@ -714,7 +748,7 @@ function ModalPerfil({ emp, onClose, onEdit }: { emp: Empleado; onClose: () => v
               { icon: <Phone size={13} />, label: r.telefono, val: emp.telefono || '—' },
               { icon: <MapPin size={13} />, label: r.ciudad, val: emp.ciudad || '—' },
               { icon: <DollarSign size={13} />, label: r.salario, val: emp.salario },
-              { icon: <Briefcase size={13} />, label: r.contrato, val: emp.contratoNombre || r.sinArchivo },
+              { icon: <Briefcase size={13} />, label: r.contrato, val: emp.contratoNombre ? 'Nombre histórico; archivo no almacenado' : r.sinArchivo },
               { icon: <UserCheck size={13} />, label: r.estado, val: emp.estado },
             ].map((f, i) => (
               <div key={i}>
@@ -803,8 +837,25 @@ function ModalEditarEmpleado({ emp, empresas, onSave, onClose }: { emp: Empleado
             <label style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '10px 14px', background: 'rgba(0,170,255,0.04)', border: '1px dashed rgba(0,170,255,0.25)', borderRadius: 7, cursor: 'pointer', color: '#9ca3af', fontSize: 12 }}>
               <Upload size={15} style={{ color: '#00aaff' }} />
               <span>{form.contratoNombre || r.seleccionarArchivo}</span>
-              <input type="file" accept=".pdf,.doc,.docx" style={{ display: 'none' }} onChange={e => { if (e.target.files?.[0]) set('contratoNombre', e.target.files[0].name) }} />
+              <input type="file" accept=".pdf,.doc,.docx" style={{ display: 'none' }} disabled aria-label="Carga de contrato deshabilitada hasta integrar almacenamiento privado" />
             </label>
+            <div style={{ color: '#f59e0b', fontSize: 10, marginTop: 5 }}>Carga deshabilitada: el almacenamiento privado y los permisos de descarga aún no están implementados.</div>
+          </div>
+          <div style={{ borderTop: '1px solid rgba(255,255,255,0.08)', paddingTop: 14 }}>
+            <div style={{ color: '#00aaff', fontSize: 12, fontWeight: 800, marginBottom: 10 }}>EXPEDIENTE LABORAL — ECUADOR</div>
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
+              <div><label style={LS}>Fecha de ingreso</label><input type="date" style={IS} value={form.fechaIngreso || ''} onChange={e => set('fechaIngreso', e.target.value)} /></div>
+              <div><label style={LS}>Fecha de salida</label><input type="date" style={IS} value={form.fechaSalida || ''} min={form.fechaIngreso || undefined} onChange={e => set('fechaSalida', e.target.value)} /></div>
+              <div><label style={LS}>Tipo de contrato</label><select style={IS} value={form.tipoContrato || ''} onChange={e => set('tipoContrato', e.target.value)}><option value="">Pendiente de confirmar</option><option value="indefinido">Indefinido</option><option value="plazo_fijo">Plazo fijo</option><option value="ocasional">Ocasional</option><option value="jornada_parcial">Jornada parcial</option><option value="obra">Por obra</option><option value="servicios">Servicios</option><option value="otro">Otro</option></select></div>
+              <div><label style={LS}>Jornada</label><select style={IS} value={form.jornada || ''} onChange={e => set('jornada', e.target.value)}><option value="">Pendiente de confirmar</option><option value="completa">Completa</option><option value="parcial">Parcial</option><option value="por_horas">Por horas</option><option value="otra">Otra</option></select></div>
+              <div><label style={LS}>Horas semanales</label><input type="number" min="1" max="168" style={IS} value={form.horasSemanales ?? ''} onChange={e => set('horasSemanales', e.target.value === '' ? undefined : Number(e.target.value))} /></div>
+              <div><label style={LS}>Afiliación IESS</label><select style={IS} value={form.afiliacionIess || ''} onChange={e => set('afiliacionIess', e.target.value)}><option value="">Pendiente</option><option value="afiliado">Afiliado</option><option value="pendiente">En trámite</option><option value="no_aplica">No aplica (confirmar)</option></select></div>
+              <div><label style={LS}>Región laboral</label><select style={IS} value={form.regionLaboral || ''} onChange={e => set('regionLaboral', e.target.value)}><option value="">Pendiente</option><option value="sierra">Sierra</option><option value="costa">Costa</option><option value="amazonia">Amazonía</option><option value="galapagos">Galápagos</option></select></div>
+              <div><label style={LS}>Décimo tercero</label><select style={IS} value={form.decimoTerceroModalidad || ''} onChange={e => set('decimoTerceroModalidad', e.target.value)}><option value="">Pendiente</option><option value="mensualizado">Mensualizado</option><option value="acumulado">Acumulado</option></select></div>
+              <div><label style={LS}>Décimo cuarto</label><select style={IS} value={form.decimoCuartoModalidad || ''} onChange={e => set('decimoCuartoModalidad', e.target.value)}><option value="">Pendiente</option><option value="mensualizado">Mensualizado</option><option value="acumulado">Acumulado</option></select></div>
+              <div><label style={LS}>Fondo de reserva</label><select style={IS} value={form.fondoReservaModalidad || ''} onChange={e => set('fondoReservaModalidad', e.target.value)}><option value="">Pendiente</option><option value="mensualizado">Mensualizado</option><option value="acumulado">Acumulado</option><option value="no_corresponde">No corresponde (validar)</option></select></div>
+            </div>
+            <div style={{ color: '#fbbf24', fontSize: 10, marginTop: 8 }}>Los campos vacíos permanecen pendientes; no se infieren datos de empleados históricos.</div>
           </div>
           <button onClick={() => onSave(form)} style={{ width: '100%', padding: '12px', background: 'linear-gradient(90deg, #00aaff, #0055ff)', color: '#000', border: 'none', borderRadius: 8, fontSize: 13, fontWeight: 700, cursor: 'pointer', marginTop: 4 }}>
             <Check size={15} style={{ display: 'inline', marginRight: 6 }} />{r.guardar}
@@ -816,7 +867,7 @@ function ModalEditarEmpleado({ emp, empresas, onSave, onClose }: { emp: Empleado
 }
 
 // ─── Modal Nuevo Registro ──────────────────────────────────────────────────────
-function ModalNuevo({ tab, empleadosNombres, empresas, empresaInicialId, onSave, onClose }: { tab: RRHHTab; empleadosNombres: string[]; empresas: Array<{ id?: string | number; nombre: string }>; empresaInicialId: string; onSave: (data: any) => void; onClose: () => void }) {
+function ModalNuevo({ tab, empleadosNombres, empresas, empresaInicialId, onSave, onClose }: { tab: RRHHTab; empleadosNombres: Array<{ id: number; nombre: string; departamento?: string }>; empresas: Array<{ id?: string | number; nombre: string }>; empresaInicialId: string; onSave: (data: any) => void; onClose: () => void }) {
   const t = useT()
   const r = t.rrhh
   const [form, setForm] = useState<any>({ estado: 'Faltante', fase: 'postulantes', estado_emp: 'Activo', empresaId: empresaInicialId })
@@ -827,7 +878,7 @@ function ModalNuevo({ tab, empleadosNombres, empresas, empresaInicialId, onSave,
         style={{ background: '#1a1d2d', border: '1px solid rgba(0,170,255,0.2)', borderRadius: 14, width: 460, maxHeight: '88vh', overflow: 'hidden', display: 'flex', flexDirection: 'column', boxShadow: '0 30px 60px rgba(0,0,0,0.6)' }}>
         <div style={{ padding: '18px 24px', borderBottom: '1px solid rgba(255,255,255,0.06)', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
           <h3 style={{ color: '#fff', fontWeight: 700, fontSize: 15 }}>
-            <span>+ {r.nuevo} {tab === 'empleados' ? r.tabEmpleados : tab === 'vacaciones' ? r.tabVacaciones : r.tabReferencias}</span>
+            <span>+ {r.nuevo} {tab === 'empleados' ? r.tabEmpleados : tab === 'vacaciones' ? r.tabVacaciones : tab === 'referencias' ? r.tabReferencias : 'Asistencia y novedades'}</span>
           </h3>
           <button onClick={onClose} style={{ background: 'transparent', border: 'none', color: '#9ca3af', cursor: 'pointer' }}><X size={18} /></button>
         </div>
@@ -886,8 +937,24 @@ function ModalNuevo({ tab, empleadosNombres, empresas, empresaInicialId, onSave,
                   <label style={LS}>{r.contrato}</label>
                   <label style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '10px 14px', background: 'rgba(0,170,255,0.04)', border: '1px dashed rgba(0,170,255,0.25)', borderRadius: 7, cursor: 'pointer', color: '#9ca3af', fontSize: 12 }}>
                     <Upload size={15} style={{ color: '#00aaff' }} /><span>{form.contratoNombre ? form.contratoNombre.substring(0,10)+'...' : r.seleccionarArchivo}</span>
-                    <input type="file" accept=".pdf,.doc,.docx" style={{ display: 'none' }} onChange={e => { if (e.target.files?.[0]) set('contratoNombre', e.target.files[0].name) }} />
+                    <input type="file" accept=".pdf,.doc,.docx" style={{ display: 'none' }} disabled aria-label="Carga de contrato deshabilitada hasta integrar almacenamiento privado" />
                   </label>
+                  <div style={{ color: '#f59e0b', fontSize: 10, marginTop: 5 }}>Carga deshabilitada por seguridad: no se guardan adjuntos laborales hasta integrar almacenamiento privado y permisos.</div>
+                </div>
+              </div>
+              <div style={{ borderTop: '1px solid rgba(255,255,255,0.08)', paddingTop: 14 }}>
+                <div style={{ color: '#00aaff', fontSize: 12, fontWeight: 800, marginBottom: 10 }}>EXPEDIENTE LABORAL — ECUADOR</div>
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
+                  <div><label style={LS}>Fecha de ingreso</label><input type="date" style={IS} onChange={e => set('fechaIngreso', e.target.value)} /></div>
+                  <div><label style={LS}>Fecha de salida</label><input type="date" style={IS} onChange={e => set('fechaSalida', e.target.value)} /></div>
+                  <div><label style={LS}>Tipo de contrato</label><select style={IS} onChange={e => set('tipoContrato', e.target.value)}><option value="">Pendiente de confirmar</option><option value="indefinido">Indefinido</option><option value="plazo_fijo">Plazo fijo</option><option value="ocasional">Ocasional</option><option value="jornada_parcial">Jornada parcial</option><option value="obra">Por obra</option><option value="servicios">Servicios</option><option value="otro">Otro</option></select></div>
+                  <div><label style={LS}>Jornada</label><select style={IS} onChange={e => set('jornada', e.target.value)}><option value="">Pendiente de confirmar</option><option value="completa">Completa</option><option value="parcial">Parcial</option><option value="por_horas">Por horas</option><option value="otra">Otra</option></select></div>
+                  <div><label style={LS}>Horas semanales</label><input type="number" min="1" max="168" style={IS} onChange={e => set('horasSemanales', e.target.value === '' ? undefined : Number(e.target.value))} /></div>
+                  <div><label style={LS}>Afiliación IESS</label><select style={IS} onChange={e => set('afiliacionIess', e.target.value)}><option value="">Pendiente</option><option value="afiliado">Afiliado</option><option value="pendiente">En trámite</option><option value="no_aplica">No aplica (confirmar)</option></select></div>
+                  <div><label style={LS}>Región laboral</label><select style={IS} onChange={e => set('regionLaboral', e.target.value)}><option value="">Pendiente</option><option value="sierra">Sierra</option><option value="costa">Costa</option><option value="amazonia">Amazonía</option><option value="galapagos">Galápagos</option></select></div>
+                  <div><label style={LS}>Décimo tercero</label><select style={IS} onChange={e => set('decimoTerceroModalidad', e.target.value)}><option value="">Pendiente</option><option value="mensualizado">Mensualizado</option><option value="acumulado">Acumulado</option></select></div>
+                  <div><label style={LS}>Décimo cuarto</label><select style={IS} onChange={e => set('decimoCuartoModalidad', e.target.value)}><option value="">Pendiente</option><option value="mensualizado">Mensualizado</option><option value="acumulado">Acumulado</option></select></div>
+                  <div><label style={LS}>Fondo de reserva</label><select style={IS} onChange={e => set('fondoReservaModalidad', e.target.value)}><option value="">Pendiente</option><option value="mensualizado">Mensualizado</option><option value="acumulado">Acumulado</option><option value="no_corresponde">No corresponde (validar)</option></select></div>
                 </div>
               </div>
               <div>
@@ -912,9 +979,9 @@ function ModalNuevo({ tab, empleadosNombres, empresas, empresaInicialId, onSave,
             <>
               <div>
                 <label style={LS}>{r.empleado} *</label>
-                <select style={{ ...IS, cursor: 'pointer' }} onChange={e => set('empleado', e.target.value)}>
+                <select style={{ ...IS, cursor: 'pointer' }} onChange={e => { const emp = empleadosNombres.find(item => String(item.id) === e.target.value); set('empleadoId', emp?.id); set('empleado', emp?.nombre || '') }}>
                   <option value="">— Seleccionar —</option>
-                  {empleadosNombres.map(n => <option key={n} value={n}>{n}</option>)}
+                  {empleadosNombres.map(emp => <option key={emp.id} value={String(emp.id)}>{emp.nombre}{emp.departamento ? ` — ${emp.departamento}` : ''}</option>)}
                 </select>
               </div>
               <div><label style={LS}>{r.rangofechas}</label><input style={IS} placeholder="Ej. 15 Sep - 25 Sep 2026" onChange={e => set('fechas', e.target.value)} /></div>
@@ -922,13 +989,23 @@ function ModalNuevo({ tab, empleadosNombres, empresas, empresaInicialId, onSave,
             </>
           )}
 
+          {tab === 'asistencia' && (
+            <>
+              <div><label style={LS}>Empleado *</label><select style={IS} value={form.empleadoId || ''} onChange={e => set('empleadoId', Number(e.target.value) || '')}><option value="">Selecciona empleado</option>{empleadosNombres.map(emp => <option key={emp.id} value={emp.id}>{emp.nombre} — {emp.departamento || 'Sin departamento'}</option>)}</select></div>
+              <div><label style={LS}>Tipo de novedad</label><select style={IS} value={form.tipo || 'asistencia'} onChange={e => set('tipo', e.target.value)}><option value="asistencia">Asistencia</option><option value="ausencia">Ausencia</option><option value="permiso">Permiso</option><option value="horas_extra">Horas extra</option></select></div>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}><div><label style={LS}>Fecha inicio *</label><input type="date" style={IS} value={form.fechaInicio || ''} onChange={e => set('fechaInicio', e.target.value)} /></div><div><label style={LS}>Fecha fin *</label><input type="date" style={IS} value={form.fechaFin || ''} onChange={e => set('fechaFin', e.target.value)} /></div></div>
+              <div><label style={LS}>Horas (0 a 24)</label><input type="number" min="0" max="24" step="0.25" style={IS} value={form.horas ?? 0} onChange={e => set('horas', Number(e.target.value))} /></div>
+              <div><label style={LS}>Motivo / observación *</label><textarea style={{ ...IS, minHeight: 76, resize: 'vertical' }} value={form.motivo || ''} onChange={e => set('motivo', e.target.value)} /></div>
+              <div style={{ color: '#fbbf24', fontSize: 10 }}>La novedad queda pendiente de aprobación. Los recargos y descuentos legales no se calculan automáticamente hasta validar la normativa y los parámetros del período.</div>
+            </>
+          )}
           {tab === 'referencias' && (
             <>
               <div>
                 <label style={LS}>{r.empleado} *</label>
-                <select style={{ ...IS, cursor: 'pointer' }} onChange={e => set('empleado', e.target.value)}>
+                <select style={{ ...IS, cursor: 'pointer' }} value={form.empleadoId ? String(form.empleadoId) : ''} onChange={e => { const emp = empleadosNombres.find(item => String(item.id) === e.target.value); set('empleadoId', emp?.id); set('empleado', emp?.nombre || '') }}>
                   <option value="">— Seleccionar —</option>
-                  {empleadosNombres.map(n => <option key={n} value={n}>{n}</option>)}
+                  {empleadosNombres.map(emp => <option key={emp.id} value={String(emp.id)}>{emp.nombre}{emp.departamento ? ` — ${emp.departamento}` : ''}</option>)}
                 </select>
               </div>
               <div><label style={LS}>{t.recursosHumanos?.tipoDoc || 'Tipo'} *</label><input style={IS} placeholder="Ej. Antecedentes Penales, Título..." onChange={e => set('doc', e.target.value)} /></div>
@@ -944,6 +1021,7 @@ function ModalNuevo({ tab, empleadosNombres, empresas, empresaInicialId, onSave,
                   <Upload size={15} style={{ color: '#00aaff' }} /><span>{form.archNombre || r.seleccionarArchivo}</span>
                   <input type="file" accept=".pdf,image/*" style={{ display: 'none' }} onChange={e => { if (e.target.files?.[0]) set('archNombre', e.target.files[0].name) }} />
                 </label>
+                <div style={{ color: '#f59e0b', fontSize: 10, marginTop: 5 }}>Este campo conserva solo el nombre histórico. Los archivos reales se gestionan en Identidades laborales, dentro del expediente cifrado.</div>
               </div>
             </>
           )}
@@ -967,6 +1045,175 @@ function TabButton({ active, icon, label, onClick }: any) {
 }
 
 // ─── Componente Principal ──────────────────────────────────────────────────────
+
+function RrhhIdentityDocuments({ employeeId, active }: { employeeId?: string; active: boolean }) {
+  const api = (window as any).makiElectron?.db?.rrhhDocuments
+  const [documents, setDocuments] = useState<any[]>([])
+  const [file, setFile] = useState<File | null>(null)
+  const [category, setCategory] = useState('documentos')
+  const [notice, setNotice] = useState('')
+  const [busy, setBusy] = useState(false)
+
+  const load = async () => {
+    if (!api) return
+    try {
+      const rows = await api.list(employeeId)
+      setDocuments(Array.isArray(rows) ? rows : [])
+    } catch (error: any) { setNotice(error?.message || 'No se pudieron consultar los documentos privados.') }
+  }
+  useEffect(() => { void load() }, [employeeId, active])
+
+  const upload = async () => {
+    if (!file || !api || !active) return
+    if (file.size < 1 || file.size > 50 * 1024 * 1024) {
+      setNotice('El archivo debe pesar entre 1 byte y 50 MiB.')
+      return
+    }
+    const extension = file.name.split('.').pop()?.toLowerCase()
+    const mimeTypes: Record<string, string> = {
+      pdf: 'application/pdf', doc: 'application/msword',
+      docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+      jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png'
+    }
+    const mimeType = file.type || mimeTypes[extension || ''] || ''
+    setBusy(true); setNotice('')
+    try {
+      await api.upload({
+        ...(employeeId ? { employeeId } : {}), fileName: file.name, category, mimeType,
+        buffer: new Uint8Array(await file.arrayBuffer())
+      })
+      setFile(null)
+      setNotice('Documento cifrado y guardado en el expediente privado.')
+      await load()
+    } catch (error: any) { setNotice(error?.message || 'No se pudo guardar el documento.') }
+    finally { setBusy(false) }
+  }
+
+  const download = async (documentId: string) => {
+    if (!api) return
+    setBusy(true)
+    try {
+      const result = await api.read(documentId)
+      const bytes = new Uint8Array(result.buffer)
+      const blob = new Blob([bytes.buffer as ArrayBuffer], { type: result.metadata.mimeType })
+      const url = URL.createObjectURL(blob)
+      const anchor = document.createElement('a')
+      anchor.href = url; anchor.download = result.metadata.fileName; anchor.click()
+      URL.revokeObjectURL(url)
+    } catch (error: any) { setNotice(error?.message || 'No se pudo descargar el documento.') }
+    finally { setBusy(false) }
+  }
+
+  const remove = async (documentId: string) => {
+    if (!api || !window.confirm('¿Eliminar definitivamente este documento del expediente privado?')) return
+    setBusy(true)
+    try { await api.remove(documentId); setNotice('Documento eliminado.'); await load() }
+    catch (error: any) { setNotice(error?.message || 'No se pudo eliminar el documento.') }
+    finally { setBusy(false) }
+  }
+
+  return (
+    <div style={{ marginTop: 12, padding: 12, background: 'rgba(0,0,0,0.18)', borderRadius: 8, minWidth: 250 }}>
+      <div style={{ color: '#dbeafe', fontSize: 12, fontWeight: 700, marginBottom: 8 }}>Expediente documental privado</div>
+      {!active && <div style={{ color: '#fbbf24', fontSize: 11, marginBottom: 8 }}>Ficha inactiva: solo jefatura puede consultar o retirar documentos; no se permiten nuevas cargas.</div>}
+      {active && <>
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
+          <select value={category} onChange={e => setCategory(e.target.value)} style={{ ...IS, width: 145 }}>
+            <option value="documentos">Documentos</option><option value="contratos">Contratos</option>
+            <option value="certificados">Certificados</option><option value="identificacion">Identificación</option>
+          </select>
+          <input type="file" accept=".pdf,.doc,.docx,.jpg,.jpeg,.png" onChange={e => setFile(e.target.files?.[0] || null)} style={{ color: '#9ca3af', fontSize: 11, maxWidth: 210 }} />
+          <button disabled={!file || busy} onClick={() => void upload()} style={{ padding: '7px 10px', background: '#00aaff', color: '#06101a', border: 0, borderRadius: 6, fontWeight: 700, cursor: busy ? 'wait' : 'pointer' }}>Cifrar y guardar</button>
+        </div>
+        <div style={{ color: '#6b7280', fontSize: 10, marginTop: 5 }}>PDF, DOC, DOCX, JPG o PNG · máximo 50 MiB · cifrado en reposo. Aviso: almacenamiento local aún no incluido en respaldo ni sincronización.</div>
+      </>}
+      <div style={{ marginTop: 8 }}>
+          {documents.map(doc => <div key={doc.id} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, padding: '7px 0', borderTop: '1px solid rgba(255,255,255,0.06)' }}>
+            <div style={{ minWidth: 0 }}><div style={{ color: '#e5e7eb', fontSize: 11, overflowWrap: 'anywhere' }}>{doc.fileName}</div><div style={{ color: '#6b7280', fontSize: 10 }}>{doc.category} · {(doc.size / 1024).toFixed(1)} KiB</div></div>
+            <div style={{ display: 'flex', gap: 5, flexShrink: 0 }}>
+              <button disabled={busy} onClick={() => void download(doc.id)} style={{ padding: '5px 7px', color: '#7dd3fc', background: 'transparent', border: '1px solid rgba(125,211,252,0.25)', borderRadius: 5, cursor: 'pointer' }}>Abrir</button>
+              {employeeId && <button disabled={busy} onClick={() => void remove(doc.id)} style={{ padding: '5px 7px', color: '#fca5a5', background: 'transparent', border: '1px solid rgba(252,165,165,0.25)', borderRadius: 5, cursor: 'pointer' }}>Eliminar</button>}
+            </div>
+          </div>)}
+          {documents.length === 0 && <div style={{ color: '#6b7280', fontSize: 11 }}>No hay documentos guardados.</div>}
+      </div>
+      {notice && <div role="status" style={{ color: '#fbbf24', fontSize: 11, marginTop: 8 }}>{notice}</div>}
+    </div>
+  )
+}
+
+function IdentidadesLaborales({ empresas }: { empresas: Array<{ id?: string | number; nombre: string }> }) {
+  const [identities, setIdentities] = useState<any[]>([])
+  const [users, setUsers] = useState<any[]>([])
+  const [companyId, setCompanyId] = useState('')
+  const [userId, setUserId] = useState('')
+  const [displayName, setDisplayName] = useState('')
+  const [legacyId, setLegacyId] = useState('')
+  const [loading, setLoading] = useState(false)
+  const [notice, setNotice] = useState('')
+  const api = (window as any).makiElectron?.db?.rrhhIdentity
+
+  const load = async () => {
+    if (!api) { setNotice('Esta función requiere la aplicación de escritorio actualizada.'); return }
+    setLoading(true)
+    try {
+      const [rows, candidates] = await Promise.all([api.list(), api.listEligibleUsers()])
+      setIdentities(Array.isArray(rows) ? rows : [])
+      setUsers(Array.isArray(candidates) ? candidates : [])
+    } catch (error: any) { setNotice(error?.message || 'No se pudieron cargar las identidades.') }
+    finally { setLoading(false) }
+  }
+  useEffect(() => { void load() }, [])
+
+  const assign = async () => {
+    if (!companyId || !userId || displayName.trim().length < 2) {
+      setNotice('Selecciona empresa, cuenta y nombre laboral válido.')
+      return
+    }
+    setLoading(true); setNotice('')
+    try {
+      await api.assign({ companyId, userId, displayName: displayName.trim(), ...(legacyId.trim() ? { legacyEmployeeId: legacyId.trim() } : {}) })
+      setUserId(''); setDisplayName(''); setLegacyId('')
+      setNotice('Vínculo laboral asignado. La referencia histórica es solo informativa.')
+      await load()
+    } catch (error: any) { setNotice(error?.message || 'No se pudo asignar la identidad.') }
+    finally { setLoading(false) }
+  }
+  const revoke = async (employeeId: string) => {
+    if (!window.confirm('¿Revocar el vínculo de acceso? La ficha canónica se conservará.')) return
+    setLoading(true); setNotice('')
+    try { await api.revoke(employeeId); setNotice('Vínculo revocado; la ficha se conserva.'); await load() }
+    catch (error: any) { setNotice(error?.message || 'No se pudo revocar el vínculo.') }
+    finally { setLoading(false) }
+  }
+
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
+      <div style={{ background: '#1a1d2d', border: '1px solid rgba(0,170,255,0.2)', borderRadius: 12, padding: 20 }}>
+        <h3 style={{ color: '#fff', fontSize: 16, margin: '0 0 8px' }}>Vincular cuenta a ficha laboral</h3>
+        <p style={{ color: '#9ca3af', fontSize: 12, lineHeight: 1.6 }}>Solo se muestran cuentas locales activas con rol empleado. La asignación es manual; no se emparejan personas por correo ni por nombre. La referencia histórica opcional no verifica ni migra registros de Dexie.</p>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(190px,1fr))', gap: 12, marginTop: 14 }}>
+          <div><label style={LS}>Empresa SQLite</label><select style={IS} value={companyId} onChange={e => setCompanyId(e.target.value)}><option value="">Seleccionar empresa</option>{empresas.map(e => <option key={e.id} value={String(e.id)}>{e.nombre}</option>)}</select></div>
+          <div><label style={LS}>Cuenta de empleado</label><select style={IS} value={userId} onChange={e => { setUserId(e.target.value); const u = users.find(x => x.id === e.target.value); setDisplayName(u?.nombre || '') }}><option value="">Seleccionar cuenta activa</option>{users.map(u => <option key={u.id} value={u.id}>{u.nombre} · {u.email}</option>)}</select></div>
+          <div><label style={LS}>Nombre en ficha laboral</label><input style={IS} value={displayName} onChange={e => setDisplayName(e.target.value)} placeholder="Nombre confirmado por jefatura" /></div>
+          <div><label style={LS}>ID histórico (opcional)</label><input style={IS} value={legacyId} onChange={e => setLegacyId(e.target.value)} placeholder="Referencia manual; no se verifica" /></div>
+        </div>
+        <button disabled={loading} onClick={() => void assign()} style={{ marginTop: 14, padding: '10px 16px', background: '#00aaff', color: '#06101a', border: 0, borderRadius: 7, fontWeight: 800, cursor: loading ? 'wait' : 'pointer' }}>Asignar vínculo</button>
+        <button disabled={loading} onClick={() => void load()} style={{ marginLeft: 8, padding: '10px 16px', background: 'transparent', color: '#9ca3af', border: '1px solid rgba(255,255,255,0.15)', borderRadius: 7, cursor: 'pointer' }}>Actualizar</button>
+        {notice && <div role="status" style={{ color: '#fbbf24', fontSize: 12, marginTop: 12 }}>{notice}</div>}
+      </div>
+      <div style={{ background: '#1a1d2d', border: '1px solid rgba(255,255,255,0.06)', borderRadius: 12, overflow: 'hidden' }}>
+        <div style={{ padding: 16, color: '#fff', fontWeight: 700 }}>Fichas canónicas ({identities.length})</div>
+        {identities.length === 0 && <div style={{ padding: 18, color: '#9ca3af', fontSize: 12 }}>No hay identidades canónicas registradas.</div>}
+        {identities.map(row => <div key={row.employee_id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, padding: 14, borderTop: '1px solid rgba(255,255,255,0.05)' }}>
+          <div style={{ flex: 1, minWidth: 0 }}><div style={{ color: '#fff', fontWeight: 700, fontSize: 13 }}>{row.display_name}</div><div style={{ color: '#9ca3af', fontSize: 11 }}>{row.company_name} · {row.account_name || 'Sin cuenta vinculada'} · {row.status === 'active' ? 'Activa' : 'Inactiva'}</div><div style={{ color: '#6b7280', fontSize: 10 }}>ID canónico: {row.employee_id}{row.legacy_employee_id ? ' · Ref. histórica: ' + row.legacy_employee_id : ''}</div><RrhhIdentityDocuments employeeId={row.employee_id} active={row.status === 'active'} /></div>
+          {row.status === 'active' && <button disabled={loading} onClick={() => void revoke(row.employee_id)} style={{ padding: '7px 10px', color: '#ef4444', background: 'transparent', border: '1px solid rgba(239,68,68,0.3)', borderRadius: 6, cursor: 'pointer' }}>Revocar</button>}
+        </div>)}
+      </div>
+    </div>
+  )
+}
+
 export default function RecursosHumanos() {
   const { config } = useConfig()
   const t = useT()
@@ -977,8 +1224,10 @@ export default function RecursosHumanos() {
     { id: 'empleados',    label: r.tabEmpleados,     icon: <Users size={17} /> },
     { id: 'vacaciones',   label: r.tabVacaciones,    icon: <CalendarIcon size={17} /> },
     { id: 'referencias',  label: r.tabReferencias,   icon: <FileText size={17} /> },
+    { id: 'asistencia',   label: 'Asistencia y novedades', icon: <CalendarIcon size={17} /> },
     { id: 'nomina',       label: 'Nómina Local',     icon: <Calculator size={17} /> },
     { id: 'asientoNomina',label: 'Contabilizar Rol', icon: <Sparkles size={17} style={{ color: '#00e5ff' }} /> },
+    { id: 'identidades',   label: 'Identidades laborales', icon: <UserCheck size={17} /> },
   ] as const
 
   const [activeTab, setActiveTab] = useState<RRHHTab>('empleados')
@@ -987,14 +1236,20 @@ export default function RecursosHumanos() {
   const [perfilEmp, setPerfilEmp] = useState<Empleado | null>(null)
   const [editEmp, setEditEmp] = useState<Empleado | null>(null)
 
-  const { team, addTeamMember } = useAuth()
+  const { team, addTeamMember, currentUser } = useAuth()
+  const { addNotif } = useNotif()
   const { activeEmpresaId, empresas } = useEmpresas()
+  useEffect(() => {
+    if (currentUser && currentUser.role !== 'jefe' && activeTab !== 'vacaciones' && activeTab !== 'asistencia') setActiveTab('vacaciones')
+  }, [currentUser?.role, activeTab])
   const empleadosDBTodos = useLiveQuery(() => db.empleadosCliente.toArray()) as Empleado[] || []
   // Mostrar la empresa activa y empleados históricos sin asignación para
   // poder vincularlos manualmente. No mezclar fichas de otras empresas.
-  const empleadosDB = empleadosDBTodos.filter(emp =>
-    !activeEmpresaId || !emp.empresaId || String(emp.empresaId) === String(activeEmpresaId)
-  )
+  // No mostrar fichas sin empresa ni de otras empresas en el contexto activo.
+  // Los registros históricos sin asignación se conservan para una bandeja de migración explícita.
+  const empleadosDB = activeEmpresaId
+    ? empleadosDBTodos.filter(emp => String(emp.empresaId || '') === String(activeEmpresaId))
+    : []
   // Mapear símbolo de moneda en tiempo de renderizado
   const empleados = empleadosDB.map(emp => ({
     ...emp,
@@ -1025,22 +1280,99 @@ export default function RecursosHumanos() {
   }, [team])
 
 
-  const vacaciones = useLiveQuery(() => db.vacacionesCliente.toArray()) as Vacacion[] || []
-  const referencias = useLiveQuery(() => db.referenciasCliente.toArray()) as Referencia[] || []
+  const vacacionesTodosLive = useLiveQuery(() => db.vacacionesCliente.toArray()) as Vacacion[] | undefined
+  const referenciasTodasLive = useLiveQuery(() => db.referenciasCliente.toArray()) as Referencia[] | undefined
+  const novedadesTodasLive = useLiveQuery(() => db.asistenciaNovedades.toArray()) as NovedadRrhh[] | undefined
+  const vacacionesTodos = vacacionesTodosLive || []
+  const referenciasTodas = referenciasTodasLive || []
+  const novedadesTodas = novedadesTodasLive || []
+  // Registros históricos sin empresa quedan fuera hasta su asociación manual.
+  const vacaciones = filtrarRegistrosRrhhPorEmpresa(vacacionesTodos, activeEmpresaId ?? undefined)
+  const referencias = filtrarRegistrosRrhhPorEmpresa(referenciasTodas, activeEmpresaId ?? undefined)
+  const novedades = filtrarRegistrosRrhhPorEmpresa(novedadesTodas, activeEmpresaId ?? undefined) as NovedadRrhh[]
+  const empleadoPropio = empleadosDBTodos.find(emp => emp.email?.toLowerCase() === currentUser?.email.toLowerCase() && String(emp.empresaId || '') === String(activeEmpresaId || ''))
+  const empleadosVisibles = currentUser?.role === 'jefe' ? empleados : empleados.filter(emp => emp.id === empleadoPropio?.id)
+  const vacacionesVisibles = currentUser?.role === 'jefe' ? vacaciones : vacaciones.filter(item => item.empleadoId === empleadoPropio?.id)
+  const novedadesVisibles = currentUser?.role === 'jefe' ? novedades : novedades.filter(item => item.empleadoId === empleadoPropio?.id)
+  const rrhhNotifSeen = useRef<{ initialized: boolean; empresaId?: string; vacaciones: Set<number>; vacacionesEstados: Map<number, string>; novedades: Set<string>; estados: Map<string, string> }>({
+    initialized: false, vacaciones: new Set(), vacacionesEstados: new Map(), novedades: new Set(), estados: new Map()
+  })
+  useEffect(() => {
+    if (!vacacionesTodosLive || !novedadesTodasLive || !activeEmpresaId) return
+    const seen = rrhhNotifSeen.current
+    if (!seen.initialized || seen.empresaId !== String(activeEmpresaId)) {
+      seen.vacaciones.clear(); seen.vacacionesEstados.clear(); seen.novedades.clear(); seen.estados.clear()
+      seen.empresaId = String(activeEmpresaId)
+      vacacionesTodos.filter(item => String(item.empresaId || '') === String(activeEmpresaId)).forEach(item => { seen.vacaciones.add(item.id); seen.vacacionesEstados.set(item.id, item.estado) })
+      novedadesTodas.filter(item => String(item.empresaId || '') === String(activeEmpresaId)).forEach(item => {
+        if (item.id) seen.novedades.add(item.id)
+        if (item.id) seen.estados.set(item.id, item.estado)
+      })
+      seen.initialized = true
+      return
+    }
+    for (const item of vacacionesTodos) {
+      if (String(item.empresaId || '') !== String(activeEmpresaId) || seen.vacaciones.has(item.id)) continue
+      seen.vacaciones.add(item.id)
+      seen.vacacionesEstados.set(item.id, item.estado)
+      if (item.estado === 'pendiente' && (currentUser?.role === 'jefe' || item.empleadoId === empleadoPropio?.id)) {
+        addNotif({ type: 'sistema', title: 'Nueva solicitud de vacaciones', message: item.empleado + ' · ' + item.dias + ' día(s) · ' + item.fechas, icon: '🏖️' })
+      }
+    }
+    for (const item of vacacionesTodos) {
+      if (String(item.empresaId || '') !== String(activeEmpresaId) || !seen.vacaciones.has(item.id)) continue
+      const previous = seen.vacacionesEstados.get(item.id)
+      if (previous === 'pendiente' && item.estado !== 'pendiente' && item.empleadoId === empleadoPropio?.id) {
+        addNotif({ type: 'sistema', title: item.estado === 'aprobado' ? 'Vacaciones aprobadas' : 'Vacaciones rechazadas', message: item.empleado + ' · ' + item.fechas, icon: item.estado === 'aprobado' ? '🏖️' : '⚠️' })
+      }
+      seen.vacacionesEstados.set(item.id, item.estado)
+    }
+    for (const item of novedadesTodas) {
+      if (String(item.empresaId || '') !== String(activeEmpresaId)) continue
+      const id = item.id || ''
+      if (id && !seen.novedades.has(id)) {
+        seen.novedades.add(id)
+        if (item.estado === 'pendiente' && (currentUser?.role === 'jefe' || item.empleadoId === empleadoPropio?.id)) {
+          addNotif({ type: 'sistema', title: 'Nueva novedad de asistencia', message: item.tipo.replace('_', ' ') + ' · ' + item.fechaInicio + ' · ' + (empleadosDBTodos.find(emp => emp.id === item.empleadoId)?.nombre || 'Empleado'), icon: '🗓️' })
+        }
+      }
+      if (id) {
+        const previous = seen.estados.get(id)
+        if (previous === 'pendiente' && item.estado !== 'pendiente' && item.empleadoId === empleadoPropio?.id) {
+          addNotif({ type: 'sistema', title: item.estado === 'aprobado' ? 'Solicitud aprobada' : 'Solicitud rechazada', message: item.tipo.replace('_', ' ') + ' · ' + item.fechaInicio, icon: item.estado === 'aprobado' ? '✅' : '⚠️' })
+        }
+        seen.estados.set(id, item.estado)
+      }
+    }
+  }, [vacacionesTodosLive, novedadesTodasLive, vacacionesTodos, novedadesTodas, activeEmpresaId, currentUser, empleadoPropio?.id, empleadosDBTodos, addNotif])
 
   // Handlers
   const handleSave = async (data: any) => {
+    try {
+    if (currentUser?.role !== 'jefe' && !['vacaciones', 'asistencia'].includes(activeTab)) throw new Error('Tu rol solo permite registrar tus propias solicitudes de vacaciones y novedades de asistencia.')
     if (activeTab === 'empleados') {
+      validarPerfilLaboralBasico({ fechaIngreso: data.fechaIngreso || undefined, fechaSalida: data.fechaSalida || undefined, horasSemanales: data.horasSemanales === '' || data.horasSemanales == null ? undefined : Number(data.horasSemanales) })
+      if (!activeEmpresaId || String(data.empresaId || activeEmpresaId) !== String(activeEmpresaId)) {
+        window.alert('Selecciona la empresa activa para registrar el empleado.')
+        return
+      }
+      if (data.crearAcceso && (
+        !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(data.email || '').trim()) ||
+        !/^\d{4,6}$/.test(String(data.pinAcceso || ''))
+      )) {
+        window.alert('Para crear acceso debes indicar un correo válido y un PIN de 4 a 6 dígitos. No se asignan PIN predeterminados.')
+        return
+      }
       const generatedEmail = data.email || `user${Date.now()}@despacho.com`
       if (data.crearAcceso) {
         await addTeamMember({
           nombre: data.nombre || 'Nuevo',
           email: generatedEmail,
           role: 'empleado_full',
-          pin: data.pinAcceso || '1234'
+          pin: data.pinAcceso
         })
       }
-      await db.empleadosCliente.add({
+      const nuevoEmpleadoId = await db.empleadosCliente.add({
         nombre: data.nombre || 'Nuevo',
         rol: data.rol || '-',
         departamento: data.departamento || '-',
@@ -1054,37 +1386,109 @@ export default function RecursosHumanos() {
         tipoCuentaBancaria: data.tipoCuentaBancaria,
         numeroCuentaBancaria: data.numeroCuentaBancaria,
         telefono: data.telefono,
-        contratoNombre: data.contratoNombre
+        contratoNombre: data.contratoNombre,
+        fechaIngreso: data.fechaIngreso || undefined,
+        fechaSalida: data.fechaSalida || undefined,
+        tipoContrato: data.tipoContrato || undefined,
+        jornada: data.jornada || undefined,
+        horasSemanales: data.horasSemanales === '' || data.horasSemanales == null ? undefined : Number(data.horasSemanales),
+        afiliacionIess: data.afiliacionIess || undefined,
+        regionLaboral: data.regionLaboral || undefined,
+        decimoTerceroModalidad: data.decimoTerceroModalidad || undefined,
+        decimoCuartoModalidad: data.decimoCuartoModalidad || undefined,
+        fondoReservaModalidad: data.fondoReservaModalidad || undefined
       })
+      await registrarAuditoriaRrhh({ actorId: currentUser?.id || currentUser?.email, actorName: currentUser?.nombre, action: 'crear_expediente', empresaId: activeEmpresaId, recordId: nuevoEmpleadoId })
     } else if (activeTab === 'vacaciones') {
-      await db.vacacionesCliente.add({ empleado: data.empleado || '-', fechas: data.fechas || '-', dias: parseInt(data.dias) || 1, estado: 'pendiente' })
+      const empleadoPropio = currentUser?.role === 'jefe' ? undefined : empleadosDBTodos.find(emp => emp.email?.toLowerCase() === currentUser?.email.toLowerCase() && String(emp.empresaId || '') === String(activeEmpresaId || ''))
+      const empleado = exigirEmpleadoDeEmpresa(empleadosDBTodos, currentUser?.role === 'jefe' ? Number(data.empleadoId) : empleadoPropio?.id, activeEmpresaId ?? undefined)
+      const dias = Number(data.dias)
+      if (!Number.isInteger(dias) || dias < 1 || dias > 365) throw new Error('Los días de vacaciones deben ser un número entero entre 1 y 365.')
+      const solicitudId = await db.vacacionesCliente.add({ empresaId: String(activeEmpresaId), empleadoId: Number(empleado.id), empleado: empleado.nombre, fechas: data.fechas || '-', dias, estado: 'pendiente' })
+      await registrarAuditoriaRrhh({ actorId: currentUser?.id || currentUser?.email, actorName: currentUser?.nombre, action: 'solicitar_vacaciones', empresaId: activeEmpresaId, recordId: solicitudId })
+    } else if (activeTab === 'asistencia') {
+      const empleadoPropio = currentUser?.role === 'jefe' ? undefined : empleadosDBTodos.find(emp => emp.email?.toLowerCase() === currentUser?.email.toLowerCase() && String(emp.empresaId || '') === String(activeEmpresaId || ''))
+      const empleado = exigirEmpleadoDeEmpresa(empleadosDBTodos, currentUser?.role === 'jefe' ? Number(data.empleadoId) : empleadoPropio?.id, activeEmpresaId ?? undefined)
+      const entrada = validarNovedadRrhh({ empresaId: String(activeEmpresaId), empleadoId: Number(empleado.id), tipo: data.tipo || 'asistencia', fechaInicio: String(data.fechaInicio || ''), fechaFin: String(data.fechaFin || ''), horas: Number(data.horas || 0), motivo: String(data.motivo || '') })
+      const existentes = await db.asistenciaNovedades.where('empresaId').equals(String(activeEmpresaId)).toArray()
+      validarSinSolapamientoNovedad(entrada, existentes)
+      const ahora = new Date().toISOString()
+      const novedadId = crypto.randomUUID()
+      await db.asistenciaNovedades.add({ ...entrada, id: novedadId, estado: 'pendiente', creadoEn: ahora, actualizadoEn: ahora })
+      await registrarAuditoriaRrhh({ actorId: currentUser?.id || currentUser?.email, actorName: currentUser?.nombre, action: 'registrar_novedad', empresaId: activeEmpresaId, recordId: novedadId })
     } else if (activeTab === 'referencias') {
-      await db.referenciasCliente.add({ empleado: data.empleado || '-', doc: data.doc || '-', estado: data.estado || 'Faltante', fecha: data.estado === 'Verificado' ? new Date().toLocaleDateString('es-EC') : '-', archNombre: data.archNombre })
+      const empleado = exigirEmpleadoDeEmpresa(empleadosDBTodos, Number(data.empleadoId), activeEmpresaId ?? undefined)
+      if (!String(data.doc || '').trim()) throw new Error('Indica el tipo de documento que se va a verificar.')
+      const referenciaId = await db.referenciasCliente.add({ empresaId: String(activeEmpresaId), empleadoId: Number(empleado.id), empleado: empleado.nombre, doc: String(data.doc).trim(), estado: data.estado || 'Faltante', fecha: data.estado === 'Verificado' ? new Date().toLocaleDateString('es-EC') : '-', archNombre: data.archNombre })
+      await registrarAuditoriaRrhh({ actorId: currentUser?.id || currentUser?.email, actorName: currentUser?.nombre, action: 'crear_referencia', empresaId: activeEmpresaId, recordId: referenciaId })
     }
     setShowModal(false)
+    } catch (error) {
+      window.alert(error instanceof Error ? error.message : 'No se pudo guardar el registro de Recursos Humanos.')
+    }
   }
 
   const handleSaveEdit = async (emp: Empleado) => {
+    try {
+    if (currentUser?.role !== 'jefe') throw new Error('Solo el jefe puede editar expedientes laborales.')
+    validarPerfilLaboralBasico({ fechaIngreso: emp.fechaIngreso, fechaSalida: emp.fechaSalida, horasSemanales: emp.horasSemanales })
+    const existente = await db.empleadosCliente.get(emp.id)
+    if (!existente || String(existente.empresaId || '') !== String(activeEmpresaId || '')) {
+      window.alert('No se puede editar una ficha que no pertenece a la empresa activa.')
+      return
+    }
+    if (String(emp.empresaId || '') !== String(existente.empresaId || '')) {
+      window.alert('El traslado de empleados entre empresas requiere un proceso específico; no se permite desde la edición de ficha.')
+      return
+    }
     await db.empleadosCliente.put(emp as any)
+    await registrarAuditoriaRrhh({ actorId: currentUser?.id || currentUser?.email, actorName: currentUser?.nombre, action: 'editar_expediente', empresaId: activeEmpresaId, recordId: emp.id })
     setEditEmp(null)
     if (perfilEmp?.id === emp.id) setPerfilEmp(emp)
+    } catch (error) {
+      window.alert(error instanceof Error ? error.message : 'No se pudo validar el expediente laboral.')
+    }
   }
 
   const handleToggle = async (id: number) => {
+    if (currentUser?.role !== 'jefe') return
     const emp = await db.empleadosCliente.get(id)
-    if (emp) await db.empleadosCliente.put({ ...emp, estado: emp.estado === 'Activo' ? 'Inactivo' : 'Activo' })
+    if (!emp || String(emp.empresaId || '') !== String(activeEmpresaId || '')) return
+    await db.empleadosCliente.put({ ...emp, estado: emp.estado === 'Activo' ? 'Inactivo' : 'Activo' })
+    await registrarAuditoriaRrhh({ actorId: currentUser?.id || currentUser?.email, actorName: currentUser?.nombre, action: emp.estado === 'Activo' ? 'desactivar_empleado' : 'reactivar_empleado', empresaId: activeEmpresaId, recordId: id })
   }
   const handleDelete = async (id: number) => {
-    await db.empleadosCliente.delete(id)
+    if (currentUser?.role !== 'jefe') return
+    try {
+      await db.transaction('rw', db.empleadosCliente, db.vacacionesCliente, db.referenciasCliente, db.asistenciaNovedades, async () => {
+        const emp = await db.empleadosCliente.get(id)
+        if (!emp || String(emp.empresaId || '') !== String(activeEmpresaId || '')) return
+        const vacacionesVinculadas = await db.vacacionesCliente.where('empleadoId').equals(id).count()
+        const documentosVinculados = await db.referenciasCliente.where('empleadoId').equals(id).count()
+        const novedadesVinculadas = await db.asistenciaNovedades.where('empleadoId').equals(id).count()
+        const historicosSinEmpleado = (await db.vacacionesCliente.toArray()).some(item => !item.empleadoId) ||
+          (await db.referenciasCliente.toArray()).some(item => !item.empleadoId)
+        if (historicosSinEmpleado) {
+          throw new Error('Hay registros históricos de RRHH sin empleado asignado. No se permite borrar fichas hasta revisar y asociar esos registros manualmente.')
+        }
+        if (vacacionesVinculadas || documentosVinculados || novedadesVinculadas) {
+          throw new Error('La ficha tiene vacaciones, documentos o novedades de asistencia vinculados. Desactívala para conservar la trazabilidad.')
+        }
+        await db.empleadosCliente.delete(id)
+      })
+      await registrarAuditoriaRrhh({ actorId: currentUser?.id || currentUser?.email, actorName: currentUser?.nombre, action: 'eliminar_expediente', empresaId: activeEmpresaId, recordId: id })
+    } catch (error) {
+      window.alert(error instanceof Error ? error.message : 'No se pudo eliminar la ficha.')
+    }
   }
 
   // Filtros
   const b = busqueda.toLowerCase()
   const empFilt = empleados.filter(e => e.nombre.toLowerCase().includes(b) || e.rol.toLowerCase().includes(b) || e.departamento.toLowerCase().includes(b))
-  const vacFilt = vacaciones.filter(v => v.empleado.toLowerCase().includes(b))
+  const vacFilt = vacacionesVisibles.filter(v => v.empleado.toLowerCase().includes(b))
   const refFilt = referencias.filter(r => r.empleado.toLowerCase().includes(b) || r.doc.toLowerCase().includes(b))
 
-  const empleadosNombres = empleados.map(e => e.nombre)
+  const empleadosNombres = empleados.filter(e => currentUser?.role === 'jefe' || e.email?.toLowerCase() === currentUser?.email.toLowerCase()).map(e => ({ id: e.id, nombre: e.nombre, departamento: e.departamento }))
 
   return (
     <div style={{ flex: 1, display: 'flex', width: '100%', background: '#0a0c10', position: 'relative', minHeight: 0 }}>
@@ -1098,7 +1502,7 @@ export default function RecursosHumanos() {
       {/* Sidebar RRHH */}
       <div style={{ width: 220, borderRight: '1px solid rgba(255,255,255,0.07)', background: 'rgba(15,17,26,0.5)', padding: '24px 14px', display: 'flex', flexDirection: 'column', gap: 6 }}>
         <div style={{ color: '#9ca3af', fontSize: 11, fontWeight: 700, letterSpacing: '0.15em', marginBottom: 12, paddingLeft: 14 }}>{r.titulo.toUpperCase()}</div>
-        {TABS.map(tab => (
+        {(currentUser?.role === 'jefe' ? TABS : TABS.filter(tab => tab.id === 'vacaciones' || tab.id === 'asistencia')).map(tab => (
           <TabButton key={tab.id} active={activeTab === tab.id} icon={tab.icon} label={tab.label} onClick={() => setActiveTab(tab.id as RRHHTab)} />
         ))}
         {/* Stats */}
@@ -1106,10 +1510,10 @@ export default function RecursosHumanos() {
           <div style={{ fontSize: 11, color: '#6b7280', marginBottom: 8 }}>{r.resumen}</div>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
             {[
-              { label: r.activos, val: empleados.filter(e => e.estado === 'Activo').length, color: '#22c55e' },
-              { label: r.candidatos, val: empleados.filter(e => ['Postulante', 'Entrevista', 'Prueba'].includes(e.estado)).length, color: '#00aaff' },
-              { label: r.vacacionesPendientes, val: vacaciones.filter(v => v.estado === 'pendiente').length, color: '#f59e0b' },
-              { label: r.docsFaltantes, val: referencias.filter(x => x.estado === 'Faltante').length, color: '#ff003c' },
+              { label: r.activos, val: empleadosVisibles.filter(e => e.estado === 'Activo').length, color: '#22c55e' },
+              { label: r.candidatos, val: empleadosVisibles.filter(e => ['Postulante', 'Entrevista', 'Prueba'].includes(e.estado)).length, color: '#00aaff' },
+              { label: r.vacacionesPendientes, val: vacacionesVisibles.filter(v => v.estado === 'pendiente').length, color: '#f59e0b' },
+              { label: r.docsFaltantes, val: currentUser?.role === 'jefe' ? referencias.filter(x => x.estado === 'Faltante').length : 0, color: '#ff003c' },
             ].map((s, i) => (
               <div key={i} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                 <span style={{ color: '#9ca3af', fontSize: 11 }}>{s.label}</span>
@@ -1145,6 +1549,11 @@ export default function RecursosHumanos() {
           <AnimatePresence mode="wait">
             <motion.div key={activeTab} initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -10 }} transition={{ duration: 0.18 }}>
 
+
+              {/* IDENTIDADES LABORALES — asignación explícita de cuenta SQLite */}
+              {activeTab === 'identidades' && currentUser?.role === 'jefe' && (
+                <IdentidadesLaborales empresas={empresas} />
+              )}
               {/* EMPLEADOS */}
               {activeTab === 'empleados' && (
                 <div style={{ background: '#1a1d2d', borderRadius: 12, border: '1px solid rgba(255,255,255,0.05)', overflow: 'visible' }}>
@@ -1178,7 +1587,7 @@ export default function RecursosHumanos() {
                           <td style={{ padding: '14px 20px', color: '#00aaff', fontWeight: 700, fontSize: 13 }} className="monto-discreto">{e.salario}</td>
                           <td style={{ padding: '14px 20px' }}>
                             {e.contratoNombre
-                              ? <span style={{ fontSize: 11, color: '#22c55e', background: 'rgba(34,197,94,0.1)', padding: '3px 8px', borderRadius: 10, display: 'flex', alignItems: 'center', gap: 4, width: 'fit-content' }}><Check size={11} />{e.contratoNombre.slice(0, 14)}{e.contratoNombre.length > 14 ? '…' : ''}</span>
+                              ? <span style={{ fontSize: 11, color: '#f59e0b', background: 'rgba(245,158,11,0.1)', padding: '3px 8px', borderRadius: 10, display: 'flex', alignItems: 'center', gap: 4, width: 'fit-content' }}><Upload size={11} />Nombre guardado · adjunto pendiente</span>
                               : <span style={{ fontSize: 11, color: '#f59e0b' }}>{r.sinArchivo}</span>}
                           </td>
                           <td style={{ padding: '14px 20px' }}>
@@ -1200,6 +1609,8 @@ export default function RecursosHumanos() {
                 </div>
               )}
 
+              {currentUser?.role !== 'jefe' && activeTab === 'vacaciones' && <RrhhIdentityDocuments active />}
+
               {/* VACACIONES */}
               {activeTab === 'vacaciones' && (
                 <div style={{ background: '#1a1d2d', borderRadius: 12, border: '1px solid rgba(255,255,255,0.05)', overflow: 'hidden' }}>
@@ -1220,17 +1631,17 @@ export default function RecursosHumanos() {
                         </div>
                       </div>
                       <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-                        {v.estado === 'pendiente' ? (
+                        {v.estado === 'pendiente' && currentUser?.role === 'jefe' ? (
                           <>
-                            <button onClick={() => db.vacacionesCliente.update(v.id, { estado: 'aprobado' })} style={{ background: 'rgba(34,197,94,0.1)', color: '#22c55e', border: '1px solid rgba(34,197,94,0.3)', padding: '8px 16px', borderRadius: 7, fontSize: 12, fontWeight: 700, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 6 }}><Check size={14} /> {r.aprobar}</button>
-                            <button onClick={() => db.vacacionesCliente.update(v.id, { estado: 'rechazado' })} style={{ background: 'rgba(239,68,68,0.1)', color: '#ef4444', border: '1px solid rgba(239,68,68,0.3)', padding: '8px 16px', borderRadius: 7, fontSize: 12, fontWeight: 700, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 6 }}><XCircle size={14} /> {r.denegar}</button>
+                            <button onClick={async () => { if (currentUser?.role !== 'jefe') return; const record = await db.vacacionesCliente.get(v.id); if (record && record.empleadoId && String(record.empresaId || '') === String(activeEmpresaId || '') && empleadosDBTodos.some(emp => emp.id === record.empleadoId && String(emp.empresaId || '') === String(activeEmpresaId || ''))) { await db.vacacionesCliente.update(v.id, { estado: 'aprobado' }); await registrarAuditoriaRrhh({ actorId: currentUser?.id || currentUser?.email, actorName: currentUser?.nombre, action: 'aprobar_vacaciones', empresaId: activeEmpresaId, recordId: v.id }) } }} style={{ background: 'rgba(34,197,94,0.1)', color: '#22c55e', border: '1px solid rgba(34,197,94,0.3)', padding: '8px 16px', borderRadius: 7, fontSize: 12, fontWeight: 700, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 6 }}><Check size={14} /> {r.aprobar}</button>
+                            <button onClick={async () => { if (currentUser?.role !== 'jefe') return; const record = await db.vacacionesCliente.get(v.id); if (record && record.empleadoId && String(record.empresaId || '') === String(activeEmpresaId || '') && empleadosDBTodos.some(emp => emp.id === record.empleadoId && String(emp.empresaId || '') === String(activeEmpresaId || ''))) { await db.vacacionesCliente.update(v.id, { estado: 'rechazado' }); await registrarAuditoriaRrhh({ actorId: currentUser?.id || currentUser?.email, actorName: currentUser?.nombre, action: 'rechazar_vacaciones', empresaId: activeEmpresaId, recordId: v.id }) } }} style={{ background: 'rgba(239,68,68,0.1)', color: '#ef4444', border: '1px solid rgba(239,68,68,0.3)', padding: '8px 16px', borderRadius: 7, fontSize: 12, fontWeight: 700, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 6 }}><XCircle size={14} /> {r.denegar}</button>
                           </>
                         ) : (
                           <span style={{ color: v.estado === 'aprobado' ? '#22c55e' : '#ef4444', fontSize: 12, fontWeight: 700, background: v.estado === 'aprobado' ? 'rgba(34,197,94,0.1)' : 'rgba(239,68,68,0.1)', padding: '6px 14px', borderRadius: 20, display: 'flex', alignItems: 'center', gap: 6 }}>
                             {v.estado === 'aprobado' ? <CheckCircle2 size={13} /> : <XCircle size={13} />} <span>{v.estado.toUpperCase()}</span>
                           </span>
                         )}
-                        <button onClick={() => db.vacacionesCliente.delete(v.id)} style={{ background: 'transparent', border: 'none', color: '#4b5563', cursor: 'pointer', padding: 4 }}><Trash2 size={14} /></button>
+                        <button onClick={async () => { if (currentUser?.role !== 'jefe') return; const record = await db.vacacionesCliente.get(v.id); if (record && record.empleadoId && String(record.empresaId || '') === String(activeEmpresaId || '') && empleadosDBTodos.some(emp => emp.id === record.empleadoId && String(emp.empresaId || '') === String(activeEmpresaId || ''))) { await db.vacacionesCliente.delete(v.id); await registrarAuditoriaRrhh({ actorId: currentUser?.id || currentUser?.email, actorName: currentUser?.nombre, action: 'eliminar_solicitud_vacaciones', empresaId: activeEmpresaId, recordId: v.id }) } }} style={{ background: 'transparent', border: 'none', color: '#4b5563', cursor: 'pointer', padding: 4 }}><Trash2 size={14} /></button>
                       </div>
                     </div>
                   ))}
@@ -1252,17 +1663,39 @@ export default function RecursosHumanos() {
                         <div>
                           <div style={{ color: '#fff', fontWeight: 600, fontSize: 14 }}>{rItem.doc}</div>
                           <div style={{ color: '#6b7280', fontSize: 12, marginTop: 3 }}>{rItem.empleado}</div>
-                          {rItem.archNombre && <div style={{ fontSize: 10, color: '#00aaff', display: 'flex', alignItems: 'center', gap: 4, marginTop: 4 }}><Check size={10} /> {rItem.archNombre}</div>}
+                          {rItem.archNombre && <div style={{ fontSize: 10, color: '#f59e0b', display: 'flex', alignItems: 'center', gap: 4, marginTop: 4 }}><Upload size={10} /> Nombre registrado · archivo pendiente: {rItem.archNombre}</div>}
                         </div>
                       </div>
                       <div style={{ display: 'flex', alignItems: 'center', gap: 16 }}>
                         <span style={{ color: '#9ca3af', fontSize: 12 }}>{rItem.fecha}</span>
                         <span style={{ color: rItem.estado === 'Verificado' ? '#22c55e' : '#f59e0b', fontSize: 12, fontWeight: 700, background: rItem.estado === 'Verificado' ? 'rgba(34,197,94,0.1)' : 'rgba(245,158,11,0.1)', padding: '4px 12px', borderRadius: 20, cursor: 'pointer' }}
-                          onClick={() => db.referenciasCliente.update(rItem.id, { estado: rItem.estado === 'Verificado' ? 'Faltante' : 'Verificado', fecha: rItem.estado !== 'Verificado' ? new Date().toLocaleDateString('es-EC') : '-' })}>
+                          onClick={async () => { if (currentUser?.role !== 'jefe') return; const record = await db.referenciasCliente.get(rItem.id); if (record && record.empleadoId && String(record.empresaId || '') === String(activeEmpresaId || '') && empleadosDBTodos.some(emp => emp.id === record.empleadoId && String(emp.empresaId || '') === String(activeEmpresaId || ''))) { await db.referenciasCliente.update(rItem.id, { estado: rItem.estado === 'Verificado' ? 'Faltante' : 'Verificado', fecha: rItem.estado !== 'Verificado' ? new Date().toLocaleDateString('es-EC') : '-' }); await registrarAuditoriaRrhh({ actorId: currentUser?.id || currentUser?.email, actorName: currentUser?.nombre, action: rItem.estado === 'Verificado' ? 'marcar_documento_faltante' : 'verificar_documento', empresaId: activeEmpresaId, recordId: rItem.id }) } }}>
                           {rItem.estado === 'Verificado' ? r.verificado : r.faltante}
                         </span>
-                        <button onClick={() => db.referenciasCliente.delete(rItem.id)} style={{ background: 'transparent', border: 'none', color: '#4b5563', cursor: 'pointer' }}><Trash2 size={14} /></button>
+                        <button onClick={async () => { if (currentUser?.role !== 'jefe') return; const record = await db.referenciasCliente.get(rItem.id); if (record && record.empleadoId && String(record.empresaId || '') === String(activeEmpresaId || '') && empleadosDBTodos.some(emp => emp.id === record.empleadoId && String(emp.empresaId || '') === String(activeEmpresaId || ''))) { await db.referenciasCliente.delete(rItem.id); await registrarAuditoriaRrhh({ actorId: currentUser?.id || currentUser?.email, actorName: currentUser?.nombre, action: 'eliminar_referencia', empresaId: activeEmpresaId, recordId: rItem.id }) } }} style={{ background: 'transparent', border: 'none', color: '#4b5563', cursor: 'pointer' }}><Trash2 size={14} /></button>
                         <ChevronRight size={14} style={{ color: '#6b7280' }} />
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              {/* ASISTENCIA Y NOVEDADES */}
+              {activeTab === 'asistencia' && (
+                <div style={{ background: '#1a1d2d', borderRadius: 12, border: '1px solid rgba(255,255,255,0.05)', overflow: 'hidden' }}>
+                  {novedadesVisibles.length === 0 && <div style={{ padding: 24, textAlign: 'center', color: '#6b7280' }}>No hay novedades registradas para esta empresa.</div>}
+                  {novedadesVisibles.slice().sort((a,b) => b.fechaInicio.localeCompare(a.fechaInicio)).map(item => (
+                    <div key={item.id} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, padding: '16px 20px', borderBottom: '1px solid rgba(255,255,255,0.04)' }}>
+                      <div>
+                        <div style={{ color: '#fff', fontWeight: 700, fontSize: 13 }}>{empleadosDBTodos.find(emp => emp.id === item.empleadoId && String(emp.empresaId || '') === String(activeEmpresaId || ''))?.nombre || 'Empleado no disponible'} · {item.tipo.replace('_', ' ')}</div>
+                        <div style={{ color: '#9ca3af', fontSize: 11, marginTop: 4 }}>{item.fechaInicio}{item.fechaFin !== item.fechaInicio ? ' — ' + item.fechaFin : ''} · {item.horas} h · {item.motivo}</div>
+                        <div style={{ color: item.estado === 'aprobado' ? '#22c55e' : item.estado === 'rechazado' ? '#ef4444' : '#f59e0b', fontSize: 10, marginTop: 4 }}>ESTADO: {item.estado.toUpperCase()}</div>
+                      </div>
+                      <div style={{ display: 'flex', gap: 6 }}>
+                        {item.estado === 'pendiente' && currentUser?.role === 'jefe' && <>
+                          <button onClick={async () => { const row = await db.asistenciaNovedades.get(item.id!); if (currentUser?.role === 'jefe' && row && String(row.empresaId) === String(activeEmpresaId || '') && empleadosDBTodos.some(emp => emp.id === row.empleadoId && String(emp.empresaId || '') === String(activeEmpresaId || ''))) { await db.asistenciaNovedades.update(item.id!, { estado: 'aprobado', aprobadoPor: currentUser!.id, actualizadoEn: new Date().toISOString() }); await registrarAuditoriaRrhh({ actorId: currentUser?.id || currentUser?.email, actorName: currentUser?.nombre, action: 'aprobar_novedad', empresaId: activeEmpresaId, recordId: item.id }) } }} style={{ ...IS, width: 'auto', color: '#22c55e', cursor: 'pointer' }}>Aprobar</button>
+                          <button onClick={async () => { const row = await db.asistenciaNovedades.get(item.id!); if (currentUser?.role === 'jefe' && row && String(row.empresaId) === String(activeEmpresaId || '') && empleadosDBTodos.some(emp => emp.id === row.empleadoId && String(emp.empresaId || '') === String(activeEmpresaId || ''))) { await db.asistenciaNovedades.update(item.id!, { estado: 'rechazado', actualizadoEn: new Date().toISOString() }); await registrarAuditoriaRrhh({ actorId: currentUser?.id || currentUser?.email, actorName: currentUser?.nombre, action: 'rechazar_novedad', empresaId: activeEmpresaId, recordId: item.id }) } }} style={{ ...IS, width: 'auto', color: '#ef4444', cursor: 'pointer' }}>Rechazar</button>
+                        </>}
                       </div>
                     </div>
                   ))}

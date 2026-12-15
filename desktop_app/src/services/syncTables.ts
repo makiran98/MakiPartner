@@ -1,17 +1,14 @@
 /**
  * Tablas de datos de negocio compartidas entre el equipo principal y los clientes.
  *
- * Las tablas de identidad, configuración local y cola de sincronización se mantienen
- * por dispositivo y nunca se reemplazan con una copia remota.
+ * Las tablas de identidad, configuración local, cola de sincronización y expedientes
+ * laborales sensibles se mantienen por dispositivo hasta disponer de un canal privado.
  */
 export const TABLES_TO_SYNC = [
   'empresas',
   'activosEstudio',
-  'empleadosCliente',
   'inventarioCliente',
   'eventosFiscales',
-  'vacacionesCliente',
-  'referenciasCliente',
   'cuentasContables',
   'asientosContables',
   'cobrosPagos',
