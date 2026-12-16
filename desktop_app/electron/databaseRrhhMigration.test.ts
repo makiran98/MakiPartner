@@ -62,7 +62,7 @@ describe('migración de identidad RRHH sobre SQLite histórica', () => {
     expect(identity.user_id).toBe('legacy-employee')
 
     firstDb.close()
-    expect(database.initDatabase({ getPath: () => userDataPath }).ok).toBe(true)
+    expect(database.initDatabase({ getPath: () => userDataPath }, 'RRHH-Migration-Test-2026').ok).toBe(true)
     const migrated = database.__dbInstance
     expect(migrated.prepare('SELECT COUNT(*) AS total FROM rrhh_empleados').get().total).toBe(1)
     expect(migrated.prepare('SELECT nombre FROM empresas WHERE id = ?').get('legacy-company').nombre)
