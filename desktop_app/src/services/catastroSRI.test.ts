@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import * as XLSX from 'xlsx'
-import { parsearCatastroSRIWorkbook, importarCatastroCSV, obtenerCatastroCompleto } from './catastroSRI'
+import { parsearCatastroSRIWorkbook, importarCatastroCSV, obtenerCatastroCompleto, agregarAlCatastro, buscarRegistrosRuc } from './catastroSRI'
 
 function workbookBuffer(rows: unknown[][]): ArrayBuffer {
   const workbook = XLSX.utils.book_new()
@@ -62,4 +62,16 @@ describe('catastro SRI', () => {
     expect(imported.numeroResolucion).toBeUndefined()
     expect(imported.fechaPublicacion).toBeUndefined()
   })
+
+  it('conserva varias resoluciones históricas del mismo RUC y evita duplicados documentales', () => {
+    const ruc = '0993367110001'
+    const first = { ruc, razonSocial: 'SOCIEDAD PRUEBA S.A.', numeroResolucion: 'RES-001', fechaPublicacion: '01/01/2025', motivo: 'Calificación', fuente: 'SRI' as const }
+    const second = { ...first, numeroResolucion: 'RES-002', fechaPublicacion: '01/03/2026', motivo: 'Nueva actuación' }
+    expect(agregarAlCatastro([first, second])).toBe(2)
+    expect(agregarAlCatastro([first, second])).toBe(0)
+    const records = buscarRegistrosRuc(ruc)
+    expect(records).toHaveLength(2)
+    expect(records.map(record => record.numeroResolucion)).toEqual(['RES-001', 'RES-002'])
+  })
+
 })
