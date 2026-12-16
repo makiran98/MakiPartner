@@ -112,8 +112,9 @@ export async function exportDexieBackup(database: Dexie): Promise<Uint8Array> {
     if (blob.size === 0 || blob.size > DEXIE_BACKUP_MAX_BYTES) {
       throw new Error('El respaldo Dexie está vacío o supera el límite de 512 MiB')
     }
-    const metadata = await validateDexieBackupBytes(new Uint8Array(await blob.arrayBuffer()), database)
-    return new Uint8Array(await blob.arrayBuffer())
+    const bytes = new Uint8Array(await blob.arrayBuffer())
+    await validateDexieBackupBytes(bytes, database)
+    return bytes
   } finally {
     rawDatabase.close()
   }
