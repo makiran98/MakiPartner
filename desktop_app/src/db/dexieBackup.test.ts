@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { applyEncryptionMiddleware, NON_INDEXED_FIELDS } from 'dexie-encrypted'
 import { peakImportFile } from 'dexie-export-import'
 import { MakiDatabase } from './database'
-import { exportDexieBackup, restoreDexieBackup, validateDexieBackupMetadata } from './dexieBackup'
+import { exportDexieBackup, restoreDexieBackup, validateDexieBackupMetadata, validateDexieBackupBytes } from './dexieBackup'
 
 function fakeDatabase(overrides: Record<string, unknown> = {}) {
   return {
@@ -134,6 +134,14 @@ describe('validateDexieBackupMetadata', () => {
 })
 
 describe('respaldo Dexie con IndexedDB y dexie-encrypted', () => {
+  it('rechaza dumps vacíos o corruptos antes de cualquier importación', async () => {
+    const database = await openEncryptedDatabase()
+    await expect(validateDexieBackupBytes(new Uint8Array(), database))
+      .rejects.toThrow(/vacío o supera/)
+    await expect(validateDexieBackupBytes(new Uint8Array([1, 2, 3, 4]), database))
+      .rejects.toThrow(/corrupto o no tiene un formato/)
+  })
+
   it('exporta Dexie con el middleware activo y valida el esquema y las filas', async () => {
     const source = await openEncryptedDatabase()
     await source.empresas.add({
@@ -214,7 +222,7 @@ describe('respaldo Dexie con IndexedDB y dexie-encrypted', () => {
     expect(backup).toBeInstanceOf(Uint8Array)
     expect(backup.byteLength).toBeGreaterThan(0)
 
-    const metadata = await peakImportFile(new Blob([backup.slice().buffer]))
+    const metadata = await validateDexieBackupBytes(backup, source)
     expect(() => validateDexieBackupMetadata(metadata, source)).not.toThrow()
     expect(metadata.data.tables.find(table => table.name === 'empresas')?.rowCount).toBe(1)
     expect(metadata.data.tables.find(table => table.name === 'cuentasContables')?.rowCount).toBe(1)
