@@ -5,7 +5,8 @@ describe('backupContainer', () => {
   const password = 'Maki-Respaldo-Seguro-2026!'
   const components = {
     sqlite: Buffer.from('SQLite synthetic fixture'),
-    dexie: Buffer.from('Dexie synthetic fixture with accounting tables')
+    dexie: Buffer.from('Dexie synthetic fixture with accounting tables'),
+    rrhh: Buffer.from(JSON.stringify([{ fileName: 'contrato.pdf', buffer: 'JVBERi0=' }]))
   }
 
   it('cifra y recupera ambos almacenes con sus metadatos', () => {
@@ -18,6 +19,7 @@ describe('backupContainer', () => {
     const restored = openBackupContainer(backup, password)
     expect(restored.sqlite.equals(components.sqlite)).toBe(true)
     expect(restored.dexie.equals(components.dexie)).toBe(true)
+    expect(restored.rrhh.equals(components.rrhh)).toBe(true)
     expect(restored.manifest.format).toBe('MakiPartnerBackup')
     expect(restored.manifest.dexieSchemaVersion).toBe(18)
   })
