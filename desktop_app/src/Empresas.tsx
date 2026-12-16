@@ -17,6 +17,7 @@ import { useT } from './context/i18nContext'
 import { useAuth } from './context/AuthContext'
 import { RESPONSABILIDADES_PENDIENTES } from '../../shared/calendarioFiscalRules'
 import { normalizarIdentificadorFiscalDetectado } from './services/empresaImport'
+import CatastroSRIImport from './CatastroSRIImport'
 
 // ─── Tipos locales de UI ──────────────────────────────────────────────────────
 export type CategoriaNegocio = string
@@ -793,6 +794,8 @@ export default function Empresas({ onNavigate }: { onNavigate?: (page: any) => v
           )
         })}
       </div>
+
+      <CatastroSRIImport />
 
       {/* Modal ficha */}
       {selected && <FichaEmpresa empresa={selected} idFiscal={idFiscal} onClose={() => setSelected(null)} onEdit={() => { setEditando(selected); setSelected(null) }} onDelete={() => handleDelete(selected.id)} onToggleLock={() => { toggleLock(selected.id); setSelected({...selected, is_locked: selected.is_locked === 1 ? 0 : 1}) }} />}
