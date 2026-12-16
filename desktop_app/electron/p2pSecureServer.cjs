@@ -16,8 +16,8 @@ const fs = require('fs')
 const path = require('path')
 const crypto = require('crypto')
 const http = require('http')
-const { getConfig, getUserById } = require('./database.cjs')
-const { createInviteToken, isValidSyncMutation, isValidSyncSnapshot, filterSyncSnapshotByCompany, isMutationWithinCompanyPortfolio, isPrivateNetworkAddress, isValidDeviceIdentity, isFolderAllowed, isFolderAccessible, isFolderVisible, isSafeFileName, isPathInside: isPathSafelyInside } = require('./p2pPolicy.cjs')
+const { getConfig, getUserById, getEmpresas } = require('./database.cjs')
+const { createInviteToken, isValidSyncMutation, isValidSyncSnapshot, filterSyncSnapshotByCompany, isMutationWithinCompanyPortfolio, normalizeAssignedCompanySubdir, filterAssignedCompanyRootEntries, isPrivateNetworkAddress, isValidDeviceIdentity, isFolderAllowed, isFolderAccessible, isFolderVisible, isSafeFileName, isPathInside: isPathSafelyInside } = require('./p2pPolicy.cjs')
 
 // ─── Constantes ──────────────────────────────────────────────────────────────
 const FILE_PORT = 7432
@@ -165,9 +165,33 @@ function authorizeFileOperation(clientId, operation, subdir = '') {
   if (!client || !['download', 'upload'].includes(operation) || !activeFolderPath) return false
   const permissions = getUserPermissions(client.userId)
   const allowed = operation === 'download' ? permissions.canDownload : permissions.canUpload
-  if (!allowed || !isFolderAllowed(permissions.allowedFolders, subdir)) return false
+  if (!allowed || !isFolderAllowed(permissions.allowedFolders, subdir) || !isCompanyFolderAllowed(client.userId, subdir, false)) return false
   const target = path.resolve(activeFolderPath, String(subdir || ''))
   return isPathSafelyInside(activeFolderPath, target)
+}
+
+function getAssignedCompanyScope(userId) {
+  const user = getUserById(userId)
+  if (!user || user.error) return { owner: false, companies: [] }
+  if (user.role === 'jefe') return { owner: true, companies: [] }
+  const assigned = new Set((Array.isArray(user.empresasAsignadas) ? user.empresasAsignadas : []).map(String))
+  if (!assigned.size) return { owner: false, companies: [] }
+  try {
+    return { owner: false, companies: getEmpresas().filter(company => assigned.has(String(company.id))) }
+  } catch {
+    return { owner: false, companies: [] }
+  }
+}
+
+function isCompanyFolderAllowed(userId, subdir, allowRoot = true) {
+  const scope = getAssignedCompanyScope(userId)
+  if (scope.owner) return true
+  const normalized = normalizeAssignedCompanySubdir(
+    typeof subdir === 'string' ? subdir : '',
+    scope.companies,
+    activeFolderPath ? path.basename(activeFolderPath) : ''
+  )
+  return normalized !== null && (allowRoot || normalized.length > 0)
 }
 
 function getUserPermissions(userId) {
@@ -679,6 +703,13 @@ function handleListDir(ws, msg, client) {
     return
   }
 
+  // La cartera asignada es una segunda barrera, independiente de permisos de carpeta.
+  const companyScope = getAssignedCompanyScope(client.userId)
+  if (!companyScope.owner && !isCompanyFolderAllowed(client.userId, parts.join(path.sep), true)) {
+    ws.send(JSON.stringify({ type: 'fs_error', message: 'No tienes empresas asignadas para acceder a esta carpeta.' }))
+    return
+  }
+
   // Verificar permisos de carpeta con límites de segmento.
   if (!isFolderAccessible(permissions.allowedFolders, parts.join(path.sep))) {
     ws.send(JSON.stringify({ type: 'fs_error', message: 'No tienes acceso a esta carpeta.' }))
@@ -687,7 +718,10 @@ function handleListDir(ws, msg, client) {
 
   try {
     const entries = fs.readdirSync(targetPath, { withFileTypes: true })
-    const nodes = entries
+    const visibleEntries = !companyScope.owner && parts.length === 0
+      ? filterAssignedCompanyRootEntries(entries, companyScope.companies)
+      : entries
+    const nodes = visibleEntries
       .filter(e => !e.name.startsWith('.') && isFolderVisible(permissions.allowedFolders, parts.join(path.sep), e.name))
       .map(e => {
         if (e.isDirectory()) return { name: e.name, kind: 'directory' }
@@ -745,6 +779,10 @@ function handleDownloadFile(ws, msg, client) {
   const parts = (msg.subdir || '').split(/[\/\\]/).filter(Boolean)
   const rootBase = path.basename(activeFolderPath).toLowerCase()
   if (parts.length > 0 && parts[0].toLowerCase() === rootBase) parts.shift()
+  if (!isCompanyFolderAllowed(client.userId, parts.join(path.sep), false)) {
+    ws.send(JSON.stringify({ type: 'fs_error', message: 'El archivo no pertenece a una empresa asignada.' }))
+    return
+  }
   const filePath = parts.length ? path.join(activeFolderPath, ...parts, msg.fileName) : path.join(activeFolderPath, msg.fileName)
 
   try {
@@ -808,6 +846,10 @@ function handleUploadFile(ws, msg, client) {
   const parts = subdir.split(/[\/\\]/).filter(Boolean)
   const rootBase = path.basename(activeFolderPath).toLowerCase()
   if (parts.length > 0 && parts[0].toLowerCase() === rootBase) parts.shift()
+  if (!isCompanyFolderAllowed(client.userId, parts.join(path.sep), false)) {
+    ws.send(JSON.stringify({ type: 'fs_error', message: 'La carpeta no pertenece a una empresa asignada.' }))
+    return
+  }
   const targetDir = parts.length ? path.join(activeFolderPath, ...parts) : activeFolderPath
   const filePath = path.join(targetDir, msg.fileName)
 
