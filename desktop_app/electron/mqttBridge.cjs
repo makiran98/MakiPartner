@@ -294,47 +294,26 @@ function handleHostMessage(topic, msg, client, topics) {
       break
     }
 
-    // ── Acción de Archivos ─────────────────────────────────────────────────
+    // ── Archivos: MQTT público no concede acceso al sistema de archivos ──────
+    // El puente MQTT no tiene un contexto de empresa/carpeta suficientemente
+    // fuerte para autorizar estas operaciones. Las transferencias se realizan
+    // por p2pSecureServer.cjs, que valida cartera, permisos y rutas reales.
     case 'fs_list_dir':
     case 'fs_list_subdir':
-    case 'fs_list': {
-      handleListDir(clientId, msg)
-      break
-    }
-
+    case 'fs_list':
     case 'fs_download_file':
-    case 'fs_download_request': {
-      handleDownloadFile(clientId, msg)
-      break
-    }
-
-    case 'fs_download_retry_chunks': {
-      handleRetryChunks(clientId, msg)
-      break
-    }
-
-    case 'fs_upload_file': {
-      handleUploadFile(clientId, msg)
-      break
-    }
-
-    case 'fs_upload_start': {
-      handleUploadStart(clientId, msg)
-      break
-    }
-
-    case 'fs_upload_chunk': {
-      handleUploadChunk(clientId, msg)
-      break
-    }
-
-    case 'fs_upload_complete': {
-      handleUploadComplete(clientId, msg)
-      break
-    }
-
+    case 'fs_download_request':
+    case 'fs_download_retry_chunks':
+    case 'fs_upload_file':
+    case 'fs_upload_start':
+    case 'fs_upload_chunk':
+    case 'fs_upload_complete':
     case 'fs_action': {
-      sendToWindow('bridge-fs-action', { clientId, ...msg })
+      publishToClient(clientId, {
+        type: 'fs_error',
+        code: 'SECURE_P2P_REQUIRED',
+        message: 'La transferencia de archivos por MQTT está deshabilitada. Conéctate mediante el servidor P2P seguro para acceder únicamente a las carpetas de tus empresas asignadas.'
+      })
       break
     }
 
@@ -954,11 +933,18 @@ async function sendDbSyncResponse(clientId, dbDump) {
 
 // ─── Broadcast de mutación a todos los empleados (desde el Jefe) ─────────────
 function broadcastLocalDbMutation(mutation) {
-  for (const [clientId] of connectedClients.entries()) {
-    publishToClient(clientId, { type: 'db_mutation_broadcast', mutation })
+  // El broadcast originado localmente también respeta la cartera de cada
+  // destinatario; no basta con filtrar únicamente mutaciones entrantes.
+  for (const [clientId, recipient] of connectedClients.entries()) {
+    const recipientUser = getUserById(recipient.userId)
+    const recipientCompanyIds = recipientUser?.role === 'jefe'
+      ? getEmpresas().map(company => String(company.id))
+      : (Array.isArray(recipientUser?.empresasAsignadas) ? recipientUser.empresasAsignadas.map(String) : [])
+    if (recipientUser && isMutationWithinCompanyPortfolio(mutation, recipientCompanyIds)) {
+      publishToClient(clientId, { type: 'db_mutation_broadcast', mutation })
+    }
   }
 }
-
 // ─── Detener el puente ────────────────────────────────────────────────────────
 function stopBridge() {
   isHostMode = false
