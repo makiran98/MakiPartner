@@ -4,6 +4,7 @@ const fs = require('fs')
 const path = require('path')
 const crypto = require('crypto')
 const { validateStagedSqlite } = require('./sqliteRestoreValidation.cjs')
+const { validateRrhhDocumentMetadata, validateRrhhDocumentBuffer, validateRrhhDocumentScope } = require('./secureUpload.cjs')
 
 const COMPONENTS = Object.freeze(['sqlite', 'dexie', 'rrhh'])
 const MAX_COMPONENT_BYTES = 512 * 1024 * 1024
@@ -146,9 +147,58 @@ function verifyRestoreStaging(stagingPath, options = {}) {
   return Object.freeze({ manifest, components: Object.freeze(verified) })
 }
 
+/**
+ * Validates the plaintext RRHH export payload after the outer backup container
+ * has been authenticated. This is preflight only: it does not create files or
+ * access the active RRHH key/document store.
+ */
+function validateRrhhBackupDocuments(input) {
+  if (!Array.isArray(input) || input.length > 10000) {
+    throw new Error('RRHH_BACKUP_DOCUMENTS_INVALID')
+  }
+  let totalBytes = 0
+  const seen = new Set()
+  for (const item of input) {
+    if (!item || typeof item !== 'object' || Array.isArray(item) ||
+        typeof item.buffer !== 'string' || item.buffer.length === 0 || item.buffer.length > 70 * 1024 * 1024 ||
+        !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(item.buffer)) {
+      throw new Error('RRHH_BACKUP_DOCUMENT_INVALID')
+    }
+    const bytes = Buffer.from(item.buffer, 'base64')
+    if (!bytes.length || bytes.toString('base64') !== item.buffer) throw new Error('RRHH_BACKUP_DOCUMENT_INVALID')
+    const metadata = validateRrhhDocumentMetadata(item.fileName, item.category, item.mimeType)
+    validateRrhhDocumentScope(item.companyId, item.employeeId)
+    validateRrhhDocumentBuffer(bytes, metadata)
+    totalBytes += bytes.length
+    if (totalBytes > 512 * 1024 * 1024) throw new Error('RRHH_BACKUP_TOTAL_SIZE_EXCEEDED')
+    const identity = [String(item.companyId), String(item.employeeId), metadata.fileName, metadata.category].join('\\u0000')
+    if (seen.has(identity)) throw new Error('RRHH_BACKUP_DUPLICATE_DOCUMENT')
+    seen.add(identity)
+  }
+  return Object.freeze({ ok: true, documentCount: input.length, totalBytes })
+}
+
+function validateStagedRrhh(stagingPath, options = {}) {
+  const fsImpl = options.fs || fs
+  const pathImpl = options.path || path
+  const root = fsImpl.realpathSync(stagingPath)
+  if (!pathImpl.basename(root).startsWith('.restore-staging-')) throw new Error('Directorio de staging inválido')
+  const filePath = pathImpl.join(root, 'rrhh.stage')
+  const stat = fsImpl.lstatSync(filePath)
+  if (!stat.isFile() || stat.isSymbolicLink() || stat.size <= 0 || stat.size > MAX_COMPONENT_BYTES) {
+    throw new Error('Archivo RRHH de staging inválido')
+  }
+  let documents
+  try { documents = JSON.parse(fsImpl.readFileSync(filePath, 'utf8')) } catch {
+    throw new Error('El componente RRHH no contiene un JSON válido')
+  }
+  return validateRrhhBackupDocuments(documents)
+}
+
 function validatePreparedRestore(stagingPath, sqlitePassword, options = {}) {
   const verified = verifyRestoreStaging(stagingPath, options)
   const DatabaseCtor = options.DatabaseCtor || require('better-sqlite3-multiple-ciphers')
+  const rrhh = validateStagedRrhh(stagingPath, options)
   const sqlite = validateStagedSqlite(stagingPath, sqlitePassword, {
     fs: options.fs,
     os: options.os,
@@ -156,7 +206,7 @@ function validatePreparedRestore(stagingPath, sqlitePassword, options = {}) {
     DatabaseCtor,
     configure: options.configureSqlite
   })
-  return Object.freeze({ ok: true, staging: verified.manifest, sqlite })
+  return Object.freeze({ ok: true, staging: verified.manifest, sqlite, rrhh })
 }
 
 function discardRestoreStaging(stagingPath, options = {}) {
@@ -173,4 +223,4 @@ function discardRestoreStaging(stagingPath, options = {}) {
   return true
 }
 
-module.exports = { prepareRestoreStaging, verifyRestoreStaging, validatePreparedRestore, discardRestoreStaging }
+module.exports = { prepareRestoreStaging, verifyRestoreStaging, validateRrhhBackupDocuments, validateStagedRrhh, validatePreparedRestore, discardRestoreStaging }
