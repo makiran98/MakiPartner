@@ -284,9 +284,20 @@ export class MakiDatabase extends Dexie {
   inventarioConfigContable!: Table<any, string>;
   inventarioFacturasOCR!: Table<any, string>;
 
+  private schemaRegistered = false;
+
   constructor() {
     super('MakiPartnerDB');
-    
+  }
+
+  /**
+   * Registra el esquema únicamente después de instalar el middleware de cifrado.
+   * Dexie exige que los middlewares se apliquen antes de declarar cualquier
+   * versión; mantener este método separado evita abrir la base sin cifrado.
+   */
+  registerSchema(): void {
+    if (this.schemaRegistered) return;
+
     // Esquema versión 5: agrega campo codigoDespacho para el jefe
     this.version(5).stores({
       empresas: '++id, ruc, nombre, estado, ciudad',
@@ -401,6 +412,8 @@ export class MakiDatabase extends Dexie {
     this.version(18).stores({
       asistenciaNovedades: 'id, empresaId, empleadoId, tipo, estado, fechaInicio, fechaFin, [empresaId+empleadoId], [empresaId+estado], [empleadoId+fechaInicio]'
     });
+
+    this.schemaRegistered = true;
   }
 }
 
@@ -440,6 +453,9 @@ export async function unlockDatabase(password: string) {
     inventarioConfigContable: NON_INDEXED_FIELDS,
     inventarioFacturasOCR: NON_INDEXED_FIELDS,
   }, async () => {});
+
+  // El middleware debe preceder a todas las llamadas a version(...).
+  db.registerSchema();
 
   await db.open();
 }

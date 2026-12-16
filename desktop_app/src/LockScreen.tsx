@@ -3,6 +3,7 @@ import { useState, useRef, useEffect } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import { Lock as LockIcon, Unlock, Eye, EyeOff, ShieldCheck, AlertTriangle } from 'lucide-react'
 import { unlockDatabase } from './db/database'
+import { unlockDatabases } from './db/unlockCoordinator'
 
 interface LockScreenProps {
   onUnlocked: () => void
@@ -38,22 +39,15 @@ export default function LockScreen({ onUnlocked }: LockScreenProps) {
     if (!password.trim()) { triggerShake(); setErrorMsg('Ingresa tu contraseña maestra'); return }
     setStatus('loading'); setErrorMsg('')
     try {
-      // Unlock SQLite (via Electron IPC) + IndexedDB (via Dexie) simultaneously
-      const unlockPromises: Promise<any>[] = [unlockDatabase(password)]
       const electron = (window as any).makiElectron
-      if (electron?.db?.unlock) {
-        unlockPromises.push(electron.db.unlock(password))
-      }
+      const result = await unlockDatabases(
+        password,
+        electron?.db?.unlock ? (value: string) => electron.db.unlock(value) : undefined,
+        unlockDatabase,
+      )
 
-      const [, sqliteResult] = await Promise.all(unlockPromises)
-
-      // sqliteResult is only meaningful in Electron context
-      const sqliteFailed = sqliteResult && !sqliteResult.ok
-
-      if (!sqliteFailed) {
-        setStatus('idle')
-        onUnlocked()
-      } else {
+      if (!result.ok) {
+        const sqliteResult = result.sqliteResult
         const newAttempts = attempts + 1
         setAttempts(newAttempts)
         setStatus('error')
@@ -64,7 +58,11 @@ export default function LockScreen({ onUnlocked }: LockScreenProps) {
         }
         if (newAttempts >= 5) setErrorMsg('Demasiados intentos fallidos. Reinicia la aplicación.')
         triggerShake(); setPassword(''); setTimeout(() => inputRef.current?.focus(), 100)
+        return
       }
+
+      setStatus('idle')
+      onUnlocked()
     } catch (err: any) {
       setStatus('error'); setErrorMsg('Error al desbloquear: ' + (err?.message || err)); triggerShake()
     }

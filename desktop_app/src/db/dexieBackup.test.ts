@@ -71,6 +71,7 @@ let openedDatabases: MakiDatabase[] = []
 async function openEncryptedDatabase(): Promise<MakiDatabase> {
   const database = new MakiDatabase()
   applyEncryptionMiddleware(database, encryptionKey, encryptedTables, async () => {})
+  database.registerSchema()
   await database.open()
   openedDatabases.push(database)
   return database

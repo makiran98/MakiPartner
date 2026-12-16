@@ -5,7 +5,7 @@ import { crearBodega, crearProducto, registrarOperacionDocumento } from './inven
 import { ajustarExistenciaLote, despacharLotesFefo, importarProductosCsv, mapLegacyInventoryRows, parseInventoryCsv, recibirLote } from './inventoryAdvanced'
 
 describe('inventoryAdvanced',()=>{
- beforeEach(async()=>{await db.delete();await db.open()})
+ beforeEach(async()=>{await db.delete();db.registerSchema();await db.open()})
  it('parses quoted CSV and localized decimal comma',()=>{
   const rows=parseInventoryCsv('SKU;Nombre;Categoría;Unidad;Costo;Precio venta\nA-1;"Arroz; premium";Alimentos;kg;1,25;1,80')
   expect(rows).toHaveLength(1)
