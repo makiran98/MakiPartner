@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { AlertTriangle, FileSpreadsheet, Upload, CheckCircle2 } from 'lucide-react'
 import {
   agregarAlCatastro,
+  identificadorRegistroCatastro,
   parsearCatastroSRIWorkbook,
   type EmpresaFantasmaSRI
 } from './services/catastroSRI'
@@ -55,7 +56,7 @@ export default function CatastroSRIImport() {
           <p style={{ color: '#e5e7eb', fontSize: 12, fontWeight: 700 }}>Vista previa: {preview.length} registros reconocidos</p>
           <div style={{ maxHeight: 220, overflow: 'auto', border: '1px solid rgba(148,163,184,.2)', borderRadius: 8 }}>
             {preview.slice(0, 20).map(item => (
-              <div key={item.ruc} style={{ padding: '8px 10px', borderBottom: '1px solid rgba(148,163,184,.12)', fontSize: 11 }}>
+              <div key={identificadorRegistroCatastro(item)} style={{ padding: '8px 10px', borderBottom: '1px solid rgba(148,163,184,.12)', fontSize: 11 }}>
                 <strong style={{ color: '#e5e7eb' }}>{item.razonSocial}</strong>
                 <div style={{ color: '#94a3b8' }}>{item.ruc} · {item.numeroResolucion || 'Sin resolución en el archivo'} · {item.fechaPublicacion || 'Sin fecha en el archivo'}</div>
                 <div style={{ color: '#cbd5e1' }}>{item.motivo}</div>
