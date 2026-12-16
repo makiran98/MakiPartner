@@ -368,7 +368,7 @@ function setupDatabaseIPC() {
   registerMainFrameHandler(ipcMain, 'db:exportFullJSON', event => { requireLocalRole(event, ['jefe']); return db.exportFullJSON() })
   registerMainFrameHandler(ipcMain, 'db:createFullBackup', (event, dexieBytes, sqlitePassword, backupPassword) => {
     requireLocalRole(event, ['jefe'])
-    return db.createFullBackup(dexieBytes, sqlitePassword, backupPassword, dialog, app.getVersion())
+    return db.createFullBackup(dexieBytes, rrhhDocumentStore.exportAll(), sqlitePassword, backupPassword, dialog, app.getVersion())
   })
 }
 
