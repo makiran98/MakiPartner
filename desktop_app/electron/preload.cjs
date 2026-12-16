@@ -55,6 +55,7 @@ contextBridge.exposeInMainWorld('makiElectron', {
     getEmpresas: () => ipcRenderer.invoke('db:getEmpresas'),
     addEmpresa: (emp) => ipcRenderer.invoke('db:addEmpresa', emp),
     updateEmpresa: (id, data) => ipcRenderer.invoke('db:updateEmpresa', id, data),
+    deleteEmpresa: (id) => ipcRenderer.invoke('db:deleteEmpresa', id),
     bloquearEmpresa: (id) => ipcRenderer.invoke('db:bloquearEmpresa', id),
     desbloquearEmpresa: (id) => ipcRenderer.invoke('db:desbloquearEmpresa', id),
 
