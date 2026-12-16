@@ -449,14 +449,15 @@ function addUser(user) {
         WHERE id = ?
       `).run(cleanNombre, cleanRole, cleanPin, cleanCargo, cleanAvatar, cleanEmpresas, existing.id)
 
-      return { 
-        ...stripCredentials(user), 
-        id: existing.id, 
-        nombre: cleanNombre, 
-        email: cleanEmail, 
-        role: cleanRole, 
-        activo: 1 
-      }
+      return parseEmpresasAsignadas({
+        ...stripCredentials(user),
+        id: existing.id,
+        nombre: cleanNombre,
+        email: cleanEmail,
+        role: cleanRole,
+        activo: 1,
+        empresasAsignadas: cleanEmpresas
+      })
     } else {
       const id = user.id || ('u' + Date.now())
       const cleanPin = user.pin ? hashSecret(String(user.pin).trim()) : null
