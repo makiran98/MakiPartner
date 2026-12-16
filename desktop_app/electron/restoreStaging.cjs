@@ -5,6 +5,7 @@ const path = require('path')
 const crypto = require('crypto')
 const { validateStagedSqlite } = require('./sqliteRestoreValidation.cjs')
 const { validateRrhhDocumentMetadata, validateRrhhDocumentBuffer, validateRrhhDocumentScope } = require('./secureUpload.cjs')
+const { verifyRestoreTree } = require('./restoreTreeIntegrity.cjs')
 
 const COMPONENTS = Object.freeze(['sqlite', 'dexie', 'rrhh'])
 const MAX_COMPONENT_BYTES = 512 * 1024 * 1024
@@ -151,6 +152,13 @@ function verifyRestoreStaging(stagingPath, options = {}) {
     if (totalBytes > 1024 * 1024 * 1024) throw new Error('El staging supera el límite permitido')
     if (sha256(bytes) !== item.sha256) throw new Error(`Integridad de staging ${name} inválida`)
     verified[name] = bytes
+  }
+  if (manifest.rrhhSnapshot !== undefined) {
+    const snapshot = manifest.rrhhSnapshot
+    if (!snapshot || snapshot.directory !== 'rrhh-encrypted-snapshot' || !Array.isArray(snapshot.files)) {
+      throw new Error('Inventario de snapshot RRHH inválido')
+    }
+    verifyRestoreTree(path.join(root, snapshot.directory), snapshot.files, { fs: fsImpl })
   }
   return Object.freeze({ manifest, components: Object.freeze(verified) })
 }
