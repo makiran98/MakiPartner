@@ -13,7 +13,7 @@ describe('database RRHH canonical identity', () => {
 
   beforeEach(() => {
     userDataPath = fs.mkdtempSync(path.join(os.tmpdir(), 'makipartner-rrhh-identity-'))
-    const initialized = database.initDatabase({ getPath: () => userDataPath })
+    const initialized = database.initDatabase({ getPath: () => userDataPath }, 'RRHH-Test-Password-2026')
     expect(initialized.ok).toBe(true)
     const admin = database.registerInitialHost({
       nombre: 'Administración',
