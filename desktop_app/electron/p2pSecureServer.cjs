@@ -531,7 +531,8 @@ function handleSecureMessage(ws, msg, clientIP, authTimeout) {
       }
       const mutation = msg.mutation
       const mutationUser = getUserById(client.userId)
-      if (!isMutationWithinCompanyPortfolio(mutation, mutationUser?.empresasAsignadas)) {
+      if ((mutation.table === 'empresas' && mutation.action === 'delete' && mutationUser?.role !== 'jefe') ||
+          !isMutationWithinCompanyPortfolio(mutation, mutationUser?.empresasAsignadas)) {
         ws.send(JSON.stringify({ type: 'error', code: 'MUTATION_OUTSIDE_COMPANY_SCOPE', message: 'La mutación no pertenece a una empresa asignada a este usuario.' }))
         break
       }
