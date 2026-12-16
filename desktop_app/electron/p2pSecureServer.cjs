@@ -170,6 +170,13 @@ function authorizeFileOperation(clientId, operation, subdir = '') {
   return isPathSafelyInside(activeFolderPath, target)
 }
 
+function getUserCompanyIds(user) {
+  if (user?.role === 'jefe') {
+    try { return getEmpresas().map(company => String(company.id)) } catch { return [] }
+  }
+  return Array.isArray(user?.empresasAsignadas) ? user.empresasAsignadas.map(String) : []
+}
+
 function getAssignedCompanyScope(userId) {
   const user = getUserById(userId)
   if (!user || user.error) return { owner: false, companies: [] }
@@ -516,7 +523,7 @@ function handleSecureMessage(ws, msg, clientIP, authTimeout) {
         break
       }
       const syncUser = getUserById(client.userId)
-      if (!Array.isArray(syncUser?.empresasAsignadas) || syncUser.empresasAsignadas.length === 0) {
+      if (!syncUser || getUserCompanyIds(syncUser).length === 0) {
         ws.send(JSON.stringify({ type: 'error', code: 'COMPANY_SCOPE_REQUIRED', message: 'El administrador debe asignarte al menos una empresa antes de sincronizar.' }))
         break
       }
@@ -532,7 +539,7 @@ function handleSecureMessage(ws, msg, clientIP, authTimeout) {
       const mutation = msg.mutation
       const mutationUser = getUserById(client.userId)
       if ((mutation.table === 'empresas' && mutation.action === 'delete' && mutationUser?.role !== 'jefe') ||
-          !isMutationWithinCompanyPortfolio(mutation, mutationUser?.empresasAsignadas)) {
+          !isMutationWithinCompanyPortfolio(mutation, getUserCompanyIds(mutationUser))) {
         ws.send(JSON.stringify({ type: 'error', code: 'MUTATION_OUTSIDE_COMPANY_SCOPE', message: 'La mutación no pertenece a una empresa asignada a este usuario.' }))
         break
       }
@@ -547,7 +554,7 @@ function handleSecureMessage(ws, msg, clientIP, authTimeout) {
       for (const [id, c] of clients.entries()) {
         if (id === clientId || !getUserPermissions(c.userId).canSyncDatabase) continue
         const recipient = getUserById(c.userId)
-        if (!isMutationWithinCompanyPortfolio(msg.mutation, recipient?.empresasAsignadas)) continue
+        if (!isMutationWithinCompanyPortfolio(msg.mutation, getUserCompanyIds(recipient))) continue
         c.ws.send(JSON.stringify({ type: 'db_mutation_broadcast', mutation: msg.mutation }))
       }
       break
@@ -1011,7 +1018,7 @@ function sendDbSyncResponse(clientId, dbDump) {
   // El servidor valida el snapshot en el proceso principal; no confía en la
   // allowlist aplicada por el renderer. Expedientes RRHH/Archivero quedan fuera.
   const user = getUserById(client.userId)
-  const scopedDump = filterSyncSnapshotByCompany(dbDump, user?.empresasAsignadas)
+  const scopedDump = filterSyncSnapshotByCompany(dbDump, getUserCompanyIds(user))
   if (!scopedDump || !isValidSyncSnapshot(scopedDump)) {
     try { client.ws.send(JSON.stringify({ type: 'error', code: 'SYNC_SNAPSHOT_REJECTED', message: 'El snapshot no es válido o no puede limitarse a la cartera asignada.' })) } catch {}
     return false
@@ -1054,7 +1061,7 @@ function broadcastLocalDbMutation(mutation) {
   for (const [id, c] of clients.entries()) {
     if (!getUserPermissions(c.userId).canSyncDatabase) continue
     const recipient = getUserById(c.userId)
-    if (!isMutationWithinCompanyPortfolio(mutation, recipient?.empresasAsignadas)) continue
+    if (!isMutationWithinCompanyPortfolio(mutation, getUserCompanyIds(recipient))) continue
     c.ws.send(JSON.stringify({ type: 'db_mutation_broadcast', mutation }))
   }
   return true
