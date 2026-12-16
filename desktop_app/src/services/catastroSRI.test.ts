@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import * as XLSX from 'xlsx'
-import { parsearCatastroSRIWorkbook, importarCatastroCSV, obtenerCatastroCompleto, agregarAlCatastro, buscarRegistrosRuc } from './catastroSRI'
+import { parsearCatastroSRIWorkbook, importarCatastroCSV, obtenerCatastroCompleto, agregarAlCatastro, buscarRegistrosRuc, identificadorRegistroCatastro } from './catastroSRI'
 
 function workbookBuffer(rows: unknown[][]): ArrayBuffer {
   const workbook = XLSX.utils.book_new()
@@ -72,6 +72,14 @@ describe('catastro SRI', () => {
     const records = buscarRegistrosRuc(ruc)
     expect(records).toHaveLength(2)
     expect(records.map(record => record.numeroResolucion)).toEqual(['RES-001', 'RES-002'])
+  })
+
+  it('identifica cada actuación con todos sus campos fuente y excluye la fecha de importación', () => {
+    const base = { ruc: '0993367110001', razonSocial: 'SOCIEDAD PRUEBA S.A.', numeroResolucion: 'RES-001', fechaPublicacion: '01/01/2025', motivo: 'Calificación', fuente: 'SRI' as const }
+    const distintoEstado = { ...base, estadoRuc: 'ACTIVO' }
+    expect(identificadorRegistroCatastro(base)).not.toBe(identificadorRegistroCatastro(distintoEstado))
+    expect(identificadorRegistroCatastro({ ...base, importadoEn: '2026-12-15T00:00:00Z' }))
+      .toBe(identificadorRegistroCatastro({ ...base, importadoEn: '2026-12-16T00:00:00Z' }))
   })
 
 })
