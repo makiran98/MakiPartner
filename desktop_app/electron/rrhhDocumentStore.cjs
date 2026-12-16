@@ -180,6 +180,44 @@ function createRrhhDocumentStore({ app, safeStorage, fsImpl = fs, cryptoImpl = c
     return documents
   }
 
+  function importAll(input) {
+    if (!Array.isArray(input) || input.length > 10000) throw new Error('RRHH_BACKUP_DOCUMENTS_INVALID')
+    const validated = input.map(item => {
+      if (!item || typeof item !== 'object' || Array.isArray(item) ||
+          typeof item.buffer !== 'string' || item.buffer.length === 0 ||
+          item.buffer.length > 70 * 1024 * 1024 ||
+          !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(item.buffer)) {
+        throw new Error('RRHH_BACKUP_DOCUMENT_INVALID')
+      }
+      const buffer = Buffer.from(item.buffer, 'base64')
+      if (!buffer.length || buffer.toString('base64') !== item.buffer) {
+        throw new Error('RRHH_BACKUP_DOCUMENT_INVALID')
+      }
+      const metadata = validateRrhhDocumentMetadata(item.fileName, item.category, item.mimeType)
+      validateRrhhDocumentScope(item.companyId, item.employeeId)
+      validateRrhhDocumentBuffer(buffer, metadata)
+      return {
+        companyId: String(item.companyId),
+        employeeId: String(item.employeeId),
+        fileName: metadata.fileName,
+        category: metadata.category,
+        mimeType: metadata.mimeType,
+        buffer
+      }
+    })
+
+    const imported = []
+    try {
+      for (const document of validated) imported.push(save(document))
+      return imported
+    } catch (error) {
+      for (const record of imported.reverse()) {
+        try { remove(record.id) } catch {}
+      }
+      throw error
+    }
+  }
+
   function remove(documentId) {
     const record = findRecord(documentId)
     if (!record) return false
@@ -187,7 +225,7 @@ function createRrhhDocumentStore({ app, safeStorage, fsImpl = fs, cryptoImpl = c
     return true
   }
 
-  return Object.freeze({ save, list, read, remove, exportAll })
+  return Object.freeze({ save, list, read, remove, exportAll, importAll })
 }
 
 module.exports = { createRrhhDocumentStore }
