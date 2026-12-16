@@ -3,7 +3,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { createRequire } from 'node:module'
-import { createBackupContainer, openBackupContainer } from './backupContainer.cjs'\nimport { prepareRestoreStaging, verifyRestoreStaging } from './restoreStaging.cjs'
+import { createBackupContainer, openBackupContainer } from './backupContainer.cjs'
 import { prepareRestoreStaging, verifyRestoreStaging } from './restoreStaging.cjs'
 
 const require = createRequire(import.meta.url)
@@ -78,7 +78,6 @@ describe('sellado del componente RRHH en staging', () => {
     expect(encryptedFiles.every(file => !fs.readFileSync(file).includes(Buffer.from(secret)))).toBe(true)
   })
 
-
   it('prepara staging sellado automáticamente cuando recibe safeStorage', () => {
     root = fs.mkdtempSync(path.join(os.tmpdir(), 'maki-rrhh-auto-seal-'))
     const documents = [{
@@ -94,7 +93,9 @@ describe('sellado del componente RRHH en staging', () => {
     stagingPath = prepared.stagingPath
     const staged = verifyRestoreStaging(stagingPath)
     expect(JSON.parse(staged.components.rrhh.toString('utf8')).format).toBe('MakiPartnerEncryptedRrhhStage')
-    expect(validateSealedStagedRrhh(stagingPath, safeStorage)).toMatchObject({ ok: true, documentCount: 1, encrypted: true })
+    expect(validateSealedStagedRrhh(stagingPath, safeStorage)).toMatchObject({
+      ok: true, documentCount: 1, encrypted: true
+    })
   })
 
   it('falla de forma cerrada si no puede cifrar el snapshot', () => {
@@ -112,6 +113,7 @@ describe('sellado del componente RRHH en staging', () => {
     stagingPath = prepared.stagingPath
     const unavailable = { ...safeStorage, isEncryptionAvailable: () => false }
     expect(() => sealStagedRrhh(stagingPath!, unavailable)).toThrow(/cifrado seguro/)
-    const preserved = JSON.parse(fs.readFileSync(path.join(stagingPath!, 'rrhh.stage'), 'utf8'))\n    expect(Buffer.from(preserved[0].buffer, 'base64').toString('utf8')).toContain('%PDF-1.7')
+    const preserved = JSON.parse(fs.readFileSync(path.join(stagingPath!, 'rrhh.stage'), 'utf8'))
+    expect(Buffer.from(preserved[0].buffer, 'base64').toString('utf8')).toContain('%PDF-1.7')
   })
 })
