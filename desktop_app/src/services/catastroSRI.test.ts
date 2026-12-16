@@ -33,14 +33,15 @@ describe('catastro SRI', () => {
 
   it('rechaza libros vacíos, sin encabezados oficiales o sin RUC válido', () => {
     expect(() => parsearCatastroSRIWorkbook(new ArrayBuffer(0))).toThrow(/vacío/)
-    expect(() => parsearCatastroSRIWorkbook(workbookBuffer([['RUC','NOMBRE'],['123','X']]))).toThrow(/no se reconocieron/)
+    expect(() => parsearCatastroSRIWorkbook(workbookBuffer([['RUC','NOMBRE'],['123','X']]))).toThrow(/No se reconocieron/)
     expect(() => parsearCatastroSRIWorkbook(workbookBuffer([
       ['NUMERO_RUC','RAZON_SOCIAL'],['123','X']
     ]))).toThrow(/no hay registros RUC válidos/)
   })
 
   it('no inventa resolución ni fecha en la importación CSV local', () => {
-    const count = importarCatastroCSV('RUC;RAZON_SOCIAL;RESOLUCION;FECHA;MOTIVO\\n0993367110001;SOCIEDAD LOCAL;;;')
+    const csv = ['RUC;RAZON_SOCIAL;RESOLUCION;FECHA;MOTIVO', '0993367110001;SOCIEDAD LOCAL;;;'].join(String.fromCharCode(10))
+    const count = importarCatastroCSV(csv)
     expect(count).toBe(1)
     expect(obtenerCatastroCompleto()[0]).toMatchObject({
       ruc: '0993367110001',
