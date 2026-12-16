@@ -5,7 +5,7 @@
 MakiPartner mantiene dos almacenes locales distintos:
 
 - **SQLite** (makipartner.db), gestionado por Electron en desktop_app/electron/database.cjs.
-- **Dexie / IndexedDB** (MakiPartnerDB), gestionado por el renderer en desktop_app/src/db/database.ts, actualmente con esquema versión 11.
+- **Dexie / IndexedDB** (MakiPartnerDB), gestionado por el renderer en desktop_app/src/db/database.ts, actualmente con esquema versión 18 en la rama de integración (confirmar siempre contra `DEXIE_BACKUP_SCHEMA_VERSION` antes de importar).
 
 Los comandos actuales db:exportBackup y db:importBackup solo copian/restauran el archivo SQLite. El diálogo ofrece un archivo .sqlite; no incluye IndexedDB/Dexie. El auto-backup de Electron también copia solamente makipartner.db. Por tanto, esos respaldos no son integrales y no deben presentarse como protección completa de los datos contables.
 
@@ -35,7 +35,7 @@ Dexie aplica dexie-encrypted después de unlockDatabase(password). La exportaci�
 ### Etapa B — Exportación
 
 **Estado actual:** el formato binario AES-256-GCM está implementado; el snapshot SQLite cifrado y la exportación Dexie están conectados al flujo de Configuración de escritorio, que genera un único archivo `.makibak`. CI aprobó pruebas, compilación principal, compilación móvil y guard del driver en el HEAD `3ac5699129b05e0e745d378d2e53640b1ecb2d02`. Esta aprobación automatizada no equivale a una restauración integral ni a una prueba con datos reales.
-- Exportar Dexie desde el renderer con `dexie-export-import`. El adaptador `src/db/dexieBackup.ts` exige que MakiPartnerDB esté abierta/desbloqueada y que el esquema sea versión 11. La exportación crea una conexión paralela sin middleware de descifrado y conserva los bytes cifrados almacenados, incluida la tabla interna `_encryptionSettings`. Las pruebas automatizadas validan metadatos, esquema, conteos y contenido cifrado en IndexedDB. La restauración no está habilitada: su importación debe diseñarse para evitar doble cifrado y pérdida de datos.
+- Exportar Dexie desde el renderer con `dexie-export-import`. El adaptador `src/db/dexieBackup.ts` exige que MakiPartnerDB esté abierta/desbloqueada y que el esquema sea versión 18 (`DEXIE_BACKUP_SCHEMA_VERSION`). La exportación crea una conexión paralela sin middleware de descifrado y conserva los bytes cifrados almacenados, incluida la tabla interna `_encryptionSettings`. Las pruebas automatizadas validan metadatos, esquema, conteos y contenido cifrado en IndexedDB. La restauración no está habilitada: su importación debe diseñarse para evitar doble cifrado y pérdida de datos.
 - Capturar SQLite desde su archivo cifrado: consolidar primero el WAL, bloquear escrituras concurrentes durante la lectura y copiar los bytes del archivo principal. No usar `Database#serialize()` para conservar cifrado de archivo: la serialización puede producir una imagen lógica que no es un archivo cifrado reabrible.
 - Verificar el snapshot en un archivo temporal con permisos restrictivos, usando el mismo cipher y clave. El temporal debe eliminarse incluso si falla la apertura o la verificación.
 - Reunir los componentes en un contenedor temporal, calcular hashes y verificarlo antes de guardarlo.
