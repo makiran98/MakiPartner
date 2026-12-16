@@ -51,7 +51,7 @@ function validateStagedSqlite(stagingPath, password, options = {}) {
     const integrity = candidate.pragma('integrity_check', { simple: true })
     if (integrity !== 'ok') throw new Error('El respaldo SQLite no supera integrity_check')
 
-    const master = candidate.prepare('SELECT count(*) AS count FROM sqlite_master WHERE name NOT LIKE 'sqlite_%'').get()
+    const master = candidate.prepare("SELECT count(*) AS count FROM sqlite_master WHERE name NOT LIKE 'sqlite_%'").get()
     if (!master || !Number.isSafeInteger(Number(master.count)) || Number(master.count) < 1) {
       throw new Error('El respaldo SQLite no contiene un catálogo verificable')
     }
