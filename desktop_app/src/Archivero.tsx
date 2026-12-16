@@ -11,7 +11,9 @@
  *  3. 📋 Reglas        — Configura parámetros fiscales, tolerancias y reglas proveedor→cuenta
  */
 
-import { useState, useCallback, useRef } from 'react'
+import { useState, useCallback, useRef, useEffect } from 'react'
+import { useLiveQuery } from 'dexie-react-hooks'
+import { db } from './db/database'
 import { motion, AnimatePresence } from 'framer-motion'
 import {
   FolderOpen, Zap, CheckCircle2, AlertTriangle, XCircle,
@@ -25,6 +27,7 @@ import { ejecutarOrganizadorMagico, type OrganizerProgress, type OrganizerResult
 import { useConfig } from './context/ConfigContext'
 import { useFiles } from './context/FilesContext'
 import { useT } from './context/i18nContext'
+import { useEmpresas } from './context/EmpresasContext'
 import { clasificarDocumento } from './localAnalyzer'
 
 const isElectron = typeof window !== 'undefined' && (window as any).makiElectron?.organizer
@@ -96,20 +99,6 @@ const DEFAULTS_TOLERANCIAS: ToleranciaConfig = {
   ivaEsperadoPct: 15, toleranciaOutlierPct: 200,
   montoMinProveedorNuevo: 500, diasToleranciaFecha: 3,
   toleranciaConciliacionPct: 2, monedaBase: 'USD',
-}
-
-const ARCHIVERO_SETTINGS_KEY = 'makipartner_archivero_settings_v1'
-
-function leerConfiguracionArchivero() {
-  if (typeof window === 'undefined') return null
-  try {
-    const raw = window.localStorage.getItem(ARCHIVERO_SETTINGS_KEY)
-    if (!raw) return null
-    const parsed = JSON.parse(raw)
-    return parsed && typeof parsed === 'object' ? parsed : null
-  } catch {
-    return null
-  }
 }
 
 
@@ -418,38 +407,51 @@ function TabOrganizador() {
 // ─── Tab: Reglas y Configuración ───────────────────────────────────────────────
 function TabReglas() {
   const { config } = useConfig()
+  const { activeEmpresaId, empresas } = useEmpresas()
+  const empresaActual = empresas.find(empresa => empresa.id === activeEmpresaId)
   const paisActual = config.pais || 'EC'
-  const stored = leerConfiguracionArchivero()
+  const stored = useLiveQuery(
+    () => activeEmpresaId ? db.archiveroConfig.get(String(activeEmpresaId)) : Promise.resolve(null),
+    [activeEmpresaId]
+  )
   const [tolerancias, setToleranacias] = useState<ToleranciaConfig>(() => ({
     ...DEFAULTS_TOLERANCIAS,
     ivaEsperadoPct: IVA_POR_PAIS[({ ecuador: 'EC', peru: 'PE', colombia: 'CO', mexico: 'MX' } as Record<string, string>)[paisActual] || 'EC'] || 15,
-    ...(stored?.tolerancias && typeof stored.tolerancias === 'object' ? stored.tolerancias : {}),
   }))
-  const [reglas, setReglas] = useState<ReglaProveedor[]>(() =>
-    Array.isArray(stored?.reglas) ? stored.reglas.filter((r: any) =>
+  const [reglas, setReglas] = useState<ReglaProveedor[]>([])
+  useEffect(() => {
+    if (stored === undefined) return
+    const ivaPorDefecto = IVA_POR_PAIS[({ ecuador: 'EC', peru: 'PE', colombia: 'CO', mexico: 'MX' } as Record<string, string>)[paisActual] || 'EC'] || 15
+    setToleranacias({ ...DEFAULTS_TOLERANCIAS, ivaEsperadoPct: ivaPorDefecto, ...(stored?.tolerancias || {}) })
+    setReglas(Array.isArray(stored?.reglas) ? stored.reglas.filter((r: any) =>
       r && typeof r.id === 'string' && typeof r.patron === 'string' &&
       (r.tipoBusqueda === 'ruc' || r.tipoBusqueda === 'nombre') &&
       typeof r.cuentaId === 'string' && typeof r.cuentaNombre === 'string' &&
       typeof r.activa === 'boolean'
-    ) : []
-  )
+    ) as ReglaProveedor[] : [])
+  }, [stored, paisActual])
   const [saved, setSaved] = useState(false)
   const [showNuevaRegla, setShowNuevaRegla] = useState(false)
   const [nuevaRegla, setNuevaRegla] = useState<Omit<ReglaProveedor, 'id'>>({ patron: '', tipoBusqueda: 'nombre', cuentaId: '5.1.03', cuentaNombre: 'Suministros de Oficina', activa: true })
 
-  const guardar = () => {
+  const guardar = async () => {
+    if (!activeEmpresaId) {
+      window.alert('Selecciona una empresa antes de guardar sus reglas contables.')
+      return
+    }
     try {
-      window.localStorage.setItem(ARCHIVERO_SETTINGS_KEY, JSON.stringify({
-        version: 1,
+      await db.archiveroConfig.put({
+        id: String(activeEmpresaId),
+        empresaId: activeEmpresaId,
         tolerancias,
-        reglas,
+        reglas: reglas as unknown as Array<Record<string, unknown>>,
         updatedAt: new Date().toISOString(),
-      }))
+      })
       setSaved(true)
       setTimeout(() => setSaved(false), 2500)
     } catch (error) {
-      console.error('[Archivero] No se pudo guardar la configuración local:', error)
-      window.alert('No se pudo guardar la configuración del Archivero en este dispositivo.')
+      console.error('[Archivero] No se pudo guardar la configuración de empresa:', error)
+      window.alert('No se pudo guardar la configuración del Archivero para esta empresa.')
     }
   }
   const agregarRegla = () => {
@@ -469,6 +471,7 @@ function TabReglas() {
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+      <div style={{ color: '#9ca3af', fontSize: 12 }}>Reglas y tolerancias exclusivas de: <strong style={{ color: '#fff' }}>{empresaActual?.nombre || 'Selecciona una empresa'}</strong></div>
       <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: 6 }}>
         <button onClick={guardar} style={{ display: 'flex', alignItems: 'center', gap: 6, background: saved ? '#22c55e' : 'linear-gradient(90deg,#00aaff,#0055ff)', border: 'none', borderRadius: 8, padding: '8px 18px', color: '#fff', fontWeight: 700, fontSize: 13, cursor: 'pointer' }}>
           {saved ? <><CheckCircle2 size={14} /> Guardado</> : <><Save size={14} /> Guardar Configuración</>}
@@ -540,6 +543,7 @@ function TabReglas() {
 
 // ─── Componente Principal ──────────────────────────────────────────────────────
 export default function Archivero() {
+  const { activeEmpresaId } = useEmpresas()
   const [activeTab, setActiveTab] = useState<'organizador' | 'reglas'>('organizador')
 
   const tabs = [
@@ -578,7 +582,7 @@ export default function Archivero() {
         <AnimatePresence mode="wait">
           <motion.div key={activeTab} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -8 }} transition={{ duration: 0.18 }}>
             {activeTab === 'organizador' && <TabOrganizador />}
-            {activeTab === 'reglas' && <TabReglas />}
+            {activeTab === 'reglas' && <TabReglas key={activeEmpresaId || 'sin-empresa'} />}
           </motion.div>
         </AnimatePresence>
       </div>
