@@ -51,6 +51,16 @@ function requireLocalRole(event, allowedRoles) {
   if (!session) throw new Error('LOCAL_SESSION_REQUIRED')
   return session
 }
+function requireEmpresaAccess(event, companyId) {
+  const session = localSessions.requireSession(event?.sender?.id)
+  if (!session) throw new Error('LOCAL_SESSION_REQUIRED')
+  if (session.role === 'jefe') return session
+  const user = db.getUserById(session.userId)
+  const assigned = Array.isArray(user?.empresasAsignadas) ? user.empresasAsignadas.map(String) : []
+  if (!assigned.includes(String(companyId))) throw new Error('COMPANY_ACCESS_DENIED')
+  return session
+}
+
 function establishLocalSession(event, user) {
   const webContents = event?.sender
   if (!webContents || !Number.isInteger(webContents.id)) throw new Error('LOCAL_SESSION_WEB_CONTENTS_INVALID')
@@ -197,7 +207,13 @@ function setupDatabaseIPC() {
   ipcMain.handle('db:unlock', (_, password) => db.initDatabase(global._makiApp, password))
 
   // ── Usuarios ──
-  ipcMain.handle('db:getUsers', () => db.getUsers())
+  registerMainFrameHandler(ipcMain, 'db:getUsers', event => {
+    const session = localSessions.requireSession(event.sender.id)
+    if (!session) return []
+    if (session.role === 'jefe') return db.getUsers()
+    const own = db.getUserById(session.userId)
+    return own ? [own] : []
+  })
   ipcMain.handle('db:getUserByEmail', (_, email) => db.getUserByEmail(email))
   registerMainFrameHandler(ipcMain, 'auth:loginLocal', (event, credentials) => {
     if (!credentials || typeof credentials !== 'object') return { ok: false, reason: 'INVALID_CREDENTIALS' }
@@ -209,7 +225,12 @@ function setupDatabaseIPC() {
     localSessions.revoke(event.sender.id)
     return true
   })
-  ipcMain.handle('db:getUserById', (_, id) => db.getUserById(id))
+  registerMainFrameHandler(ipcMain, 'db:getUserById', (event, id) => {
+    const session = localSessions.requireSession(event.sender.id)
+    if (!session) throw new Error('LOCAL_SESSION_REQUIRED')
+    if (session.role !== 'jefe' && String(id) !== session.userId) throw new Error('USER_ACCESS_DENIED')
+    return db.getUserById(id)
+  })
   registerMainFrameHandler(ipcMain, 'db:addUser', (event, user) => {
     const existingSession = localSessions.get(event.sender.id)
     if (existingSession) requireLocalRole(event, ['jefe'])
@@ -239,12 +260,42 @@ function setupDatabaseIPC() {
   ipcMain.handle('db:saveMessage', (_, msg) => db.saveMessage(msg))
   ipcMain.handle('db:markMessageRead', (_, msgId) => db.markMessageRead(msgId))
 
-  // ── Empresas ──
-  ipcMain.handle('db:getEmpresas', () => db.getEmpresas())
-  ipcMain.handle('db:addEmpresa', (_, emp) => db.addEmpresa(emp))
-  ipcMain.handle('db:updateEmpresa', (_, id, data) => db.updateEmpresa(id, data))
-  ipcMain.handle('db:bloquearEmpresa', (_, id) => db.bloquearEmpresa(id))
-  ipcMain.handle('db:desbloquearEmpresa', (_, id) => db.desbloquearEmpresa(id))
+  // ── Empresas: la cartera del usuario se aplica también en el proceso principal ──
+  registerMainFrameHandler(ipcMain, 'db:getEmpresas', event => {
+    const session = localSessions.requireSession(event.sender.id)
+    if (!session) throw new Error('LOCAL_SESSION_REQUIRED')
+    const companies = db.getEmpresas()
+    if (session.role === 'jefe') return companies
+    const assigned = new Set((db.getUserById(session.userId)?.empresasAsignadas || []).map(String))
+    return companies.filter(company => assigned.has(String(company.id)))
+  })
+  registerMainFrameHandler(ipcMain, 'db:addEmpresa', (event, emp) => {
+    requireLocalRole(event, ['jefe'])
+    return db.addEmpresa(emp)
+  })
+  registerMainFrameHandler(ipcMain, 'db:updateEmpresa', (event, id, data) => {
+    const session = requireEmpresaAccess(event, id)
+    if (session.role === 'jefe') return db.updateEmpresa(id, data)
+    const employeeFields = new Set([
+      'sector', 'responsable', 'email', 'telefono', 'ciudad', 'regimen',
+      'categoriaNegocio', 'obligadoContabilidad', 'estado', 'salud',
+      'pendientes', 'completados', 'ultimaActividad', 'notas',
+      'responsabilidadesTributarias', 'esContribuyenteEspecial', 'esAgenteRetencion',
+      'esSectorPublico', 'domicilioGalapagos', 'feriadosLocales',
+      'fuenteFeriadosLocales', 'provincia', 'canton'
+    ])
+    const safeData = Object.fromEntries(Object.entries(data || {}).filter(([key]) => employeeFields.has(key)))
+    if (!Object.keys(safeData).length) throw new Error('NO_ALLOWED_COMPANY_FIELDS')
+    return db.updateEmpresa(id, safeData)
+  })
+  registerMainFrameHandler(ipcMain, 'db:bloquearEmpresa', (event, id) => {
+    requireLocalRole(event, ['jefe'])
+    return db.bloquearEmpresa(id)
+  })
+  registerMainFrameHandler(ipcMain, 'db:desbloquearEmpresa', (event, id) => {
+    requireLocalRole(event, ['jefe'])
+    return db.desbloquearEmpresa(id)
+  })
 
   // ── Inventario ──
   ipcMain.handle('db:getInventario', () => db.getInventario())
@@ -264,12 +315,14 @@ function setupDatabaseIPC() {
   ipcMain.handle('db:getConfig', (_, key) => db.getConfig(key))
   ipcMain.handle('db:setConfig', (_, key, value) => db.setConfig(key, value))
 
-  // ── Respaldo de Base de Datos ──
-  ipcMain.handle('db:exportBackup', () => db.exportBackup(null, dialog))
-  ipcMain.handle('db:importBackup', () => db.importBackup(null, dialog))
-  ipcMain.handle('db:exportFullJSON', () => db.exportFullJSON())
-  ipcMain.handle('db:createFullBackup', (_, dexieBytes, sqlitePassword, backupPassword) =>
-    db.createFullBackup(dexieBytes, sqlitePassword, backupPassword, dialog, app.getVersion()))
+  // ── Respaldo: exportación/importación completa reservada al propietario ──
+  registerMainFrameHandler(ipcMain, 'db:exportBackup', event => { requireLocalRole(event, ['jefe']); return db.exportBackup(null, dialog) })
+  registerMainFrameHandler(ipcMain, 'db:importBackup', event => { requireLocalRole(event, ['jefe']); return db.importBackup(null, dialog) })
+  registerMainFrameHandler(ipcMain, 'db:exportFullJSON', event => { requireLocalRole(event, ['jefe']); return db.exportFullJSON() })
+  registerMainFrameHandler(ipcMain, 'db:createFullBackup', (event, dexieBytes, sqlitePassword, backupPassword) => {
+    requireLocalRole(event, ['jefe'])
+    return db.createFullBackup(dexieBytes, sqlitePassword, backupPassword, dialog, app.getVersion())
+  })
 }
 
 // ─── IPC Handlers — Chat P2P ──────────────────────────────────────────────────
