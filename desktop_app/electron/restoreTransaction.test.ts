@@ -19,6 +19,12 @@ function makeRoot() {
   return root
 }
 
+function makeStaging(root: string) {
+  const staging = path.join(root, '.restore-staging-fixture')
+  fs.mkdirSync(staging, { mode: 0o700 })
+  return staging
+}
+
 function makeAdapters(state: Record<string, string>, events: string[], failAt?: string) {
   const adapters: Record<string, Record<string, (arg: any) => any>> = {}
   for (const name of ['sqlite', 'dexie', 'rrhh']) {
@@ -57,7 +63,7 @@ describe('restoreTransaction', () => {
     const events: string[] = []
     const result = await runRestoreTransaction({
       userDataPath: root,
-      stagingPath: path.join(root, '.restore-staging-fixture'),
+      stagingPath: makeStaging(root),
       transactionId: '123e4567-e89b-42d3-a456-426614174000',
       adapters: makeAdapters(state, events),
     }) as { phase: string; manifestPath: string }
@@ -79,7 +85,7 @@ describe('restoreTransaction', () => {
     const events: string[] = []
     await expect(runRestoreTransaction({
       userDataPath: root,
-      stagingPath: path.join(root, '.restore-staging-fixture'),
+      stagingPath: makeStaging(root),
       transactionId: '123e4567-e89b-42d3-a456-426614174001',
       adapters: makeAdapters(state, events, 'install:dexie'),
     })).rejects.toThrow('simulated interruption')
@@ -132,7 +138,7 @@ describe('restoreTransaction', () => {
     const events: string[] = []
     await expect(runRestoreTransaction({
       userDataPath: root,
-      stagingPath: path.join(root, '.restore-staging-fixture'),
+      stagingPath: makeStaging(root),
       transactionId: '123e4567-e89b-42d3-a456-426614174003',
       adapters: makeAdapters(state, events, 'rollback:sqlite'),
       fs,
