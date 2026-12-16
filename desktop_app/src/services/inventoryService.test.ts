@@ -6,6 +6,7 @@ import { actualizarBodega, actualizarProducto, crearBodega, crearProducto, desac
 describe('inventoryService', () => {
   beforeEach(async () => {
     await db.delete()
+    db.registerSchema()
     await db.open()
   })
   it('creates company-scoped products and prevents duplicate SKUs', async () => {
