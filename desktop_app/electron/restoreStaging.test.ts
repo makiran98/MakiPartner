@@ -3,7 +3,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { createBackupContainer, openBackupContainer } from './backupContainer.cjs'
-import { prepareRestoreStaging, verifyRestoreStaging, discardRestoreStaging } from './restoreStaging.cjs'
+import { prepareRestoreStaging, verifyRestoreStaging, validateRrhhBackupDocuments, validateStagedRrhh, discardRestoreStaging } from './restoreStaging.cjs'
 
 const password = 'Maki-Respaldo-Seguro-2026!'
 const fixture = {
@@ -62,6 +62,31 @@ describe('restoreStaging', () => {
     tampered[0] ^= 0xff
     fs.writeFileSync(dexiePath, tampered)
     expect(() => verifyRestoreStaging(stagingPath!)).toThrow(/Integridad de staging dexie inválida/)
+  })
+
+  it('valida documentos RRHH exportados sin escribir ni tocar la clave activa', () => {
+    const document = {
+      companyId: 'empresa-1',
+      employeeId: 'empleado-7',
+      fileName: 'contrato.pdf',
+      category: 'contratos',
+      mimeType: 'application/pdf',
+      buffer: Buffer.from('%PDF-1.7 synthetic fixture').toString('base64'),
+    }
+    expect(validateRrhhBackupDocuments([document])).toMatchObject({ ok: true, documentCount: 1 })
+    expect(() => validateRrhhBackupDocuments([{ ...document, buffer: Buffer.from('not a PDF').toString('base64') }]))
+      .toThrow(/no coincide con el formato declarado/)
+    expect(() => validateRrhhBackupDocuments([{ ...document, companyId: '../other' }])).toThrow(/Ámbito/)
+    expect(() => validateRrhhBackupDocuments([{ ...document, buffer: '%%%invalid%%%' }])).toThrow(/RRHH_BACKUP_DOCUMENT_INVALID/)
+  })
+
+  it('valida el componente RRHH desde staging antes de cualquier restauración', () => {
+    root = fs.mkdtempSync(path.join(os.tmpdir(), 'maki-restore-test-'))
+    const prepared = prepareRestoreStaging(decodedFixture(), root)
+    stagingPath = prepared.stagingPath
+    expect(validateStagedRrhh(stagingPath)).toMatchObject({ ok: true, documentCount: 0, totalBytes: 0 })
+    fs.writeFileSync(path.join(stagingPath, 'rrhh.stage'), '{invalid-json')
+    expect(() => validateStagedRrhh(stagingPath!)).toThrow(/JSON válido/)
   })
 
   it('rechaza un directorio de staging que sea un enlace simbólico', () => {
