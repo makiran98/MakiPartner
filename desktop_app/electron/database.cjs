@@ -718,10 +718,11 @@ function importBackup(app, dialog) {
 // ─── Exportar BD completa en formato Dexie-compatible para sincronización P2P ─
 function exportFullJSON() {
   try {
+    // Exportar únicamente tablas aprobadas para sincronización genérica.
+    // Empleados, vacaciones, referencias y expedientes son datos laborales privados.
     // Leer todas las tablas que participan en la sincronización
     const empresas         = db.prepare('SELECT * FROM empresas').all()
     const activosEstudio   = (() => { try { return db.prepare('SELECT * FROM activos_estudio').all() } catch { return [] } })()
-    const empleadosCliente = (() => { try { return db.prepare('SELECT * FROM empleados_cliente').all() } catch { return [] } })()
     const inventarioCliente= (() => { try { return db.prepare('SELECT * FROM inventario').all() } catch { return [] } })()
     const eventosFiscales  = (() => { try { return db.prepare('SELECT * FROM eventos_fiscales').all() } catch { return [] } })()
 
@@ -735,14 +736,12 @@ function exportFullJSON() {
         tables: [
           { name: 'empresas',          schema: '++id', rowCount: empresas.length },
           { name: 'activosEstudio',    schema: '++id', rowCount: activosEstudio.length },
-          { name: 'empleadosCliente',  schema: '++id', rowCount: empleadosCliente.length },
           { name: 'inventarioCliente', schema: '++id', rowCount: inventarioCliente.length },
           { name: 'eventosFiscales',   schema: '++id', rowCount: eventosFiscales.length },
         ],
         data: [
           { tableName: 'empresas',          inbound: true, rows: empresas },
           { tableName: 'activosEstudio',    inbound: true, rows: activosEstudio },
-          { tableName: 'empleadosCliente',  inbound: true, rows: empleadosCliente },
           { tableName: 'inventarioCliente', inbound: true, rows: inventarioCliente },
           { tableName: 'eventosFiscales',   inbound: true, rows: eventosFiscales },
         ]
