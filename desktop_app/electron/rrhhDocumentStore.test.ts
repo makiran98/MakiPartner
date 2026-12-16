@@ -59,6 +59,18 @@ describe('almacenamiento privado cifrado de documentos RRHH', () => {
     expect(storage.list({ companyId: 'company_1', employeeId: metadata.employeeId })).toHaveLength(0)
   })
 
+  it('exporta todos los documentos privados descifrados para incluirlos en un contenedor cifrado', () => {
+    const storage = createStore()
+    const metadata = storage.save({
+      companyId: 'company_1', employeeId: '123e4567-e89b-42d3-a456-426614174000',
+      fileName: 'contrato.pdf', category: 'contratos', mimeType: 'application/pdf', buffer: pdf()
+    })
+    expect(storage.exportAll()).toEqual([expect.objectContaining({
+      companyId: 'company_1', employeeId: metadata.employeeId,
+      fileName: 'contrato.pdf', buffer: pdf().toString('base64')
+    })])
+  })
+
   it('rechaza documentos cuyo contenido no coincide con el formato', () => {
     const storage = createStore()
     expect(() => storage.save({
