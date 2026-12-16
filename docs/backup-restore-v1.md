@@ -70,7 +70,17 @@ Al iniciar la aplicación, antes de abrir cualquier base:
 - Si los hashes no permiten decidir con seguridad, bloquear el acceso a datos y solicitar recuperación manual; nunca adivinar qué generación es válida.
 - No abrir sesión ni permitir módulos parciales mientras exista una transacción sin resolver.
 
-## Avance implementado en este PR\n\nSe añadió `desktop_app/electron/restoreStaging.cjs` con tres operaciones limitadas:\n\n- `prepareRestoreStaging(decodedBackup, userDataPath)`: escribe SQLite, Dexie y RRHH como archivos temporales nuevos dentro de un directorio aleatorio privado; crea manifiesto con tamaños y SHA-256; sincroniza archivos. Solo acepta el objeto decodificado por `openBackupContainer`.\n- `verifyRestoreStaging(stagingPath)`: vuelve a comprobar manifiesto, archivos regulares, límites y hashes antes de que otra fase pueda consumirlos.\n- `discardRestoreStaging(stagingPath)`: elimina exclusivamente un directorio con prefijo reservado de staging y rechaza rutas simbólicas.\n\nHay pruebas para preparación de los tres componentes, preservación de un archivo activo centinela, rechazo de entrada incompleta, detección de alteraciones y protección contra eliminación de carpetas ajenas. El workflow de conciliación ahora incluye ambos archivos para que se ejecuten en CI.\n\n**Límite explícito:** esta fase no valida internamente SQLite, no abre Dexie, no descifra ni vuelve a cifrar documentos RRHH, no crea snapshot de recuperación y no intercambia archivos activos. No se debe llamar restauración completa ni conectar a IPC todavía.\n\n## Contratos de implementación propuestos
+## Avance implementado en este PR
+
+- `restoreStaging.cjs` prepara los tres componentes autenticados en un directorio temporal privado, genera manifiesto y SHA-256, y vuelve a verificar tamaños, archivos regulares y hashes. La eliminación está limitada al prefijo reservado de staging.
+- `sqliteRestoreValidation.cjs` valida una copia temporal aislada del SQLite staged con el driver cifrado, contraseña, `integrity_check`, catálogo y `foreign_key_check`. No abre ni modifica la base activa.
+- `validateRrhhBackupDocuments()` y `validateStagedRrhh()` verifican JSON, base64 canónico, firma del archivo, metadatos, tipo MIME, límites de tamaño y ámbito empresa/empleado sin escribir en el almacén RRHH ni usar su clave activa.
+- `validateDexieBackupBytes()` ejecuta `peakImportFile` en modo lectura y compara formato, versión, nombre de base, tablas y conteos con el esquema Dexie abierto de la instalación. Esto es solo preflight estructural: no prueba todavía el descifrado de ciphertext histórico ni restaura IndexedDB.
+- Las pruebas cubren staging y preservación de datos activos, alteración de bytes, SQLite cifrado, RRHH inválido/aislamiento y dumps Dexie vacíos o corruptos.
+
+**Límite explícito:** aún no existe importación Dexie aislada con el middleware correcto, ni re-cifrado RRHH bajo una clave temporal de `safeStorage`, snapshot completo de generación activa, diario persistente, intercambio atómico compensado o recuperación tras caída. No se registra `db:restoreFullBackup` y no se debe anunciar restauración integral disponible.
+
+## Contratos de implementación propuestos
 
 - `validateFullBackupForRestore(containerBytes, password)`: solo autentica y valida; no escribe.
 - `prepareFullRestore(stagedBackup, appContext)`: produce staging aislado y su manifiesto.
