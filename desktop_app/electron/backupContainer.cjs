@@ -124,9 +124,17 @@ function openBackupContainer(input, password) {
     throw new Error('Contenido del respaldo inválido')
   }
 
+  const createdAtIsCanonical = typeof manifest.createdAt === 'string' &&
+    Number.isFinite(Date.parse(manifest.createdAt)) &&
+    new Date(manifest.createdAt).toISOString() === manifest.createdAt
   if (manifest.format !== 'MakiPartnerBackup' || manifest.formatVersion !== 1 ||
       !Number.isSafeInteger(manifest.dexieSchemaVersion) || manifest.dexieSchemaVersion < 1 ||
-      !manifest.components || !manifest.createdAt || typeof manifest.appVersion !== 'string') {
+      !manifest.components || typeof manifest.components !== 'object' ||
+      Array.isArray(manifest.components) || !createdAtIsCanonical ||
+      typeof manifest.appVersion !== 'string' || manifest.appVersion.length > 64 ||
+      !manifest.components.sqlite || typeof manifest.components.sqlite !== 'object' ||
+      !manifest.components.dexie || typeof manifest.components.dexie !== 'object' ||
+      (manifest.components.rrhh != null && typeof manifest.components.rrhh !== 'object')) {
     throw new Error('Versión o manifiesto de respaldo no compatible')
   }
 
