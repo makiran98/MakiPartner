@@ -73,6 +73,17 @@ let connectedClients = new Map()   // clientId → { mqttClientId, userName, use
 let isHostMode = false
 let activeFolderPath = null
 
+const MQTT_FILE_OPERATION_TYPES = new Set([
+  'fs_list_dir', 'fs_list_subdir', 'fs_list',
+  'fs_download_file', 'fs_download_request', 'fs_download_retry_chunks',
+  'fs_upload_file', 'fs_upload_start', 'fs_upload_chunk',
+  'fs_upload_complete', 'fs_action',
+])
+
+function isMqttFileOperationDisabled(type) {
+  return MQTT_FILE_OPERATION_TYPES.has(type)
+}
+
 function setActiveFolderPath(p) {
   activeFolderPath = p
 }
@@ -227,6 +238,15 @@ function handleHostMessage(topic, msg, client, topics) {
     return
   }
 
+  if (isMqttFileOperationDisabled(msg.type)) {
+    publishToClient(clientId, {
+      type: 'fs_error',
+      code: 'SECURE_P2P_REQUIRED',
+      message: 'La transferencia de archivos por MQTT está deshabilitada. Conéctate mediante el servidor P2P seguro para acceder únicamente a las carpetas de tus empresas asignadas.'
+    })
+    return
+  }
+
   console.log(`[MakiBridge] Mensaje de empleado [${clientId}]:`, msg.type)
 
   switch (msg.type) {
@@ -291,29 +311,6 @@ function handleHostMessage(topic, msg, client, topics) {
           publishToClient(id, msg)
         }
       }
-      break
-    }
-
-    // ── Archivos: MQTT público no concede acceso al sistema de archivos ──────
-    // El puente MQTT no tiene un contexto de empresa/carpeta suficientemente
-    // fuerte para autorizar estas operaciones. Las transferencias se realizan
-    // por p2pSecureServer.cjs, que valida cartera, permisos y rutas reales.
-    case 'fs_list_dir':
-    case 'fs_list_subdir':
-    case 'fs_list':
-    case 'fs_download_file':
-    case 'fs_download_request':
-    case 'fs_download_retry_chunks':
-    case 'fs_upload_file':
-    case 'fs_upload_start':
-    case 'fs_upload_chunk':
-    case 'fs_upload_complete':
-    case 'fs_action': {
-      publishToClient(clientId, {
-        type: 'fs_error',
-        code: 'SECURE_P2P_REQUIRED',
-        message: 'La transferencia de archivos por MQTT está deshabilitada. Conéctate mediante el servidor P2P seguro para acceder únicamente a las carpetas de tus empresas asignadas.'
-      })
       break
     }
 
@@ -983,6 +980,7 @@ module.exports = {
   setActiveFolderPath,
   getBridgeInfo,
   getTopics,
+  isMqttFileOperationDisabled,
   MQTT_BROKERS,
   TOPIC_PREFIX,
 }
