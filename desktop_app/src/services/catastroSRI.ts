@@ -184,10 +184,19 @@ export function verificarRucFantasma(rucRaw: string): EmpresaFantasmaSRI | null 
 
 // Identidad documental, no identidad por RUC: permite conservar varias
 // resoluciones y actuaciones de un mismo contribuyente.
-function claveRegistroCatastro(e: EmpresaFantasmaSRI): string {
-  return [e.ruc, e.fuente || '', e.numeroResolucion || '', e.fechaPublicacion || '',
-    e.oficioPreventivoCalificacion || '', e.resolucionSentenciaBaja || '',
-    e.oficioReactivacionRuc || '', e.motivo || ''].join('\u001f').toUpperCase()
+export function identificadorRegistroCatastro(e: EmpresaFantasmaSRI): string {
+  // Fingerprint de todos los campos fuente. importadoEn se excluye porque cambia
+  // en cada importación y no forma parte de la identidad del documento SRI.
+  return [
+    e.ruc, e.razonSocial, e.fuente || '', e.nroContribuyente || '',
+    e.tipoContribuyente || '', e.zona || '', e.oficioPreventivoCalificacion || '',
+    e.fechaNotificacionOficio || '', e.numeroResolucion || '', e.fechaPublicacion || '',
+    e.motivo || '', e.fechaInicioCalificacion || '', e.fechaFinCalificacion || '',
+    e.estadoRuc || '', e.resolucionSentenciaBaja || '', e.fechaResolucionSentenciaBaja || '',
+    e.oficioReactivacionRuc || '', e.fechaNotificacionReactivacion || '',
+    e.aceptaRechaza || '', e.fechaReactivacionRuc || '',
+    e.instanciaImpugnacion || '', e.estadoImpugnacion || ''
+  ].map(value => String(value ?? '').trim().normalize('NFC')).join('\u001f').toUpperCase()
 }
 
 /**
@@ -197,14 +206,14 @@ function claveRegistroCatastro(e: EmpresaFantasmaSRI): string {
 export function agregarAlCatastro(empresas: EmpresaFantasmaSRI[]): number {
   try {
     const registros = new Map<string, EmpresaFantasmaSRI>()
-    obtenerCatastroCompleto().forEach(e => registros.set(claveRegistroCatastro(e), e))
+    obtenerCatastroCompleto().forEach(e => registros.set(identificadorRegistroCatastro(e), e))
 
     let nuevos = 0
     for (const e of empresas) {
       const clean = String(e.ruc ?? '').replace(/\D/g, '').trim()
       if (!/^\d{13}$/.test(clean)) continue
       const normalizado = { ...e, ruc: clean }
-      const key = claveRegistroCatastro(normalizado)
+      const key = identificadorRegistroCatastro(normalizado)
       if (!registros.has(key)) nuevos++
       registros.set(key, normalizado)
     }
