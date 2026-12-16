@@ -61,6 +61,15 @@ describe('restoreStaging', () => {
     expect(() => verifyRestoreStaging(stagingPath!)).toThrow(/Integridad de staging dexie inválida/)
   })
 
+  it('rechaza un directorio de staging que sea un enlace simbólico', () => {
+    root = fs.mkdtempSync(path.join(os.tmpdir(), 'maki-restore-test-'))
+    const real = path.join(root, 'real-staging')
+    fs.mkdirSync(real)
+    const linked = path.join(root, '.restore-staging-link')
+    fs.symlinkSync(real, linked, 'dir')
+    expect(() => verifyRestoreStaging(linked)).toThrow(/Directorio de staging inválido/)
+  })
+
   it('solo elimina carpetas con prefijo de staging de restauración', () => {
     root = fs.mkdtempSync(path.join(os.tmpdir(), 'maki-restore-test-'))
     const unrelated = path.join(root, 'important-data')
