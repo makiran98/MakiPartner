@@ -141,6 +141,8 @@ export interface EmpleadoClienteEntity {
   ciudad?: string;
   direccion?: string;
   contratoNombre?: string;
+  /** Referencia al documento cifrado almacenado por el proceso principal de Electron. */
+  rrhhDocumentId?: string;
 }
 
 export interface HistorialInventarioEntity {
