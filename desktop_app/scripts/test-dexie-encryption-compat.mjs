@@ -13,6 +13,7 @@ import {
 const databaseName = 'TecontDexieEncryptionCompatibility'
 const key = new Uint8Array(32).map((_, index) => (index * 7 + 19) % 256)
 const schema = { records: 'id, empresaId' }
+const openedDatabases = []
 
 async function openEncrypted(apply, fields) {
   const db = new Dexie(databaseName)
@@ -21,6 +22,7 @@ async function openEncrypted(apply, fields) {
   })
   db.version(1).stores(schema)
   await db.open()
+  openedDatabases.push(db)
   return db
 }
 
@@ -65,5 +67,6 @@ try {
 
   console.log('PASS: encrypted records round-trip between dexie-encrypted 2.0.0 and 4.2.0-beta.2 on Dexie 4.4.4')
 } finally {
+  for (const db of openedDatabases) db.close()
   await removeDatabase()
 }
