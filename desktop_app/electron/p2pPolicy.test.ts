@@ -7,7 +7,7 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 const require = createRequire(import.meta.url);
-const { USER_PROFILE_UPDATE_FIELDS, sanitizeUserProfileUpdate, SYNCABLE_TABLES, createInviteToken, isValidSyncMutation, isValidSyncSnapshot, decodeP2PUploadBase64, isPrivateNetworkAddress, isValidDeviceIdentity, isFolderAllowed, isFolderAccessible, isFolderVisible, isSafeFileName, isPathInside, normalizeAssignedCompanySubdir, isSafeCompanyFileName, filterAssignedCompanyRootEntries } = require('./p2pPolicy.cjs');
+const { USER_PROFILE_UPDATE_FIELDS, sanitizeUserProfileUpdate, SYNCABLE_TABLES, createInviteToken, isValidSyncMutation, isValidSyncSnapshot, decodeP2PUploadBase64, isPrivateNetworkAddress, isValidDeviceIdentity, isFolderAllowed, isFolderAccessible, isFolderVisible, isSafeFileName, isPathInside, normalizeAssignedCompanySubdir, isSafeCompanyFileName, filterAssignedCompanyRootEntries, filterSyncSnapshotByCompany, isMutationWithinCompanyPortfolio } = require('./p2pPolicy.cjs');
 
 describe('políticas P2P', () => {
   it('mantiene el servidor P2P sintácticamente válido para que Electron pueda cargarlo', () => {
