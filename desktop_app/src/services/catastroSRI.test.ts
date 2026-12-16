@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import * as XLSX from 'xlsx'
-import { parsearCatastroSRIWorkbook, importarCatastroCSV, obtenerCatastroCompleto, agregarAlCatastro, buscarRegistrosRuc, identificadorRegistroCatastro } from './catastroSRI'
+import { parsearCatastroSRIWorkbook, importarCatastroCSV, obtenerCatastroCompleto, agregarAlCatastro, buscarRegistrosRuc, identificadorRegistroCatastro, combinarRegistrosCatastro } from './catastroSRI'
 
 function workbookBuffer(rows: unknown[][]): ArrayBuffer {
   const workbook = XLSX.utils.book_new()
@@ -80,6 +80,17 @@ describe('catastro SRI', () => {
     expect(identificadorRegistroCatastro(base)).not.toBe(identificadorRegistroCatastro(distintoEstado))
     expect(identificadorRegistroCatastro({ ...base, importadoEn: '2026-12-15T00:00:00Z' }))
       .toBe(identificadorRegistroCatastro({ ...base, importadoEn: '2026-12-16T00:00:00Z' }))
+  })
+
+  it('combina catastro base y registros importados por documento, sin descartar RUC repetidos', () => {
+    const base = [{ ruc: '0993367110001', razonSocial: 'SOCIEDAD PRUEBA S.A.', numeroResolucion: 'RES-001', motivo: 'Calificación', fuente: 'SRI' as const }]
+    const extra = [
+      { ...base[0], numeroResolucion: 'RES-002', motivo: 'Actuación posterior' },
+      { ...base[0] }
+    ]
+    const merged = combinarRegistrosCatastro(base, extra)
+    expect(merged).toHaveLength(2)
+    expect(merged.map(item => item.numeroResolucion)).toEqual(['RES-001', 'RES-002'])
   })
 
 })
