@@ -44,7 +44,8 @@ export interface ContextoEmpresaVivo {
 export async function obtenerContextoEmpresaVivo(empresaId: string | number): Promise<ContextoEmpresaVivo> {
   const eid = String(empresaId)
   const empresas: EmpresaEntity[] = await db.empresas.toArray()
-  const emp = empresas.find(e => String(e.id) === eid) || empresas[0]
+  const emp = empresas.find(e => String(e.id) === eid)
+  if (!emp) throw new Error(`No existe una empresa con identificador ${eid}. No se generó contexto de otra empresa.`)
 
   let ventas = 0
   let compras = 0
@@ -73,15 +74,19 @@ export async function obtenerContextoEmpresaVivo(empresaId: string | number): Pr
 
   let ivaAPagar = 0
   let creditoIva = 0
+  let fiscalDisponible = false
   try {
     const fiscal = await calcularPreliquidacionFiscal(emp)
     ivaAPagar = fiscal.posicionFinalIva.aPagar
     creditoIva = fiscal.posicionFinalIva.creditoTributarioAFavor
-  } catch {}
+    fiscalDisponible = true
+  } catch (error) {
+    console.warn('[seniorAiAdvisor] No se pudo calcular la posición fiscal:', error)
+  }
 
   let empleadosCount = 0
   try {
-    empleadosCount = await db.empleadosCliente.where('estado').equals('Activo').count()
+    empleadosCount = await db.empleadosCliente.where('estado').equals('Activo').filter(empleado => String(empleado.empresaId || '') === eid).count()
   } catch {}
 
   let riesgo = 'Bajo (Sin alertas de glosa)'
@@ -95,13 +100,13 @@ export async function obtenerContextoEmpresaVivo(empresaId: string | number): Pr
   } catch {}
 
   return {
-    nombre: emp?.nombre || 'Empresa Activa',
-    ruc: emp?.ruc || '0000000000001',
-    regimen: emp?.regimen || 'Régimen General',
+    nombre: emp.nombre,
+    ruc: emp.ruc || 'No registrado',
+    regimen: emp.regimen || 'No especificado',
     saldoBancos: Math.round(saldoBancos * 100) / 100,
     ventasMes: Math.round(ventas * 100) / 100,
     comprasMes: Math.round(compras * 100) / 100,
-    ivaPosicion: ivaAPagar > 0 ? `A pagar: $${ivaAPagar.toFixed(2)}` : `Crédito a favor: $${creditoIva.toFixed(2)}`,
+    ivaPosicion: !fiscalDisponible ? 'No disponible: cálculo fiscal pendiente o con error' : ivaAPagar > 0 ? `A pagar: ${ivaAPagar.toFixed(2)}` : creditoIva > 0 ? `Crédito a favor: ${creditoIva.toFixed(2)}` : 'Sin saldo de IVA determinado',
     ivaAPagar,
     creditoIva,
     empleadosActivos: empleadosCount,
@@ -128,7 +133,7 @@ export async function procesarConsultaCpa(
       const contextoBrief = [
         `Empresa: ${contexto.nombre} | RUC: ${contexto.ruc} | Régimen: ${contexto.regimen}`,
         `Ventas del mes: $${contexto.ventasMes.toFixed(2)} | Compras/Gastos: $${contexto.comprasMes.toFixed(2)}`,
-        `Saldo en Caja/Bancos: $${contexto.saldoBancos.toFixed(2)}`,
+        `Movimiento neto registrado en cuentas bancarias durante el mes: ${contexto.saldoBancos.toFixed(2)} (no equivale al saldo bancario conciliado)`,
         `Posición IVA: ${contexto.ivaPosicion}`,
         `Colaboradores activos en nómina: ${contexto.empleadosActivos}`,
         `Semáforo de riesgo de glosa SRI: ${contexto.riesgoGlosa}`
@@ -159,7 +164,7 @@ export async function procesarConsultaCpa(
       respuesta: `📊 **Dictamen de Estado Financiero & Fiscal — ${contexto.nombre}:**\n\n` +
         `• **Ventas Facturadas del Mes:** $${contexto.ventasMes.toFixed(2)}\n` +
         `• **Compras y Gastos del Mes:** $${contexto.comprasMes.toFixed(2)}\n` +
-        `• **Saldo Estimado en Caja/Bancos:** $${contexto.saldoBancos.toFixed(2)}\n` +
+        `• **Movimiento neto registrado en cuentas bancarias este mes (no saldo conciliado):** ${contexto.saldoBancos.toFixed(2)}\n` +
         `• **Posición de IVA:** ${contexto.ivaPosicion}\n` +
         `• **Colaboradores en Nómina:** ${contexto.empleadosActivos} activos\n` +
         `• **Semáforo de Glosa:** ${contexto.riesgoGlosa}\n\n` +
