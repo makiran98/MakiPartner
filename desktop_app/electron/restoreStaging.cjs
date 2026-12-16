@@ -112,8 +112,7 @@ function verifyRestoreStaging(stagingPath, options = {}) {
       path.basename(stagingPath).startsWith('.restore-staging-') === false) {
     throw new Error('Ruta de staging inválida')
   }
-  const root = fsImpl.realpathSync(stagingPath)
-  const manifestPath = path.join(root, 'staging-manifest.json')
+  const rootStat = fsImpl.lstatSync(stagingPath)\n  if (!rootStat.isDirectory() || rootStat.isSymbolicLink()) throw new Error('Directorio de staging inválido')\n  const root = fsImpl.realpathSync(stagingPath)\n  const manifestPath = path.join(root, 'staging-manifest.json')
   const manifestStat = fsImpl.lstatSync(manifestPath)
   if (!manifestStat.isFile() || manifestStat.isSymbolicLink()) throw new Error('Manifiesto de staging inválido')
   const manifest = JSON.parse(fsImpl.readFileSync(manifestPath, 'utf8'))
