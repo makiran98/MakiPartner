@@ -210,9 +210,23 @@ function setupDatabaseIPC() {
     return true
   })
   ipcMain.handle('db:getUserById', (_, id) => db.getUserById(id))
-  ipcMain.handle('db:addUser', (_, user) => db.addUser(user))
-  ipcMain.handle('db:updateUser', (_, id, data) => db.updateUser(id, data))
-  ipcMain.handle('db:deleteUser', (_, id) => db.deleteUser(id))
+  registerMainFrameHandler(ipcMain, 'db:addUser', (event, user) => {
+    const existingSession = localSessions.get(event.sender.id)
+    if (existingSession) requireLocalRole(event, ['jefe'])
+    else if (user?.role !== 'jefe' || db.getUsers().length > 0) throw new Error('LOCAL_SESSION_REQUIRED')
+    const created = db.addUser(user)
+    // El registro inicial del propietario establece una sesión ligada a esta ventana.
+    if (!existingSession && created?.id) establishLocalSession(event, created)
+    return created
+  })
+  registerMainFrameHandler(ipcMain, 'db:updateUser', (event, id, data) => {
+    requireLocalRole(event, ['jefe'])
+    return db.updateUser(id, data)
+  })
+  registerMainFrameHandler(ipcMain, 'db:deleteUser', (event, id) => {
+    requireLocalRole(event, ['jefe'])
+    return db.deleteUser(id)
+  })
 
   // ── Recursos Humanos: identidad y expedientes privados ──
   registerRrhhIdentityIpc({ ipcMain, db, requireLocalRole, registerMainFrameHandler })
