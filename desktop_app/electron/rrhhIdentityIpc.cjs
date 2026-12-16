@@ -9,6 +9,14 @@ function registerRrhhIdentityIpc({ ipcMain, db, requireLocalRole, registerMainFr
     throw new TypeError('Dependencias IPC RRHH inválidas')
   }
 
+  registerMainFrameHandler(ipcMain, 'rrhh:createEmployeeIdentity', (event, input) => {
+    const actor = requireLocalRole(event, ['jefe'])
+    const identity = db.createRrhhEmployeeIdentity(input, actor.userId)
+    db.logAudit(actor.userId, actor.name, 'crear_identidad_empleado', 'Recursos Humanos',
+      JSON.stringify({ employeeId: identity.employee_id, companyId: identity.company_id }))
+    return identity
+  })
+
   registerMainFrameHandler(ipcMain, 'rrhh:assignIdentity', (event, input) => {
     const actor = requireLocalRole(event, ['jefe'])
     const identity = db.assignRrhhIdentity(input, actor.userId)
