@@ -208,7 +208,7 @@ function setupDatabaseIPC() {
 
   // ── Usuarios ──
   registerMainFrameHandler(ipcMain, 'db:getUsers', event => {
-    const session = localSessions.requireSession(event.sender.id)
+    const session = localSessions.get(event.sender.id)
     if (!session) return []
     if (session.role === 'jefe') return db.getUsers()
     const own = db.getUserById(session.userId)
@@ -351,9 +351,10 @@ function setupDatabaseIPC() {
 
   // ── Configuración ──
   registerMainFrameHandler(ipcMain, 'db:getConfig', (event, key) => {
+    // El código del despacho es necesario para iniciar el flujo de acceso previo a la sesión local.
+    if (key === 'codigo_despacho') return db.getConfig(key)
     const session = localSessions.requireSession(event.sender.id)
-    if (!session) throw new Error('LOCAL_SESSION_REQUIRED')
-    if (session.role !== 'jefe' && key !== 'codigo_despacho') throw new Error('CONFIG_ACCESS_DENIED')
+    if (session.role !== 'jefe') throw new Error('CONFIG_ACCESS_DENIED')
     return db.getConfig(key)
   })
   registerMainFrameHandler(ipcMain, 'db:setConfig', (event, key, value) => {
