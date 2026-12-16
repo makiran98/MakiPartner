@@ -655,6 +655,7 @@ interface Empleado {
   identificacion?: string; codigoBanco?: string
   tipoCuentaBancaria?: 'AHO' | 'CTE'; numeroCuentaBancaria?: string
   contratoNombre?: string
+  rrhhDocumentId?: string
   fechaIngreso?: string; fechaSalida?: string
   tipoContrato?: 'indefinido' | 'plazo_fijo' | 'ocasional' | 'jornada_parcial' | 'obra' | 'servicios' | 'otro'
   jornada?: 'completa' | 'parcial' | 'por_horas' | 'otra'
@@ -1364,8 +1365,9 @@ export default function RecursosHumanos() {
         return
       }
       const generatedEmail = data.email || `user${Date.now()}@despacho.com`
+      let usuarioCreado: any = null
       if (data.crearAcceso) {
-        await addTeamMember({
+        usuarioCreado = await addTeamMember({
           nombre: data.nombre || 'Nuevo',
           email: generatedEmail,
           role: 'empleado_full',
@@ -1398,6 +1400,40 @@ export default function RecursosHumanos() {
         decimoCuartoModalidad: data.decimoCuartoModalidad || undefined,
         fondoReservaModalidad: data.fondoReservaModalidad || undefined
       })
+      const rrhhApi = (window as any).makiElectron?.rrhh
+      if (rrhhApi?.createEmployeeIdentity) {
+        try {
+          const companyId = String(activeEmpresaId)
+          const identity = await rrhhApi.createEmployeeIdentity({
+            companyId,
+            displayName: data.nombre || 'Nuevo',
+            legacyEmployeeId: String(nuevoEmpleadoId)
+          })
+          if (usuarioCreado?.id) {
+            await rrhhApi.assignIdentity({
+              userId: String(usuarioCreado.id),
+              companyId,
+              displayName: data.nombre || 'Nuevo',
+              legacyEmployeeId: String(nuevoEmpleadoId)
+            })
+          }
+          if (data.contratoFile) {
+            const uploaded = await rrhhApi.uploadDocument({
+              employeeId: identity.employee_id,
+              fileName: data.contratoFile.name,
+              category: 'contratos',
+              mimeType: data.contratoFile.type,
+              buffer: await data.contratoFile.arrayBuffer()
+            })
+            await db.empleadosCliente.update(nuevoEmpleadoId, { rrhhDocumentId: uploaded.id })
+          }
+        } catch (error: any) {
+          console.error('[RRHH] No se pudo completar el expediente privado:', error)
+          window.alert('El empleado se guardó, pero no se pudo completar el vínculo seguro o el contrato: ' + (error?.message || 'Error desconocido'))
+        }
+      } else if (data.contratoFile || usuarioCreado) {
+        window.alert('El empleado se guardó localmente, pero el servicio privado de RRHH no está disponible en esta sesión.')
+      }
       await registrarAuditoriaRrhh({ actorId: currentUser?.id || currentUser?.email, actorName: currentUser?.nombre, action: 'crear_expediente', empresaId: activeEmpresaId, recordId: nuevoEmpleadoId })
     } else if (activeTab === 'vacaciones') {
       const empleadoPropio = currentUser?.role === 'jefe' ? undefined : empleadosDBTodos.find(emp => emp.email?.toLowerCase() === currentUser?.email.toLowerCase() && String(emp.empresaId || '') === String(activeEmpresaId || ''))
@@ -1425,6 +1461,26 @@ export default function RecursosHumanos() {
     setShowModal(false)
     } catch (error) {
       window.alert(error instanceof Error ? error.message : 'No se pudo guardar el registro de Recursos Humanos.')
+    }
+  }
+
+  const handleDownloadContract = async (emp: Empleado) => {
+    if (!emp.rrhhDocumentId) {
+      window.alert('Este contrato todavía no está guardado en el expediente privado.')
+      return
+    }
+    try {
+      const record = await (window as any).makiElectron?.rrhh?.readDocument(emp.rrhhDocumentId)
+      if (!record?.buffer || !record?.metadata) throw new Error('No se pudo recuperar el documento.')
+      const blob = new Blob([new Uint8Array(record.buffer)], { type: record.metadata.mimeType || 'application/octet-stream' })
+      const url = URL.createObjectURL(blob)
+      const link = document.createElement('a')
+      link.href = url
+      link.download = record.metadata.fileName || emp.contratoNombre || 'contrato'
+      link.click()
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000)
+    } catch (error: any) {
+      window.alert('No se pudo descargar el contrato privado: ' + (error?.message || 'Error desconocido'))
     }
   }
 
@@ -1587,7 +1643,7 @@ export default function RecursosHumanos() {
                           <td style={{ padding: '14px 20px', color: '#00aaff', fontWeight: 700, fontSize: 13 }} className="monto-discreto">{e.salario}</td>
                           <td style={{ padding: '14px 20px' }}>
                             {e.contratoNombre
-                              ? <span style={{ fontSize: 11, color: '#f59e0b', background: 'rgba(245,158,11,0.1)', padding: '3px 8px', borderRadius: 10, display: 'flex', alignItems: 'center', gap: 4, width: 'fit-content' }}><Upload size={11} />Nombre guardado · adjunto pendiente</span>
+                              ? <button onClick={() => handleDownloadContract(e)} style={{ fontSize: 11, color: e.rrhhDocumentId ? '#22c55e' : '#f59e0b', background: 'rgba(34,197,94,0.1)', padding: '3px 8px', borderRadius: 10, display: 'flex', alignItems: 'center', gap: 4, width: 'fit-content', border: 'none', cursor: 'pointer' }}><Download size={11} />{e.contratoNombre.substring(0, 14)}{e.contratoNombre.length > 14 ? '…' : ''}</button>
                               : <span style={{ fontSize: 11, color: '#f59e0b' }}>{r.sinArchivo}</span>}
                           </td>
                           <td style={{ padding: '14px 20px' }}>
