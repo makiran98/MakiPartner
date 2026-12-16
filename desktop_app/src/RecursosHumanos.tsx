@@ -804,7 +804,7 @@ function ModalEditarEmpleado({ emp, empresas, onSave, onClose }: { emp: Empleado
             <label style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '10px 14px', background: 'rgba(0,170,255,0.04)', border: '1px dashed rgba(0,170,255,0.25)', borderRadius: 7, cursor: 'pointer', color: '#9ca3af', fontSize: 12 }}>
               <Upload size={15} style={{ color: '#00aaff' }} />
               <span>{form.contratoNombre || r.seleccionarArchivo}</span>
-              <input type="file" accept=".pdf,.doc,.docx" style={{ display: 'none' }} onChange={e => { const file = e.target.files?.[0]; if (file) { set('contratoNombre', file.name); set('contratoFile', file) } }} />
+              <input type="file" accept=".pdf,.doc,.docx" style={{ display: 'none' }} onChange={e => { if (e.target.files?.[0]) set('contratoNombre', e.target.files[0].name) }} />
             </label>
           </div>
           <button onClick={() => onSave(form)} style={{ width: '100%', padding: '12px', background: 'linear-gradient(90deg, #00aaff, #0055ff)', color: '#000', border: 'none', borderRadius: 8, fontSize: 13, fontWeight: 700, cursor: 'pointer', marginTop: 4 }}>
@@ -887,7 +887,7 @@ function ModalNuevo({ tab, empleadosNombres, empresas, empresaInicialId, onSave,
                   <label style={LS}>{r.contrato}</label>
                   <label style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '10px 14px', background: 'rgba(0,170,255,0.04)', border: '1px dashed rgba(0,170,255,0.25)', borderRadius: 7, cursor: 'pointer', color: '#9ca3af', fontSize: 12 }}>
                     <Upload size={15} style={{ color: '#00aaff' }} /><span>{form.contratoNombre ? form.contratoNombre.substring(0,10)+'...' : r.seleccionarArchivo}</span>
-                    <input type="file" accept=".pdf,.doc,.docx" style={{ display: 'none' }} onChange={e => { if (e.target.files?.[0]) set('contratoNombre', e.target.files[0].name) }} />
+                    <input type="file" accept=".pdf,.doc,.docx" style={{ display: 'none' }} onChange={e => { const file = e.target.files?.[0]; if (file) { set('contratoNombre', file.name); set('contratoFile', file) } }} />
                   </label>
                 </div>
               </div>
