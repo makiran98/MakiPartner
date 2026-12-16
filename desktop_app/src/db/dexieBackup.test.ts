@@ -9,8 +9,8 @@ function fakeDatabase(overrides: Record<string, unknown> = {}) {
   return {
     isOpen: () => true,
     name: 'MakiPartnerDB',
-    verno: 16,
-    tables: [{ name: 'empresas' }, { name: 'cuentasContables' }, { name: 'archiveroDocumentos' }, { name: 'inventarioProductos' }, { name: 'inventarioBodegas' }, { name: 'inventarioMovimientos' }, { name: 'inventarioExistencias' }, { name: 'inventarioOperaciones' }, { name: 'inventarioLotes' }, { name: 'inventarioConfigContable' }, { name: 'inventarioFacturasOCR' }, { name: '_encryptionSettings' }],
+    verno: 18,
+    tables: [{ name: 'empresas' }, { name: 'cuentasContables' }, { name: 'archiveroDocumentos' }, { name: 'inventarioProductos' }, { name: 'inventarioBodegas' }, { name: 'inventarioMovimientos' }, { name: 'inventarioExistencias' }, { name: 'inventarioOperaciones' }, { name: 'inventarioLotes' }, { name: 'inventarioConfigContable' }, { name: 'inventarioFacturasOCR' }, { name: 'asistenciaNovedades' }, { name: '_encryptionSettings' }],
     ...overrides,
   } as never
 }
@@ -20,7 +20,7 @@ const validMetadata = {
   formatVersion: 1,
   data: {
     databaseName: 'MakiPartnerDB',
-    databaseVersion: 16,
+    databaseVersion: 18,
     tables: [
       { name: 'empresas', rowCount: 2 },
       { name: 'cuentasContables', rowCount: 3 },
@@ -33,6 +33,7 @@ const validMetadata = {
       { name: 'inventarioLotes', rowCount: 0 },
       { name: 'inventarioConfigContable', rowCount: 0 },
       { name: 'inventarioFacturasOCR', rowCount: 0 },
+      { name: 'asistenciaNovedades', rowCount: 0 },
       { name: '_encryptionSettings', rowCount: 1 },
     ],
   },
@@ -50,6 +51,7 @@ const encryptedTables = {
   miembrosEquipo: NON_INDEXED_FIELDS,
   vacacionesCliente: NON_INDEXED_FIELDS,
   referenciasCliente: NON_INDEXED_FIELDS,
+  asistenciaNovedades: NON_INDEXED_FIELDS,
   cuentasContables: NON_INDEXED_FIELDS,
   asientosContables: NON_INDEXED_FIELDS,
   cobrosPagos: NON_INDEXED_FIELDS,
@@ -172,6 +174,20 @@ describe('respaldo Dexie con IndexedDB y dexie-encrypted', () => {
       fechaRegistro: '2026-12-10T00:00:00.000Z',
       revisionAprobada: false,
     })
+    await source.asistenciaNovedades.add({
+      id: 'novedad-backup-1',
+      empresaId: '101',
+      empleadoId: 7,
+      tipo: 'permiso',
+      fechaInicio: '2026-12-10',
+      fechaFin: '2026-12-10',
+      horas: 2,
+      motivo: 'Cita médica sintética',
+      estado: 'aprobado',
+      aprobadoPor: 'usuario-prueba',
+      creadoEn: '2026-12-10T10:00:00.000Z',
+      actualizadoEn: '2026-12-10T10:30:00.000Z',
+    })
     await source.asientosContables.add({
       id: 'asiento-integracion-1',
       empresaId: '101',
@@ -204,6 +220,7 @@ describe('respaldo Dexie con IndexedDB y dexie-encrypted', () => {
     expect(metadata.data.tables.find(table => table.name === 'cuentasContables')?.rowCount).toBe(1)
     expect(metadata.data.tables.find(table => table.name === 'asientosContables')?.rowCount).toBe(1)
     expect(metadata.data.tables.find(table => table.name === 'archiveroDocumentos')?.rowCount).toBe(1)
+    expect(metadata.data.tables.find(table => table.name === 'asistenciaNovedades')?.rowCount).toBe(1)
 
     const nativeDb = source.backendDB()
     if (!nativeDb) throw new Error('No se pudo abrir el backend IndexedDB nativo')
