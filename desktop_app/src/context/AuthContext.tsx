@@ -28,6 +28,7 @@ export interface User {
   codigoDespacho?: string
   cargo?: string
   avatar?: string
+  empresasAsignadas?: string[]
 }
 
 interface AuthContextType {
