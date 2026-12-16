@@ -214,8 +214,9 @@ function setupDatabaseIPC() {
     const existingSession = localSessions.get(event.sender.id)
     if (existingSession) requireLocalRole(event, ['jefe'])
     else if (user?.role !== 'jefe' || db.getUsers().length > 0) throw new Error('LOCAL_SESSION_REQUIRED')
-    const created = db.addUser(user)
-    // El registro inicial del propietario establece una sesión ligada a esta ventana.
+    const created = existingSession ? db.addUser(user) : db.registerInitialHost(user)
+    // El registro inicial del propietario se crea de forma atómica y establece
+    // una sesión ligada a esta ventana.
     if (!existingSession && created?.id) establishLocalSession(event, created)
     return created
   })
