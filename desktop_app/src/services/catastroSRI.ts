@@ -168,38 +168,48 @@ export function obtenerCatastroCompleto(): EmpresaFantasmaSRI[] {
 }
 
 /**
- * Verifica si un RUC corresponde a una empresa fantasma registrada en el SRI
+ * Devuelve todos los antecedentes asociados al RUC. Un RUC puede tener varias
+ * resoluciones/actuaciones históricas; no se colapsan ni se infiere vigencia legal.
  */
-export function verificarRucFantasma(rucRaw: string): EmpresaFantasmaSRI | null {
-  if (!rucRaw) return null
-  const cleanRuc = rucRaw.replace(/\D/g, '').trim()
-  if (cleanRuc.length < 10) return null
+export function buscarRegistrosRuc(rucRaw: string): EmpresaFantasmaSRI[] {
+  const cleanRuc = String(rucRaw ?? '').replace(/\D/g, '').trim()
+  if (!/^\d{13}$/.test(cleanRuc)) return []
+  return obtenerCatastroCompleto().filter(e => e.ruc === cleanRuc)
+}
 
-  const catastro = obtenerCatastroCompleto()
-  const encontrado = catastro.find(e => e.ruc === cleanRuc)
-  return encontrado || null
+/** Compatibilidad: devuelve el primer antecedente; no equivale a estado vigente. */
+export function verificarRucFantasma(rucRaw: string): EmpresaFantasmaSRI | null {
+  return buscarRegistrosRuc(rucRaw)[0] || null
+}
+
+// Identidad documental, no identidad por RUC: permite conservar varias
+// resoluciones y actuaciones de un mismo contribuyente.
+function claveRegistroCatastro(e: EmpresaFantasmaSRI): string {
+  return [e.ruc, e.fuente || '', e.numeroResolucion || '', e.fechaPublicacion || '',
+    e.oficioPreventivoCalificacion || '', e.resolucionSentenciaBaja || '',
+    e.oficioReactivacionRuc || '', e.motivo || ''].join('\u001f').toUpperCase()
 }
 
 /**
- * Agrega una lista de empresas fantasmas al catastro local persistente
+ * Agrega registros al catastro local. Solo reemplaza duplicados documentales
+ * exactos; conserva resoluciones distintas aunque compartan el mismo RUC.
  */
 export function agregarAlCatastro(empresas: EmpresaFantasmaSRI[]): number {
   try {
-    const actuales = obtenerCatastroCompleto()
-    const rucMap = new Map<string, EmpresaFantasmaSRI>()
-    actuales.forEach(e => rucMap.set(e.ruc, e))
+    const registros = new Map<string, EmpresaFantasmaSRI>()
+    obtenerCatastroCompleto().forEach(e => registros.set(claveRegistroCatastro(e), e))
 
     let nuevos = 0
-    empresas.forEach(e => {
-      const clean = e.ruc.replace(/\D/g, '').trim()
-      if (clean.length === 13) {
-        if (!rucMap.has(clean)) nuevos++
-        rucMap.set(clean, { ...e, ruc: clean })
-      }
-    })
+    for (const e of empresas) {
+      const clean = String(e.ruc ?? '').replace(/\D/g, '').trim()
+      if (!/^\d{13}$/.test(clean)) continue
+      const normalizado = { ...e, ruc: clean }
+      const key = claveRegistroCatastro(normalizado)
+      if (!registros.has(key)) nuevos++
+      registros.set(key, normalizado)
+    }
 
-    const listaFinal = Array.from(rucMap.values())
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(listaFinal))
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(Array.from(registros.values())))
     return nuevos
   } catch (e) {
     console.error('[catastroSRI] Error agregando al catastro:', e)
