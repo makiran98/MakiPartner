@@ -223,11 +223,11 @@ describe('respaldo Dexie con IndexedDB y dexie-encrypted', () => {
 
     const metadata = await validateDexieBackupBytes(backup, source)
     expect(() => validateDexieBackupMetadata(metadata, source)).not.toThrow()
-    expect(metadata.data.tables.find(table => table.name === 'empresas')?.rowCount).toBe(1)
-    expect(metadata.data.tables.find(table => table.name === 'cuentasContables')?.rowCount).toBe(1)
-    expect(metadata.data.tables.find(table => table.name === 'asientosContables')?.rowCount).toBe(1)
-    expect(metadata.data.tables.find(table => table.name === 'archiveroDocumentos')?.rowCount).toBe(1)
-    expect(metadata.data.tables.find(table => table.name === 'asistenciaNovedades')?.rowCount).toBe(1)
+    expect(metadata.data?.tables?.find(table => table.name === 'empresas')?.rowCount).toBe(1)
+    expect(metadata.data?.tables?.find(table => table.name === 'cuentasContables')?.rowCount).toBe(1)
+    expect(metadata.data?.tables?.find(table => table.name === 'asientosContables')?.rowCount).toBe(1)
+    expect(metadata.data?.tables?.find(table => table.name === 'archiveroDocumentos')?.rowCount).toBe(1)
+    expect(metadata.data?.tables?.find(table => table.name === 'asistenciaNovedades')?.rowCount).toBe(1)
 
     const nativeDb = source.backendDB()
     if (!nativeDb) throw new Error('No se pudo abrir el backend IndexedDB nativo')
