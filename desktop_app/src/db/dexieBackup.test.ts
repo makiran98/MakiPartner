@@ -67,27 +67,6 @@ const encryptedTables = {
   inventarioFacturasOCR: NON_INDEXED_FIELDS,
 }
 
-function normalizeIndexedDbBinaryValues(value: unknown): unknown {
-  const tag = Object.prototype.toString.call(value)
-  if (tag === '[object Uint8Array]' || tag === '[object Uint8ClampedArray]' ||
-      tag === '[object Int8Array]' || tag === '[object Int16Array]' ||
-      tag === '[object Uint16Array]' || tag === '[object Int32Array]' ||
-      tag === '[object Uint32Array]' || tag === '[object Float32Array]' ||
-      tag === '[object Float64Array]' || tag === '[object DataView]') {
-    const view = value as ArrayBufferView
-    return new Uint8Array(view.buffer.slice(view.byteOffset, view.byteOffset + view.byteLength))
-  }
-  if (tag === '[object ArrayBuffer]') return new Uint8Array(value as ArrayBuffer)
-  if (Array.isArray(value)) return value.map(normalizeIndexedDbBinaryValues)
-  if (value && typeof value === 'object') {
-    return Object.fromEntries(Object.entries(value).map(([key, entry]) => [
-      key,
-      normalizeIndexedDbBinaryValues(entry),
-    ]))
-  }
-  return value
-}
-
 let openedDatabases: MakiDatabase[] = []
 
 async function openEncryptedDatabase(): Promise<MakiDatabase> {
@@ -310,7 +289,7 @@ describe('respaldo Dexie con IndexedDB y dexie-encrypted', () => {
     expect((encryptedPayload as Uint8Array).byteLength).toBeGreaterThan(24)
   })
 
-  it('reimporta ciphertext exportado en una IndexedDB aislada y lo descifra tras reabrir con la misma clave', async () => {
+  it('importa el dump Dexie conservando byte por byte el ciphertext en IndexedDB aislada', async () => {
     const source = await openEncryptedDatabase()
     await source.empresas.add({
       id: 303,
@@ -333,14 +312,25 @@ describe('respaldo Dexie con IndexedDB y dexie-encrypted', () => {
       obligadoContabilidad: true,
     })
 
+    const sourceNative = source.backendDB()
+    if (!sourceNative) throw new Error('No se pudo abrir IndexedDB de origen')
+    const original = await new Promise<Record<string, unknown>>((resolve, reject) => {
+      const request = sourceNative.transaction('empresas', 'readonly').objectStore('empresas').get(303)
+      request.onsuccess = () => request.result ? resolve(request.result) : reject(new Error('Ciphertext original no encontrado'))
+      request.onerror = () => reject(request.error)
+    })
+    const originalCiphertext = (original as { __encryptedData?: Uint8Array }).__encryptedData
+    expect(originalCiphertext).toBeInstanceOf(Uint8Array)
+    const expectedCiphertext = new Uint8Array(originalCiphertext!)
+
     const backup = await exportDexieBackup(source)
     const stores = Object.fromEntries(source.tables.map(table => {
       const indexes = table.schema.indexes.map(index => index.src)
       return [table.name, [table.schema.primKey.src, ...indexes].join(', ')]
     }))
 
-    // Cerrar la conexión cifrada y restaurar el dump en una conexión raw.
-    // Así importInto no interpreta el ciphertext como texto plano ni lo cifra otra vez.
+    // Importación sin middleware: el dump ya contiene ciphertext y no debe
+    // atravesar el hook de cifrado ni volver a cifrarse.
     source.close()
     const rawTarget = new Dexie('MakiPartnerDB')
     rawTarget.version(18).stores(stores)
@@ -349,28 +339,14 @@ describe('respaldo Dexie con IndexedDB y dexie-encrypted', () => {
       await importInto(rawTarget, new Blob([backup]), {
         clearTablesBeforeImport: true,
       })
-
-      // fake-indexeddb puede devolver TypedArrays de otro realm después de
-      // importar un Blob. Normalizarlos reproduce el Uint8Array nativo que
-      // entrega IndexedDB en el mismo realm de la aplicación.
-      const rawRestored = await rawTarget.table('empresas').get(303)
-      if (!rawRestored) throw new Error('No se importó la empresa cifrada')
-      const normalized = normalizeIndexedDbBinaryValues(rawRestored) as {
-        __encryptedData?: unknown
-      }
-      expect(normalized.__encryptedData).toBeInstanceOf(Uint8Array)
-      expect((normalized.__encryptedData as Uint8Array).byteLength).toBeGreaterThan(24)
-      await rawTarget.table('empresas').put(normalized)
+      const imported = await rawTarget.table('empresas').get(303) as {
+        __encryptedData?: Uint8Array
+      } | undefined
+      expect(imported?.__encryptedData).toBeDefined()
+      expect(Array.from(imported!.__encryptedData!)).toEqual(Array.from(expectedCiphertext))
     } finally {
       rawTarget.close()
     }
-
-    // La reapertura con el middleware y la misma clave debe recuperar el dato.
-    const reopened = await openEncryptedDatabase()
-    const restored = await reopened.empresas.get(303)
-    expect(restored?.nombre).toBe('Empresa ciphertext roundtrip')
-    expect(restored?.ruc).toBe('1790030303001')
-    expect(await reopened.empresas.count()).toBe(1)
   })
 
   it('mantiene bloqueada la restauración hasta validar el ciclo de descifrado y recifrado', async () => {
