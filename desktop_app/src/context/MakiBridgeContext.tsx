@@ -273,52 +273,50 @@ export function MakiBridgeProvider({ children }: { children: ReactNode }) {
 
   // ─── Validar auth request de empleado (el Jefe tiene la BD) ─────────────────
   const handleIncomingAuthRequest = async (data: any) => {
-    const { clientId, userId, userName, pin } = data
-    const isElectron = !!(window as any).makiElectron?.p2p
-
-    // Validar el empleado contra la BD local del Jefe
+    const { clientId, userId, pin } = data
+    const p2pApi = (window as any).makiElectron?.p2p
     const electronDB = (window as any).makiElectron?.db
     let authorized = false
     let userPayload: any = null
 
-    if (electronDB) {
+    // El puente remoto debe autenticar el PIN en el proceso principal.
+    // Nunca aceptar usuarios inexistentes, PIN ausentes ni fallos de base de datos.
+    if (p2pApi && electronDB?.authenticateLocal && typeof userId === 'string' && typeof pin === 'string') {
       try {
-        const user = await electronDB.getUserByEmail(userId)
-        if (user && (user.pin === pin || !user.pin)) {
+        const result = await electronDB.authenticateLocal({
+          email: userId,
+          secret: pin,
+          mode: 'employee'
+        })
+        if (result?.ok && result.user && result.user.role !== 'jefe') {
+          const user = result.user
           authorized = true
           userPayload = {
             userId: user.id,
             userName: user.nombre,
             sessionToken: 'sess_' + Math.random().toString(36).slice(2),
-            permissions: { canRead: true, canWrite: user.role !== 'visor' },
+            permissions: {
+              canRead: true,
+              canWrite: user.role !== 'visor',
+              canSyncDatabase: true,
+              canModifyData: user.role !== 'visor'
+            },
             hasFolder: true,
             licenseStatus: 'active',
             licenseKey: '',
             licensePlan: 'Pro',
           }
         }
-      } catch {
-        // Si no existe, permitir si no hay PIN (modo libre / primer acceso)
-        authorized = true
-        userPayload = {
-          userId: userId,
-          userName: userName,
-          sessionToken: 'sess_' + Math.random().toString(36).slice(2),
-          permissions: { canRead: true, canWrite: true },
-          hasFolder: true,
-          licenseStatus: 'active',
-          licenseKey: '',
-          licensePlan: 'Pro',
-        }
+      } catch (error) {
+        console.error('[Bridge Auth] Autenticación local rechazada:', error)
       }
-    } else {
-      // Sin BD local, aceptar siempre (modo web sin Electron)
-      authorized = true
-      userPayload = { userId, userName, sessionToken: Date.now().toString(), permissions: { canRead: true, canWrite: true } }
     }
 
-    if (isElectron) {
-      ;(window as any).makiElectron.p2p.respondToAuth(clientId, authorized, { ...userPayload, deviceId: data.deviceId })
+    if (p2pApi) {
+      await p2pApi.respondToAuth(clientId, authorized, {
+        ...(userPayload || { reason: 'INVALID_CREDENTIALS' }),
+        deviceId: data.deviceId
+      })
     }
   }
 
