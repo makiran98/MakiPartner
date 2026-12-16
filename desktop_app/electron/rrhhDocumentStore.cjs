@@ -1,0 +1,167 @@
+'use strict'
+
+const crypto = require('node:crypto')
+const fs = require('node:fs')
+const path = require('node:path')
+const { validateRrhhDocumentMetadata, validateRrhhDocumentBuffer, validateRrhhDocumentScope } = require('./secureUpload.cjs')
+
+const DOCUMENT_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
+
+function createRrhhDocumentStore({ app, safeStorage, fsImpl = fs, cryptoImpl = crypto }) {
+  if (!app || typeof app.getPath !== 'function' || !safeStorage ||
+      typeof safeStorage.isEncryptionAvailable !== 'function' ||
+      typeof safeStorage.encryptString !== 'function' ||
+      typeof safeStorage.decryptString !== 'function') {
+    throw new TypeError('Dependencias de almacenamiento RRHH inválidas')
+  }
+
+  const root = path.join(app.getPath('userData'), 'private', 'rrhh-documents')
+  const keyPath = path.join(root, '.key')
+
+  function ensureReady() {
+    if (!safeStorage.isEncryptionAvailable()) {
+      const error = new Error('El cifrado seguro del sistema no está disponible; se bloquea el almacenamiento RRHH.')
+      error.code = 'RRHH_ENCRYPTION_UNAVAILABLE'
+      throw error
+    }
+    fsImpl.mkdirSync(root, { recursive: true, mode: 0o700 })
+  }
+
+  function loadKey() {
+    ensureReady()
+    if (fsImpl.existsSync(keyPath)) {
+      const encrypted = fsImpl.readFileSync(keyPath)
+      const key = Buffer.from(safeStorage.decryptString(encrypted), 'base64')
+      if (key.length !== 32) throw new Error('RRHH_STORAGE_KEY_INVALID')
+      return key
+    }
+    const key = cryptoImpl.randomBytes(32)
+    const encrypted = safeStorage.encryptString(key.toString('base64'))
+    const temp = keyPath + '.' + cryptoImpl.randomUUID() + '.tmp'
+    fsImpl.writeFileSync(temp, encrypted, { flag: 'wx', mode: 0o600 })
+    try { fsImpl.renameSync(temp, keyPath) } catch (error) {
+      try { fsImpl.rmSync(temp, { force: true }) } catch {}
+      if (!fsImpl.existsSync(keyPath)) throw error
+      return loadKey()
+    }
+    return key
+  }
+
+  function directoryFor(companyId, employeeId) {
+    const [rrhh, company, employee] = validateRrhhDocumentScope(companyId, employeeId)
+    const directory = path.join(root, rrhh, company, employee)
+    fsImpl.mkdirSync(directory, { recursive: true, mode: 0o700 })
+    const realRoot = fsImpl.realpathSync(root)
+    const realDirectory = fsImpl.realpathSync(directory)
+    const relative = path.relative(realRoot, realDirectory)
+    if (path.isAbsolute(relative) || relative === '..' || relative.startsWith('..' + path.sep)) {
+      throw new Error('RRHH_STORAGE_PATH_DENIED')
+    }
+    return realDirectory
+  }
+
+  function encryptDocument(document, key) {
+    const iv = cryptoImpl.randomBytes(12)
+    const cipher = cryptoImpl.createCipheriv('aes-256-gcm', key, iv)
+    const plaintext = Buffer.from(JSON.stringify({
+      version: 1,
+      metadata: document.metadata,
+      content: document.buffer.toString('base64')
+    }), 'utf8')
+    const ciphertext = Buffer.concat([cipher.update(plaintext), cipher.final()])
+    return Buffer.from(JSON.stringify({
+      version: 1,
+      iv: iv.toString('base64'),
+      tag: cipher.getAuthTag().toString('base64'),
+      ciphertext: ciphertext.toString('base64')
+    }), 'utf8')
+  }
+
+  function decryptDocument(filePath, key) {
+    const envelope = JSON.parse(fsImpl.readFileSync(filePath, 'utf8'))
+    if (envelope.version !== 1) throw new Error('RRHH_DOCUMENT_VERSION_UNSUPPORTED')
+    const decipher = cryptoImpl.createDecipheriv('aes-256-gcm', key, Buffer.from(envelope.iv, 'base64'))
+    decipher.setAuthTag(Buffer.from(envelope.tag, 'base64'))
+    const plaintext = Buffer.concat([
+      decipher.update(Buffer.from(envelope.ciphertext, 'base64')),
+      decipher.final()
+    ])
+    const payload = JSON.parse(plaintext.toString('utf8'))
+    if (payload.version !== 1 || !payload.metadata || typeof payload.content !== 'string') {
+      throw new Error('RRHH_DOCUMENT_PAYLOAD_INVALID')
+    }
+    return { metadata: payload.metadata, buffer: Buffer.from(payload.content, 'base64') }
+  }
+
+  function save({ companyId, employeeId, fileName, category, mimeType, buffer }) {
+    const metadata = validateRrhhDocumentMetadata(fileName, category, mimeType)
+    const content = validateRrhhDocumentBuffer(buffer, metadata)
+    const key = loadKey()
+    const directory = directoryFor(companyId, employeeId)
+    const id = cryptoImpl.randomUUID()
+    const createdAt = new Date().toISOString()
+    const record = {
+      id, companyId: String(companyId), employeeId: String(employeeId),
+      fileName: metadata.fileName, category: metadata.category,
+      mimeType: metadata.mimeType, size: content.length, createdAt
+    }
+    const filePath = path.join(directory, id + '.rrhhd')
+    const temporaryPath = filePath + '.' + cryptoImpl.randomUUID() + '.tmp'
+    fsImpl.writeFileSync(temporaryPath, encryptDocument({ metadata: record, buffer: content }, key), {
+      flag: 'wx', mode: 0o600
+    })
+    try { fsImpl.renameSync(temporaryPath, filePath) } catch (error) {
+      try { fsImpl.rmSync(temporaryPath, { force: true }) } catch {}
+      throw error
+    }
+    return record
+  }
+
+  function findRecord(documentId) {
+    if (typeof documentId !== 'string' || !DOCUMENT_ID.test(documentId)) throw new Error('RRHH_DOCUMENT_NOT_FOUND')
+    const key = loadKey()
+    const scan = directory => {
+      if (!fsImpl.existsSync(directory)) return null
+      for (const entry of fsImpl.readdirSync(directory, { withFileTypes: true })) {
+        const candidate = path.join(directory, entry.name)
+        if (entry.isDirectory() && !entry.isSymbolicLink()) {
+          const found = scan(candidate)
+          if (found) return found
+        } else if (entry.isFile() && entry.name === documentId + '.rrhhd') {
+          const document = decryptDocument(candidate, key)
+          if (document.metadata.id !== documentId) throw new Error('RRHH_DOCUMENT_INTEGRITY_ERROR')
+          return { ...document, filePath: candidate }
+        }
+      }
+      return null
+    }
+    return scan(root)
+  }
+
+  function list({ companyId, employeeId }) {
+    const directory = directoryFor(companyId, employeeId)
+    if (!fsImpl.existsSync(directory)) return []
+    const key = loadKey()
+    return fsImpl.readdirSync(directory, { withFileTypes: true })
+      .filter(entry => entry.isFile() && entry.name.endsWith('.rrhhd'))
+      .map(entry => decryptDocument(path.join(directory, entry.name), key).metadata)
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+  }
+
+  function read(documentId) {
+    const record = findRecord(documentId)
+    if (!record) throw new Error('RRHH_DOCUMENT_NOT_FOUND')
+    return record
+  }
+
+  function remove(documentId) {
+    const record = findRecord(documentId)
+    if (!record) return false
+    fsImpl.unlinkSync(record.filePath)
+    return true
+  }
+
+  return Object.freeze({ save, list, read, remove })
+}
+
+module.exports = { createRrhhDocumentStore }
