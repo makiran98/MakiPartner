@@ -2,6 +2,7 @@
 import { useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { db } from './db/database'
+import { filtrarPorEmpresa } from './services/empresaScope'
 import PreviewInventario from './PreviewInventario'
 import {
   Monitor, Plus, Search, AlertCircle, Laptop, Printer, Package,
@@ -281,7 +282,7 @@ export default function ActivosEstudio({ empresaId }: { empresaId?: number } = {
   const t = useT()
   const i = t.activos
   const activosTodos = useLiveQuery(() => db.activosEstudio.toArray()) || []
-  const activos = empresaId ? activosTodos.filter(a => a.empresaId === empresaId) : activosTodos
+  const activos = filtrarPorEmpresa(activosTodos, empresaId)
   const activosSinAsignar = empresaId ? activosTodos.filter(a => !a.empresaId).length : 0
   const [busqueda, setBusqueda] = useState('')
   const [filtroEstado, setFiltroEstado] = useState<EstadoActivo | 'Todos'>('Todos')
@@ -295,7 +296,8 @@ export default function ActivosEstudio({ empresaId }: { empresaId?: number } = {
     setSeleccionado(a)
   }
   const handleNuevo = async (a: ActivoEstudio) => {
-    await db.activosEstudio.add({ ...a, empresaId: empresaId ?? a.empresaId })
+    if (!empresaId) return
+    await db.activosEstudio.add({ ...a, empresaId })
     setShowNuevo(false)
   }
   const handleDelete = async (id: string) => {
