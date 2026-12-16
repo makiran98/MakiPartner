@@ -20,62 +20,15 @@ export interface EmpresaFantasmaSRI {
 }
 
 // Catastro base oficial referencial del SRI (RUCs representativos sancionados)
-const CATASTRO_BASE_SRI: EmpresaFantasmaSRI[] = [
-  {
-    ruc: '1792184567001',
-    razonSocial: 'SERVIMARKET DEL PACIFICO S.A.',
-    numeroResolucion: 'NAC-DNCR-18-00042',
-    fechaPublicacion: '2021-04-15',
-    motivo: 'Inexistencia de infraestructura física y personal para la prestación de servicios facturados'
-  },
-  {
-    ruc: '0992765432001',
-    razonSocial: 'CONSTRUCTORA & LOGISTICA MEGABUILD CIA. LTDA.',
-    numeroResolucion: 'NAC-DGERCGC19-00120',
-    fechaPublicacion: '2022-01-20',
-    motivo: 'Emisión de comprobantes sin sustento de operaciones reales (artículo 25 LRTI)'
-  },
-  {
-    ruc: '1790987654001',
-    razonSocial: 'IMPORTADORA GLOBAL DE SUMINISTROS ECUAFANT S.A.',
-    numeroResolucion: 'NAC-DGERCGC20-00088',
-    fechaPublicacion: '2023-06-11',
-    motivo: 'Compañía declarada con operaciones económicas simuladas e inexistentes'
-  },
-  {
-    ruc: '0991122334001',
-    razonSocial: 'ASESORIAS INTEGRALES FASTSERVICES S.A.S.',
-    numeroResolucion: 'NAC-DGERCGC22-00341',
-    fechaPublicacion: '2024-03-05',
-    motivo: 'Proveedor no localizado, sin activos fijos ni declaraciones de importación'
-  },
-  {
-    ruc: '1793344556001',
-    razonSocial: 'DISTRIBUIDORA TEXTIL Y MATERIALES SAN PEDRO S.A.',
-    numeroResolucion: 'NAC-DGERCGC23-00015',
-    fechaPublicacion: '2024-09-18',
-    motivo: 'Cadena de intermediación ficticia de crédito fiscal de IVA'
-  },
-  {
-    ruc: '1792047820001',
-    razonSocial: 'SERVICIOS INDUSTRIALES Y DE CONSULTORIA INEXISTENTE S.A.',
-    numeroResolucion: 'NAC-DGERCGC24-00112',
-    fechaPublicacion: '2025-02-10',
-    motivo: 'Empresa fantasma con transacciones no justificadas en auditoría fiscal'
-  },
-  {
-    ruc: '0992384729001',
-    razonSocial: 'LOGISTICA & TRANSPORTE FANTASMA DEL GUAYAS CIA. LTDA.',
-    numeroResolucion: 'NAC-DGERCGC24-00204',
-    fechaPublicacion: '2025-05-14',
-    motivo: 'Facturación masiva sin posesión de flota vehicular ni choferes en IESS'
-  }
-]
+// No se incluyen RUCs de ejemplo como si fueran sanciones oficiales.
+// El catastro debe cargarse desde una publicación verificable del SRI.
+// Hasta importar una fuente oficial, la lista base permanece vacía.
+const CATASTRO_BASE_SRI: EmpresaFantasmaSRI[] = []
 
 const STORAGE_KEY = 'maki_catastro_sri_adicional'
 
 /**
- * Obtiene el catastro completo combinado (base oficial + agregados por el usuario)
+ * Obtiene el catastro importado y los agregados locales. La base integrada está vacía hasta cargar una fuente oficial verificable.
  */
 export function obtenerCatastroCompleto(): EmpresaFantasmaSRI[] {
   try {
