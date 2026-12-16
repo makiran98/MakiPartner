@@ -29,6 +29,8 @@ describe('integración SQLite de Mis Empresas', () => {
   function createHistoricalDatabase() {
     const Driver = loadEncryptedSqliteDriver();
     const historicalDb = new Driver(path.join(userDataDir, 'makipartner.db'));
+    historicalDb.pragma("cipher = 'chacha20'");
+    historicalDb.pragma("key = 'Empresa-Test-Password-2026'");
     historicalDb.exec(`
       CREATE TABLE empresas (
         id TEXT PRIMARY KEY,
@@ -57,7 +59,7 @@ describe('integración SQLite de Mis Empresas', () => {
   it('migra un esquema histórico y conserva la empresa existente', () => {
     createHistoricalDatabase();
 
-    const result = database.initDatabase(app, '');
+    const result = database.initDatabase(app, 'Empresa-Test-Password-2026');
     expect(result.ok).toBe(true);
 
     const empresa = database.getEmpresas().find((item: any) => item.id === 'empresa-historica');
