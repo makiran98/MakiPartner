@@ -3,7 +3,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { createRequire } from 'node:module'
-import { createBackupContainer, openBackupContainer } from './backupContainer.cjs'
+import { createBackupContainer, openBackupContainer } from './backupContainer.cjs'\nimport { prepareRestoreStaging, verifyRestoreStaging } from './restoreStaging.cjs'
 import { prepareRestoreStaging, verifyRestoreStaging } from './restoreStaging.cjs'
 
 const require = createRequire(import.meta.url)
@@ -76,6 +76,25 @@ describe('sellado del componente RRHH en staging', () => {
     walk(encryptedRoot)
     expect(encryptedFiles.some(file => file.endsWith('.rrhhd'))).toBe(true)
     expect(encryptedFiles.every(file => !fs.readFileSync(file).includes(Buffer.from(secret)))).toBe(true)
+  })
+
+
+  it('prepara staging sellado automáticamente cuando recibe safeStorage', () => {
+    root = fs.mkdtempSync(path.join(os.tmpdir(), 'maki-rrhh-auto-seal-'))
+    const documents = [{
+      companyId: 'empresa-1', employeeId: 'empleado-7', fileName: 'contrato.pdf',
+      category: 'contratos', mimeType: 'application/pdf',
+      buffer: Buffer.from('%PDF-1.7 integrated fixture').toString('base64')
+    }]
+    const backup = createBackupContainer({
+      sqlite: Buffer.from('sqlite fixture'), dexie: Buffer.from('dexie fixture'),
+      rrhh: Buffer.from(JSON.stringify(documents))
+    }, password)
+    const prepared = prepareRestoreStaging(openBackupContainer(backup, password), root, { safeStorage })
+    stagingPath = prepared.stagingPath
+    const staged = verifyRestoreStaging(stagingPath)
+    expect(JSON.parse(staged.components.rrhh.toString('utf8')).format).toBe('MakiPartnerEncryptedRrhhStage')
+    expect(validateSealedStagedRrhh(stagingPath, safeStorage)).toMatchObject({ ok: true, documentCount: 1, encrypted: true })
   })
 
   it('falla de forma cerrada si no puede cifrar el snapshot', () => {
