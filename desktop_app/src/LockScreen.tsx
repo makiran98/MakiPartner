@@ -38,33 +38,32 @@ export default function LockScreen({ onUnlocked }: LockScreenProps) {
     if (!password.trim()) { triggerShake(); setErrorMsg('Ingresa tu contraseña maestra'); return }
     setStatus('loading'); setErrorMsg('')
     try {
-      // Unlock SQLite (via Electron IPC) + IndexedDB (via Dexie) simultaneously
-      const unlockPromises: Promise<any>[] = [unlockDatabase(password)]
       const electron = (window as any).makiElectron
+
+      // Validar primero la contraseña contra SQLite en Electron. No abrir Dexie
+      // con una clave que SQLite ya rechazó: el middleware Dexie puede detectar
+      // un cambio de clave y ejecutar su flujo de migración.
       if (electron?.db?.unlock) {
-        unlockPromises.push(electron.db.unlock(password))
-      }
-
-      const [, sqliteResult] = await Promise.all(unlockPromises)
-
-      // sqliteResult is only meaningful in Electron context
-      const sqliteFailed = sqliteResult && !sqliteResult.ok
-
-      if (!sqliteFailed) {
-        setStatus('idle')
-        onUnlocked()
-      } else {
-        const newAttempts = attempts + 1
-        setAttempts(newAttempts)
-        setStatus('error')
-        if (sqliteResult?.error === 'wrong_password') {
-          setErrorMsg(`Contraseña incorrecta. Intento ${newAttempts} de 5.`)
-        } else {
-          setErrorMsg(sqliteResult?.error || 'Error al abrir la base de datos')
+        const sqliteResult = await electron.db.unlock(password)
+        if (!sqliteResult?.ok) {
+          const newAttempts = attempts + 1
+          setAttempts(newAttempts)
+          setStatus('error')
+          if (sqliteResult?.error === 'wrong_password') {
+            setErrorMsg(`Contraseña incorrecta. Intento ${newAttempts} de 5.`)
+          } else {
+            setErrorMsg(sqliteResult?.error || 'Error al abrir la base de datos')
+          }
+          if (newAttempts >= 5) setErrorMsg('Demasiados intentos fallidos. Reinicia la aplicación.')
+          triggerShake(); setPassword(''); setTimeout(() => inputRef.current?.focus(), 100)
+          return
         }
-        if (newAttempts >= 5) setErrorMsg('Demasiados intentos fallidos. Reinicia la aplicación.')
-        triggerShake(); setPassword(''); setTimeout(() => inputRef.current?.focus(), 100)
       }
+
+      // Solo una vez validada SQLite, desbloquear IndexedDB cifrada.
+      await unlockDatabase(password)
+      setStatus('idle')
+      onUnlocked()
     } catch (err: any) {
       setStatus('error'); setErrorMsg('Error al desbloquear: ' + (err?.message || err)); triggerShake()
     }
