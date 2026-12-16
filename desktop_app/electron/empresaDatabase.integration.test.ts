@@ -144,6 +144,44 @@ describe('integración SQLite de Mis Empresas', () => {
     expect(reauthenticated.user.empresasAsignadas).toEqual(['202']);
   });
 
+  it('elimina una empresa solo cuando no tiene cartera asignada ni registros vinculados', () => {
+    const result = database.initDatabase(app, '');
+    expect(result.ok).toBe(true);
+
+    database.addEmpresa({ id: 'empresa-libre', nombre: 'Empresa Libre', ruc: '1790012345001' });
+    expect(database.deleteEmpresa('empresa-libre')).toBe(true);
+    expect(database.getEmpresas().some((item: any) => item.id === 'empresa-libre')).toBe(false);
+
+    database.addEmpresa({ id: 'empresa-asignada', nombre: 'Empresa Asignada', ruc: '1790012346001' });
+    database.addUser({
+      id: 'contador-asignado',
+      nombre: 'Contador Asignado',
+      email: 'asignado@example.com',
+      role: 'empleado_full',
+      pin: '123456',
+      empresasAsignadas: ['empresa-asignada']
+    });
+    expect(() => database.deleteEmpresa('empresa-asignada')).toThrow(/COMPANY_HAS_ASSIGNED_USERS/);
+  });
+
+  it('impide eliminar una empresa con expedientes laborales vinculados', () => {
+    const result = database.initDatabase(app, '');
+    expect(result.ok).toBe(true);
+    database.addEmpresa({ id: 'empresa-rrhh', nombre: 'Empresa RRHH', ruc: '1790012345001' });
+    const owner = database.registerInitialHost({
+      nombre: 'Propietario',
+      email: 'owner@example.com',
+      password: 'PasswordSeguro123',
+      codigoDespacho: 'MAKI-TEST'
+    });
+    database.createRrhhEmployeeIdentity({
+      companyId: 'empresa-rrhh',
+      displayName: 'Empleado de prueba',
+      legacyEmployeeId: 'empleado-1'
+    }, owner.id);
+    expect(() => database.deleteEmpresa('empresa-rrhh')).toThrow(/COMPANY_HAS_LINKED_DATA/);
+  });
+
   it('no reemplaza silenciosamente una empresa cuando el RUC ya existe', () => {
     const result = database.initDatabase(app, '');
     expect(result.ok).toBe(true);
