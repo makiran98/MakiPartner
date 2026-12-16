@@ -113,16 +113,19 @@ function verifyRestoreStaging(stagingPath, options = {}) {
   }
   const root = fsImpl.realpathSync(stagingPath)
   const manifestPath = path.join(root, 'staging-manifest.json')
+  const manifestStat = fsImpl.lstatSync(manifestPath)
+  if (!manifestStat.isFile() || manifestStat.isSymbolicLink()) throw new Error('Manifiesto de staging inválido')
   const manifest = JSON.parse(fsImpl.readFileSync(manifestPath, 'utf8'))
   if (manifest.format !== 'MakiPartnerRestoreStaging' || manifest.version !== 1 ||
       manifest.state !== 'prepared' || !manifest.components) {
     throw new Error('Manifiesto de staging inválido')
   }
   const verified = {}
+  let totalBytes = 0
   for (const name of COMPONENTS) {
     const item = manifest.components[name]
     if (!item || item.fileName !== `${name}.stage` ||
-        !Number.isSafeInteger(item.size) || item.size <= 0 ||
+        !Number.isSafeInteger(item.size) || item.size <= 0 || item.size > MAX_COMPONENT_BYTES ||
         typeof item.sha256 !== 'string' || !/^[a-f0-9]{64}$/.test(item.sha256)) {
       throw new Error(`Metadatos de staging ${name} inválidos`)
     }
@@ -132,6 +135,8 @@ function verifyRestoreStaging(stagingPath, options = {}) {
       throw new Error(`Archivo de staging ${name} inválido`)
     }
     const bytes = fsImpl.readFileSync(filePath)
+    totalBytes += bytes.length
+    if (totalBytes > 1024 * 1024 * 1024) throw new Error('El staging supera el límite permitido')
     if (sha256(bytes) !== item.sha256) throw new Error(`Integridad de staging ${name} inválida`)
     verified[name] = bytes
   }
@@ -144,6 +149,8 @@ function discardRestoreStaging(stagingPath, options = {}) {
       !path.basename(stagingPath).startsWith('.restore-staging-')) {
     throw new Error('Solo se permite eliminar un directorio de staging de restauración')
   }
+  const originalStat = fsImpl.lstatSync(stagingPath)
+  if (!originalStat.isDirectory() || originalStat.isSymbolicLink()) throw new Error('Ruta de staging no canónica')
   const root = fsImpl.realpathSync(stagingPath)
   if (path.basename(root) !== path.basename(stagingPath)) throw new Error('Ruta de staging no canónica')
   fsImpl.rmSync(root, { recursive: true, force: true })
