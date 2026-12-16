@@ -223,6 +223,20 @@ contextBridge.exposeInMainWorld('makiElectron', {
   // ─── Autenticación Externa (Google OAuth en Navegador del Sistema) ────────
   auth: {
     loginWithGoogleExternal: () => ipcRenderer.invoke('auth:loginWithGoogleExternal'),
+    logoutLocal: () => ipcRenderer.invoke('auth:logoutLocal'),
+  },
+
+  // ─── Recursos Humanos (sesión local autenticada) ───────────────────────────
+  rrhh: {
+    assignIdentity: (input) => ipcRenderer.invoke('rrhh:assignIdentity', input),
+    listIdentities: () => ipcRenderer.invoke('rrhh:listIdentities'),
+    listEligibleUsers: () => ipcRenderer.invoke('rrhh:listEligibleUsers'),
+    getMyIdentity: () => ipcRenderer.invoke('rrhh:getMyIdentity'),
+    revokeIdentity: (employeeId) => ipcRenderer.invoke('rrhh:revokeIdentity', employeeId),
+    uploadDocument: (input) => ipcRenderer.invoke('rrhh:uploadDocument', input),
+    listDocuments: (employeeId) => ipcRenderer.invoke('rrhh:listDocuments', employeeId),
+    readDocument: (documentId) => ipcRenderer.invoke('rrhh:readDocument', documentId),
+    deleteDocument: (documentId) => ipcRenderer.invoke('rrhh:deleteDocument', documentId),
   },
 
   // ─── Shell / Ventana ──────────────────────────────────────────────────────
