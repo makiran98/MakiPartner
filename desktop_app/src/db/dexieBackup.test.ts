@@ -67,6 +67,20 @@ const encryptedTables = {
   inventarioFacturasOCR: NON_INDEXED_FIELDS,
 }
 
+function normalizeIndexedDbBinaryValues(value: unknown): unknown {
+  if (Object.prototype.toString.call(value) === '[object Uint8Array]') {
+    return new Uint8Array(value as ArrayLike<number>)
+  }
+  if (Array.isArray(value)) return value.map(normalizeIndexedDbBinaryValues)
+  if (value && typeof value === 'object') {
+    return Object.fromEntries(Object.entries(value).map(([key, entry]) => [
+      key,
+      normalizeIndexedDbBinaryValues(entry),
+    ]))
+  }
+  return value
+}
+
 let openedDatabases: MakiDatabase[] = []
 
 async function openEncryptedDatabase(): Promise<MakiDatabase> {
@@ -328,6 +342,13 @@ describe('respaldo Dexie con IndexedDB y dexie-encrypted', () => {
       await importInto(rawTarget, new Blob([backup]), {
         clearTablesBeforeImport: true,
       })
+
+      // fake-indexeddb puede devolver TypedArrays de otro realm después de
+      // importar un Blob. Normalizarlos reproduce el Uint8Array nativo que
+      // entrega IndexedDB en el mismo realm de la aplicación.
+      const rawRestored = await rawTarget.table('empresas').get(303)
+      if (!rawRestored) throw new Error('No se importó la empresa cifrada')
+      await rawTarget.table('empresas').put(normalizeIndexedDbBinaryValues(rawRestored))
     } finally {
       rawTarget.close()
     }
