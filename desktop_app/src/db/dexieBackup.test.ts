@@ -1,4 +1,6 @@
 import "fake-indexeddb/auto"
+import Dexie from "dexie"
+import { importInto } from "dexie-export-import"
 import { afterEach, describe, expect, it } from 'vitest'
 import { applyEncryptionMiddleware, NON_INDEXED_FIELDS } from 'dexie-encrypted'
 import { MakiDatabase } from './database'
@@ -285,6 +287,57 @@ describe('respaldo Dexie con IndexedDB y dexie-encrypted', () => {
     const encryptedPayload = (persisted as { __encryptedData?: unknown }).__encryptedData
     expect(Object.prototype.toString.call(encryptedPayload)).toBe('[object Uint8Array]')
     expect((encryptedPayload as Uint8Array).byteLength).toBeGreaterThan(24)
+  })
+
+  it('reimporta ciphertext exportado en una IndexedDB aislada y lo descifra tras reabrir con la misma clave', async () => {
+    const source = await openEncryptedDatabase()
+    await source.empresas.add({
+      id: 303,
+      nombre: 'Empresa ciphertext roundtrip',
+      ruc: '1790030303001',
+      tipo: 'sociedad',
+      sector: 'servicios',
+      categoriaNegocio: 'general',
+      responsable: 'Responsable sintético',
+      email: 'roundtrip@example.invalid',
+      telefono: '000000000',
+      ciudad: 'Loja',
+      fechaInicio: '2026-01-01',
+      estado: 'activa',
+      salud: 100,
+      pendientes: 0,
+      completados: 0,
+      ultimaActividad: '2026-12-16',
+      regimen: 'general',
+      obligadoContabilidad: true,
+    })
+
+    const backup = await exportDexieBackup(source)
+    const stores = Object.fromEntries(source.tables.map(table => {
+      const indexes = table.schema.indexes.map(index => index.src)
+      return [table.name, [table.schema.primKey.src, ...indexes].join(', ')]
+    }))
+
+    // Cerrar la conexión cifrada y restaurar el dump en una conexión raw.
+    // Así importInto no interpreta el ciphertext como texto plano ni lo cifra otra vez.
+    source.close()
+    const rawTarget = new Dexie('MakiPartnerDB')
+    rawTarget.version(18).stores(stores)
+    await rawTarget.open()
+    try {
+      await importInto(rawTarget, new Blob([backup]), {
+        clearTablesBeforeImport: true,
+      })
+    } finally {
+      rawTarget.close()
+    }
+
+    // La reapertura con el middleware y la misma clave debe recuperar el dato.
+    const reopened = await openEncryptedDatabase()
+    const restored = await reopened.empresas.get(303)
+    expect(restored?.nombre).toBe('Empresa ciphertext roundtrip')
+    expect(restored?.ruc).toBe('1790030303001')
+    expect(await reopened.empresas.count()).toBe(1)
   })
 
   it('mantiene bloqueada la restauración hasta validar el ciclo de descifrado y recifrado', async () => {
