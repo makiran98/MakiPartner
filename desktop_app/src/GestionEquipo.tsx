@@ -5,6 +5,7 @@ import { useAuth, type User as UserType, type RoleType } from './context/AuthCon
 import { useMakiBridge } from './context/MakiBridgeContext'
 import { useT } from './context/i18nContext'
 import { copyToClipboard } from './utils/clipboard'
+import { useEmpresas } from './context/EmpresasContext'
 
 const getRoles = (i: any): { id: RoleType; label: string; desc: string; color: string; icon: React.ReactNode; permisos: string[] }[] => [
   {
@@ -259,6 +260,7 @@ export default function GestionEquipo() {
   const i = t.equipo
   const ROLES = getRoles(i)
   const { team, addTeamMember, removeTeamMember, currentUser, updateCodigoDespacho, updateUser, reloadTeam } = useAuth()
+  const { empresas: carteraEmpresas } = useEmpresas()
   const { isConnected, bridgeMode } = useMakiBridge()
   const isOnline = isConnected || bridgeMode === 'bridge' || bridgeMode === 'lan'
   const [showModal, setShowModal] = useState(false)
@@ -441,6 +443,25 @@ export default function GestionEquipo() {
                       <div style={{ color: '#6b7280', fontSize: 11, marginTop: 2 }}>
                         @{emp.email} · {info.label} · {i.permisos} {info.permisos.join(', ')}
                       </div>
+                       {currentUser?.role === 'jefe' && (
+                         <div style={{ marginTop: 9, maxWidth: 420 }}>
+                           <label style={{ display: 'block', color: '#9ca3af', fontSize: 10, marginBottom: 4 }}>EMPRESAS ASIGNADAS A ESTE EMPLEADO</label>
+                           <select multiple value={emp.empresasAsignadas || []}
+                             onChange={async event => {
+                               const empresasAsignadas = Array.from(event.currentTarget.selectedOptions, option => option.value)
+                               try {
+                                 await updateUser(emp.id, { empresasAsignadas })
+                                 await reloadTeam()
+                               } catch (error: any) {
+                                 alert('No se pudo guardar la cartera del empleado: ' + (error?.message || 'Error desconocido'))
+                               }
+                             }}
+                             style={{ width: '100%', minHeight: 62, background: 'rgba(0,0,0,0.25)', color: '#e5e7eb', border: '1px solid rgba(255,255,255,0.12)', borderRadius: 6, padding: 6, fontSize: 11 }}>
+                             {carteraEmpresas.map(empresa => <option key={empresa.id} value={String(empresa.id)}>{empresa.nombre} · {empresa.ruc}</option>)}
+                           </select>
+                           <div style={{ color: '#6b7280', fontSize: 10, marginTop: 3 }}>Mantén Ctrl/Cmd para asignar varias empresas. Sin asignación, el empleado no verá empresas.</div>
+                         </div>
+                       )}
                     </div>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
                       <div style={{ background: `${info.color}15`, border: `1px solid ${info.color}30`, borderRadius: 6, padding: '4px 10px', color: info.color, fontSize: 11, fontWeight: 700 }}>
