@@ -43,12 +43,15 @@ describe('catastro SRI', () => {
     const csv = ['RUC;RAZON_SOCIAL;RESOLUCION;FECHA;MOTIVO', '0993367110001;SOCIEDAD LOCAL;;;'].join(String.fromCharCode(10))
     const count = importarCatastroCSV(csv)
     expect(count).toBe(1)
-    expect(obtenerCatastroCompleto()[0]).toMatchObject({
+    const imported = obtenerCatastroCompleto()[0]
+    expect(imported).toMatchObject({
       ruc: '0993367110001',
-      numeroResolucion: undefined,
-      fechaPublicacion: undefined,
       fuente: 'local',
       motivo: 'Registro importado localmente'
     })
+    // JSON omite propiedades undefined al persistir en localStorage; la lectura
+    // debe seguir devolviendo undefined y nunca fabricar resolución o fecha.
+    expect(imported.numeroResolucion).toBeUndefined()
+    expect(imported.fechaPublicacion).toBeUndefined()
   })
 })
