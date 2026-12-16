@@ -77,7 +77,11 @@ export function EmpresasProvider({ children }: { children: ReactNode }) {
 
   // useLiveQuery se suscribe automáticamente a los cambios de db.empresas
   const rawEmpresas = useLiveQuery(() => db.empresas.toArray()) || [];
-  const empresas = currentUser ? rawEmpresas : [];
+  const empresas = currentUser
+    ? currentUser.role === 'jefe'
+      ? rawEmpresas
+      : rawEmpresas.filter(empresa => (currentUser.empresasAsignadas || []).some(id => String(id) === String(empresa.id)))
+    : [];
   // isLoading: verdadero sólo mientras useLiveQuery todavía no ha resuelto su primera promesa
   // (rawEmpresas será undefined antes de resolver, y [] después)
   const isLoading = currentUser ? (rawEmpresas as any) === undefined : false;
@@ -192,6 +196,7 @@ export function EmpresasProvider({ children }: { children: ReactNode }) {
 
   // ─── Funciones de escritura: soporta tanto Empleado como Jefe ────
   const addEmpresa = async (e: Omit<Empresa, 'id'>) => {
+    if (currentUser?.role !== 'jefe') throw new Error('Solo el Jefe del despacho puede crear empresas en la cartera.')
     try {
       const id = (e as any).id || Date.now();
       const entity = { ...e, id };
@@ -255,6 +260,9 @@ export function EmpresasProvider({ children }: { children: ReactNode }) {
   }
 
   const updateEmpresa = async (e: Empresa) => {
+    if (currentUser?.role !== 'jefe' && !(currentUser?.empresasAsignadas || []).some(id => String(id) === String(e.id))) {
+      throw new Error('No tienes autorización para modificar esta empresa.')
+    }
     if (e.id !== undefined) {
       try {
         const validated = EmpresaSchema.parse(e);
@@ -316,6 +324,7 @@ export function EmpresasProvider({ children }: { children: ReactNode }) {
   }
 
   const removeEmpresa = async (id: number) => {
+    if (currentUser?.role !== 'jefe') throw new Error('Solo el Jefe del despacho puede retirar empresas de la cartera.')
     if (!isHost || currentUser?.role !== 'jefe') {
       sendMutationToHost('delete', null, id, currentUser?.id);
       try { await db.empresas.delete(id) } catch {}
@@ -340,6 +349,7 @@ export function EmpresasProvider({ children }: { children: ReactNode }) {
   }
 
   const toggleLock = async (id: number) => {
+    if (currentUser?.role !== 'jefe') throw new Error('Solo el Jefe del despacho puede bloquear o desbloquear empresas.')
     const emp = await db.empresas.get(id);
     if (emp) {
       const updated = { ...emp, is_locked: emp.is_locked === 1 ? 0 : 1 }
