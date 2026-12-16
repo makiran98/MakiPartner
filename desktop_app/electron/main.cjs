@@ -273,6 +273,10 @@ function setupDatabaseIPC() {
     requireLocalRole(event, ['jefe'])
     return db.addEmpresa(emp)
   })
+  registerMainFrameHandler(ipcMain, 'db:deleteEmpresa', (event, id) => {
+    requireLocalRole(event, ['jefe'])
+    return db.deleteEmpresa(id)
+  })
   registerMainFrameHandler(ipcMain, 'db:updateEmpresa', (event, id, data) => {
     const session = requireEmpresaAccess(event, id)
     if (session.role === 'jefe') return db.updateEmpresa(id, data)
