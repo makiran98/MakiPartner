@@ -138,7 +138,8 @@ function openBackupContainer(input, password) {
   if (!Number.isSafeInteger(sqliteSize) || !Number.isSafeInteger(dexieSize) || !Number.isSafeInteger(rrhhSize) ||
       sqliteSize <= 0 || dexieSize <= 0 ||
       sqliteSize > MAX_COMPONENT_BYTES || dexieSize > MAX_COMPONENT_BYTES ||
-      dataOffset + sqliteSize + dexieSize !== plaintext.length) {
+      rrhhSize > MAX_COMPONENT_BYTES ||
+      dataOffset + sqliteSize + dexieSize + rrhhSize !== plaintext.length) {
     throw new Error('Tamaño o estructura de componentes inválida')
   }
 
