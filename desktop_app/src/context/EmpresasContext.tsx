@@ -89,6 +89,14 @@ export function EmpresasProvider({ children }: { children: ReactNode }) {
   const [activeEmpresaId, setActiveEmpresaId] = useState<number | null>(null);
   const assignedCompanyKey = (currentUser?.empresasAsignadas || []).join('|')
 
+  const selectActiveEmpresa = (id: number | null) => {
+    if (id === null) {
+      setActiveEmpresaId(null)
+      return
+    }
+    if (empresas.some(empresa => empresa.id === id)) setActiveEmpresaId(id)
+  }
+
   // Si se cierra la sesión, limpiar selección activa inmediatamente
   useEffect(() => {
     if (!currentUser) {
@@ -367,7 +375,7 @@ export function EmpresasProvider({ children }: { children: ReactNode }) {
     <EmpresasContext.Provider value={{ 
       empresas, 
       activeEmpresaId, 
-      setActiveEmpresaId, 
+      setActiveEmpresaId: selectActiveEmpresa, 
       addEmpresa, 
       updateEmpresa, 
       removeEmpresa,
