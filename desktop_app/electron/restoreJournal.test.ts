@@ -59,9 +59,9 @@ describe('restoreJournal', () => {
     const directory = makeRoot()
     const created = createRestoreJournal(directory)
     const changed = JSON.parse(fs.readFileSync(created.path, 'utf8'))
-    changed.phase = 'committed'
+    changed.phase = 'untrusted_phase'
     fs.writeFileSync(created.path, JSON.stringify(changed))
-    expect(() => readRestoreJournal(created.path)).not.toThrow()
+    expect(() => readRestoreJournal(created.path)).toThrow(/Journal de restauración inválido/)
 
     const linked = path.join(directory, '.restore-journal-12345678-1234-4234-8234-123456789abc.json')
     fs.symlinkSync(created.path, linked)
