@@ -803,7 +803,7 @@ function ModalEditarEmpleado({ emp, empresas, onSave, onClose }: { emp: Empleado
             <label style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '10px 14px', background: 'rgba(0,170,255,0.04)', border: '1px dashed rgba(0,170,255,0.25)', borderRadius: 7, cursor: 'pointer', color: '#9ca3af', fontSize: 12 }}>
               <Upload size={15} style={{ color: '#00aaff' }} />
               <span>{form.contratoNombre || r.seleccionarArchivo}</span>
-              <input type="file" accept=".pdf,.doc,.docx" style={{ display: 'none' }} onChange={e => { if (e.target.files?.[0]) set('contratoNombre', e.target.files[0].name) }} />
+              <input type="file" accept=".pdf,.doc,.docx" style={{ display: 'none' }} onChange={e => { const file = e.target.files?.[0]; if (file) { set('contratoNombre', file.name); set('contratoFile', file) } }} />
             </label>
           </div>
           <button onClick={() => onSave(form)} style={{ width: '100%', padding: '12px', background: 'linear-gradient(90deg, #00aaff, #0055ff)', color: '#000', border: 'none', borderRadius: 8, fontSize: 13, fontWeight: 700, cursor: 'pointer', marginTop: 4 }}>
@@ -1032,15 +1032,20 @@ export default function RecursosHumanos() {
   const handleSave = async (data: any) => {
     if (activeTab === 'empleados') {
       const generatedEmail = data.email || `user${Date.now()}@despacho.com`
+      const empresaId = String(data.empresaId || activeEmpresaId || '')
+      if ((data.crearAcceso || data.contratoFile) && !empresaId) {
+        throw new Error('Asigna una empresa antes de crear el acceso o guardar el contrato laboral.')
+      }
+      let usuarioCreado: any = null
       if (data.crearAcceso) {
-        await addTeamMember({
+        usuarioCreado = await addTeamMember({
           nombre: data.nombre || 'Nuevo',
           email: generatedEmail,
           role: 'empleado_full',
           pin: data.pinAcceso || '1234'
         })
       }
-      await db.empleadosCliente.add({
+      const empleadoLocalId = await db.empleadosCliente.add({
         nombre: data.nombre || 'Nuevo',
         rol: data.rol || '-',
         departamento: data.departamento || '-',
@@ -1048,7 +1053,7 @@ export default function RecursosHumanos() {
         estado: data.estado || 'Activo',
         avatar: (data.nombre || 'NN').substring(0, 2).toUpperCase(),
         email: generatedEmail,
-        empresaId: String(data.empresaId || activeEmpresaId || ''),
+        empresaId,
         identificacion: data.identificacion,
         codigoBanco: data.codigoBanco,
         tipoCuentaBancaria: data.tipoCuentaBancaria,
@@ -1056,6 +1061,38 @@ export default function RecursosHumanos() {
         telefono: data.telefono,
         contratoNombre: data.contratoNombre
       })
+      const rrhhApi = (window as any).makiElectron?.rrhh
+      if (empresaId && rrhhApi?.createEmployeeIdentity) {
+        try {
+          const identity = await rrhhApi.createEmployeeIdentity({
+            companyId: empresaId,
+            displayName: data.nombre || 'Nuevo',
+            legacyEmployeeId: String(empleadoLocalId)
+          })
+          if (usuarioCreado?.id) {
+            await rrhhApi.assignIdentity({
+              userId: String(usuarioCreado.id),
+              companyId: empresaId,
+              displayName: data.nombre || 'Nuevo',
+              legacyEmployeeId: String(empleadoLocalId)
+            })
+          }
+          if (data.contratoFile) {
+            await rrhhApi.uploadDocument({
+              employeeId: identity.employee_id,
+              fileName: data.contratoFile.name,
+              category: 'contratos',
+              mimeType: data.contratoFile.type,
+              buffer: await data.contratoFile.arrayBuffer()
+            })
+          }
+        } catch (error: any) {
+          console.error('[RRHH] No se pudo completar el registro seguro del empleado:', error)
+          alert('El empleado se guardó localmente, pero no se pudo completar su identidad o expediente seguro: ' + (error?.message || 'Error desconocido'))
+        }
+      } else if (data.contratoFile) {
+        alert('El contrato no se guardó: el almacenamiento privado de RRHH no está disponible en esta sesión.')
+      }
     } else if (activeTab === 'vacaciones') {
       await db.vacacionesCliente.add({ empleado: data.empleado || '-', fechas: data.fechas || '-', dias: parseInt(data.dias) || 1, estado: 'pendiente' })
     } else if (activeTab === 'referencias') {
