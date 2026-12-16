@@ -4,7 +4,88 @@ const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
 
-const SYNCABLE_TABLES = new Set(['empresas', 'activosEstudio', 'empleadosCliente', 'inventarioCliente', 'eventosFiscales', 'vacacionesCliente', 'referenciasCliente', 'cuentasContables', 'asientosContables', 'cobrosPagos', 'inventarioProductos', 'inventarioBodegas', 'inventarioMovimientos', 'inventarioExistencias', 'inventarioOperaciones', 'inventarioLotes', 'inventarioConfigContable', 'inventarioFacturasOCR']);
+const SYNCABLE_TABLES = new Set(['empresas', 'activosEstudio', 'inventarioCliente', 'eventosFiscales', 'cuentasContables', 'asientosContables', 'cobrosPagos', 'inventarioProductos', 'inventarioBodegas', 'inventarioMovimientos', 'inventarioExistencias', 'inventarioOperaciones', 'inventarioLotes', 'inventarioConfigContable', 'inventarioFacturasOCR']);
+
+
+function sanitizeUserProfileUpdate(data) {
+  if (!data || typeof data !== 'object' || Array.isArray(data)) throw new TypeError('INVALID_USER_UPDATE');
+  return Object.fromEntries(Object.entries(data).filter(([key]) => USER_PROFILE_UPDATE_FIELDS.has(key)));
+}
+
+
+
+function isValidSyncSnapshot(snapshot) {
+  if (typeof snapshot !== 'string' || snapshot.length === 0 || snapshot.length > 128 * 1024 * 1024) return false;
+  let parsed;
+  try { parsed = JSON.parse(snapshot); } catch { return false; }
+  const data = parsed?.data;
+  if (!data || !Array.isArray(data.tables) || !Array.isArray(data.data) || data.tables.length === 0) return false;
+  // La lista blanca se valida en el proceso principal: un renderer comprometido
+  // no puede incluir expedientes laborales en un snapshot P2P.
+  if (data.tables.some(table => !table || typeof table.name !== 'string' || !SYNCABLE_TABLES.has(table.name))) return false;
+  if (data.data.some(table => !table || typeof table.tableName !== 'string' ||
+      !SYNCABLE_TABLES.has(table.tableName) || !Array.isArray(table.rows))) return false;
+  const schemaNames = new Set(data.tables.map(table => table.name));
+  return data.data.every(table => schemaNames.has(table.tableName));
+}
+
+
+
+function decodeP2PUploadBase64(value, maxBytes = 15 * 1024 * 1024) {
+  if (typeof value !== 'string' || value.length === 0 ||
+      value.length > Math.ceil(maxBytes / 3) * 4 ||
+      value.length % 4 !== 0 ||
+      !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(value)) {
+    throw new Error('INVALID_UPLOAD_BASE64');
+  }
+  const buffer = Buffer.from(value, 'base64');
+  if (buffer.length === 0 || buffer.length > maxBytes || buffer.toString('base64') !== value) {
+    throw new Error('INVALID_UPLOAD_SIZE_OR_ENCODING');
+  }
+  return buffer;
+}
+
+
+
+function normalizeAssignedCompanySubdir(subdir, companies, rootFolderName = '') {
+  if (!Array.isArray(companies) || companies.length === 0 || typeof subdir !== 'string') return null;
+  const parts = subdir.split(/[\\/]/).filter(Boolean);
+  if (parts.some(part => part === '.' || part === '..' || part.includes(':'))) return null;
+  if (parts.length && rootFolderName && parts[0].toLowerCase() === String(rootFolderName).toLowerCase()) parts.shift();
+  if (!parts.length) return '';
+  const root = parts[0].normalize('NFKC').trim().toLocaleLowerCase();
+  const allowed = companies.some(company => {
+    const name = String(company?.nombre || '').normalize('NFKC').trim().toLocaleLowerCase();
+    const ruc = String(company?.ruc || '').replace(/\D/g, '');
+    return (!!name && root === name) || (!!ruc && root === ruc);
+  });
+  return allowed ? parts.join(path.sep) : null;
+}
+
+
+
+function isSafeCompanyFileName(name) {
+  return typeof name === 'string' && !!name.trim() && name === name.trim() &&
+    name !== '.' && name !== '..' && !/[\\/\u0000-\u001f:]/.test(name);
+}
+
+
+
+function filterAssignedCompanyRootEntries(entries, companies) {
+  const allowed = new Set();
+  for (const company of Array.isArray(companies) ? companies : []) {
+    if (company?.nombre) allowed.add(String(company.nombre).normalize('NFKC').trim().toLocaleLowerCase());
+    const ruc = String(company?.ruc || '').replace(/\D/g, '');
+    if (ruc) allowed.add(ruc);
+  }
+  return entries.filter(entry => {
+    if (!entry?.isDirectory?.()) return false;
+    const name = String(entry.name || '').normalize('NFKC').trim().toLocaleLowerCase();
+    return allowed.has(name) || allowed.has(name.replace(/\D/g, ''));
+  });
+}
+
+
 
 function createInviteToken(prefix = 'MP') {
   return `${prefix}-${crypto.randomBytes(16).toString('hex').toUpperCase()}`;
@@ -123,4 +204,4 @@ function isPathInside(basePath, targetPath, fsImpl = fs) {
   }
 }
 
-module.exports = { SYNCABLE_TABLES, createInviteToken, isValidSyncMutation, isPrivateNetworkAddress, isValidDeviceIdentity, isFolderAllowed, isFolderAccessible, isFolderVisible, isSafeFileName, isPathInside };
+module.exports = { USER_PROFILE_UPDATE_FIELDS, sanitizeUserProfileUpdate, SYNCABLE_TABLES, createInviteToken, isValidSyncMutation, isValidSyncSnapshot, decodeP2PUploadBase64, isPrivateNetworkAddress, isValidDeviceIdentity, isFolderAllowed, isFolderAccessible, isFolderVisible, isSafeFileName, isPathInside, normalizeAssignedCompanySubdir, isSafeCompanyFileName, filterAssignedCompanyRootEntries };
