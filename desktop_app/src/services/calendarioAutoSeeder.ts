@@ -10,6 +10,19 @@ import {
   type ResponsabilidadesTributarias
 } from '../../../shared/calendarioFiscalRules';
 
+/**
+ * Valida estructura básica de RUC ecuatoriano para mostrar el calendario.
+ * No verifica el dígito con el SRI ni determina obligaciones tributarias.
+ */
+export function tieneRucValidoParaCalendario(value: unknown): boolean {
+  if (typeof value !== 'string' && typeof value !== 'number') return false
+  const digits = String(value).replace(/[\\s-]/g, '')
+  if (!/^\\d{13}$/.test(digits) || /^0+$/.test(digits)) return false
+  const provincia = Number(digits.slice(0, 2))
+  const establecimiento = Number(digits.slice(-3))
+  return provincia >= 1 && provincia <= 24 && establecimiento > 0
+}
+
 export async function sembrarCalendarioFiscal(
   empresaId: string | number,
   ruc: string,
