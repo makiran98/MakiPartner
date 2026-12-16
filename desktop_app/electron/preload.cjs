@@ -228,6 +228,7 @@ contextBridge.exposeInMainWorld('makiElectron', {
 
   // ─── Recursos Humanos (sesión local autenticada) ───────────────────────────
   rrhh: {
+    createEmployeeIdentity: (input) => ipcRenderer.invoke('rrhh:createEmployeeIdentity', input),
     assignIdentity: (input) => ipcRenderer.invoke('rrhh:assignIdentity', input),
     listIdentities: () => ipcRenderer.invoke('rrhh:listIdentities'),
     listEligibleUsers: () => ipcRenderer.invoke('rrhh:listEligibleUsers'),
