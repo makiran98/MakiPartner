@@ -147,19 +147,24 @@ export function parsearCatastroSRIWorkbook(buffer: ArrayBuffer): EmpresaFantasma
 /**
  * Obtiene el catastro importado y los agregados locales. La base integrada está vacía hasta cargar una fuente oficial verificable.
  */
+export function combinarRegistrosCatastro(
+  base: EmpresaFantasmaSRI[],
+  adicionales: EmpresaFantasmaSRI[]
+): EmpresaFantasmaSRI[] {
+  const registros = new Map<string, EmpresaFantasmaSRI>()
+  for (const item of base) registros.set(identificadorRegistroCatastro(item), item)
+  for (const item of adicionales) registros.set(identificadorRegistroCatastro(item), item)
+  return Array.from(registros.values())
+}
+
 export function obtenerCatastroCompleto(): EmpresaFantasmaSRI[] {
   try {
     const guardados = localStorage.getItem(STORAGE_KEY)
     if (guardados) {
       const extra: EmpresaFantasmaSRI[] = JSON.parse(guardados)
-      const rucsBase = new Set(CATASTRO_BASE_SRI.map(e => e.ruc))
-      const combinados = [...CATASTRO_BASE_SRI]
-      for (const item of extra) {
-        if (!rucsBase.has(item.ruc)) {
-          combinados.push(item)
-        }
-      }
-      return combinados
+      // Deduplicar por actuación/documento, no por RUC: el mismo contribuyente
+      // puede tener varias resoluciones en la base y en la importación local.
+      return combinarRegistrosCatastro(CATASTRO_BASE_SRI, extra)
     }
   } catch (e) {
     console.warn('[catastroSRI] Error leyendo catastro local:', e)
