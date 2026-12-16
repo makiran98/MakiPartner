@@ -3,6 +3,7 @@
 const fs = require('fs')
 const path = require('path')
 const crypto = require('crypto')
+const { validateStagedSqlite } = require('./sqliteRestoreValidation.cjs')
 
 const COMPONENTS = Object.freeze(['sqlite', 'dexie', 'rrhh'])
 const MAX_COMPONENT_BYTES = 512 * 1024 * 1024
@@ -143,7 +144,7 @@ function verifyRestoreStaging(stagingPath, options = {}) {
   return Object.freeze({ manifest, components: Object.freeze(verified) })
 }
 
-function discardRestoreStaging(stagingPath, options = {}) {
+function validatePreparedRestore(stagingPath, sqlitePassword, options = {}) {\n  const verified = verifyRestoreStaging(stagingPath, options)\n  const DatabaseCtor = options.DatabaseCtor || require('better-sqlite3-multiple-ciphers')\n  const sqlite = validateStagedSqlite(stagingPath, sqlitePassword, {\n    fs: options.fs,\n    os: options.os,\n    path: options.path,\n    DatabaseCtor,\n    configure: options.configureSqlite\n  })\n  return Object.freeze({ ok: true, staging: verified.manifest, sqlite })\n}\n\nfunction discardRestoreStaging(stagingPath, options = {}) {
   const fsImpl = options.fs || fs
   if (typeof stagingPath !== 'string' || !path.isAbsolute(stagingPath) ||
       !path.basename(stagingPath).startsWith('.restore-staging-')) {
@@ -157,4 +158,4 @@ function discardRestoreStaging(stagingPath, options = {}) {
   return true
 }
 
-module.exports = { prepareRestoreStaging, verifyRestoreStaging, discardRestoreStaging }
+module.exports = { prepareRestoreStaging, verifyRestoreStaging, validatePreparedRestore, discardRestoreStaging }
