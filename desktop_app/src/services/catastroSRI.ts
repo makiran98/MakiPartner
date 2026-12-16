@@ -164,8 +164,8 @@ export function importarCatastroCSV(textoCSV: string): number {
         empresas.push({
           ruc,
           razonSocial: partes[1] || 'Empresa Sancionada',
-          numeroResolucion: partes[2] || 'S/N',
-          fechaPublicacion: partes[3] || new Date().toISOString().split('T')[0],
+          numeroResolucion: partes[2] || undefined,
+          fechaPublicacion: partes[3] || undefined,
           motivo: partes[4] || 'Registro importado localmente',
           fuente: 'local'
         })
