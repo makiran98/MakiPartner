@@ -612,6 +612,41 @@ function updateEmpresa(id, data) {
   db.prepare(`UPDATE empresas SET ${clause} WHERE id = ? AND is_locked = 0`).run(...values, id)
 }
 
+function deleteEmpresa(id) {
+  if (!db || id === undefined || id === null || String(id).trim() === '') throw new Error('INVALID_COMPANY_ID')
+  const companyId = String(id).trim()
+  const remove = db.transaction(() => {
+    const existing = db.prepare('SELECT id FROM empresas WHERE id = ?').get(companyId)
+    if (!existing) return false
+    const assignedUsers = db.prepare('SELECT id, empresasAsignadas FROM usuarios WHERE activo = 1').all()
+    for (const user of assignedUsers) {
+      let assigned = []
+      try { assigned = Array.isArray(user.empresasAsignadas) ? user.empresasAsignadas : JSON.parse(user.empresasAsignadas || '[]') } catch {}
+      if (Array.isArray(assigned) && assigned.map(String).includes(companyId)) {
+        throw new Error('COMPANY_HAS_ASSIGNED_USERS')
+      }
+    }
+    const tables = db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'").all()
+    for (const row of tables) {
+      const tableName = String(row.name || '')
+      if (!tableName || tableName === 'empresas' || tableName === 'usuarios') continue
+      const escaped = '"' + tableName.replace(/"/g, '""') + '"'
+      const columns = db.prepare('PRAGMA table_info(' + escaped + ')').all().map(column => String(column.name))
+      const companyColumn = columns.includes('empresa_id') ? 'empresa_id'
+        : columns.includes('empresaId') ? 'empresaId'
+        : columns.includes('company_id') ? 'company_id'
+        : null
+      if (!companyColumn) continue
+      const column = '"' + companyColumn + '"'
+      const linked = db.prepare('SELECT COUNT(*) AS total FROM ' + escaped + ' WHERE ' + column + ' = ?').get(companyId)
+      if (Number(linked?.total || 0) > 0) throw new Error('COMPANY_HAS_LINKED_DATA:' + tableName)
+    }
+    const result = db.prepare('DELETE FROM empresas WHERE id = ?').run(companyId)
+    return result.changes === 1
+  })
+  return remove()
+}
+
 function bloquearEmpresa(id) {
   db.prepare('UPDATE empresas SET is_locked = 1 WHERE id = ?').run(id);
 }
@@ -933,7 +968,7 @@ module.exports = {
   // Messages
   getMessages, getMessagesBetween, saveMessage, markMessageRead,
   // Empresas
-  getEmpresas, addEmpresa, updateEmpresa, bloquearEmpresa, desbloquearEmpresa,
+  getEmpresas, addEmpresa, updateEmpresa, deleteEmpresa, bloquearEmpresa, desbloquearEmpresa,
   // Inventario
   getInventario, addInventarioItem, updateInventarioItem,
   // Documentos
