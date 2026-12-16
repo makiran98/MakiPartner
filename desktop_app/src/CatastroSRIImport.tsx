@@ -30,7 +30,7 @@ export default function CatastroSRIImport() {
   }
 
   const confirmImport = () => {
-    const count = agregarAlCatastro(preview)
+    const count = agregarAlCatastro(preview.map(item => ({ ...item, importadoEn: new Date().toISOString() })))
     setStatus(`Catastro importado. ${count} RUC nuevos agregados; ${preview.length - count} ya existían.`)
     setPreview([])
   }
@@ -42,7 +42,7 @@ export default function CatastroSRIImport() {
         <h3 style={{ margin: 0, color: '#e5e7eb', fontSize: 14 }}>Catastro de empresas inexistentes / fantasmas — SRI</h3>
       </div>
       <p style={{ color: '#9ca3af', fontSize: 12, margin: '0 0 12px' }}>
-        Importa el XLS/XLSX descargado del portal oficial del SRI. Revisa la vista previa antes de guardarlo en este equipo. No se consulta el SRI en tiempo real.
+        Importa el XLS/XLSX descargado del portal oficial del SRI. Revisa la vista previa antes de guardarlo en este equipo. No se consulta el SRI en tiempo real; conserva los estados, vigencias y datos de impugnación tal como constan en el archivo.
       </p>
       <label style={{ display: 'inline-flex', alignItems: 'center', gap: 8, border: '1px solid rgba(56,189,248,.4)', borderRadius: 8, padding: '9px 13px', color: '#7dd3fc', cursor: 'pointer', fontSize: 12, fontWeight: 700 }}>
         <Upload size={14} /> {loading ? 'Leyendo archivo…' : 'Seleccionar catastro XLS/XLSX'}
@@ -59,6 +59,7 @@ export default function CatastroSRIImport() {
                 <strong style={{ color: '#e5e7eb' }}>{item.razonSocial}</strong>
                 <div style={{ color: '#94a3b8' }}>{item.ruc} · {item.numeroResolucion || 'Sin resolución en el archivo'} · {item.fechaPublicacion || 'Sin fecha en el archivo'}</div>
                 <div style={{ color: '#cbd5e1' }}>{item.motivo}</div>
+                {(item.estadoRuc || item.fechaInicioCalificacion || item.fechaFinCalificacion || item.fechaReactivacionRuc || item.estadoImpugnacion) && <div style={{ color: '#fbbf24', marginTop: 3 }}>Estado RUC: {item.estadoRuc || 'No indicado'} · Vigencia: {item.fechaInicioCalificacion || '—'} a {item.fechaFinCalificacion || '—'} · Reactivación: {item.fechaReactivacionRuc || '—'} · Impugnación: {item.estadoImpugnacion || item.instanciaImpugnacion || 'No indicada'}</div>}
               </div>
             ))}
           </div>
@@ -71,7 +72,7 @@ export default function CatastroSRIImport() {
       )}
       <div style={{ display: 'flex', gap: 6, alignItems: 'flex-start', marginTop: 12, color: '#fbbf24', fontSize: 11 }}>
         <AlertTriangle size={14} style={{ flexShrink: 0 }}/>
-        <span>Es una alerta preventiva basada en el archivo importado; verifica vigencia, resolución y situación del contribuyente en el SRI antes de tomar decisiones contables o tributarias.</span>
+        <span>Es una referencia del archivo importado, no una confirmación del estado actual del contribuyente. Comprueba fecha de descarga, estado RUC, vigencia, reactivación e impugnaciones directamente en el SRI antes de tomar decisiones contables o tributarias.</span>
       </div>
     </section>
   )

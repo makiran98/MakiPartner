@@ -12,6 +12,23 @@ export interface EmpresaFantasmaSRI {
   fechaPublicacion?: string
   motivo: string
   fuente?: 'SRI' | 'local'
+  nroContribuyente?: string
+  tipoContribuyente?: string
+  zona?: string
+  oficioPreventivoCalificacion?: string
+  fechaNotificacionOficio?: string
+  fechaInicioCalificacion?: string
+  fechaFinCalificacion?: string
+  estadoRuc?: string
+  resolucionSentenciaBaja?: string
+  fechaResolucionSentenciaBaja?: string
+  oficioReactivacionRuc?: string
+  fechaNotificacionReactivacion?: string
+  aceptaRechaza?: string
+  fechaReactivacionRuc?: string
+  instanciaImpugnacion?: string
+  estadoImpugnacion?: string
+  importadoEn?: string
 }
 
 // Catastro base oficial referencial del SRI (RUCs representativos sancionados)
@@ -36,7 +53,23 @@ export function parsearCatastroSRIWorkbook(buffer: ArrayBuffer): EmpresaFantasma
     razonSocial: ['RAZON_SOCIAL', 'RAZON_SOCIAL_CONTRIBUYENTE'],
     resolucion: ['RESOLUCION_CALIFICACION', 'RESOLUCION'],
     fecha: ['FECHA_NOTIFICACION_RESOLUCION', 'FECHA_PUBLICACION', 'FECHA_RESOLUCION'],
-    motivo: ['DETALLE_CALIFICACION', 'MOTIVO', 'TIPO_CALIFICACION']
+    motivo: ['DETALLE_CALIFICACION', 'MOTIVO', 'TIPO_CALIFICACION'],
+    nroContribuyente: ['NRO_CONTRIBUYENTE'],
+    tipoContribuyente: ['TIPO_CONTRIBUYENTE'],
+    zona: ['ZONA'],
+    oficioPreventivoCalificacion: ['OFICIO_PREVENTIVO_CALIFICACION'],
+    fechaNotificacionOficio: ['FECHA_NOTIFICACION_OFICIO'],
+    fechaInicioCalificacion: ['FECHA_INICIO_CALIFICACION'],
+    fechaFinCalificacion: ['FECHA_FIN_CALIFICACION'],
+    estadoRuc: ['ESTADO_RUC'],
+    resolucionSentenciaBaja: ['RESOLUCION_SENTENCIA_BAJA'],
+    fechaResolucionSentenciaBaja: ['FECHA_RESOLUCION_SENTENCIA_BAJA'],
+    oficioReactivacionRuc: ['OFICIO_REACTIVACION_RUC'],
+    fechaNotificacionReactivacion: ['FECHA_NOTIFICACION_REACTIVACION'],
+    aceptaRechaza: ['ACEPTA_RECHAZA'],
+    fechaReactivacionRuc: ['FECHA_REACTIVACION_RUC'],
+    instanciaImpugnacion: ['INSTANCIA_IMPUGNACION'],
+    estadoImpugnacion: ['ESTADO_IMPUGNACION']
   } as const
   for (const sheetName of workbook.SheetNames) {
     const rows = XLSX.utils.sheet_to_json<unknown[]>(workbook.Sheets[sheetName], {
@@ -55,7 +88,23 @@ export function parsearCatastroSRIWorkbook(buffer: ArrayBuffer): EmpresaFantasma
       razonSocial: indexOf(aliases.razonSocial),
       resolucion: indexOf(aliases.resolucion),
       fecha: indexOf(aliases.fecha),
-      motivo: indexOf(aliases.motivo)
+      motivo: indexOf(aliases.motivo),
+      nroContribuyente: indexOf(aliases.nroContribuyente),
+      tipoContribuyente: indexOf(aliases.tipoContribuyente),
+      zona: indexOf(aliases.zona),
+      oficioPreventivoCalificacion: indexOf(aliases.oficioPreventivoCalificacion),
+      fechaNotificacionOficio: indexOf(aliases.fechaNotificacionOficio),
+      fechaInicioCalificacion: indexOf(aliases.fechaInicioCalificacion),
+      fechaFinCalificacion: indexOf(aliases.fechaFinCalificacion),
+      estadoRuc: indexOf(aliases.estadoRuc),
+      resolucionSentenciaBaja: indexOf(aliases.resolucionSentenciaBaja),
+      fechaResolucionSentenciaBaja: indexOf(aliases.fechaResolucionSentenciaBaja),
+      oficioReactivacionRuc: indexOf(aliases.oficioReactivacionRuc),
+      fechaNotificacionReactivacion: indexOf(aliases.fechaNotificacionReactivacion),
+      aceptaRechaza: indexOf(aliases.aceptaRechaza),
+      fechaReactivacionRuc: indexOf(aliases.fechaReactivacionRuc),
+      instanciaImpugnacion: indexOf(aliases.instanciaImpugnacion),
+      estadoImpugnacion: indexOf(aliases.estadoImpugnacion)
     }
     const get = (row: unknown[], index: number) => index < 0 ? '' : String(row[index] ?? '').trim()
     const result: EmpresaFantasmaSRI[] = []
@@ -69,7 +118,23 @@ export function parsearCatastroSRIWorkbook(buffer: ArrayBuffer): EmpresaFantasma
         numeroResolucion: get(row, indexes.resolucion) || undefined,
         fechaPublicacion: get(row, indexes.fecha) || undefined,
         motivo: get(row, indexes.motivo) || 'Registro incluido en el catastro publicado por el SRI',
-        fuente: 'SRI'
+        fuente: 'SRI',
+        nroContribuyente: get(row, indexes.nroContribuyente) || undefined,
+        tipoContribuyente: get(row, indexes.tipoContribuyente) || undefined,
+        zona: get(row, indexes.zona) || undefined,
+        oficioPreventivoCalificacion: get(row, indexes.oficioPreventivoCalificacion) || undefined,
+        fechaNotificacionOficio: get(row, indexes.fechaNotificacionOficio) || undefined,
+        fechaInicioCalificacion: get(row, indexes.fechaInicioCalificacion) || undefined,
+        fechaFinCalificacion: get(row, indexes.fechaFinCalificacion) || undefined,
+        estadoRuc: get(row, indexes.estadoRuc) || undefined,
+        resolucionSentenciaBaja: get(row, indexes.resolucionSentenciaBaja) || undefined,
+        fechaResolucionSentenciaBaja: get(row, indexes.fechaResolucionSentenciaBaja) || undefined,
+        oficioReactivacionRuc: get(row, indexes.oficioReactivacionRuc) || undefined,
+        fechaNotificacionReactivacion: get(row, indexes.fechaNotificacionReactivacion) || undefined,
+        aceptaRechaza: get(row, indexes.aceptaRechaza) || undefined,
+        fechaReactivacionRuc: get(row, indexes.fechaReactivacionRuc) || undefined,
+        instanciaImpugnacion: get(row, indexes.instanciaImpugnacion) || undefined,
+        estadoImpugnacion: get(row, indexes.estadoImpugnacion) || undefined
       })
     }
     if (!result.length) throw new Error('Se reconocieron las columnas del catastro, pero no hay registros RUC válidos.')

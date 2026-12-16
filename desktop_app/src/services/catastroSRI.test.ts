@@ -31,6 +31,14 @@ describe('catastro SRI', () => {
     })
   })
 
+  it('conserva los campos de estado, vigencia, reactivación e impugnación del XLS oficial', () => {
+    const rows = parsearCatastroSRIWorkbook(workbookBuffer([
+      ['NRO_CONTRIBUYENTE','NUMERO_RUC','RAZON_SOCIAL','TIPO_CONTRIBUYENTE','ZONA','FECHA_INICIO_CALIFICACION','FECHA_FIN_CALIFICACION','ESTADO_RUC','RESOLUCION_SENTENCIA_BAJA','FECHA_RESOLUCION_SENTENCIA_BAJA','OFICIO_REACTIVACION_RUC','FECHA_NOTIFICACION_REACTIVACION','ACEPTA_RECHAZA','FECHA_REACTIVACION_RUC','INSTANCIA_IMPUGNACION','ESTADO_IMPUGNACION'],
+      [7,'0993367110001','SOCIEDAD DE PRUEBA S.A.','SOCIEDAD','8','01/01/2026','31/12/2026','ACTIVO','RES-BAJA-1','10/02/2026','OF-REACT-1','11/02/2026','ACEPTA','12/02/2026','ADMINISTRATIVA','RESUELTA']
+    ]))
+    expect(rows[0]).toMatchObject({ nroContribuyente:'7', tipoContribuyente:'SOCIEDAD', zona:'8', fechaInicioCalificacion:'01/01/2026', fechaFinCalificacion:'31/12/2026', estadoRuc:'ACTIVO', resolucionSentenciaBaja:'RES-BAJA-1', fechaResolucionSentenciaBaja:'10/02/2026', oficioReactivacionRuc:'OF-REACT-1', fechaNotificacionReactivacion:'11/02/2026', aceptaRechaza:'ACEPTA', fechaReactivacionRuc:'12/02/2026', instanciaImpugnacion:'ADMINISTRATIVA', estadoImpugnacion:'RESUELTA' })
+  })
+
   it('rechaza libros vacíos, sin encabezados oficiales o sin RUC válido', () => {
     expect(() => parsearCatastroSRIWorkbook(new ArrayBuffer(0))).toThrow(/vacío/)
     expect(() => parsearCatastroSRIWorkbook(workbookBuffer([['RUC','NOMBRE'],['123','X']]))).toThrow(/No se reconocieron/)
