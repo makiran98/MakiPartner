@@ -358,42 +358,25 @@ function setupP2PIPC() {
   ipcMain.handle('p2p:getServerInfo', () => p2p.getServerInfo())
 
   // El renderer (Jefe) responde a una solicitud de auth de un empleado
-  ipcMain.handle('p2p:respondToAuth', (_, clientId, success, payload) => {
-    bridge.respondToAuth(clientId, success, payload)
-    return true
-  })
+  registerMainFrameHandler(ipcMain, 'p2p:respondToAuth', (event, clientId, success, payload) => { requireLocalRole(event, ['jefe']); bridge.respondToAuth(clientId, success, payload); return true })
 
-  ipcMain.handle('p2p:rotateToken', () => p2p.rotateToken())
+  registerMainFrameHandler(ipcMain, 'p2p:rotateToken', event => { requireLocalRole(event, ['jefe']); return p2p.rotateToken() })
 
-  ipcMain.handle('p2p:authorizeDevice', (_, deviceId) => p2p.authorizeDevice(deviceId))
+  registerMainFrameHandler(ipcMain, 'p2p:authorizeDevice', (event, deviceId) => { requireLocalRole(event, ['jefe']); return p2p.authorizeDevice(deviceId) })
 
-  ipcMain.handle('p2p:revokeDevice', (_, deviceId) => {
-    p2p.revokeDevice(deviceId)
-    return true
-  })
+  registerMainFrameHandler(ipcMain, 'p2p:revokeDevice', (event, deviceId) => { requireLocalRole(event, ['jefe']); p2p.revokeDevice(deviceId); return true })
 
-  ipcMain.handle('p2p:setPermissions', (_, userId, perms) => p2p.setUserPermissions(userId, perms))
-  ipcMain.handle('p2p:authorizeFileOperation', (_, clientId, operation, subdir) =>
-    p2p.authorizeFileOperation(clientId, operation, subdir))
+  registerMainFrameHandler(ipcMain, 'p2p:setPermissions', (event, userId, perms) => { requireLocalRole(event, ['jefe']); return p2p.setUserPermissions(userId, perms) })
+  registerMainFrameHandler(ipcMain, 'p2p:authorizeFileOperation', (event, clientId, operation, subdir) => { requireLocalRole(event, ['jefe']); return p2p.authorizeFileOperation(clientId, operation, subdir) })
 
   // Responder con BD sincronizada al empleado
-  ipcMain.handle('p2p:sendDbSyncResponse', (_, clientId, dbDump) => {
-    // Enviar exclusivamente por la sesión P2P autenticada (LAN/WireGuard).
-    p2p.sendDbSyncResponse(clientId, dbDump)
-    return true
-  })
+  registerMainFrameHandler(ipcMain, 'p2p:sendDbSyncResponse', (event, clientId, dbDump) => { requireLocalRole(event, ['jefe']); return p2p.sendDbSyncResponse(clientId, dbDump) })
 
   // Broadcast de mutación de BD a todos los empleados
-  ipcMain.handle('p2p:broadcastLocalDbMutation', (_, mutation) => {
-    p2p.broadcastLocalDbMutation(mutation)
-    return true
-  })
+  registerMainFrameHandler(ipcMain, 'p2p:broadcastLocalDbMutation', (event, mutation) => { requireLocalRole(event, ['jefe']); return p2p.broadcastLocalDbMutation(mutation) })
 
   // Señalización WebRTC P2P (Jefe -> Empleado)
-  ipcMain.handle('p2p:sendWebRTCSignal', (_, clientId, signal) => {
-    bridge.sendWebRTCSignal(clientId, signal)
-    return true
-  })
+  registerMainFrameHandler(ipcMain, 'p2p:sendWebRTCSignal', (event, clientId, signal) => { requireLocalRole(event, ['jefe']); bridge.sendWebRTCSignal(clientId, signal); return true })
 }
 
 // ─── Helper de seguridad de rutas case-insensitive y anti-traversal ─────────
