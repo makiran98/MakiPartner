@@ -17,7 +17,7 @@ const path = require('path')
 const crypto = require('crypto')
 const http = require('http')
 const { getConfig, getUserById } = require('./database.cjs')
-const { createInviteToken, isValidSyncMutation, isPrivateNetworkAddress, isValidDeviceIdentity, isFolderAllowed, isFolderAccessible, isFolderVisible, isSafeFileName, isPathInside: isPathSafelyInside } = require('./p2pPolicy.cjs')
+const { createInviteToken, isValidSyncMutation, isValidSyncSnapshot, isPrivateNetworkAddress, isValidDeviceIdentity, isFolderAllowed, isFolderAccessible, isFolderVisible, isSafeFileName, isPathInside: isPathSafelyInside } = require('./p2pPolicy.cjs')
 
 // ─── Constantes ──────────────────────────────────────────────────────────────
 const FILE_PORT = 7432
@@ -958,7 +958,13 @@ function setMessageCallback(cb) {
  */
 function sendDbSyncResponse(clientId, dbDump) {
   const client = clients.get(clientId)
-  if (!client || !getUserPermissions(client.userId).canSyncDatabase || typeof dbDump !== 'string') return false
+  if (!client || !getUserPermissions(client.userId).canSyncDatabase) return false
+  // El servidor valida el snapshot en el proceso principal; no confía en la
+  // allowlist aplicada por el renderer. Expedientes RRHH/Archivero quedan fuera.
+  if (!isValidSyncSnapshot(dbDump)) {
+    try { client.ws.send(JSON.stringify({ type: 'error', code: 'SYNC_SNAPSHOT_REJECTED', message: 'El snapshot contiene tablas no autorizadas o tiene un formato inválido.' })) } catch {}
+    return false
+  }
   const chunkSize = 256 * 1024
   const total = Math.ceil(dbDump.length / chunkSize)
   if (total < 1 || total > 512) {
@@ -991,6 +997,8 @@ function sendDbSyncResponse(clientId, dbDump) {
  * Retransmitir una mutación iniciada localmente por el Jefe a todos los clientes
  */
 function broadcastLocalDbMutation(mutation) {
+  // Rechazar en el servidor mutaciones de tablas fuera de la allowlist.
+  if (!isValidSyncMutation(mutation)) return false
   for (const [id, c] of clients.entries()) {
     if (getUserPermissions(c.userId).canSyncDatabase) {
       c.ws.send(JSON.stringify({
@@ -999,6 +1007,7 @@ function broadcastLocalDbMutation(mutation) {
       }))
     }
   }
+  return true
 }
 
 module.exports = {
