@@ -30,7 +30,8 @@ function assertOpenDatabase(database: Dexie): void {
 /**
  * Performs a read-only structural preflight of an exported Dexie dump.
  * This checks the dump envelope, database/schema identity, table set and row
- * counts against the currently unlocked application schema. It deliberately
+ * table names against the currently unlocked application schema, and checks that
+ * declared row counts are non-negative safe integers. It deliberately
  * does not import records or claim that ciphertext can be decrypted.
  */
 export async function validateDexieBackupBytes(
