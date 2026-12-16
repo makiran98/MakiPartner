@@ -358,7 +358,7 @@ export function EmpresasProvider({ children }: { children: ReactNode }) {
     <EmpresasContext.Provider value={{ 
       empresas, 
       activeEmpresaId, 
-      setActiveEmpresaId, 
+      setActiveEmpresaId: selectActiveEmpresa, 
       addEmpresa, 
       updateEmpresa, 
       removeEmpresa,
