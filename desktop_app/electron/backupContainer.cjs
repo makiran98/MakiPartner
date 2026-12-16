@@ -133,7 +133,8 @@ function openBackupContainer(input, password) {
   const dataOffset = LENGTH_BYTES + manifestLength
   const sqliteSize = manifest.components.sqlite && manifest.components.sqlite.size
   const dexieSize = manifest.components.dexie && manifest.components.dexie.size
-  const rrhhSize = manifest.components.rrhh && manifest.components.rrhh.size
+  const hasRrhhComponent = Boolean(manifest.components.rrhh)
+  const rrhhSize = hasRrhhComponent ? manifest.components.rrhh.size : 0
   if (!Number.isSafeInteger(sqliteSize) || !Number.isSafeInteger(dexieSize) || !Number.isSafeInteger(rrhhSize) ||
       sqliteSize <= 0 || dexieSize <= 0 ||
       sqliteSize > MAX_COMPONENT_BYTES || dexieSize > MAX_COMPONENT_BYTES ||
@@ -143,7 +144,9 @@ function openBackupContainer(input, password) {
 
   const sqliteBytes = plaintext.subarray(dataOffset, dataOffset + sqliteSize)
   const dexieBytes = plaintext.subarray(dataOffset + sqliteSize, dataOffset + sqliteSize + dexieSize)
-  const rrhhBytes = plaintext.subarray(dataOffset + sqliteSize + dexieSize)
+  const rrhhBytes = hasRrhhComponent
+    ? plaintext.subarray(dataOffset + sqliteSize + dexieSize)
+    : Buffer.from('[]', 'utf8')
   return {
     manifest: {
       format: manifest.format,
@@ -154,7 +157,7 @@ function openBackupContainer(input, password) {
     },
     sqlite: decodeComponent(manifest.components.sqlite, sqliteBytes, 'SQLite'),
     dexie: decodeComponent(manifest.components.dexie, dexieBytes, 'Dexie'),
-    rrhh: decodeComponent(manifest.components.rrhh, rrhhBytes, 'RRHH')
+    rrhh: hasRrhhComponent ? decodeComponent(manifest.components.rrhh, rrhhBytes, 'RRHH') : rrhhBytes
   }
 }
 
