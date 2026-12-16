@@ -154,6 +154,32 @@ function createRrhhDocumentStore({ app, safeStorage, fsImpl = fs, cryptoImpl = c
     return record
   }
 
+  function exportAll() {
+    const key = loadKey()
+    const documents = []
+    const walk = directory => {
+      if (!fsImpl.existsSync(directory)) return
+      for (const entry of fsImpl.readdirSync(directory, { withFileTypes: true })) {
+        const candidate = path.join(directory, entry.name)
+        if (entry.isDirectory() && !entry.isSymbolicLink()) {
+          walk(candidate)
+        } else if (entry.isFile() && entry.name.endsWith('.rrhhd')) {
+          const document = decryptDocument(candidate, key)
+          documents.push({
+            companyId: String(document.metadata.companyId),
+            employeeId: String(document.metadata.employeeId),
+            fileName: document.metadata.fileName,
+            category: document.metadata.category,
+            mimeType: document.metadata.mimeType,
+            buffer: document.buffer.toString('base64')
+          })
+        }
+      }
+    }
+    walk(root)
+    return documents
+  }
+
   function remove(documentId) {
     const record = findRecord(documentId)
     if (!record) return false
@@ -161,7 +187,7 @@ function createRrhhDocumentStore({ app, safeStorage, fsImpl = fs, cryptoImpl = c
     return true
   }
 
-  return Object.freeze({ save, list, read, remove })
+  return Object.freeze({ save, list, read, remove, exportAll })
 }
 
 module.exports = { createRrhhDocumentStore }
