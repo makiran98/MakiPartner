@@ -138,7 +138,7 @@ describe('respaldo Dexie con IndexedDB y dexie-encrypted', () => {
     await expect(validateDexieBackupBytes(new Uint8Array(), database))
       .rejects.toThrow(/vacío o supera/)
     await expect(validateDexieBackupBytes(new Uint8Array([1, 2, 3, 4]), database))
-      .rejects.toThrow(/corrupto o no tiene un formato/)
+      .rejects.toThrow(/no es un respaldo Dexie compatible/)
   })
 
   it('exporta Dexie con el middleware activo y valida el esquema y las filas', async () => {
