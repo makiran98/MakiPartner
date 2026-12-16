@@ -630,6 +630,7 @@ interface Empleado {
   identificacion?: string; codigoBanco?: string
   tipoCuentaBancaria?: 'AHO' | 'CTE'; numeroCuentaBancaria?: string
   contratoNombre?: string
+  rrhhDocumentId?: string
 }
 
 interface Vacacion {
@@ -1078,13 +1079,14 @@ export default function RecursosHumanos() {
             })
           }
           if (data.contratoFile) {
-            await rrhhApi.uploadDocument({
+            const uploadedDocument = await rrhhApi.uploadDocument({
               employeeId: identity.employee_id,
               fileName: data.contratoFile.name,
               category: 'contratos',
               mimeType: data.contratoFile.type,
               buffer: await data.contratoFile.arrayBuffer()
             })
+            await db.empleadosCliente.update(empleadoLocalId, { rrhhDocumentId: uploadedDocument.id })
           }
         } catch (error: any) {
           console.error('[RRHH] No se pudo completar el registro seguro del empleado:', error)
@@ -1099,6 +1101,26 @@ export default function RecursosHumanos() {
       await db.referenciasCliente.add({ empleado: data.empleado || '-', doc: data.doc || '-', estado: data.estado || 'Faltante', fecha: data.estado === 'Verificado' ? new Date().toLocaleDateString('es-EC') : '-', archNombre: data.archNombre })
     }
     setShowModal(false)
+  }
+
+  const handleDownloadContract = async (emp: Empleado) => {
+    if (!emp.rrhhDocumentId) {
+      alert('Este contrato todavía no está almacenado en el expediente privado de RRHH.')
+      return
+    }
+    try {
+      const record = await (window as any).makiElectron?.rrhh?.readDocument(emp.rrhhDocumentId)
+      if (!record?.buffer || !record?.metadata) throw new Error('No se pudo recuperar el documento.')
+      const blob = new Blob([new Uint8Array(record.buffer)], { type: record.metadata.mimeType || 'application/octet-stream' })
+      const url = URL.createObjectURL(blob)
+      const link = document.createElement('a')
+      link.href = url
+      link.download = record.metadata.fileName || emp.contratoNombre || 'contrato'
+      link.click()
+      URL.revokeObjectURL(url)
+    } catch (error: any) {
+      alert('No se pudo descargar el contrato privado: ' + (error?.message || 'Error desconocido'))
+    }
   }
 
   const handleSaveEdit = async (emp: Empleado) => {
@@ -1215,7 +1237,7 @@ export default function RecursosHumanos() {
                           <td style={{ padding: '14px 20px', color: '#00aaff', fontWeight: 700, fontSize: 13 }} className="monto-discreto">{e.salario}</td>
                           <td style={{ padding: '14px 20px' }}>
                             {e.contratoNombre
-                              ? <span style={{ fontSize: 11, color: '#22c55e', background: 'rgba(34,197,94,0.1)', padding: '3px 8px', borderRadius: 10, display: 'flex', alignItems: 'center', gap: 4, width: 'fit-content' }}><Check size={11} />{e.contratoNombre.slice(0, 14)}{e.contratoNombre.length > 14 ? '…' : ''}</span>
+                              ? <button onClick={() => handleDownloadContract(e)} style={{ fontSize: 11, color: e.rrhhDocumentId ? '#22c55e' : '#f59e0b', background: 'rgba(34,197,94,0.1)', padding: '3px 8px', borderRadius: 10, display: 'flex', alignItems: 'center', gap: 4, width: 'fit-content', border: 'none', cursor: 'pointer' }}><Download size={11} />{e.contratoNombre.slice(0, 14)}{e.contratoNombre.length > 14 ? '…' : ''}</button>
                               : <span style={{ fontSize: 11, color: '#f59e0b' }}>{r.sinArchivo}</span>}
                           </td>
                           <td style={{ padding: '14px 20px' }}>
