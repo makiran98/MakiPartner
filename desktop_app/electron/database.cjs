@@ -608,7 +608,7 @@ function assignRrhhIdentity(input, actorUserId) {
     if (legacyEmployeeId !== null) {
       const legacy = db.prepare("SELECT employee_id, user_id, status FROM rrhh_empleados WHERE company_id = ? AND legacy_employee_id = ?").get(companyId, legacyEmployeeId)
       if (legacy) {
-        if (legacy.user_id || legacy.status !== 'inactive') throw new Error('RRHH_LEGACY_EMPLOYEE_ALREADY_LINKED')
+        if (legacy.user_id) throw new Error('RRHH_LEGACY_EMPLOYEE_ALREADY_LINKED')
         db.prepare("UPDATE rrhh_empleados SET user_id = ?, display_name = ?, status = 'active', updated_at = datetime('now') WHERE employee_id = ?").run(userId, displayName, legacy.employee_id)
         return db.prepare('SELECT employee_id, company_id, user_id, display_name, legacy_employee_id, status, created_at, updated_at FROM rrhh_empleados WHERE employee_id = ?').get(legacy.employee_id)
       }
@@ -618,6 +618,39 @@ function assignRrhhIdentity(input, actorUserId) {
     return db.prepare('SELECT employee_id, company_id, user_id, display_name, legacy_employee_id, status, created_at, updated_at FROM rrhh_empleados WHERE employee_id = ?').get(employeeId)
   })
   return assign()
+}
+
+function createRrhhEmployeeIdentity(input, actorUserId) {
+  if (!db) throw new Error('DATABASE_LOCKED')
+  const companyId = typeof input?.companyId === 'string' ? input.companyId.trim() : String(input?.companyId ?? '').trim()
+  const displayName = typeof input?.displayName === 'string' ? input.displayName.trim() : ''
+  const legacyEmployeeId = input?.legacyEmployeeId == null || input.legacyEmployeeId === '' ? null : String(input.legacyEmployeeId).trim()
+  if (!companyId || companyId.length > 128 || !actorUserId || typeof actorUserId !== 'string' ||
+      displayName.length < 2 || displayName.length > 160 ||
+      (legacyEmployeeId !== null && (legacyEmployeeId.length > 128 || legacyEmployeeId.includes('/') ||
+        legacyEmployeeId.includes(String.fromCharCode(92)) || legacyEmployeeId.includes(String.fromCharCode(0))))) {
+    throw new Error('INVALID_RRHH_EMPLOYEE')
+  }
+  const create = db.transaction(() => {
+    if (!db.prepare('SELECT id FROM empresas WHERE id = ?').get(companyId)) throw new Error('RRHH_COMPANY_NOT_FOUND')
+    if (legacyEmployeeId !== null) {
+      const existing = db.prepare('SELECT employee_id, company_id, user_id, display_name, legacy_employee_id, status, created_at, updated_at FROM rrhh_empleados WHERE company_id = ? AND legacy_employee_id = ?')
+        .get(companyId, legacyEmployeeId)
+      if (existing) {
+        if (existing.status !== 'active') {
+          db.prepare("UPDATE rrhh_empleados SET display_name = ?, status = 'active', updated_at = datetime('now') WHERE employee_id = ?")
+            .run(displayName, existing.employee_id)
+          return db.prepare('SELECT employee_id, company_id, user_id, display_name, legacy_employee_id, status, created_at, updated_at FROM rrhh_empleados WHERE employee_id = ?').get(existing.employee_id)
+        }
+        return existing
+      }
+    }
+    const employeeId = crypto.randomUUID()
+    db.prepare("INSERT INTO rrhh_empleados (employee_id, company_id, user_id, display_name, legacy_employee_id, status, created_by) VALUES (?, ?, NULL, ?, ?, 'active', ?)")
+      .run(employeeId, companyId, displayName, legacyEmployeeId, actorUserId)
+    return db.prepare('SELECT employee_id, company_id, user_id, display_name, legacy_employee_id, status, created_at, updated_at FROM rrhh_empleados WHERE employee_id = ?').get(employeeId)
+  })
+  return create()
 }
 
 function getRrhhIdentities() {
@@ -826,7 +859,7 @@ module.exports = {
   // Documentos
   getDocumentos, saveDocumento,
   // Identidad RRHH
-  assignRrhhIdentity, getRrhhIdentities, getEligibleRrhhUsers, getMyRrhhIdentity, revokeRrhhIdentity,
+  createRrhhEmployeeIdentity, assignRrhhIdentity, getRrhhIdentities, getEligibleRrhhUsers, getMyRrhhIdentity, revokeRrhhIdentity,
   // Auditoría
   logAudit, getAuditLog,
   // Config
