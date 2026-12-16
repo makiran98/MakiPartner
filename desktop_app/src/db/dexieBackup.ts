@@ -27,6 +27,30 @@ function assertOpenDatabase(database: Dexie): void {
   }
 }
 
+/**
+ * Performs a read-only structural preflight of an exported Dexie dump.
+ * This checks the dump envelope, database/schema identity, table set and row
+ * counts against the currently unlocked application schema. It deliberately
+ * does not import records or claim that ciphertext can be decrypted.
+ */
+export async function validateDexieBackupBytes(
+  bytes: Uint8Array,
+  database: Dexie
+): Promise<DexieBackupMetadata> {
+  assertOpenDatabase(database)
+  if (!(bytes instanceof Uint8Array) || bytes.byteLength === 0 || bytes.byteLength > DEXIE_BACKUP_MAX_BYTES) {
+    throw new Error('El respaldo Dexie está vacío o supera el límite de 512 MiB')
+  }
+  let metadata: DexieBackupMetadata
+  try {
+    metadata = await peakImportFile(new Blob([bytes.slice().buffer])) as DexieBackupMetadata
+  } catch {
+    throw new Error('El archivo Dexie está corrupto o no tiene un formato de importación válido')
+  }
+  validateDexieBackupMetadata(metadata, database)
+  return metadata
+}
+
 export function validateDexieBackupMetadata(
   metadata: DexieBackupMetadata,
   database: Dexie
@@ -88,8 +112,7 @@ export async function exportDexieBackup(database: Dexie): Promise<Uint8Array> {
     if (blob.size === 0 || blob.size > DEXIE_BACKUP_MAX_BYTES) {
       throw new Error('El respaldo Dexie está vacío o supera el límite de 512 MiB')
     }
-    const metadata = await peakImportFile(blob)
-    validateDexieBackupMetadata(metadata, database)
+    const metadata = await validateDexieBackupBytes(new Uint8Array(await blob.arrayBuffer()), database)
     return new Uint8Array(await blob.arrayBuffer())
   } finally {
     rawDatabase.close()
