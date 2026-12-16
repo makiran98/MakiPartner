@@ -297,7 +297,6 @@ export class MakiDatabase extends Dexie {
    */
   registerSchema(): void {
     if (this.schemaRegistered) return;
-    this.schemaRegistered = true;
 
     // Esquema versión 5: agrega campo codigoDespacho para el jefe
     this.version(5).stores({
@@ -413,6 +412,8 @@ export class MakiDatabase extends Dexie {
     this.version(18).stores({
       asistenciaNovedades: 'id, empresaId, empleadoId, tipo, estado, fechaInicio, fechaFin, [empresaId+empleadoId], [empresaId+estado], [empleadoId+fechaInicio]'
     });
+
+    this.schemaRegistered = true;
   }
 }
 
