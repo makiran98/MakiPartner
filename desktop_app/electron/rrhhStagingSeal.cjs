@@ -41,6 +41,7 @@ function sealStagedRrhh(stagingPath, safeStorage, options = {}) {
   const documents = JSON.parse(fsImpl.readFileSync(sourcePath, 'utf8'))
   const validation = validateRrhhBackupDocuments(documents)
   const snapshot = prepareEncryptedRrhhSnapshot(root, documents, safeStorage, { fs: fsImpl })
+  let descriptorCommitted = false
   const descriptor = {
     format: DESCRIPTOR,
     version: 1,
@@ -51,6 +52,7 @@ function sealStagedRrhh(stagingPath, safeStorage, options = {}) {
   try {
     const descriptorBytes = Buffer.from(JSON.stringify(descriptor), 'utf8')
     writeAtomic(sourcePath, descriptorBytes, fsImpl)
+    descriptorCommitted = true
     const manifest = {
       ...verified.manifest,
       components: {
@@ -64,10 +66,14 @@ function sealStagedRrhh(stagingPath, safeStorage, options = {}) {
     }
     const manifestPath = pathImpl.join(root, 'staging-manifest.json')
     writeAtomic(manifestPath, Buffer.from(JSON.stringify(manifest, null, 2), 'utf8'), fsImpl)
+    verifyRestoreStaging(stagingPath, { fs: fsImpl })
     return Object.freeze({ descriptor: Object.freeze(descriptor), snapshot })
   } catch (error) {
-    // Do not silently fall back to the plaintext source if sealing fails.
-    try { fsImpl.rmSync(snapshot.snapshotRoot, { recursive: true, force: true }) } catch {}
+    // Before descriptor replacement, remove a partial snapshot. Afterwards keep
+    // it: the descriptor may already reference it and recovery must fail closed.
+    if (!descriptorCommitted) {
+      try { fsImpl.rmSync(snapshot.snapshotRoot, { recursive: true, force: true }) } catch {}
+    }
     throw error
   }
 }
