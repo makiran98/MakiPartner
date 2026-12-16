@@ -71,6 +71,42 @@ describe('almacenamiento privado cifrado de documentos RRHH', () => {
     })])
   })
 
+  it('restaura documentos exportados en almacenamiento privado cifrado', () => {
+    const source = createStore()
+    source.save({
+      companyId: 'company_1', employeeId: '123e4567-e89b-42d3-a456-426614174000',
+      fileName: 'contrato.pdf', category: 'contratos', mimeType: 'application/pdf', buffer: pdf()
+    })
+    const exported = source.exportAll()
+    const restoredDirectory = fs.mkdtempSync(path.join(os.tmpdir(), 'makipartner-rrhh-restore-'))
+    const restored = createRrhhDocumentStore({ app: { getPath: () => restoredDirectory }, safeStorage })
+    try {
+      const imported = restored.importAll(exported)
+      expect(imported).toHaveLength(1)
+      expect(restored.list({ companyId: 'company_1', employeeId: '123e4567-e89b-42d3-a456-426614174000' })).toHaveLength(1)
+      expect(restored.read(imported[0].id).buffer).toEqual(pdf())
+    } finally {
+      fs.rmSync(restoredDirectory, { recursive: true, force: true })
+    }
+  })
+
+  it('valida todos los documentos antes de importar y rechaza base64 no canónico', () => {
+    const storage = createStore()
+    expect(() => storage.importAll([
+      {
+        companyId: 'company_1', employeeId: '123e4567-e89b-42d3-a456-426614174000',
+        fileName: 'contrato.pdf', category: 'contratos', mimeType: 'application/pdf',
+        buffer: pdf().toString('base64')
+      },
+      {
+        companyId: '../escape', employeeId: '123e4567-e89b-42d3-a456-426614174000',
+        fileName: 'contrato.pdf', category: 'contratos', mimeType: 'application/pdf',
+        buffer: pdf().toString('base64') + '!'
+      }
+    ])).toThrow()
+    expect(storage.exportAll()).toHaveLength(0)
+  })
+
   it('rechaza documentos cuyo contenido no coincide con el formato', () => {
     const storage = createStore()
     expect(() => storage.save({
