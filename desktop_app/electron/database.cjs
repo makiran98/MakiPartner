@@ -99,6 +99,12 @@ function getDbPath(app) {
 
 function initDatabase(app, password) {
   try {
+    // El desbloqueo siempre exige una clave explícita. No permitir que una
+    // llamada vacía abra/cree una base SQLite sin cifrado.
+    if (typeof password !== 'string' || password.length === 0 || password.length > 1024) {
+      return { ok: false, error: 'password_required' }
+    }
+
     // Nunca degradar silenciosamente a SQLite sin cifrado.
     const Database = loadEncryptedSqliteDriver()
 
