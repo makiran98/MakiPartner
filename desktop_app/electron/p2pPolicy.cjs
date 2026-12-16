@@ -4,6 +4,9 @@ const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
 
+// Campos de perfil no sensibles que pueden actualizarse desde un dispositivo autorizado.
+const USER_PROFILE_UPDATE_FIELDS = new Set(['nombre', 'avatar', 'cargo', 'telefono', 'ciudad', 'descripcion']);
+
 const SYNCABLE_TABLES = new Set(['empresas', 'activosEstudio', 'inventarioCliente', 'eventosFiscales', 'cuentasContables', 'asientosContables', 'cobrosPagos', 'inventarioProductos', 'inventarioBodegas', 'inventarioMovimientos', 'inventarioExistencias', 'inventarioOperaciones', 'inventarioLotes', 'inventarioConfigContable', 'inventarioFacturasOCR']);
 
 
