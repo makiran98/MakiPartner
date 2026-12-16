@@ -100,7 +100,15 @@ function prepareRestoreStaging(decodedBackup, userDataPath, options = {}) {
       // Some Windows/filesystem combinations do not allow fsync on directories.
       if (process.platform !== 'win32') throw error
     }
-    return Object.freeze({ stagingPath, manifestPath, manifest: stagingManifest })
+    if (options.safeStorage) {
+      // Opt-in at the main-process boundary: callers pass Electron safeStorage.
+      // The seal replaces the staged RRHH JSON with a descriptor and refreshes
+      // its manifest hash before this staging transaction is returned.
+      const { sealStagedRrhh } = require('./rrhhStagingSeal.cjs')
+      sealStagedRrhh(stagingPath, options.safeStorage, options)
+    }
+    const finalManifest = JSON.parse(fsImpl.readFileSync(manifestPath, 'utf8'))
+    return Object.freeze({ stagingPath, manifestPath, manifest: finalManifest })
   } catch (error) {
     fsImpl.rmSync(stagingPath, { recursive: true, force: true })
     throw error
@@ -198,7 +206,17 @@ function validateStagedRrhh(stagingPath, options = {}) {
 function validatePreparedRestore(stagingPath, sqlitePassword, options = {}) {
   const verified = verifyRestoreStaging(stagingPath, options)
   const DatabaseCtor = options.DatabaseCtor || require('better-sqlite3-multiple-ciphers')
-  const rrhh = validateStagedRrhh(stagingPath, options)
+  const rrhhFile = path.join(fs.realpathSync(stagingPath), 'rrhh.stage')
+  let rrhh
+  let rrhhDescriptor
+  try { rrhhDescriptor = JSON.parse(fs.readFileSync(rrhhFile, 'utf8')) } catch {}
+  if (rrhhDescriptor && rrhhDescriptor.format === 'MakiPartnerEncryptedRrhhStage') {
+    if (!options.safeStorage) throw new Error('safeStorage requerido para validar snapshot RRHH cifrado')
+    const { validateSealedStagedRrhh } = require('./rrhhStagingSeal.cjs')
+    rrhh = validateSealedStagedRrhh(stagingPath, options.safeStorage, options)
+  } else {
+    rrhh = validateStagedRrhh(stagingPath, options)
+  }
   const sqlite = validateStagedSqlite(stagingPath, sqlitePassword, {
     fs: options.fs,
     os: options.os,
