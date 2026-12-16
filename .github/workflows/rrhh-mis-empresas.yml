@@ -11,6 +11,8 @@ on:
       - "desktop_app/src/context/EmpresasContext.tsx"
       - "desktop_app/src/services/empresa*.ts"
       - "desktop_app/src/services/rrhh*.ts"
+      - "desktop_app/src/services/catastroSRI.ts"
+      - "desktop_app/src/services/catastroSRI.test.ts"
       - "desktop_app/src/services/syncTables.ts"
       - "desktop_app/src/services/syncTables.test.ts"
       - "desktop_app/src/db/database.ts"
