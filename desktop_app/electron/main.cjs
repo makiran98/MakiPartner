@@ -4,7 +4,7 @@
  * servidor de chat P2P en LAN y el Puente Digital empresarial.
  */
 
-const { app, BrowserWindow, Tray, Menu, nativeImage, ipcMain, dialog, protocol, net, powerSaveBlocker, powerMonitor, shell } = require('electron')
+const { app, BrowserWindow, Tray, Menu, nativeImage, ipcMain, dialog, protocol, net, powerSaveBlocker, powerMonitor, shell, safeStorage } = require('electron')
 const path = require('path')
 const fs = require('fs')
 const http = require('http')
@@ -39,6 +39,34 @@ function sendToWindow(channel, ...args) {
 
 // ─── Módulos locales ─────────────────────────────────────────────────────────
 const db = require('./database.cjs')
+const { createSessionRegistry, bindSessionLifecycle, registerMainFrameHandler } = require('./authSession.cjs')
+const { createRrhhDocumentStore } = require('./rrhhDocumentStore.cjs')
+const { registerRrhhDocumentIpc } = require('./rrhhDocumentIpc.cjs')
+const { registerRrhhIdentityIpc } = require('./rrhhIdentityIpc.cjs')
+
+const localSessions = createSessionRegistry()
+const rrhhDocumentStore = createRrhhDocumentStore({ app, safeStorage })
+function requireLocalRole(event, allowedRoles) {
+  const session = localSessions.requireRole(event?.sender?.id, allowedRoles)
+  if (!session) throw new Error('LOCAL_SESSION_REQUIRED')
+  return session
+}
+function requireEmpresaAccess(event, companyId) {
+  const session = localSessions.requireSession(event?.sender?.id)
+  if (!session) throw new Error('LOCAL_SESSION_REQUIRED')
+  if (session.role === 'jefe') return session
+  const user = db.getUserById(session.userId)
+  const assigned = Array.isArray(user?.empresasAsignadas) ? user.empresasAsignadas.map(String) : []
+  if (!assigned.includes(String(companyId))) throw new Error('COMPANY_ACCESS_DENIED')
+  return session
+}
+
+function establishLocalSession(event, user) {
+  const webContents = event?.sender
+  if (!webContents || !Number.isInteger(webContents.id)) throw new Error('LOCAL_SESSION_WEB_CONTENTS_INVALID')
+  localSessions.establish(webContents.id, user)
+  bindSessionLifecycle(webContents, localSessions, webContents.id)
+}
 const chat = require('./chatServer.cjs')
 const p2p = require('./p2pSecureServer.cjs')
 const bridge = require('./mqttBridge.cjs')
@@ -176,19 +204,55 @@ function setupAutoUpdater() {
 }
 
 function setupDatabaseIPC() {
-  ipcMain.handle('db:unlock', (_, password) => db.initDatabase(global._makiApp, password))
+  registerMainFrameHandler(ipcMain, 'db:unlock', (_event, password) => db.initDatabase(global._makiApp, password))
 
   // ── Usuarios ──
-  ipcMain.handle('db:getUsers', () => db.getUsers())
-  ipcMain.handle('db:getUserByEmail', (_, email) => db.getUserByEmail(email))
-  ipcMain.handle('auth:loginLocal', (_, credentials) => {
-    if (!credentials || typeof credentials !== 'object') return { ok: false, reason: 'INVALID_CREDENTIALS' }
-    return db.authenticateLocalUser(credentials.email, credentials.secret, credentials.mode)
+  registerMainFrameHandler(ipcMain, 'db:getUsers', event => {
+    const session = localSessions.get(event.sender.id)
+    if (!session) return []
+    if (session.role === 'jefe') return db.getUsers()
+    const own = db.getUserById(session.userId)
+    return own ? [own] : []
   })
-  ipcMain.handle('db:getUserById', (_, id) => db.getUserById(id))
-  ipcMain.handle('db:addUser', (_, user) => db.addUser(user))
-  ipcMain.handle('db:updateUser', (_, id, data) => db.updateUser(id, data))
-  ipcMain.handle('db:deleteUser', (_, id) => db.deleteUser(id))
+  registerMainFrameHandler(ipcMain, 'db:getUserByEmail', (_event, email) => db.getUserByEmail(email))
+  registerMainFrameHandler(ipcMain, 'auth:loginLocal', (event, credentials) => {
+    if (!credentials || typeof credentials !== 'object') return { ok: false, reason: 'INVALID_CREDENTIALS' }
+    const result = db.authenticateLocalUser(credentials.email, credentials.secret, credentials.mode)
+    if (result?.ok && result.user) establishLocalSession(event, result.user)
+    return result
+  })
+  registerMainFrameHandler(ipcMain, 'auth:logoutLocal', (event) => {
+    localSessions.revoke(event.sender.id)
+    return true
+  })
+  registerMainFrameHandler(ipcMain, 'db:getUserById', (event, id) => {
+    const session = localSessions.requireSession(event.sender.id)
+    if (!session) throw new Error('LOCAL_SESSION_REQUIRED')
+    if (session.role !== 'jefe' && String(id) !== session.userId) throw new Error('USER_ACCESS_DENIED')
+    return db.getUserById(id)
+  })
+  registerMainFrameHandler(ipcMain, 'db:addUser', (event, user) => {
+    const existingSession = localSessions.get(event.sender.id)
+    if (existingSession) requireLocalRole(event, ['jefe'])
+    else if (user?.role !== 'jefe' || db.getUsers().length > 0) throw new Error('LOCAL_SESSION_REQUIRED')
+    const created = existingSession ? db.addUser(user) : db.registerInitialHost(user)
+    // El registro inicial del propietario se crea de forma atómica y establece
+    // una sesión ligada a esta ventana.
+    if (!existingSession && created?.id) establishLocalSession(event, created)
+    return created
+  })
+  registerMainFrameHandler(ipcMain, 'db:updateUser', (event, id, data) => {
+    requireLocalRole(event, ['jefe'])
+    return db.updateUser(id, data)
+  })
+  registerMainFrameHandler(ipcMain, 'db:deleteUser', (event, id) => {
+    requireLocalRole(event, ['jefe'])
+    return db.deleteUser(id)
+  })
+
+  // ── Recursos Humanos: identidad y expedientes privados ──
+  registerRrhhIdentityIpc({ ipcMain, db, requireLocalRole, registerMainFrameHandler })
+  registerRrhhDocumentIpc({ ipcMain, db, storage: rrhhDocumentStore, requireLocalRole, registerMainFrameHandler })
 
   // ── Mensajes ──
   ipcMain.handle('db:getMessages', (_, limit) => db.getMessages(limit))
@@ -196,37 +260,116 @@ function setupDatabaseIPC() {
   ipcMain.handle('db:saveMessage', (_, msg) => db.saveMessage(msg))
   ipcMain.handle('db:markMessageRead', (_, msgId) => db.markMessageRead(msgId))
 
-  // ── Empresas ──
-  ipcMain.handle('db:getEmpresas', () => db.getEmpresas())
-  ipcMain.handle('db:addEmpresa', (_, emp) => db.addEmpresa(emp))
-  ipcMain.handle('db:updateEmpresa', (_, id, data) => db.updateEmpresa(id, data))
-  ipcMain.handle('db:bloquearEmpresa', (_, id) => db.bloquearEmpresa(id))
-  ipcMain.handle('db:desbloquearEmpresa', (_, id) => db.desbloquearEmpresa(id))
+  // ── Empresas: la cartera del usuario se aplica también en el proceso principal ──
+  registerMainFrameHandler(ipcMain, 'db:getEmpresas', event => {
+    const session = localSessions.requireSession(event.sender.id)
+    if (!session) throw new Error('LOCAL_SESSION_REQUIRED')
+    const companies = db.getEmpresas()
+    if (session.role === 'jefe') return companies
+    const assigned = new Set((db.getUserById(session.userId)?.empresasAsignadas || []).map(String))
+    return companies.filter(company => assigned.has(String(company.id)))
+  })
+  registerMainFrameHandler(ipcMain, 'db:addEmpresa', (event, emp) => {
+    requireLocalRole(event, ['jefe'])
+    return db.addEmpresa(emp)
+  })
+  registerMainFrameHandler(ipcMain, 'db:deleteEmpresa', (event, id) => {
+    requireLocalRole(event, ['jefe'])
+    return db.deleteEmpresa(id)
+  })
+  registerMainFrameHandler(ipcMain, 'db:updateEmpresa', (event, id, data) => {
+    const session = requireEmpresaAccess(event, id)
+    if (session.role === 'jefe') return db.updateEmpresa(id, data)
+    const employeeFields = new Set([
+      'sector', 'responsable', 'email', 'telefono', 'ciudad', 'regimen',
+      'categoriaNegocio', 'obligadoContabilidad', 'estado', 'salud',
+      'pendientes', 'completados', 'ultimaActividad', 'notas',
+      'responsabilidadesTributarias', 'esContribuyenteEspecial', 'esAgenteRetencion',
+      'esSectorPublico', 'domicilioGalapagos', 'feriadosLocales',
+      'fuenteFeriadosLocales', 'provincia', 'canton'
+    ])
+    const safeData = Object.fromEntries(Object.entries(data || {}).filter(([key]) => employeeFields.has(key)))
+    if (!Object.keys(safeData).length) throw new Error('NO_ALLOWED_COMPANY_FIELDS')
+    return db.updateEmpresa(id, safeData)
+  })
+  registerMainFrameHandler(ipcMain, 'db:bloquearEmpresa', (event, id) => {
+    requireLocalRole(event, ['jefe'])
+    return db.bloquearEmpresa(id)
+  })
+  registerMainFrameHandler(ipcMain, 'db:desbloquearEmpresa', (event, id) => {
+    requireLocalRole(event, ['jefe'])
+    return db.desbloquearEmpresa(id)
+  })
 
-  // ── Inventario ──
-  ipcMain.handle('db:getInventario', () => db.getInventario())
-  ipcMain.handle('db:addInventarioItem', (_, item) => db.addInventarioItem(item))
-  ipcMain.handle('db:updateInventarioItem', (_, id, data) => db.updateInventarioItem(id, data))
+  // ── Inventario SQLite legado: restringido por empresa asignada ──
+  registerMainFrameHandler(ipcMain, 'db:getInventario', event => {
+    const session = localSessions.requireSession(event.sender.id)
+    if (!session) throw new Error('LOCAL_SESSION_REQUIRED')
+    const rows = db.getInventario()
+    if (session.role === 'jefe') return rows
+    const assigned = new Set((db.getUserById(session.userId)?.empresasAsignadas || []).map(String))
+    return rows.filter(row => assigned.has(String(row.empresa_id ?? row.empresaId ?? '')))
+  })
+  registerMainFrameHandler(ipcMain, 'db:addInventarioItem', (event, item) => {
+    requireEmpresaAccess(event, item?.empresa_id ?? item?.empresaId)
+    return db.addInventarioItem(item)
+  })
+  registerMainFrameHandler(ipcMain, 'db:updateInventarioItem', (event, id, data) => {
+    const existing = db.getInventario().find(row => String(row.id) === String(id))
+    if (!existing) throw new Error('INVENTORY_ITEM_NOT_FOUND')
+    const session = requireEmpresaAccess(event, existing.empresa_id ?? existing.empresaId)
+    if (session.role !== 'jefe' && (data?.empresa_id !== undefined || data?.empresaId !== undefined)) {
+      throw new Error('COMPANY_TRANSFER_NOT_ALLOWED')
+    }
+    return db.updateInventarioItem(id, data)
+  })
 
-  // ── Documentos ──
-  ipcMain.handle('db:getDocumentos', () => db.getDocumentos())
-  ipcMain.handle('db:saveDocumento', (_, doc) => db.saveDocumento(doc))
+  // ── Documentos genéricos: filtrar por empresa; RRHH usa su almacén privado ──
+  registerMainFrameHandler(ipcMain, 'db:getDocumentos', event => {
+    const session = localSessions.requireSession(event.sender.id)
+    if (!session) throw new Error('LOCAL_SESSION_REQUIRED')
+    const rows = db.getDocumentos()
+    if (session.role === 'jefe') return rows
+    const assigned = new Set((db.getUserById(session.userId)?.empresasAsignadas || []).map(String))
+    return rows.filter(doc => assigned.has(String(doc.empresa_id ?? doc.empresaId ?? '')))
+  })
+  registerMainFrameHandler(ipcMain, 'db:saveDocumento', (event, doc) => {
+    requireEmpresaAccess(event, doc?.empresa_id ?? doc?.empresaId)
+    return db.saveDocumento(doc)
+  })
 
   // ── Auditoría ──
-  ipcMain.handle('db:logAudit', (_, userId, userName, accion, modulo, detalle) =>
-    db.logAudit(userId, userName, accion, modulo, detalle))
-  ipcMain.handle('db:getAuditLog', (_, limit) => db.getAuditLog(limit))
+  registerMainFrameHandler(ipcMain, 'db:logAudit', (event, _userId, _userName, accion, modulo, detalle) => {
+    const session = localSessions.requireSession(event.sender.id)
+    if (!session) throw new Error('LOCAL_SESSION_REQUIRED')
+    return db.logAudit(session.userId, session.name, accion, modulo, detalle)
+  })
+  registerMainFrameHandler(ipcMain, 'db:getAuditLog', (event, limit) => {
+    requireLocalRole(event, ['jefe'])
+    return db.getAuditLog(limit)
+  })
 
   // ── Configuración ──
-  ipcMain.handle('db:getConfig', (_, key) => db.getConfig(key))
-  ipcMain.handle('db:setConfig', (_, key, value) => db.setConfig(key, value))
+  registerMainFrameHandler(ipcMain, 'db:getConfig', (event, key) => {
+    // El código del despacho es necesario para iniciar el flujo de acceso previo a la sesión local.
+    if (key === 'codigo_despacho') return db.getConfig(key)
+    const session = localSessions.requireSession(event.sender.id)
+    if (session.role !== 'jefe') throw new Error('CONFIG_ACCESS_DENIED')
+    return db.getConfig(key)
+  })
+  registerMainFrameHandler(ipcMain, 'db:setConfig', (event, key, value) => {
+    requireLocalRole(event, ['jefe'])
+    return db.setConfig(key, value)
+  })
 
-  // ── Respaldo de Base de Datos ──
-  ipcMain.handle('db:exportBackup', () => db.exportBackup(null, dialog))
-  ipcMain.handle('db:importBackup', () => db.importBackup(null, dialog))
-  ipcMain.handle('db:exportFullJSON', () => db.exportFullJSON())
-  ipcMain.handle('db:createFullBackup', (_, dexieBytes, sqlitePassword, backupPassword) =>
-    db.createFullBackup(dexieBytes, sqlitePassword, backupPassword, dialog, app.getVersion()))
+  // ── Respaldo: exportación/importación completa reservada al propietario ──
+  registerMainFrameHandler(ipcMain, 'db:exportBackup', event => { requireLocalRole(event, ['jefe']); return db.exportBackup(null, dialog) })
+  registerMainFrameHandler(ipcMain, 'db:importBackup', event => { requireLocalRole(event, ['jefe']); return db.importBackup(null, dialog) })
+  registerMainFrameHandler(ipcMain, 'db:exportFullJSON', event => { requireLocalRole(event, ['jefe']); return db.exportFullJSON() })
+  registerMainFrameHandler(ipcMain, 'db:createFullBackup', (event, dexieBytes, sqlitePassword, backupPassword) => {
+    requireLocalRole(event, ['jefe'])
+    return db.createFullBackup(dexieBytes, rrhhDocumentStore.exportAll(), sqlitePassword, backupPassword, dialog, app.getVersion())
+  })
 }
 
 // ─── IPC Handlers — Chat P2P ──────────────────────────────────────────────────
@@ -315,42 +458,25 @@ function setupP2PIPC() {
   ipcMain.handle('p2p:getServerInfo', () => p2p.getServerInfo())
 
   // El renderer (Jefe) responde a una solicitud de auth de un empleado
-  ipcMain.handle('p2p:respondToAuth', (_, clientId, success, payload) => {
-    bridge.respondToAuth(clientId, success, payload)
-    return true
-  })
+  registerMainFrameHandler(ipcMain, 'p2p:respondToAuth', (event, clientId, success, payload) => { requireLocalRole(event, ['jefe']); bridge.respondToAuth(clientId, success, payload); return true })
 
-  ipcMain.handle('p2p:rotateToken', () => p2p.rotateToken())
+  registerMainFrameHandler(ipcMain, 'p2p:rotateToken', event => { requireLocalRole(event, ['jefe']); return p2p.rotateToken() })
 
-  ipcMain.handle('p2p:authorizeDevice', (_, deviceId) => p2p.authorizeDevice(deviceId))
+  registerMainFrameHandler(ipcMain, 'p2p:authorizeDevice', (event, deviceId) => { requireLocalRole(event, ['jefe']); return p2p.authorizeDevice(deviceId) })
 
-  ipcMain.handle('p2p:revokeDevice', (_, deviceId) => {
-    p2p.revokeDevice(deviceId)
-    return true
-  })
+  registerMainFrameHandler(ipcMain, 'p2p:revokeDevice', (event, deviceId) => { requireLocalRole(event, ['jefe']); p2p.revokeDevice(deviceId); return true })
 
-  ipcMain.handle('p2p:setPermissions', (_, userId, perms) => p2p.setUserPermissions(userId, perms))
-  ipcMain.handle('p2p:authorizeFileOperation', (_, clientId, operation, subdir) =>
-    p2p.authorizeFileOperation(clientId, operation, subdir))
+  registerMainFrameHandler(ipcMain, 'p2p:setPermissions', (event, userId, perms) => { requireLocalRole(event, ['jefe']); return p2p.setUserPermissions(userId, perms) })
+  registerMainFrameHandler(ipcMain, 'p2p:authorizeFileOperation', (_event, clientId, operation, subdir) => p2p.authorizeFileOperation(clientId, operation, subdir))
 
   // Responder con BD sincronizada al empleado
-  ipcMain.handle('p2p:sendDbSyncResponse', (_, clientId, dbDump) => {
-    // Enviar exclusivamente por la sesión P2P autenticada (LAN/WireGuard).
-    p2p.sendDbSyncResponse(clientId, dbDump)
-    return true
-  })
+  registerMainFrameHandler(ipcMain, 'p2p:sendDbSyncResponse', (_event, clientId, dbDump) => p2p.sendDbSyncResponse(clientId, dbDump))
 
   // Broadcast de mutación de BD a todos los empleados
-  ipcMain.handle('p2p:broadcastLocalDbMutation', (_, mutation) => {
-    p2p.broadcastLocalDbMutation(mutation)
-    return true
-  })
+  registerMainFrameHandler(ipcMain, 'p2p:broadcastLocalDbMutation', (_event, mutation) => p2p.broadcastLocalDbMutation(mutation))
 
   // Señalización WebRTC P2P (Jefe -> Empleado)
-  ipcMain.handle('p2p:sendWebRTCSignal', (_, clientId, signal) => {
-    bridge.sendWebRTCSignal(clientId, signal)
-    return true
-  })
+  registerMainFrameHandler(ipcMain, 'p2p:sendWebRTCSignal', (_event, clientId, signal) => { bridge.sendWebRTCSignal(clientId, signal); return true })
 }
 
 // ─── Helper de seguridad de rutas case-insensitive y anti-traversal ─────────

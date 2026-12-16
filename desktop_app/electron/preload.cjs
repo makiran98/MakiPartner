@@ -55,6 +55,7 @@ contextBridge.exposeInMainWorld('makiElectron', {
     getEmpresas: () => ipcRenderer.invoke('db:getEmpresas'),
     addEmpresa: (emp) => ipcRenderer.invoke('db:addEmpresa', emp),
     updateEmpresa: (id, data) => ipcRenderer.invoke('db:updateEmpresa', id, data),
+    deleteEmpresa: (id) => ipcRenderer.invoke('db:deleteEmpresa', id),
     bloquearEmpresa: (id) => ipcRenderer.invoke('db:bloquearEmpresa', id),
     desbloquearEmpresa: (id) => ipcRenderer.invoke('db:desbloquearEmpresa', id),
 
@@ -223,6 +224,21 @@ contextBridge.exposeInMainWorld('makiElectron', {
   // ─── Autenticación Externa (Google OAuth en Navegador del Sistema) ────────
   auth: {
     loginWithGoogleExternal: () => ipcRenderer.invoke('auth:loginWithGoogleExternal'),
+    logoutLocal: () => ipcRenderer.invoke('auth:logoutLocal'),
+  },
+
+  // ─── Recursos Humanos (sesión local autenticada) ───────────────────────────
+  rrhh: {
+    createEmployeeIdentity: (input) => ipcRenderer.invoke('rrhh:createEmployeeIdentity', input),
+    assignIdentity: (input) => ipcRenderer.invoke('rrhh:assignIdentity', input),
+    listIdentities: () => ipcRenderer.invoke('rrhh:listIdentities'),
+    listEligibleUsers: () => ipcRenderer.invoke('rrhh:listEligibleUsers'),
+    getMyIdentity: () => ipcRenderer.invoke('rrhh:getMyIdentity'),
+    revokeIdentity: (employeeId) => ipcRenderer.invoke('rrhh:revokeIdentity', employeeId),
+    uploadDocument: (input) => ipcRenderer.invoke('rrhh:uploadDocument', input),
+    listDocuments: (employeeId) => ipcRenderer.invoke('rrhh:listDocuments', employeeId),
+    readDocument: (documentId) => ipcRenderer.invoke('rrhh:readDocument', documentId),
+    deleteDocument: (documentId) => ipcRenderer.invoke('rrhh:deleteDocument', documentId),
   },
 
   // ─── Shell / Ventana ──────────────────────────────────────────────────────

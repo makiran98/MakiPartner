@@ -16,8 +16,8 @@ const fs = require('fs')
 const path = require('path')
 const crypto = require('crypto')
 const http = require('http')
-const { getConfig, getUserById } = require('./database.cjs')
-const { createInviteToken, isValidSyncMutation, isPrivateNetworkAddress, isValidDeviceIdentity, isFolderAllowed, isFolderAccessible, isFolderVisible, isSafeFileName, isPathInside: isPathSafelyInside } = require('./p2pPolicy.cjs')
+const { getConfig, getUserById, getEmpresas } = require('./database.cjs')
+const { createInviteToken, isValidSyncMutation, isValidSyncSnapshot, filterSyncSnapshotByCompany, isMutationWithinCompanyPortfolio, normalizeAssignedCompanySubdir, filterAssignedCompanyRootEntries, isPrivateNetworkAddress, isValidDeviceIdentity, isFolderAllowed, isFolderAccessible, isFolderVisible, isSafeFileName, isPathInside: isPathSafelyInside } = require('./p2pPolicy.cjs')
 
 // ─── Constantes ──────────────────────────────────────────────────────────────
 const FILE_PORT = 7432
@@ -165,9 +165,40 @@ function authorizeFileOperation(clientId, operation, subdir = '') {
   if (!client || !['download', 'upload'].includes(operation) || !activeFolderPath) return false
   const permissions = getUserPermissions(client.userId)
   const allowed = operation === 'download' ? permissions.canDownload : permissions.canUpload
-  if (!allowed || !isFolderAllowed(permissions.allowedFolders, subdir)) return false
+  if (!allowed || !isFolderAllowed(permissions.allowedFolders, subdir) || !isCompanyFolderAllowed(client.userId, subdir, false)) return false
   const target = path.resolve(activeFolderPath, String(subdir || ''))
   return isPathSafelyInside(activeFolderPath, target)
+}
+
+function getUserCompanyIds(user) {
+  if (user?.role === 'jefe') {
+    try { return getEmpresas().map(company => String(company.id)) } catch { return [] }
+  }
+  return Array.isArray(user?.empresasAsignadas) ? user.empresasAsignadas.map(String) : []
+}
+
+function getAssignedCompanyScope(userId) {
+  const user = getUserById(userId)
+  if (!user || user.error) return { owner: false, companies: [] }
+  if (user.role === 'jefe') return { owner: true, companies: [] }
+  const assigned = new Set((Array.isArray(user.empresasAsignadas) ? user.empresasAsignadas : []).map(String))
+  if (!assigned.size) return { owner: false, companies: [] }
+  try {
+    return { owner: false, companies: getEmpresas().filter(company => assigned.has(String(company.id))) }
+  } catch {
+    return { owner: false, companies: [] }
+  }
+}
+
+function isCompanyFolderAllowed(userId, subdir, allowRoot = true) {
+  const scope = getAssignedCompanyScope(userId)
+  if (scope.owner) return true
+  const normalized = normalizeAssignedCompanySubdir(
+    typeof subdir === 'string' ? subdir : '',
+    scope.companies,
+    activeFolderPath ? path.basename(activeFolderPath) : ''
+  )
+  return normalized !== null && (allowRoot || normalized.length > 0)
 }
 
 function getUserPermissions(userId) {
@@ -289,7 +320,9 @@ async function startSecureServer(mainWindow) {
         const resolvedActive = path.resolve(activeFolderPath)
 
         const relativeFolder = path.dirname(path.relative(resolvedActive, resolvedTarget))
-        if (!isFolderAllowed(downloadPermissions.allowedFolders, relativeFolder === '.' ? '' : relativeFolder) || !isPathInside(resolvedActive, resolvedTarget)) {
+        if (!isFolderAllowed(downloadPermissions.allowedFolders, relativeFolder === '.' ? '' : relativeFolder) ||
+            !isCompanyFolderAllowed(tokenRecord.userId, relativeFolder === '.' ? '' : relativeFolder, false) ||
+            !isPathInside(resolvedActive, resolvedTarget)) {
           res.writeHead(403, { 'Content-Type': 'application/json' })
           return res.end(JSON.stringify({ error: 'Path Traversal bloqueado' }))
         }
@@ -489,6 +522,11 @@ function handleSecureMessage(ws, msg, clientIP, authTimeout) {
         ws.send(JSON.stringify({ type: 'error', code: 'SYNC_NOT_ALLOWED', message: 'El administrador aún no autorizó la sincronización de datos para este usuario.' }))
         break
       }
+      const syncUser = getUserById(client.userId)
+      if (!syncUser || getUserCompanyIds(syncUser).length === 0) {
+        ws.send(JSON.stringify({ type: 'error', code: 'COMPANY_SCOPE_REQUIRED', message: 'El administrador debe asignarte al menos una empresa antes de sincronizar.' }))
+        break
+      }
       if (mainWindowRef) {
         mainWindowRef.webContents.send('p2p-db-sync-request', { clientId, requestMsg: msg })
       }
@@ -499,8 +537,10 @@ function handleSecureMessage(ws, msg, clientIP, authTimeout) {
         break
       }
       const mutation = msg.mutation
-      if (!isValidSyncMutation(mutation)) {
-        ws.send(JSON.stringify({ type: 'error', code: 'MUTATION_INVALID', message: 'Mutación inválida o fuera de las tablas compartidas.' }))
+      const mutationUser = getUserById(client.userId)
+      if ((mutation.table === 'empresas' && mutation.action === 'delete' && mutationUser?.role !== 'jefe') ||
+          !isMutationWithinCompanyPortfolio(mutation, getUserCompanyIds(mutationUser))) {
+        ws.send(JSON.stringify({ type: 'error', code: 'MUTATION_OUTSIDE_COMPANY_SCOPE', message: 'La mutación no pertenece a una empresa asignada a este usuario.' }))
         break
       }
       // Un cliente (o el Jefe local) hizo una mutación.
@@ -512,12 +552,10 @@ function handleSecureMessage(ws, msg, clientIP, authTimeout) {
       
       // Retransmitir a los demás clientes
       for (const [id, c] of clients.entries()) {
-        if (id !== clientId && getUserPermissions(c.userId).canSyncDatabase) {
-          c.ws.send(JSON.stringify({
-            type: 'db_mutation_broadcast',
-            mutation: msg.mutation
-          }))
-        }
+        if (id === clientId || !getUserPermissions(c.userId).canSyncDatabase) continue
+        const recipient = getUserById(c.userId)
+        if (!isMutationWithinCompanyPortfolio(msg.mutation, getUserCompanyIds(recipient))) continue
+        c.ws.send(JSON.stringify({ type: 'db_mutation_broadcast', mutation: msg.mutation }))
       }
       break
     }
@@ -675,6 +713,13 @@ function handleListDir(ws, msg, client) {
     return
   }
 
+  // La cartera asignada es una segunda barrera, independiente de permisos de carpeta.
+  const companyScope = getAssignedCompanyScope(client.userId)
+  if (!companyScope.owner && !isCompanyFolderAllowed(client.userId, parts.join(path.sep), true)) {
+    ws.send(JSON.stringify({ type: 'fs_error', message: 'No tienes empresas asignadas para acceder a esta carpeta.' }))
+    return
+  }
+
   // Verificar permisos de carpeta con límites de segmento.
   if (!isFolderAccessible(permissions.allowedFolders, parts.join(path.sep))) {
     ws.send(JSON.stringify({ type: 'fs_error', message: 'No tienes acceso a esta carpeta.' }))
@@ -683,7 +728,10 @@ function handleListDir(ws, msg, client) {
 
   try {
     const entries = fs.readdirSync(targetPath, { withFileTypes: true })
-    const nodes = entries
+    const visibleEntries = !companyScope.owner && parts.length === 0
+      ? filterAssignedCompanyRootEntries(entries, companyScope.companies)
+      : entries
+    const nodes = visibleEntries
       .filter(e => !e.name.startsWith('.') && isFolderVisible(permissions.allowedFolders, parts.join(path.sep), e.name))
       .map(e => {
         if (e.isDirectory()) return { name: e.name, kind: 'directory' }
@@ -741,6 +789,10 @@ function handleDownloadFile(ws, msg, client) {
   const parts = (msg.subdir || '').split(/[\/\\]/).filter(Boolean)
   const rootBase = path.basename(activeFolderPath).toLowerCase()
   if (parts.length > 0 && parts[0].toLowerCase() === rootBase) parts.shift()
+  if (!isCompanyFolderAllowed(client.userId, parts.join(path.sep), false)) {
+    ws.send(JSON.stringify({ type: 'fs_error', message: 'El archivo no pertenece a una empresa asignada.' }))
+    return
+  }
   const filePath = parts.length ? path.join(activeFolderPath, ...parts, msg.fileName) : path.join(activeFolderPath, msg.fileName)
 
   try {
@@ -804,6 +856,10 @@ function handleUploadFile(ws, msg, client) {
   const parts = subdir.split(/[\/\\]/).filter(Boolean)
   const rootBase = path.basename(activeFolderPath).toLowerCase()
   if (parts.length > 0 && parts[0].toLowerCase() === rootBase) parts.shift()
+  if (!isCompanyFolderAllowed(client.userId, parts.join(path.sep), false)) {
+    ws.send(JSON.stringify({ type: 'fs_error', message: 'La carpeta no pertenece a una empresa asignada.' }))
+    return
+  }
   const targetDir = parts.length ? path.join(activeFolderPath, ...parts) : activeFolderPath
   const filePath = path.join(targetDir, msg.fileName)
 
@@ -958,7 +1014,16 @@ function setMessageCallback(cb) {
  */
 function sendDbSyncResponse(clientId, dbDump) {
   const client = clients.get(clientId)
-  if (!client || !getUserPermissions(client.userId).canSyncDatabase || typeof dbDump !== 'string') return false
+  if (!client || !getUserPermissions(client.userId).canSyncDatabase) return false
+  // El servidor valida el snapshot en el proceso principal; no confía en la
+  // allowlist aplicada por el renderer. Expedientes RRHH/Archivero quedan fuera.
+  const user = getUserById(client.userId)
+  const scopedDump = filterSyncSnapshotByCompany(dbDump, getUserCompanyIds(user))
+  if (!scopedDump || !isValidSyncSnapshot(scopedDump)) {
+    try { client.ws.send(JSON.stringify({ type: 'error', code: 'SYNC_SNAPSHOT_REJECTED', message: 'El snapshot no es válido o no puede limitarse a la cartera asignada.' })) } catch {}
+    return false
+  }
+  dbDump = scopedDump
   const chunkSize = 256 * 1024
   const total = Math.ceil(dbDump.length / chunkSize)
   if (total < 1 || total > 512) {
@@ -991,14 +1056,15 @@ function sendDbSyncResponse(clientId, dbDump) {
  * Retransmitir una mutación iniciada localmente por el Jefe a todos los clientes
  */
 function broadcastLocalDbMutation(mutation) {
+  // Rechazar mutaciones fuera de la allowlist y filtrar por cartera de cada destino.
+  if (!isValidSyncMutation(mutation)) return false
   for (const [id, c] of clients.entries()) {
-    if (getUserPermissions(c.userId).canSyncDatabase) {
-      c.ws.send(JSON.stringify({
-        type: 'db_mutation_broadcast',
-        mutation
-      }))
-    }
+    if (!getUserPermissions(c.userId).canSyncDatabase) continue
+    const recipient = getUserById(c.userId)
+    if (!isMutationWithinCompanyPortfolio(mutation, getUserCompanyIds(recipient))) continue
+    c.ws.send(JSON.stringify({ type: 'db_mutation_broadcast', mutation }))
   }
+  return true
 }
 
 module.exports = {

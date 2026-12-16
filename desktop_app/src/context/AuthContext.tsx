@@ -28,6 +28,7 @@ export interface User {
   codigoDespacho?: string
   cargo?: string
   avatar?: string
+  empresasAsignadas?: string[]
 }
 
 interface AuthContextType {
@@ -436,6 +437,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }
 
   const logout = async () => {
+    try { await (window as any).makiElectron?.auth?.logoutLocal?.() } catch (e) {
+      console.warn('[Auth] No se pudo revocar la sesión local:', e)
+    }
     // Cerrar sesión en Firebase si existía
     try {
       await fbLogoutFirebase()

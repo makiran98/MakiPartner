@@ -29,13 +29,14 @@ function deriveKey(password, salt) {
 }
 
 function buildPayload(input = {}) {
-  const { sqlite, dexie, appVersion = 'unknown', dexieSchemaVersion = 16 } = input
+  const { sqlite, dexie, rrhh = Buffer.from('[]', 'utf8'), appVersion = 'unknown', dexieSchemaVersion = 18 } = input
   if (sqlite == null || dexie == null) throw new Error('El respaldo debe incluir SQLite y Dexie')
 
   const sqliteBytes = asBuffer(sqlite, 'SQLite')
   const dexieBytes = asBuffer(dexie, 'Dexie')
-  if (!sqliteBytes.length || !dexieBytes.length) throw new Error('El respaldo debe incluir SQLite y Dexie')
-  if (sqliteBytes.length > MAX_COMPONENT_BYTES || dexieBytes.length > MAX_COMPONENT_BYTES) {
+  const rrhhBytes = asBuffer(rrhh, 'RRHH')
+  if (!sqliteBytes.length || !dexieBytes.length || !rrhhBytes.length) throw new Error('El respaldo debe incluir SQLite y Dexie')
+  if (sqliteBytes.length > MAX_COMPONENT_BYTES || dexieBytes.length > MAX_COMPONENT_BYTES || rrhhBytes.length > MAX_COMPONENT_BYTES) {
     throw new Error('Un componente supera el límite de 512 MiB')
   }
   if (!Number.isSafeInteger(Number(dexieSchemaVersion)) || Number(dexieSchemaVersion) < 1) {
@@ -50,13 +51,14 @@ function buildPayload(input = {}) {
     dexieSchemaVersion: Number(dexieSchemaVersion),
     components: {
       sqlite: { size: sqliteBytes.length, sha256: sha256(sqliteBytes) },
-      dexie: { size: dexieBytes.length, sha256: sha256(dexieBytes) }
+      dexie: { size: dexieBytes.length, sha256: sha256(dexieBytes) },
+      rrhh: { size: rrhhBytes.length, sha256: sha256(rrhhBytes) }
     }
   }
   const manifestBytes = Buffer.from(JSON.stringify(manifest), 'utf8')
   const length = Buffer.alloc(LENGTH_BYTES)
   length.writeUInt32BE(manifestBytes.length, 0)
-  return Buffer.concat([length, manifestBytes, sqliteBytes, dexieBytes])
+  return Buffer.concat([length, manifestBytes, sqliteBytes, dexieBytes, rrhhBytes])
 }
 
 function createBackupContainer(input, password) {
@@ -131,15 +133,21 @@ function openBackupContainer(input, password) {
   const dataOffset = LENGTH_BYTES + manifestLength
   const sqliteSize = manifest.components.sqlite && manifest.components.sqlite.size
   const dexieSize = manifest.components.dexie && manifest.components.dexie.size
-  if (!Number.isSafeInteger(sqliteSize) || !Number.isSafeInteger(dexieSize) ||
+  const hasRrhhComponent = Boolean(manifest.components.rrhh)
+  const rrhhSize = hasRrhhComponent ? manifest.components.rrhh.size : 0
+  if (!Number.isSafeInteger(sqliteSize) || !Number.isSafeInteger(dexieSize) || !Number.isSafeInteger(rrhhSize) ||
       sqliteSize <= 0 || dexieSize <= 0 ||
       sqliteSize > MAX_COMPONENT_BYTES || dexieSize > MAX_COMPONENT_BYTES ||
-      dataOffset + sqliteSize + dexieSize !== plaintext.length) {
+      rrhhSize > MAX_COMPONENT_BYTES ||
+      dataOffset + sqliteSize + dexieSize + rrhhSize !== plaintext.length) {
     throw new Error('Tamaño o estructura de componentes inválida')
   }
 
   const sqliteBytes = plaintext.subarray(dataOffset, dataOffset + sqliteSize)
-  const dexieBytes = plaintext.subarray(dataOffset + sqliteSize)
+  const dexieBytes = plaintext.subarray(dataOffset + sqliteSize, dataOffset + sqliteSize + dexieSize)
+  const rrhhBytes = hasRrhhComponent
+    ? plaintext.subarray(dataOffset + sqliteSize + dexieSize)
+    : Buffer.from('[]', 'utf8')
   return {
     manifest: {
       format: manifest.format,
@@ -149,7 +157,8 @@ function openBackupContainer(input, password) {
       dexieSchemaVersion: manifest.dexieSchemaVersion
     },
     sqlite: decodeComponent(manifest.components.sqlite, sqliteBytes, 'SQLite'),
-    dexie: decodeComponent(manifest.components.dexie, dexieBytes, 'Dexie')
+    dexie: decodeComponent(manifest.components.dexie, dexieBytes, 'Dexie'),
+    rrhh: hasRrhhComponent ? decodeComponent(manifest.components.rrhh, rrhhBytes, 'RRHH') : rrhhBytes
   }
 }
 

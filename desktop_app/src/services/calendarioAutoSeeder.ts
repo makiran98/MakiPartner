@@ -10,13 +10,28 @@ import {
   type ResponsabilidadesTributarias
 } from '../../../shared/calendarioFiscalRules';
 
+/**
+ * Valida estructura básica de RUC ecuatoriano para mostrar el calendario.
+ * No verifica el dígito con el SRI ni determina obligaciones tributarias.
+ */
+export function tieneRucValidoParaCalendario(value: unknown): boolean {
+  if (typeof value !== 'string' && typeof value !== 'number') return false
+  const digits = String(value).replace(/[\s-]/g, '')
+  if (!/^\d{13}$/.test(digits) || /^0+$/.test(digits)) return false
+  const provincia = Number(digits.slice(0, 2))
+  const establecimiento = Number(digits.slice(-3))
+  return provincia >= 1 && provincia <= 24 && establecimiento > 0
+}
+
 export async function sembrarCalendarioFiscal(
   empresaId: string | number,
   ruc: string,
   empresaNombre: string,
   anio = new Date().getFullYear(),
   _tieneEmpleados = false,
-  responsabilidades?: ResponsabilidadesTributarias
+  responsabilidades?: ResponsabilidadesTributarias,
+  feriadosLocales: string[] = [],
+  fuenteFeriadosLocales = ''
 ): Promise<{ creados: number; actualizados: number }> {
   const eid = String(empresaId);
   const generated = generarEventosEmpresa({
@@ -52,12 +67,12 @@ export async function sembrarCalendarioFiscal(
       fecha: item.fechaBase,
       titulo: `${item.obligacion.toUpperCase()} — ${item.periodo} · ${empresaNombre}`,
       tipo: item.obligacion === 'ats' ? 'retencion' : 'impuesto',
-      descripcion: `RUC ${ruc}. Fecha base calculada por noveno dígito (${item.novenoDigito}). Confirmar fecha definitiva con calendario oficial SRI del ejercicio.`,
+      descripcion: `RUC ${ruc}. Fecha base calculada por noveno dígito (${item.novenoDigito}). Confirmar fecha definitiva con calendario oficial SRI del ejercicio.${feriadosLocales.length ? ` Feriados locales registrados: ${feriadosLocales.join(', ')}.` : ''}${fuenteFeriadosLocales ? ` Fuente de feriados locales: ${fuenteFeriadosLocales}.` : ''}`,
       clientesIds: [eid],
       declaradoPor: existente?.declaradoPor || {},
       periodo: item.periodo,
       obligacion: item.obligacion,
-      fuente: item.fuente,
+      fuente: [item.fuente, fuenteFeriadosLocales].filter(Boolean).join(' · '),
       fechaBase: item.fechaBase
     };
     await db.eventosFiscales.put(evento);
@@ -83,7 +98,9 @@ export async function sembrarCalendarioTodasEmpresas(anio = new Date().getFullYe
       empresa.nombre,
       anio,
       false,
-      empresa.responsabilidadesTributarias
+      empresa.responsabilidadesTributarias,
+      empresa.feriadosLocales || [],
+      empresa.fuenteFeriadosLocales || ''
     );
   }
 }
