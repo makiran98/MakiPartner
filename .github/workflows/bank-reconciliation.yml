@@ -20,6 +20,8 @@ on:
       - "desktop_app/electron/backupContainer.test.ts"
       - "desktop_app/electron/restoreStaging.cjs"
       - "desktop_app/electron/restoreStaging.test.ts"
+      - "desktop_app/electron/restoreJournal.cjs"
+      - "desktop_app/electron/restoreJournal.test.ts"
       - "desktop_app/electron/rrhhRestoreStaging.cjs"
       - "desktop_app/electron/rrhhRestoreStaging.test.ts"
       - "desktop_app/electron/sqliteRestoreValidation.cjs"
