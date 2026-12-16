@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
 import InventarioReportes from './Inventario'
 import ActivosEstudio from './ActivosEstudio'
 import InventoryAdvanced from './InventoryAdvanced'
@@ -9,8 +9,8 @@ import { db } from './db/database'
 import { actualizarBodega, actualizarProducto, crearBodega, crearProducto, desactivarBodega, desactivarProducto, listarExistencias, listarMovimientos, productosBajoMinimo, registrarMovimiento, registrarOperacionDocumento, type InventoryMovement, type InventoryProduct, type InventoryStock, type InventoryWarehouse } from './services/inventoryService'
 
 export default function InventarioIntegral() {
-  const { empresas, activeEmpresaId } = useEmpresas()
-  const [empresaId, setEmpresaId] = useState<number>(Number(activeEmpresaId || empresas[0]?.id || 0))
+  const { empresas, activeEmpresaId, setActiveEmpresaId } = useEmpresas()
+  const empresaId = Number(activeEmpresaId || 0)
   const [nombre, setNombre] = useState('')
   const [sku, setSku] = useState('')
   const [codigoBarras, setCodigoBarras] = useState('')
@@ -44,7 +44,6 @@ export default function InventarioIntegral() {
   const [bodegaNombre, setBodegaNombre] = useState('')
   const [bodegaEditando, setBodegaEditando] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
-  useEffect(() => { if (!empresaId && empresas[0]?.id) setEmpresaId(Number(activeEmpresaId || empresas[0].id)) }, [empresas, activeEmpresaId, empresaId])
   const productos = useLiveQuery<InventoryProduct[]>(() => empresaId ? db.inventarioProductos.where('empresaId').equals(empresaId).toArray() : Promise.resolve([] as InventoryProduct[]), [empresaId]) || []
   const bodegas = useLiveQuery<InventoryWarehouse[]>(() => empresaId ? db.inventarioBodegas.where('empresaId').equals(empresaId).toArray() : Promise.resolve([] as InventoryWarehouse[]), [empresaId]) || []
   const movimientos = useLiveQuery<InventoryMovement[]>(() => empresaId ? listarMovimientos(empresaId) : Promise.resolve([] as InventoryMovement[]), [empresaId]) || []
@@ -91,7 +90,7 @@ export default function InventarioIntegral() {
   return <div style={{padding:24,color:'var(--text-primary,#fff)',display:'flex',flexDirection:'column',gap:18,overflowY:'auto',height:'100%'}}>
     <header style={{display:'flex',justifyContent:'space-between',alignItems:'center',gap:12,flexWrap:'wrap'}}>
       <div><h1 style={{fontSize:24,fontWeight:800,margin:0}}>Inventario operativo</h1><p style={{opacity:.65,margin:'6px 0 0'}}>Productos, existencias, bodegas y kardex por empresa</p></div>
-      <select value={empresaId} onChange={e=>setEmpresaId(Number(e.target.value))} style={field}><option value={0}>Seleccionar empresa</option>{empresas.map(e=><option key={e.id} value={e.id}>{e.nombre}</option>)}</select>
+      <select value={empresaId} onChange={e=>setActiveEmpresaId(e.target.value ? Number(e.target.value) : null)} style={field}><option value={0}>Seleccionar empresa</option>{empresas.map(e=><option key={e.id} value={e.id}>{e.nombre}</option>)}</select>
     </header>
     <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(170px,1fr))',gap:12}}>
       <Metric icon={<Boxes/>} label="Productos activos" value={String(activo.length)}/>
