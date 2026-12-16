@@ -355,7 +355,12 @@ describe('respaldo Dexie con IndexedDB y dexie-encrypted', () => {
       // entrega IndexedDB en el mismo realm de la aplicación.
       const rawRestored = await rawTarget.table('empresas').get(303)
       if (!rawRestored) throw new Error('No se importó la empresa cifrada')
-      await rawTarget.table('empresas').put(normalizeIndexedDbBinaryValues(rawRestored))
+      const normalized = normalizeIndexedDbBinaryValues(rawRestored) as {
+        __encryptedData?: unknown
+      }
+      expect(normalized.__encryptedData).toBeInstanceOf(Uint8Array)
+      expect((normalized.__encryptedData as Uint8Array).byteLength).toBeGreaterThan(24)
+      await rawTarget.table('empresas').put(normalized)
     } finally {
       rawTarget.close()
     }
