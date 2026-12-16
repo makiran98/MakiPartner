@@ -112,7 +112,10 @@ function verifyRestoreStaging(stagingPath, options = {}) {
       path.basename(stagingPath).startsWith('.restore-staging-') === false) {
     throw new Error('Ruta de staging inválida')
   }
-  const rootStat = fsImpl.lstatSync(stagingPath)\n  if (!rootStat.isDirectory() || rootStat.isSymbolicLink()) throw new Error('Directorio de staging inválido')\n  const root = fsImpl.realpathSync(stagingPath)\n  const manifestPath = path.join(root, 'staging-manifest.json')
+  const rootStat = fsImpl.lstatSync(stagingPath)
+  if (!rootStat.isDirectory() || rootStat.isSymbolicLink()) throw new Error('Directorio de staging inválido')
+  const root = fsImpl.realpathSync(stagingPath)
+  const manifestPath = path.join(root, 'staging-manifest.json')
   const manifestStat = fsImpl.lstatSync(manifestPath)
   if (!manifestStat.isFile() || manifestStat.isSymbolicLink()) throw new Error('Manifiesto de staging inválido')
   const manifest = JSON.parse(fsImpl.readFileSync(manifestPath, 'utf8'))
@@ -143,7 +146,20 @@ function verifyRestoreStaging(stagingPath, options = {}) {
   return Object.freeze({ manifest, components: Object.freeze(verified) })
 }
 
-function validatePreparedRestore(stagingPath, sqlitePassword, options = {}) {\n  const verified = verifyRestoreStaging(stagingPath, options)\n  const DatabaseCtor = options.DatabaseCtor || require('better-sqlite3-multiple-ciphers')\n  const sqlite = validateStagedSqlite(stagingPath, sqlitePassword, {\n    fs: options.fs,\n    os: options.os,\n    path: options.path,\n    DatabaseCtor,\n    configure: options.configureSqlite\n  })\n  return Object.freeze({ ok: true, staging: verified.manifest, sqlite })\n}\n\nfunction discardRestoreStaging(stagingPath, options = {}) {
+function validatePreparedRestore(stagingPath, sqlitePassword, options = {}) {
+  const verified = verifyRestoreStaging(stagingPath, options)
+  const DatabaseCtor = options.DatabaseCtor || require('better-sqlite3-multiple-ciphers')
+  const sqlite = validateStagedSqlite(stagingPath, sqlitePassword, {
+    fs: options.fs,
+    os: options.os,
+    path: options.path,
+    DatabaseCtor,
+    configure: options.configureSqlite
+  })
+  return Object.freeze({ ok: true, staging: verified.manifest, sqlite })
+}
+
+function discardRestoreStaging(stagingPath, options = {}) {
   const fsImpl = options.fs || fs
   if (typeof stagingPath !== 'string' || !path.isAbsolute(stagingPath) ||
       !path.basename(stagingPath).startsWith('.restore-staging-')) {
