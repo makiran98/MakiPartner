@@ -319,9 +319,10 @@ describe('respaldo Dexie con IndexedDB y dexie-encrypted', () => {
       request.onsuccess = () => request.result ? resolve(request.result) : reject(new Error('Ciphertext original no encontrado'))
       request.onerror = () => reject(request.error)
     })
-    const originalCiphertext = (original as { __encryptedData?: Uint8Array }).__encryptedData
-    expect(originalCiphertext).toBeInstanceOf(Uint8Array)
-    const expectedCiphertext = new Uint8Array(originalCiphertext!)
+    const originalCiphertext = (original as { __encryptedData?: unknown }).__encryptedData
+    // IndexedDB may deserialize typed arrays from another JS realm; compare bytes, not prototypes.
+    expect(Object.prototype.toString.call(originalCiphertext)).toBe('[object Uint8Array]')
+    const expectedCiphertext = Array.from(originalCiphertext as ArrayLike<number>)
 
     const backup = await exportDexieBackup(source)
     const stores = Object.fromEntries(source.tables.map(table => {
