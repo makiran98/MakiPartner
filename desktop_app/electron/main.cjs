@@ -297,23 +297,65 @@ function setupDatabaseIPC() {
     return db.desbloquearEmpresa(id)
   })
 
-  // ── Inventario ──
-  ipcMain.handle('db:getInventario', () => db.getInventario())
-  ipcMain.handle('db:addInventarioItem', (_, item) => db.addInventarioItem(item))
-  ipcMain.handle('db:updateInventarioItem', (_, id, data) => db.updateInventarioItem(id, data))
+  // ── Inventario SQLite legado: restringido por empresa asignada ──
+  registerMainFrameHandler(ipcMain, 'db:getInventario', event => {
+    const session = localSessions.requireSession(event.sender.id)
+    if (!session) throw new Error('LOCAL_SESSION_REQUIRED')
+    const rows = db.getInventario()
+    if (session.role === 'jefe') return rows
+    const assigned = new Set((db.getUserById(session.userId)?.empresasAsignadas || []).map(String))
+    return rows.filter(row => assigned.has(String(row.empresa_id ?? row.empresaId ?? '')))
+  })
+  registerMainFrameHandler(ipcMain, 'db:addInventarioItem', (event, item) => {
+    requireEmpresaAccess(event, item?.empresa_id ?? item?.empresaId)
+    return db.addInventarioItem(item)
+  })
+  registerMainFrameHandler(ipcMain, 'db:updateInventarioItem', (event, id, data) => {
+    const existing = db.getInventario().find(row => String(row.id) === String(id))
+    if (!existing) throw new Error('INVENTORY_ITEM_NOT_FOUND')
+    const session = requireEmpresaAccess(event, existing.empresa_id ?? existing.empresaId)
+    if (session.role !== 'jefe' && (data?.empresa_id !== undefined || data?.empresaId !== undefined)) {
+      throw new Error('COMPANY_TRANSFER_NOT_ALLOWED')
+    }
+    return db.updateInventarioItem(id, data)
+  })
 
-  // ── Documentos ──
-  ipcMain.handle('db:getDocumentos', () => db.getDocumentos())
-  ipcMain.handle('db:saveDocumento', (_, doc) => db.saveDocumento(doc))
+  // ── Documentos genéricos: filtrar por empresa; RRHH usa su almacén privado ──
+  registerMainFrameHandler(ipcMain, 'db:getDocumentos', event => {
+    const session = localSessions.requireSession(event.sender.id)
+    if (!session) throw new Error('LOCAL_SESSION_REQUIRED')
+    const rows = db.getDocumentos()
+    if (session.role === 'jefe') return rows
+    const assigned = new Set((db.getUserById(session.userId)?.empresasAsignadas || []).map(String))
+    return rows.filter(doc => assigned.has(String(doc.empresa_id ?? doc.empresaId ?? '')))
+  })
+  registerMainFrameHandler(ipcMain, 'db:saveDocumento', (event, doc) => {
+    requireEmpresaAccess(event, doc?.empresa_id ?? doc?.empresaId)
+    return db.saveDocumento(doc)
+  })
 
   // ── Auditoría ──
-  ipcMain.handle('db:logAudit', (_, userId, userName, accion, modulo, detalle) =>
-    db.logAudit(userId, userName, accion, modulo, detalle))
-  ipcMain.handle('db:getAuditLog', (_, limit) => db.getAuditLog(limit))
+  registerMainFrameHandler(ipcMain, 'db:logAudit', (event, _userId, _userName, accion, modulo, detalle) => {
+    const session = localSessions.requireSession(event.sender.id)
+    if (!session) throw new Error('LOCAL_SESSION_REQUIRED')
+    return db.logAudit(session.userId, session.name, accion, modulo, detalle)
+  })
+  registerMainFrameHandler(ipcMain, 'db:getAuditLog', (event, limit) => {
+    requireLocalRole(event, ['jefe'])
+    return db.getAuditLog(limit)
+  })
 
   // ── Configuración ──
-  ipcMain.handle('db:getConfig', (_, key) => db.getConfig(key))
-  ipcMain.handle('db:setConfig', (_, key, value) => db.setConfig(key, value))
+  registerMainFrameHandler(ipcMain, 'db:getConfig', (event, key) => {
+    const session = localSessions.requireSession(event.sender.id)
+    if (!session) throw new Error('LOCAL_SESSION_REQUIRED')
+    if (session.role !== 'jefe' && key !== 'codigo_despacho') throw new Error('CONFIG_ACCESS_DENIED')
+    return db.getConfig(key)
+  })
+  registerMainFrameHandler(ipcMain, 'db:setConfig', (event, key, value) => {
+    requireLocalRole(event, ['jefe'])
+    return db.setConfig(key, value)
+  })
 
   // ── Respaldo: exportación/importación completa reservada al propietario ──
   registerMainFrameHandler(ipcMain, 'db:exportBackup', event => { requireLocalRole(event, ['jefe']); return db.exportBackup(null, dialog) })
