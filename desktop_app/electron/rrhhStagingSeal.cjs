@@ -43,16 +43,16 @@ function sealStagedRrhh(stagingPath, safeStorage, options = {}) {
   const validation = validateRrhhBackupDocuments(documents)
   const snapshot = prepareEncryptedRrhhSnapshot(root, documents, safeStorage, { fs: fsImpl })
   let descriptorCommitted = false
-  const snapshotFiles = inventoryRestoreTree(snapshot.snapshotRoot, { fs: fsImpl, path: pathImpl })
-  const descriptor = {
-    format: DESCRIPTOR,
-    version: 1,
-    snapshotDirectory: 'rrhh-encrypted-snapshot',
-    documentCount: validation.documentCount,
-    totalBytes: validation.totalBytes,
-    files: snapshotFiles
-  }
   try {
+    const snapshotFiles = inventoryRestoreTree(snapshot.snapshotRoot, { fs: fsImpl, path: pathImpl })
+    const descriptor = {
+      format: DESCRIPTOR,
+      version: 1,
+      snapshotDirectory: 'rrhh-encrypted-snapshot',
+      documentCount: validation.documentCount,
+      totalBytes: validation.totalBytes,
+      files: snapshotFiles
+    }
     const descriptorBytes = Buffer.from(JSON.stringify(descriptor), 'utf8')
     writeAtomic(sourcePath, descriptorBytes, fsImpl)
     descriptorCommitted = true
