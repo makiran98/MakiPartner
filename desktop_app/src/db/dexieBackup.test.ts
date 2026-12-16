@@ -337,7 +337,9 @@ describe('respaldo Dexie con IndexedDB y dexie-encrypted', () => {
     rawTarget.version(18).stores(stores)
     await rawTarget.open()
     try {
-      await importInto(rawTarget, new Blob([backup]), {
+      const backupBuffer = new ArrayBuffer(backup.byteLength)
+      new Uint8Array(backupBuffer).set(backup)
+      await importInto(rawTarget, new Blob([backupBuffer]), {
         clearTablesBeforeImport: true,
       })
       const imported = await rawTarget.table('empresas').get(303) as {
