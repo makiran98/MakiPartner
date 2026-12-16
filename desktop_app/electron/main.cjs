@@ -367,16 +367,16 @@ function setupP2PIPC() {
   registerMainFrameHandler(ipcMain, 'p2p:revokeDevice', (event, deviceId) => { requireLocalRole(event, ['jefe']); p2p.revokeDevice(deviceId); return true })
 
   registerMainFrameHandler(ipcMain, 'p2p:setPermissions', (event, userId, perms) => { requireLocalRole(event, ['jefe']); return p2p.setUserPermissions(userId, perms) })
-  registerMainFrameHandler(ipcMain, 'p2p:authorizeFileOperation', (event, clientId, operation, subdir) => { requireLocalRole(event, ['jefe']); return p2p.authorizeFileOperation(clientId, operation, subdir) })
+  registerMainFrameHandler(ipcMain, 'p2p:authorizeFileOperation', (_event, clientId, operation, subdir) => p2p.authorizeFileOperation(clientId, operation, subdir))
 
   // Responder con BD sincronizada al empleado
-  registerMainFrameHandler(ipcMain, 'p2p:sendDbSyncResponse', (event, clientId, dbDump) => { requireLocalRole(event, ['jefe']); return p2p.sendDbSyncResponse(clientId, dbDump) })
+  registerMainFrameHandler(ipcMain, 'p2p:sendDbSyncResponse', (_event, clientId, dbDump) => p2p.sendDbSyncResponse(clientId, dbDump))
 
   // Broadcast de mutación de BD a todos los empleados
-  registerMainFrameHandler(ipcMain, 'p2p:broadcastLocalDbMutation', (event, mutation) => { requireLocalRole(event, ['jefe']); return p2p.broadcastLocalDbMutation(mutation) })
+  registerMainFrameHandler(ipcMain, 'p2p:broadcastLocalDbMutation', (_event, mutation) => p2p.broadcastLocalDbMutation(mutation))
 
   // Señalización WebRTC P2P (Jefe -> Empleado)
-  registerMainFrameHandler(ipcMain, 'p2p:sendWebRTCSignal', (event, clientId, signal) => { requireLocalRole(event, ['jefe']); bridge.sendWebRTCSignal(clientId, signal); return true })
+  registerMainFrameHandler(ipcMain, 'p2p:sendWebRTCSignal', (_event, clientId, signal) => { bridge.sendWebRTCSignal(clientId, signal); return true })
 }
 
 // ─── Helper de seguridad de rutas case-insensitive y anti-traversal ─────────
