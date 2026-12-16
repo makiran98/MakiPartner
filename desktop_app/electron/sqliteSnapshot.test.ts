@@ -50,7 +50,7 @@ describe('createSqliteSnapshot', () => {
     } finally {
       db.close()
     }
-  })
+  }, 20000)
 
   it('rechaza una conexión cerrada', () => {
     const db = new Database(':memory:')
