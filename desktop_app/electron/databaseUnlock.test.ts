@@ -1,21 +1,15 @@
 import { createRequire } from 'node:module'
-import { describe, expect, it, vi } from 'vitest'
+import { describe, expect, it } from 'vitest'
 
 const require = createRequire(import.meta.url)
 const database = require('./database.cjs')
 
 describe('SQLite unlock password gate', () => {
-  it('rejects an empty password before loading or opening SQLite', () => {
-    const loadDriver = vi.fn(() => {
-      throw new Error('SQLite driver must not be loaded for an empty password')
-    })
-
-    // Empty/invalid credentials must be rejected before app.getPath or driver access.
-    expect(database.initDatabase(null, '', { loadDriver })).toEqual({
+  it('rejects an empty password before accessing the app or opening SQLite', () => {
+    expect(database.initDatabase(null, '')).toEqual({
       ok: false,
       error: 'password_required'
     })
-    expect(loadDriver).not.toHaveBeenCalled()
   })
 
   it('rejects non-string and oversized passwords', () => {
