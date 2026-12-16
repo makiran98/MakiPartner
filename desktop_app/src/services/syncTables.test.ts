@@ -35,7 +35,14 @@ describe('política de sincronización local-first', () => {
     }
   });
 
-  it('no sincroniza expedientes privados ni archivos de RRHH', () => {\n    for (const table of ['empleadosCliente', 'vacacionesCliente', 'referenciasCliente', 'archiveroDocumentos', 'archiveroConfig', 'asistenciaNovedades']) {\n      expect(TABLES_TO_SYNC).not.toContain(table);\n      expect(SYNCABLE_TABLES.has(table)).toBe(false);\n    }\n  });\n\n  it('no repite tablas en la lista compartida', () => {
+  it('no sincroniza expedientes privados ni archivos de RRHH', () => {
+    for (const table of ['empleadosCliente', 'vacacionesCliente', 'referenciasCliente', 'archiveroDocumentos', 'archiveroConfig', 'asistenciaNovedades']) {
+      expect(TABLES_TO_SYNC).not.toContain(table);
+      expect(SYNCABLE_TABLES.has(table)).toBe(false);
+    }
+  });
+
+  it('no repite tablas en la lista compartida', () => {
     expect(new Set(TABLES_TO_SYNC).size).toBe(TABLES_TO_SYNC.length);
   });
 });
