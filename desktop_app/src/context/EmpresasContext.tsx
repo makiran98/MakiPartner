@@ -87,6 +87,7 @@ export function EmpresasProvider({ children }: { children: ReactNode }) {
   const isLoading = currentUser ? (rawEmpresas as any) === undefined : false;
 
   const [activeEmpresaId, setActiveEmpresaId] = useState<number | null>(null);
+  const assignedCompanyKey = (currentUser?.empresasAsignadas || []).join('|')
 
   // Si se cierra la sesión, limpiar selección activa inmediatamente
   useEffect(() => {
@@ -124,8 +125,9 @@ export function EmpresasProvider({ children }: { children: ReactNode }) {
 
   // ─── Restauración desde SQLite (sólo al montar, una única vez) ──────────────
   // Asegura que las empresas jamás se pierdan ni se borren al cerrar sesión.
-  // Nota: sin dependencia en currentUser para no re-ejecutarse en cada login/logout.
+  // Restaurar después de autenticar: SQLite limita la respuesta a la cartera del usuario.
   useEffect(() => {
+    if (!currentUser) return
     let cancelled = false
     async function restoreFromSQLite() {
       try {
@@ -190,9 +192,7 @@ export function EmpresasProvider({ children }: { children: ReactNode }) {
     // Esperar 500ms para no interferir con el arranque inicial del renderer
     const timer = setTimeout(() => { restoreFromSQLite() }, 500)
     return () => { cancelled = true; clearTimeout(timer) }
-  // Sin dependencias: sólo se ejecuta una vez al montar el contexto
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [currentUser?.id, currentUser?.role, assignedCompanyKey]);
 
   // ─── Funciones de escritura: soporta tanto Empleado como Jefe ────
   const addEmpresa = async (e: Omit<Empresa, 'id'>) => {
