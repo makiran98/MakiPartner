@@ -204,7 +204,7 @@ function setupAutoUpdater() {
 }
 
 function setupDatabaseIPC() {
-  ipcMain.handle('db:unlock', (_, password) => db.initDatabase(global._makiApp, password))
+  registerMainFrameHandler(ipcMain, 'db:unlock', (_event, password) => db.initDatabase(global._makiApp, password))
 
   // ── Usuarios ──
   registerMainFrameHandler(ipcMain, 'db:getUsers', event => {
@@ -214,7 +214,7 @@ function setupDatabaseIPC() {
     const own = db.getUserById(session.userId)
     return own ? [own] : []
   })
-  ipcMain.handle('db:getUserByEmail', (_, email) => db.getUserByEmail(email))
+  registerMainFrameHandler(ipcMain, 'db:getUserByEmail', (_event, email) => db.getUserByEmail(email))
   registerMainFrameHandler(ipcMain, 'auth:loginLocal', (event, credentials) => {
     if (!credentials || typeof credentials !== 'object') return { ok: false, reason: 'INVALID_CREDENTIALS' }
     const result = db.authenticateLocalUser(credentials.email, credentials.secret, credentials.mode)
