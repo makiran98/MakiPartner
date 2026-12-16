@@ -19,6 +19,8 @@ const mqtt = require('mqtt')
 const fs = require('fs')
 const path = require('path')
 const CryptoJS = require('crypto-js')
+const { getUserById, getEmpresas } = require('./database.cjs')
+const { isMutationWithinCompanyPortfolio } = require('./p2pPolicy.cjs')
 
 // ─── Cifrado Extremo a Extremo (E2EE) para Brokers Públicos ──────────────────
 function getE2EEKey(codigo) {
@@ -218,6 +220,13 @@ function handleHostMessage(topic, msg, client, topics) {
 
   if (!clientId || !msg || !msg.type) return
 
+  // Ningún mensaje privilegiado se procesa hasta que el Jefe haya validado
+  // las credenciales y respondToAuth haya registrado al cliente.
+  if (msg.type !== 'auth' && !connectedClients.has(clientId)) {
+    console.warn(`[MakiBridge] Mensaje previo a autenticación rechazado: ${msg.type}`)
+    return
+  }
+
   console.log(`[MakiBridge] Mensaje de empleado [${clientId}]:`, msg.type)
 
   switch (msg.type) {
@@ -246,11 +255,27 @@ function handleHostMessage(topic, msg, client, topics) {
 
     // ── Mutación de BD (empleado modificó algo) ─────────────────────────────
     case 'db_mutation': {
-      // Notificar al renderer del Jefe para que aplique la mutación
-      sendToWindow('p2p-db-mutation-received', msg)
-      // Retransmitir a todos los demás empleados conectados
-      for (const [id] of connectedClients.entries()) {
-        if (id !== clientId) {
+      const sender = connectedClients.get(clientId)
+      const senderUser = sender && getUserById(sender.userId)
+      const senderCompanyIds = senderUser?.role === 'jefe'
+        ? getEmpresas().map(company => String(company.id))
+        : (Array.isArray(senderUser?.empresasAsignadas) ? senderUser.empresasAsignadas.map(String) : [])
+      if (!senderUser || !isMutationWithinCompanyPortfolio(msg.mutation, senderCompanyIds)) {
+        console.warn(`[MakiBridge] Mutación fuera de cartera rechazada para ${clientId}`)
+        publishToClient(clientId, { type: 'error', code: 'MUTATION_OUTSIDE_COMPANY_SCOPE' })
+        break
+      }
+
+      // Notificar al renderer del Jefe para que aplique la mutación.
+      sendToWindow('p2p-db-mutation-received', { ...msg, clientId, userId: sender.userId })
+      // Solo retransmitir a clientes autenticados cuyo portafolio incluya el registro.
+      for (const [id, recipient] of connectedClients.entries()) {
+        if (id === clientId) continue
+        const recipientUser = getUserById(recipient.userId)
+        const recipientCompanyIds = recipientUser?.role === 'jefe'
+          ? getEmpresas().map(company => String(company.id))
+          : (Array.isArray(recipientUser?.empresasAsignadas) ? recipientUser.empresasAsignadas.map(String) : [])
+        if (recipientUser && isMutationWithinCompanyPortfolio(msg.mutation, recipientCompanyIds)) {
           publishToClient(id, { type: 'db_mutation_broadcast', mutation: msg.mutation })
         }
       }
