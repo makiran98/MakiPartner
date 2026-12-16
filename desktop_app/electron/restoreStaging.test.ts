@@ -57,7 +57,10 @@ describe('restoreStaging', () => {
     root = fs.mkdtempSync(path.join(os.tmpdir(), 'maki-restore-test-'))
     const prepared = prepareRestoreStaging(decodedFixture(), root)
     stagingPath = prepared.stagingPath
-    fs.writeFileSync(path.join(stagingPath, 'dexie.stage'), 'altered ciphertext')
+    const dexiePath = path.join(stagingPath, 'dexie.stage')
+    const tampered = fs.readFileSync(dexiePath)
+    tampered[0] ^= 0xff
+    fs.writeFileSync(dexiePath, tampered)
     expect(() => verifyRestoreStaging(stagingPath!)).toThrow(/Integridad de staging dexie inválida/)
   })
 
