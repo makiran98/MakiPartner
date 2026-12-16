@@ -17,7 +17,7 @@ const path = require('path')
 const crypto = require('crypto')
 const http = require('http')
 const { getConfig, getUserById } = require('./database.cjs')
-const { createInviteToken, isValidSyncMutation, isValidSyncSnapshot, isPrivateNetworkAddress, isValidDeviceIdentity, isFolderAllowed, isFolderAccessible, isFolderVisible, isSafeFileName, isPathInside: isPathSafelyInside } = require('./p2pPolicy.cjs')
+const { createInviteToken, isValidSyncMutation, isValidSyncSnapshot, filterSyncSnapshotByCompany, isMutationWithinCompanyPortfolio, isPrivateNetworkAddress, isValidDeviceIdentity, isFolderAllowed, isFolderAccessible, isFolderVisible, isSafeFileName, isPathInside: isPathSafelyInside } = require('./p2pPolicy.cjs')
 
 // ─── Constantes ──────────────────────────────────────────────────────────────
 const FILE_PORT = 7432
@@ -489,6 +489,11 @@ function handleSecureMessage(ws, msg, clientIP, authTimeout) {
         ws.send(JSON.stringify({ type: 'error', code: 'SYNC_NOT_ALLOWED', message: 'El administrador aún no autorizó la sincronización de datos para este usuario.' }))
         break
       }
+      const syncUser = getUserById(client.userId)
+      if (!Array.isArray(syncUser?.empresasAsignadas) || syncUser.empresasAsignadas.length === 0) {
+        ws.send(JSON.stringify({ type: 'error', code: 'COMPANY_SCOPE_REQUIRED', message: 'El administrador debe asignarte al menos una empresa antes de sincronizar.' }))
+        break
+      }
       if (mainWindowRef) {
         mainWindowRef.webContents.send('p2p-db-sync-request', { clientId, requestMsg: msg })
       }
@@ -499,8 +504,9 @@ function handleSecureMessage(ws, msg, clientIP, authTimeout) {
         break
       }
       const mutation = msg.mutation
-      if (!isValidSyncMutation(mutation)) {
-        ws.send(JSON.stringify({ type: 'error', code: 'MUTATION_INVALID', message: 'Mutación inválida o fuera de las tablas compartidas.' }))
+      const mutationUser = getUserById(client.userId)
+      if (!isMutationWithinCompanyPortfolio(mutation, mutationUser?.empresasAsignadas)) {
+        ws.send(JSON.stringify({ type: 'error', code: 'MUTATION_OUTSIDE_COMPANY_SCOPE', message: 'La mutación no pertenece a una empresa asignada a este usuario.' }))
         break
       }
       // Un cliente (o el Jefe local) hizo una mutación.
@@ -512,12 +518,10 @@ function handleSecureMessage(ws, msg, clientIP, authTimeout) {
       
       // Retransmitir a los demás clientes
       for (const [id, c] of clients.entries()) {
-        if (id !== clientId && getUserPermissions(c.userId).canSyncDatabase) {
-          c.ws.send(JSON.stringify({
-            type: 'db_mutation_broadcast',
-            mutation: msg.mutation
-          }))
-        }
+        if (id === clientId || !getUserPermissions(c.userId).canSyncDatabase) continue
+        const recipient = getUserById(c.userId)
+        if (!isMutationWithinCompanyPortfolio(msg.mutation, recipient?.empresasAsignadas)) continue
+        c.ws.send(JSON.stringify({ type: 'db_mutation_broadcast', mutation: msg.mutation }))
       }
       break
     }
@@ -961,10 +965,13 @@ function sendDbSyncResponse(clientId, dbDump) {
   if (!client || !getUserPermissions(client.userId).canSyncDatabase) return false
   // El servidor valida el snapshot en el proceso principal; no confía en la
   // allowlist aplicada por el renderer. Expedientes RRHH/Archivero quedan fuera.
-  if (!isValidSyncSnapshot(dbDump)) {
-    try { client.ws.send(JSON.stringify({ type: 'error', code: 'SYNC_SNAPSHOT_REJECTED', message: 'El snapshot contiene tablas no autorizadas o tiene un formato inválido.' })) } catch {}
+  const user = getUserById(client.userId)
+  const scopedDump = filterSyncSnapshotByCompany(dbDump, user?.empresasAsignadas)
+  if (!scopedDump || !isValidSyncSnapshot(scopedDump)) {
+    try { client.ws.send(JSON.stringify({ type: 'error', code: 'SYNC_SNAPSHOT_REJECTED', message: 'El snapshot no es válido o no puede limitarse a la cartera asignada.' })) } catch {}
     return false
   }
+  dbDump = scopedDump
   const chunkSize = 256 * 1024
   const total = Math.ceil(dbDump.length / chunkSize)
   if (total < 1 || total > 512) {
@@ -997,15 +1004,13 @@ function sendDbSyncResponse(clientId, dbDump) {
  * Retransmitir una mutación iniciada localmente por el Jefe a todos los clientes
  */
 function broadcastLocalDbMutation(mutation) {
-  // Rechazar en el servidor mutaciones de tablas fuera de la allowlist.
+  // Rechazar mutaciones fuera de la allowlist y filtrar por cartera de cada destino.
   if (!isValidSyncMutation(mutation)) return false
   for (const [id, c] of clients.entries()) {
-    if (getUserPermissions(c.userId).canSyncDatabase) {
-      c.ws.send(JSON.stringify({
-        type: 'db_mutation_broadcast',
-        mutation
-      }))
-    }
+    if (!getUserPermissions(c.userId).canSyncDatabase) continue
+    const recipient = getUserById(c.userId)
+    if (!isMutationWithinCompanyPortfolio(mutation, recipient?.empresasAsignadas)) continue
+    c.ws.send(JSON.stringify({ type: 'db_mutation_broadcast', mutation }))
   }
   return true
 }
