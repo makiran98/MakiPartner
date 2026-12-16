@@ -243,7 +243,20 @@ export function EmpresasProvider({ children }: { children: ReactNode }) {
     }
     if (e.id !== undefined) {
       try {
-        const validated = EmpresaSchema.parse(e);
+        const existing = await db.empresas.get(e.id)
+        if (!existing) throw new Error('La empresa ya no existe en la cartera local.')
+        const employeeFields = new Set([
+          'sector', 'responsable', 'email', 'telefono', 'ciudad', 'regimen',
+          'categoriaNegocio', 'obligadoContabilidad', 'estado', 'salud',
+          'pendientes', 'completados', 'ultimaActividad', 'notas',
+          'responsabilidadesTributarias', 'esContribuyenteEspecial', 'esAgenteRetencion',
+          'esSectorPublico', 'domicilioGalapagos', 'feriadosLocales',
+          'fuenteFeriadosLocales', 'provincia', 'canton'
+        ])
+        const safeInput = currentUser?.role === 'jefe'
+          ? e
+          : { ...existing, ...Object.fromEntries(Object.entries(e).filter(([key]) => employeeFields.has(key))) }
+        const validated = EmpresaSchema.parse(safeInput)
         const duplicada = buscarEmpresaDuplicadaPorRuc(await db.empresas.toArray(), validated.ruc, e.id);
         if (duplicada) throw new Error('Ya existe otra empresa registrada con ese RUC. Revisa el identificador fiscal antes de guardar.');
         if (!isHost || currentUser?.role !== 'jefe') {
