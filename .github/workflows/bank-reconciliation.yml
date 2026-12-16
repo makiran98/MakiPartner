@@ -12,6 +12,7 @@ on:
     paths:
       - ".github/workflows/bank-reconciliation.yml"
       - "desktop_app/electron/database.cjs"
+      - "desktop_app/electron/databaseUnlock.test.ts"
       - "desktop_app/electron/sqliteDriver.cjs"
       - "desktop_app/electron/sqliteDriver.test.ts"
       - "desktop_app/electron/sqliteSnapshot.cjs"
@@ -121,6 +122,7 @@ on:
       - main
     paths:
       - "desktop_app/electron/database.cjs"
+      - "desktop_app/electron/databaseUnlock.test.ts"
       - "desktop_app/electron/sqliteDriver.cjs"
       - "desktop_app/electron/sqliteDriver.test.ts"
       - "desktop_app/electron/sqliteSnapshot.cjs"
