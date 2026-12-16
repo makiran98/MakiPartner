@@ -93,6 +93,6 @@ describe('sellado del componente RRHH en staging', () => {
     stagingPath = prepared.stagingPath
     const unavailable = { ...safeStorage, isEncryptionAvailable: () => false }
     expect(() => sealStagedRrhh(stagingPath!, unavailable)).toThrow(/cifrado seguro/)
-    expect(fs.readFileSync(path.join(stagingPath!, 'rrhh.stage'), 'utf8')).toContain('%PDF-1.7')
+    const preserved = JSON.parse(fs.readFileSync(path.join(stagingPath!, 'rrhh.stage'), 'utf8'))\n    expect(Buffer.from(preserved[0].buffer, 'base64').toString('utf8')).toContain('%PDF-1.7')
   })
 })
