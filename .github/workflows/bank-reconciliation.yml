@@ -86,6 +86,7 @@ on:
       - "desktop_app/src/db/dexieBackup.ts"
       - "desktop_app/src/db/dexieBackup.test.ts"
       - "desktop_app/src/db/database.ts"
+      - "desktop_app/scripts/test-dexie-encryption-compat.mjs"
       - "desktop_app/package.json"
       - "desktop_app/package-lock.json"
       - "desktop_app/.npmrc"
@@ -177,6 +178,7 @@ on:
       - "desktop_app/src/db/dexieBackup.ts"
       - "desktop_app/src/db/dexieBackup.test.ts"
       - "desktop_app/src/db/database.ts"
+      - "desktop_app/scripts/test-dexie-encryption-compat.mjs"
       - "desktop_app/src/services/invoicePaymentService.ts"
       - "desktop_app/src/services/invoicePaymentService.test.ts"
       - "desktop_app/package.json"
@@ -221,6 +223,11 @@ jobs:
         run: npm test
       - name: Build application
         run: npm run build
+      - name: Verify legacy Dexie ciphertext compatibility
+        run: |
+          npm install --prefix /tmp/dexie-compat --no-save --package-lock=false --legacy-peer-deps dexie@4.4.4 fake-indexeddb@6.2.8 tslib dexie-encrypted-v2@npm:dexie-encrypted@2.0.0 dexie-encrypted-v4@npm:dexie-encrypted@4.2.0-beta.2
+          cp scripts/test-dexie-encryption-compat.mjs /tmp/dexie-compat/test.mjs
+          node /tmp/dexie-compat/test.mjs
 
   validate-mobile:
     runs-on: ubuntu-latest
