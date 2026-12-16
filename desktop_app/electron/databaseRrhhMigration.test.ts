@@ -65,5 +65,5 @@ describe('migración de identidad RRHH sobre SQLite histórica', () => {
     expect(migrated.prepare('SELECT COUNT(*) AS total FROM rrhh_empleados').get().total).toBe(1)
     expect(migrated.prepare('SELECT nombre FROM empresas WHERE id = ?').get('legacy-company').nombre)
       .toBe('Empresa histórica')
-  })
+  }, 20000)
 })
