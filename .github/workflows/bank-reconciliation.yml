@@ -8,7 +8,9 @@ on:
       - fix/fase1-conciliacion-bancaria
       - fix/fase1-motor-asientos-cuentas
       - feat/respaldo-integral-sqlite-dexie
+      - fix/backup-container-manifest-validation
     paths:
+      - ".github/workflows/bank-reconciliation.yml"
       - "desktop_app/electron/database.cjs"
       - "desktop_app/electron/sqliteDriver.cjs"
       - "desktop_app/electron/sqliteDriver.test.ts"
