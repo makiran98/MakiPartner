@@ -70,10 +70,12 @@ function isMutationWithinCompanyPortfolio(mutation, companyIds) {
   const allowed = new Set((Array.isArray(companyIds) ? companyIds : [])
     .filter(id => (typeof id === 'string' || typeof id === 'number') && String(id).trim())
     .map(id => String(id).trim()))
-  if (!allowed.size || mutation.action === 'delete') return false
+  if (!allowed.size) return false
   if (mutation.table === 'empresas') {
+    if (mutation.action === 'delete') return allowed.has(String(mutation.key ?? ''))
     return mutation.action === 'put' && allowed.has(String(mutation.obj?.id ?? mutation.key ?? ''))
   }
+  if (mutation.action === 'delete') return false
   if (mutation.table === 'eventosFiscales') {
     const ids = mutation.obj?.clientesIds
     return Array.isArray(ids) && ids.length > 0 && ids.every(id => allowed.has(String(id)))
