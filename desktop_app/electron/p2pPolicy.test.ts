@@ -119,6 +119,26 @@ describe('política de seguridad RRHH y cartera multiempresa', () => {
     expect(USER_PROFILE_UPDATE_FIELDS.has('role')).toBe(false);
   });
 
+  it('limita snapshots y mutaciones a la cartera de empresas asignada', () => {
+    const snapshot = JSON.stringify({ data: {
+      tables: [{ name: 'empresas', rowCount: 2 }, { name: 'asientosContables', rowCount: 2 }, { name: 'eventosFiscales', rowCount: 1 }],
+      data: [
+        { tableName: 'empresas', rows: [{ id: '1' }, { id: '2' }] },
+        { tableName: 'asientosContables', rows: [{ id: 'a', empresaId: '1' }, { id: 'b', empresaId: '2' }] },
+        { tableName: 'eventosFiscales', rows: [{ id: 'e', clientesIds: ['1', '2'], declaradoPor: { '1': true, '2': false } }] }
+      ]
+    } });
+    const scoped = JSON.parse(filterSyncSnapshotByCompany(snapshot, ['1']));
+    expect(scoped.data.data[0].rows.map((row: any) => row.id)).toEqual(['1']);
+    expect(scoped.data.data[1].rows.map((row: any) => row.id)).toEqual(['a']);
+    expect(scoped.data.data[2].rows[0].clientesIds).toEqual(['1']);
+    expect(scoped.data.data[2].rows[0].declaradoPor).toEqual({ '1': true });
+    expect(filterSyncSnapshotByCompany(snapshot, [])).not.toBeNull();
+    expect(isMutationWithinCompanyPortfolio({ table: 'asientosContables', action: 'put', obj: { empresaId: '1' } }, ['1'])).toBe(true);
+    expect(isMutationWithinCompanyPortfolio({ table: 'asientosContables', action: 'put', obj: { empresaId: '2' } }, ['1'])).toBe(false);
+    expect(isMutationWithinCompanyPortfolio({ table: 'asientosContables', action: 'delete', key: 'a' }, ['1'])).toBe(false);
+  });
+
   it('rechaza snapshots P2P con tablas laborales privadas', () => {
     const safe = JSON.stringify({ data: {
       tables: [{ name: 'empresas' }, { name: 'asientosContables' }],
