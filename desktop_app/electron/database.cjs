@@ -588,7 +588,7 @@ function assignRrhhIdentity(input, actorUserId) {
   const legacyEmployeeId = input?.legacyEmployeeId == null || input.legacyEmployeeId === '' ? null : String(input.legacyEmployeeId).trim()
   if (!userId || userId.length > 128 || !companyId || companyId.length > 128 ||
       !actorUserId || typeof actorUserId !== 'string' || displayName.length < 2 || displayName.length > 160 ||
-      (legacyEmployeeId !== null && (legacyEmployeeId.length > 128 || /[\\/\\\\\\u0000]/.test(legacyEmployeeId)))) {
+      (legacyEmployeeId !== null && (legacyEmployeeId.length > 128 || (legacyEmployeeId.includes('/') || legacyEmployeeId.includes('\\\\') || legacyEmployeeId.includes('\\0'))))) {
     throw new Error('INVALID_RRHH_IDENTITY')
   }
   const assign = db.transaction(() => {
