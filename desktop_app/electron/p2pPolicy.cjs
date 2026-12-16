@@ -34,6 +34,54 @@ function isValidSyncSnapshot(snapshot) {
 
 
 
+function filterSyncSnapshotByCompany(snapshot, companyIds) {
+  if (!isValidSyncSnapshot(snapshot)) return null
+  const allowed = new Set((Array.isArray(companyIds) ? companyIds : [])
+    .filter(id => (typeof id === 'string' || typeof id === 'number') && String(id).trim())
+    .map(id => String(id).trim()))
+  const parsed = JSON.parse(snapshot)
+  const payload = parsed.data
+  for (const table of payload.data) {
+    if (table.tableName === 'empresas') {
+      table.rows = table.rows.filter(row => allowed.has(String(row?.id ?? '')))
+    } else if (table.tableName === 'eventosFiscales') {
+      table.rows = table.rows.flatMap(row => {
+        const clientes = Array.isArray(row?.clientesIds) ? row.clientesIds.map(String).filter(id => allowed.has(id)) : []
+        if (!clientes.length) return []
+        const declaradoPor = row.declaradoPor && typeof row.declaradoPor === 'object'
+          ? Object.fromEntries(Object.entries(row.declaradoPor).filter(([id]) => allowed.has(String(id))))
+          : {}
+        return [{ ...row, clientesIds: clientes, declaradoPor }]
+      })
+    } else {
+      table.rows = table.rows.filter(row => {
+        const companyId = row?.empresaId ?? row?.empresa_id
+        return companyId !== null && companyId !== undefined && allowed.has(String(companyId))
+      })
+    }
+    const schema = payload.tables.find(item => item.name === table.tableName)
+    if (schema) schema.rowCount = table.rows.length
+  }
+  return JSON.stringify(parsed)
+}
+
+function isMutationWithinCompanyPortfolio(mutation, companyIds) {
+  if (!isValidSyncMutation(mutation)) return false
+  const allowed = new Set((Array.isArray(companyIds) ? companyIds : [])
+    .filter(id => (typeof id === 'string' || typeof id === 'number') && String(id).trim())
+    .map(id => String(id).trim()))
+  if (!allowed.size || mutation.action === 'delete') return false
+  if (mutation.table === 'empresas') {
+    return mutation.action === 'put' && allowed.has(String(mutation.obj?.id ?? mutation.key ?? ''))
+  }
+  if (mutation.table === 'eventosFiscales') {
+    const ids = mutation.obj?.clientesIds
+    return Array.isArray(ids) && ids.length > 0 && ids.every(id => allowed.has(String(id)))
+  }
+  const companyId = mutation.obj?.empresaId ?? mutation.obj?.empresa_id
+  return companyId !== null && companyId !== undefined && allowed.has(String(companyId))
+}
+
 function decodeP2PUploadBase64(value, maxBytes = 15 * 1024 * 1024) {
   if (typeof value !== 'string' || value.length === 0 ||
       value.length > Math.ceil(maxBytes / 3) * 4 ||
@@ -207,4 +255,4 @@ function isPathInside(basePath, targetPath, fsImpl = fs) {
   }
 }
 
-module.exports = { USER_PROFILE_UPDATE_FIELDS, sanitizeUserProfileUpdate, SYNCABLE_TABLES, createInviteToken, isValidSyncMutation, isValidSyncSnapshot, decodeP2PUploadBase64, isPrivateNetworkAddress, isValidDeviceIdentity, isFolderAllowed, isFolderAccessible, isFolderVisible, isSafeFileName, isPathInside, normalizeAssignedCompanySubdir, isSafeCompanyFileName, filterAssignedCompanyRootEntries };
+module.exports = { USER_PROFILE_UPDATE_FIELDS, sanitizeUserProfileUpdate, SYNCABLE_TABLES, createInviteToken, isValidSyncMutation, isValidSyncSnapshot, decodeP2PUploadBase64, isPrivateNetworkAddress, isValidDeviceIdentity, isFolderAllowed, isFolderAccessible, isFolderVisible, isSafeFileName, isPathInside, normalizeAssignedCompanySubdir, isSafeCompanyFileName, filterAssignedCompanyRootEntries, filterSyncSnapshotByCompany, isMutationWithinCompanyPortfolio };
