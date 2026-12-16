@@ -25,7 +25,8 @@ function makeStaging(root: string) {
   return staging
 }
 
-function makeAdapters(state: Record<string, string>, events: string[], failAt?: string) {
+function makeAdapters(state: Record<string, string>, events: string[], failAt?: string | string[]) {
+  const failures = new Set(Array.isArray(failAt) ? failAt : failAt ? [failAt] : [])
   const adapters: Record<string, Record<string, (arg: any) => any>> = {}
   for (const name of ['sqlite', 'dexie', 'rrhh']) {
     adapters[name] = {
@@ -36,11 +37,11 @@ function makeAdapters(state: Record<string, string>, events: string[], failAt?: 
       install: async (_staging: string, _snapshot: unknown, context: { component: string }) => {
         events.push('install:' + name)
         state[name] = 'restored-' + name
-        if (failAt === 'install:' + context.component) throw new Error('simulated interruption')
+        if (failures.has('install:' + context.component)) throw new Error('simulated interruption')
       },
       restore: async (snapshot: { value: string }, context: { component: string }) => {
         events.push('rollback:' + context.component)
-        if (failAt === 'rollback:' + context.component) throw new Error('rollback failure')
+        if (failures.has('rollback:' + context.component)) throw new Error('rollback failure')
         state[context.component] = snapshot.value
       },
       verifyActive: async (context: { component: string }) => {
@@ -95,7 +96,7 @@ describe('restoreTransaction', () => {
       dexie: 'old-dexie',
       rrhh: 'old-rrhh',
     })
-    expect(events.slice(-3)).toEqual(['rollback:rrhh', 'rollback:dexie', 'rollback:sqlite'])
+    expect(events.slice(-6)).toEqual(['rollback:rrhh', 'verify:rrhh', 'rollback:dexie', 'verify:dexie', 'rollback:sqlite', 'verify:sqlite'])
   })
 
   it('recovers an interrupted swap after restart by restoring all snapshots', async () => {
@@ -129,7 +130,7 @@ describe('restoreTransaction', () => {
       dexie: 'old-dexie',
       rrhh: 'old-rrhh',
     })
-    expect(events.slice(0, 3)).toEqual(['rollback:rrhh', 'rollback:dexie', 'rollback:sqlite'])
+    expect(events.slice(0, 6)).toEqual(['rollback:rrhh', 'verify:rrhh', 'rollback:dexie', 'verify:dexie', 'rollback:sqlite', 'verify:sqlite'])
   })
 
   it('leaves a needs_recovery marker if rollback itself fails', async () => {
@@ -140,7 +141,7 @@ describe('restoreTransaction', () => {
       userDataPath: root,
       stagingPath: makeStaging(root),
       transactionId: '123e4567-e89b-42d3-a456-426614174003',
-      adapters: makeAdapters(state, events, 'rollback:sqlite'),
+      adapters: makeAdapters(state, events, ['install:rrhh', 'rollback:sqlite']),
       fs,
     })).rejects.toThrow('simulated interruption')
 
