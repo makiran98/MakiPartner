@@ -68,9 +68,16 @@ const encryptedTables = {
 }
 
 function normalizeIndexedDbBinaryValues(value: unknown): unknown {
-  if (Object.prototype.toString.call(value) === '[object Uint8Array]') {
-    return new Uint8Array(value as ArrayLike<number>)
+  const tag = Object.prototype.toString.call(value)
+  if (tag === '[object Uint8Array]' || tag === '[object Uint8ClampedArray]' ||
+      tag === '[object Int8Array]' || tag === '[object Int16Array]' ||
+      tag === '[object Uint16Array]' || tag === '[object Int32Array]' ||
+      tag === '[object Uint32Array]' || tag === '[object Float32Array]' ||
+      tag === '[object Float64Array]' || tag === '[object DataView]') {
+    const view = value as ArrayBufferView
+    return new Uint8Array(view.buffer.slice(view.byteOffset, view.byteOffset + view.byteLength))
   }
+  if (tag === '[object ArrayBuffer]') return new Uint8Array(value as ArrayBuffer)
   if (Array.isArray(value)) return value.map(normalizeIndexedDbBinaryValues)
   if (value && typeof value === 'object') {
     return Object.fromEntries(Object.entries(value).map(([key, entry]) => [
