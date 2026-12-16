@@ -313,7 +313,9 @@ async function startSecureServer(mainWindow) {
         const resolvedActive = path.resolve(activeFolderPath)
 
         const relativeFolder = path.dirname(path.relative(resolvedActive, resolvedTarget))
-        if (!isFolderAllowed(downloadPermissions.allowedFolders, relativeFolder === '.' ? '' : relativeFolder) || !isPathInside(resolvedActive, resolvedTarget)) {
+        if (!isFolderAllowed(downloadPermissions.allowedFolders, relativeFolder === '.' ? '' : relativeFolder) ||
+            !isCompanyFolderAllowed(tokenRecord.userId, relativeFolder === '.' ? '' : relativeFolder, false) ||
+            !isPathInside(resolvedActive, resolvedTarget)) {
           res.writeHead(403, { 'Content-Type': 'application/json' })
           return res.end(JSON.stringify({ error: 'Path Traversal bloqueado' }))
         }
