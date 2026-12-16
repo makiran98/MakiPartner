@@ -1,15 +1,9 @@
 /**
- * catastroSRI.ts — Escudo Preventivo Anti-Empresas Fantasmas (SRI Ecuador)
- * 
- * Verifica en tiempo real si un RUC proveedor figura en el Catastro Oficial
- * de Empresas Fantasmas o Contribuyentes con Transacciones Inexistentes del SRI.
- * 
- * De acuerdo con el Art. 25 de la Ley de Régimen Tributario Interno (LRTI) y
- * resoluciones del SRI, los comprobantes de estas entidades:
- * - NO sustentan costos ni gastos deducibles de Impuesto a la Renta.
- * - NO otorgan derecho a crédito tributario de IVA.
- * - Conllevan sanción pecuniaria del 100% de recargo y riesgo penal tributario.
+ * Catastro preventivo SRI. Los registros deben proceder de una descarga oficial
+ * o de una importación local revisada; este módulo no consulta el SRI en tiempo real
+ * ni determina por sí solo efectos tributarios o sanciones.
  */
+import * as XLSX from 'xlsx'
 
 export interface EmpresaFantasmaSRI {
   ruc: string
@@ -17,6 +11,7 @@ export interface EmpresaFantasmaSRI {
   numeroResolucion?: string
   fechaPublicacion?: string
   motivo: string
+  fuente?: 'SRI' | 'local'
 }
 
 // Catastro base oficial referencial del SRI (RUCs representativos sancionados)
@@ -26,6 +21,63 @@ export interface EmpresaFantasmaSRI {
 const CATASTRO_BASE_SRI: EmpresaFantasmaSRI[] = []
 
 const STORAGE_KEY = 'maki_catastro_sri_adicional'
+
+const normalizarEncabezado = (value: unknown) => String(value ?? '')
+  .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+  .toUpperCase().replace(/[^A-Z0-9]+/g, '_').replace(/^_|_$/g, '')
+
+/** Lee el XLS/XLSX publicado en el apartado oficial de Empresas Fantasmas del SRI. */
+export function parsearCatastroSRIWorkbook(buffer: ArrayBuffer): EmpresaFantasmaSRI[] {
+  if (!buffer.byteLength) throw new Error('El archivo del catastro está vacío.')
+  if (buffer.byteLength > 50 * 1024 * 1024) throw new Error('El catastro supera el límite de 50 MB.')
+  const workbook = XLSX.read(buffer, { type: 'array', cellDates: false })
+  const aliases = {
+    ruc: ['NUMERO_RUC', 'RUC'],
+    razonSocial: ['RAZON_SOCIAL', 'RAZON_SOCIAL_CONTRIBUYENTE'],
+    resolucion: ['RESOLUCION_CALIFICACION', 'RESOLUCION'],
+    fecha: ['FECHA_NOTIFICACION_RESOLUCION', 'FECHA_PUBLICACION', 'FECHA_RESOLUCION'],
+    motivo: ['DETALLE_CALIFICACION', 'MOTIVO', 'TIPO_CALIFICACION']
+  } as const
+  for (const sheetName of workbook.SheetNames) {
+    const rows = XLSX.utils.sheet_to_json<unknown[]>(workbook.Sheets[sheetName], {
+      header: 1, defval: '', raw: false
+    })
+    const headerIndex = rows.findIndex(row => {
+      const headers = row.map(normalizarEncabezado)
+      return aliases.ruc.some(a => headers.includes(a)) &&
+        aliases.razonSocial.some(a => headers.includes(a))
+    })
+    if (headerIndex < 0) continue
+    const headers = rows[headerIndex].map(normalizarEncabezado)
+    const indexOf = (names: readonly string[]) => headers.findIndex(h => names.includes(h))
+    const indexes = {
+      ruc: indexOf(aliases.ruc),
+      razonSocial: indexOf(aliases.razonSocial),
+      resolucion: indexOf(aliases.resolucion),
+      fecha: indexOf(aliases.fecha),
+      motivo: indexOf(aliases.motivo)
+    }
+    const get = (row: unknown[], index: number) => index < 0 ? '' : String(row[index] ?? '').trim()
+    const result: EmpresaFantasmaSRI[] = []
+    for (const row of rows.slice(headerIndex + 1)) {
+      const ruc = get(row, indexes.ruc).replace(/\D/g, '')
+      const razonSocial = get(row, indexes.razonSocial)
+      if (!/^\d{13}$/.test(ruc) || !razonSocial) continue
+      result.push({
+        ruc,
+        razonSocial,
+        numeroResolucion: get(row, indexes.resolucion) || undefined,
+        fechaPublicacion: get(row, indexes.fecha) || undefined,
+        motivo: get(row, indexes.motivo) || 'Registro incluido en el catastro publicado por el SRI',
+        fuente: 'SRI'
+      })
+    }
+    if (!result.length) throw new Error('Se reconocieron las columnas del catastro, pero no hay registros RUC válidos.')
+    if (result.length > 100000) throw new Error('El catastro contiene más de 100.000 registros; revisa el archivo.')
+    return result
+  }
+  throw new Error('No se reconocieron las columnas NUMERO_RUC y RAZON_SOCIAL del catastro SRI.')
+}
 
 /**
  * Obtiene el catastro importado y los agregados locales. La base integrada está vacía hasta cargar una fuente oficial verificable.
@@ -91,8 +143,9 @@ export function agregarAlCatastro(empresas: EmpresaFantasmaSRI[]): number {
 }
 
 /**
- * Importa catastro desde un archivo CSV delimitado por comas o punto y coma
- * Formato esperado: RUC;RAZON_SOCIAL;RESOLUCION;FECHA;MOTIVO
+ * Importa un CSV local delimitado por comas o punto y coma.
+ * Formato: RUC;RAZON_SOCIAL;RESOLUCION;FECHA;MOTIVO.
+ * La importación CSV se marca como local, no como descarga oficial SRI.
  */
 export function importarCatastroCSV(textoCSV: string): number {
   const lineas = textoCSV.split(/\r?\n/)
@@ -113,7 +166,8 @@ export function importarCatastroCSV(textoCSV: string): number {
           razonSocial: partes[1] || 'Empresa Sancionada',
           numeroResolucion: partes[2] || 'S/N',
           fechaPublicacion: partes[3] || new Date().toISOString().split('T')[0],
-          motivo: partes[4] || 'Empresa declarada con transacciones inexistentes por el SRI'
+          motivo: partes[4] || 'Registro importado localmente',
+          fuente: 'local'
         })
       }
     }

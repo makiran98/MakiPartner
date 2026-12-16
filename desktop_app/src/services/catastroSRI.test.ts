@@ -1,0 +1,53 @@
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import * as XLSX from 'xlsx'
+import { parsearCatastroSRIWorkbook, importarCatastroCSV, obtenerCatastroCompleto } from './catastroSRI'
+
+function workbookBuffer(rows: unknown[][]): ArrayBuffer {
+  const workbook = XLSX.utils.book_new()
+  XLSX.utils.book_append_sheet(workbook, XLSX.utils.aoa_to_sheet(rows), 'Catastro')
+  return XLSX.write(workbook, { type: 'array', bookType: 'xlsx' }) as ArrayBuffer
+}
+
+afterEach(() => {
+  localStorage.clear()
+  vi.restoreAllMocks()
+})
+
+describe('catastro SRI', () => {
+  it('importa el XLS oficial por sus encabezados y conserva resolución, fecha y detalle', () => {
+    const rows = parsearCatastroSRIWorkbook(workbookBuffer([
+      ['CATASTRO DE EMPRESAS INEXISTENTES'],
+      ['NRO_CONTRIBUYENTE', 'NUMERO_RUC', 'RAZON_SOCIAL', 'RESOLUCION_CALIFICACION', 'FECHA_NOTIFICACION_RESOLUCION', 'DETALLE_CALIFICACION'],
+      [1, '0993367110001', 'SOCIEDAD DE PRUEBA S.A.', 'DIZ8-DIRACSC-2026-0000002-M', '27/2/2026', 'EMPRESA FANTASMA O SUPUESTA']
+    ]))
+    expect(rows).toHaveLength(1)
+    expect(rows[0]).toMatchObject({
+      ruc: '0993367110001',
+      razonSocial: 'SOCIEDAD DE PRUEBA S.A.',
+      numeroResolucion: 'DIZ8-DIRACSC-2026-0000002-M',
+      fechaPublicacion: '27/2/2026',
+      motivo: 'EMPRESA FANTASMA O SUPUESTA',
+      fuente: 'SRI'
+    })
+  })
+
+  it('rechaza libros vacíos, sin encabezados oficiales o sin RUC válido', () => {
+    expect(() => parsearCatastroSRIWorkbook(new ArrayBuffer(0))).toThrow(/vacío/)
+    expect(() => parsearCatastroSRIWorkbook(workbookBuffer([['RUC','NOMBRE'],['123','X']]))).toThrow(/no se reconocieron/)
+    expect(() => parsearCatastroSRIWorkbook(workbookBuffer([
+      ['NUMERO_RUC','RAZON_SOCIAL'],['123','X']
+    ]))).toThrow(/no hay registros RUC válidos/)
+  })
+
+  it('no inventa resolución ni fecha en la importación CSV local', () => {
+    const count = importarCatastroCSV('RUC;RAZON_SOCIAL;RESOLUCION;FECHA;MOTIVO\\n0993367110001;SOCIEDAD LOCAL;;;')
+    expect(count).toBe(1)
+    expect(obtenerCatastroCompleto()[0]).toMatchObject({
+      ruc: '0993367110001',
+      numeroResolucion: undefined,
+      fechaPublicacion: undefined,
+      fuente: 'local',
+      motivo: 'Registro importado localmente'
+    })
+  })
+})
