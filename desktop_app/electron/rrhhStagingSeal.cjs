@@ -6,6 +6,7 @@ const crypto = require('node:crypto')
 const { verifyRestoreStaging, validateRrhhBackupDocuments } = require('./restoreStaging.cjs')
 const { prepareEncryptedRrhhSnapshot } = require('./rrhhRestoreStaging.cjs')
 const { createRrhhDocumentStore } = require('./rrhhDocumentStore.cjs')
+const { inventoryRestoreTree, verifyRestoreTree } = require('./restoreTreeIntegrity.cjs')
 
 const DESCRIPTOR = 'MakiPartnerEncryptedRrhhStage'
 
@@ -42,12 +43,14 @@ function sealStagedRrhh(stagingPath, safeStorage, options = {}) {
   const validation = validateRrhhBackupDocuments(documents)
   const snapshot = prepareEncryptedRrhhSnapshot(root, documents, safeStorage, { fs: fsImpl })
   let descriptorCommitted = false
+  const snapshotFiles = inventoryRestoreTree(snapshot.snapshotRoot, { fs: fsImpl, path: pathImpl })
   const descriptor = {
     format: DESCRIPTOR,
     version: 1,
     snapshotDirectory: 'rrhh-encrypted-snapshot',
     documentCount: validation.documentCount,
-    totalBytes: validation.totalBytes
+    totalBytes: validation.totalBytes,
+    files: snapshotFiles
   }
   try {
     const descriptorBytes = Buffer.from(JSON.stringify(descriptor), 'utf8')
@@ -62,6 +65,10 @@ function sealStagedRrhh(stagingPath, safeStorage, options = {}) {
           size: descriptorBytes.length,
           sha256: sha256(descriptorBytes)
         }
+      },
+      rrhhSnapshot: {
+        directory: 'rrhh-encrypted-snapshot',
+        files: snapshotFiles
       }
     }
     const manifestPath = pathImpl.join(root, 'staging-manifest.json')
@@ -85,12 +92,18 @@ function validateSealedStagedRrhh(stagingPath, safeStorage, options = {}) {
   const root = fsImpl.realpathSync(stagingPath)
   const descriptor = JSON.parse(fsImpl.readFileSync(pathImpl.join(root, 'rrhh.stage'), 'utf8'))
   if (!descriptor || descriptor.format !== DESCRIPTOR || descriptor.version !== 1 ||
-      descriptor.snapshotDirectory !== 'rrhh-encrypted-snapshot' ||
+      descriptor.snapshotDirectory !== 'rrhh-encrypted-snapshot' || !Array.isArray(descriptor.files) ||
       !Number.isSafeInteger(descriptor.documentCount) || descriptor.documentCount < 0 ||
       !Number.isSafeInteger(descriptor.totalBytes) || descriptor.totalBytes < 0) {
     throw new Error('Descriptor de snapshot cifrado RRHH inválido')
   }
   const snapshotRoot = pathImpl.join(root, descriptor.snapshotDirectory)
+  const manifestInventory = verified.manifest.rrhhSnapshot
+  if (!manifestInventory || manifestInventory.directory !== descriptor.snapshotDirectory ||
+      JSON.stringify(manifestInventory.files) !== JSON.stringify(descriptor.files)) {
+    throw new Error('Inventario de snapshot RRHH no coincide con el manifiesto')
+  }
+  verifyRestoreTree(snapshotRoot, descriptor.files, { fs: fsImpl, path: pathImpl })
   const stat = fsImpl.lstatSync(snapshotRoot)
   if (!stat.isDirectory() || stat.isSymbolicLink()) throw new Error('Snapshot cifrado RRHH inválido')
   const store = createRrhhDocumentStore({
