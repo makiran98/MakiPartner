@@ -168,6 +168,17 @@ async function runRestoreTransaction(options) {
   if (typeof options.stagingPath !== 'string' || !path.isAbsolute(options.stagingPath)) {
     throw new TypeError('Ruta absoluta de staging requerida')
   }
+  const stagingStat = fsImpl.lstatSync(options.stagingPath)
+  if (!stagingStat.isDirectory() || stagingStat.isSymbolicLink() ||
+      !path.basename(options.stagingPath).startsWith('.restore-staging-')) {
+    throw new Error('Directorio de staging de restauración inválido')
+  }
+  const stagingRoot = fsImpl.realpathSync(options.stagingPath)
+  const relativeStaging = path.relative(root, stagingRoot)
+  if (path.isAbsolute(relativeStaging) || relativeStaging === '..' ||
+      relativeStaging.startsWith('..' + path.sep)) {
+    throw new Error('El staging debe permanecer dentro del directorio userData')
+  }
   const transactionId = options.transactionId || crypto.randomUUID()
   const filePath = manifestPath(root, transactionId)
   const now = new Date().toISOString()
@@ -183,7 +194,7 @@ async function runRestoreTransaction(options) {
   } finally {
     fsImpl.closeSync(fd)
   }
-  const context = { userDataPath: root, stagingPath: options.stagingPath }
+  const context = { userDataPath: root, stagingPath: stagingRoot }
   try {
     for (const name of COMPONENTS) {
       const snapshot = await options.adapters[name].createSnapshot({
