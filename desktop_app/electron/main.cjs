@@ -4,7 +4,7 @@
  * servidor de chat P2P en LAN y el Puente Digital empresarial.
  */
 
-const { app, BrowserWindow, Tray, Menu, nativeImage, ipcMain, dialog, protocol, net, powerSaveBlocker, powerMonitor, shell } = require('electron')
+const { app, BrowserWindow, Tray, Menu, nativeImage, ipcMain, dialog, protocol, net, powerSaveBlocker, powerMonitor, shell, safeStorage } = require('electron')
 const path = require('path')
 const fs = require('fs')
 const http = require('http')
@@ -39,6 +39,24 @@ function sendToWindow(channel, ...args) {
 
 // ─── Módulos locales ─────────────────────────────────────────────────────────
 const db = require('./database.cjs')
+const { createSessionRegistry, bindSessionLifecycle, registerMainFrameHandler } = require('./authSession.cjs')
+const { createRrhhDocumentStore } = require('./rrhhDocumentStore.cjs')
+const { registerRrhhDocumentIpc } = require('./rrhhDocumentIpc.cjs')
+const { registerRrhhIdentityIpc } = require('./rrhhIdentityIpc.cjs')
+
+const localSessions = createSessionRegistry()
+const rrhhDocumentStore = createRrhhDocumentStore({ app, safeStorage })
+function requireLocalRole(event, allowedRoles) {
+  const session = localSessions.requireRole(event?.sender?.id, allowedRoles)
+  if (!session) throw new Error('LOCAL_SESSION_REQUIRED')
+  return session
+}
+function establishLocalSession(event, user) {
+  const webContents = event?.sender
+  if (!webContents || !Number.isInteger(webContents.id)) throw new Error('LOCAL_SESSION_WEB_CONTENTS_INVALID')
+  localSessions.establish(webContents.id, user)
+  bindSessionLifecycle(webContents, localSessions, webContents.id)
+}
 const chat = require('./chatServer.cjs')
 const p2p = require('./p2pSecureServer.cjs')
 const bridge = require('./mqttBridge.cjs')
@@ -181,14 +199,24 @@ function setupDatabaseIPC() {
   // ── Usuarios ──
   ipcMain.handle('db:getUsers', () => db.getUsers())
   ipcMain.handle('db:getUserByEmail', (_, email) => db.getUserByEmail(email))
-  ipcMain.handle('auth:loginLocal', (_, credentials) => {
+  registerMainFrameHandler(ipcMain, 'auth:loginLocal', (event, credentials) => {
     if (!credentials || typeof credentials !== 'object') return { ok: false, reason: 'INVALID_CREDENTIALS' }
-    return db.authenticateLocalUser(credentials.email, credentials.secret, credentials.mode)
+    const result = db.authenticateLocalUser(credentials.email, credentials.secret, credentials.mode)
+    if (result?.ok && result.user) establishLocalSession(event, result.user)
+    return result
+  })
+  registerMainFrameHandler(ipcMain, 'auth:logoutLocal', (event) => {
+    localSessions.revoke(event.sender.id)
+    return true
   })
   ipcMain.handle('db:getUserById', (_, id) => db.getUserById(id))
   ipcMain.handle('db:addUser', (_, user) => db.addUser(user))
   ipcMain.handle('db:updateUser', (_, id, data) => db.updateUser(id, data))
   ipcMain.handle('db:deleteUser', (_, id) => db.deleteUser(id))
+
+  // ── Recursos Humanos: identidad y expedientes privados ──
+  registerRrhhIdentityIpc({ ipcMain, db, requireLocalRole, registerMainFrameHandler })
+  registerRrhhDocumentIpc({ ipcMain, db, storage: rrhhDocumentStore, requireLocalRole, registerMainFrameHandler })
 
   // ── Mensajes ──
   ipcMain.handle('db:getMessages', (_, limit) => db.getMessages(limit))
