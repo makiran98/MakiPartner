@@ -78,7 +78,7 @@ function createSqliteRecordStore(database) {
   }
 
   database.exec(`
-    CREATE TABLE IF NOT EXISTS sqlite_app_records (
+    CREATE TABLE IF NOT EXISTS maki_app_records (
       store_name TEXT NOT NULL,
       scope_key TEXT NOT NULL DEFAULT '',
       record_key TEXT NOT NULL,
@@ -90,13 +90,13 @@ function createSqliteRecordStore(database) {
   `)
   // Upgrade the short-lived first schema safely: include the company in the
   // primary key so identical IDs in two client companies never collide.
-  const columns = database.prepare('PRAGMA table_info(sqlite_app_records)').all()
+  const columns = database.prepare('PRAGMA table_info(maki_app_records)').all()
   if (!columns.some(column => column.name === 'scope_key')) {
     const migrateSchema = database.transaction(() => {
-      database.exec('DROP INDEX IF EXISTS idx_sqlite_app_records_company')
-      database.exec('ALTER TABLE sqlite_app_records RENAME TO sqlite_app_records_legacy_scope')
+      database.exec('DROP INDEX IF EXISTS idx_maki_app_records_company')
+      database.exec('ALTER TABLE maki_app_records RENAME TO maki_app_records_legacy_scope')
       database.exec(`
-        CREATE TABLE sqlite_app_records (
+        CREATE TABLE maki_app_records (
           store_name TEXT NOT NULL,
           scope_key TEXT NOT NULL DEFAULT '',
           record_key TEXT NOT NULL,
@@ -107,24 +107,24 @@ function createSqliteRecordStore(database) {
         )
       `)
       database.exec(`
-        INSERT INTO sqlite_app_records (store_name, scope_key, record_key, company_id, payload, updated_at)
+        INSERT INTO maki_app_records (store_name, scope_key, record_key, company_id, payload, updated_at)
         SELECT store_name, COALESCE(company_id, ''), record_key, company_id, payload, updated_at
-        FROM sqlite_app_records_legacy_scope
+        FROM maki_app_records_legacy_scope
       `)
-      database.exec('DROP TABLE sqlite_app_records_legacy_scope')
+      database.exec('DROP TABLE maki_app_records_legacy_scope')
     })
     migrateSchema()
   }
   database.exec(`
-    CREATE INDEX IF NOT EXISTS idx_sqlite_app_records_company
-      ON sqlite_app_records(store_name, company_id, scope_key);
+    CREATE INDEX IF NOT EXISTS idx_maki_app_records_company
+      ON maki_app_records(store_name, company_id, scope_key);
   `)
 
   const selectOne = database.prepare(
-    'SELECT payload, company_id FROM sqlite_app_records WHERE store_name = ? AND scope_key = ? AND record_key = ?'
+    'SELECT payload, company_id FROM maki_app_records WHERE store_name = ? AND scope_key = ? AND record_key = ?'
   )
   const upsert = database.prepare(`
-    INSERT INTO sqlite_app_records (store_name, scope_key, record_key, company_id, payload, updated_at)
+    INSERT INTO maki_app_records (store_name, scope_key, record_key, company_id, payload, updated_at)
     VALUES (?, ?, ?, ?, ?, datetime('now'))
     ON CONFLICT(store_name, scope_key, record_key) DO UPDATE SET
       company_id = excluded.company_id,
@@ -157,7 +157,7 @@ function createSqliteRecordStore(database) {
     const scope = assertScope(store, options.companyId)
     if (!record || typeof record !== 'object' || Array.isArray(record)) throw new Error('SQLITE_RECORD_INVALID')
     const insert = database.prepare(`
-      INSERT INTO sqlite_app_records (store_name, scope_key, record_key, company_id, payload, updated_at)
+      INSERT INTO maki_app_records (store_name, scope_key, record_key, company_id, payload, updated_at)
       VALUES (?, ?, ?, ?, ?, datetime('now'))
     `)
     const insertRecord = (value) => {
@@ -171,7 +171,7 @@ function createSqliteRecordStore(database) {
     if (!NUMERIC_ID_STORES.has(store)) throw new Error('SQLITE_RECORD_KEY_REQUIRED')
     const create = database.transaction(() => {
       const row = database.prepare(
-        "SELECT COALESCE(MAX(CAST(record_key AS INTEGER)), 0) + 1 AS nextId FROM sqlite_app_records WHERE store_name = ? AND scope_key = ? AND record_key NOT GLOB '*[^0-9]*'"
+        "SELECT COALESCE(MAX(CAST(record_key AS INTEGER)), 0) + 1 AS nextId FROM maki_app_records WHERE store_name = ? AND scope_key = ? AND record_key NOT GLOB '*[^0-9]*'"
       ).get(store, scope ?? '')
       const value = { ...record, id: Number(row.nextId) }
       insertRecord(value)
@@ -184,7 +184,7 @@ function createSqliteRecordStore(database) {
     const scope = assertScope(store, options.companyId)
     if (!Array.isArray(records)) throw new Error('SQLITE_RECORDS_INVALID')
     const insert = database.prepare(`
-      INSERT INTO sqlite_app_records (store_name, scope_key, record_key, company_id, payload, updated_at)
+      INSERT INTO maki_app_records (store_name, scope_key, record_key, company_id, payload, updated_at)
       VALUES (?, ?, ?, ?, ?, datetime('now'))
     `)
     const run = database.transaction(() => {
@@ -213,18 +213,18 @@ function createSqliteRecordStore(database) {
   function list(store, options = {}) {
     const scope = assertScope(store, options.companyId)
     const rows = COMPANY_SCOPED_STORES.has(store)
-      ? database.prepare('SELECT payload FROM sqlite_app_records WHERE store_name = ? AND scope_key = ? ORDER BY record_key').all(store, scope)
-      : database.prepare('SELECT payload FROM sqlite_app_records WHERE store_name = ? AND scope_key = ? ORDER BY record_key').all(store, '')
+      ? database.prepare('SELECT payload FROM maki_app_records WHERE store_name = ? AND scope_key = ? ORDER BY record_key').all(store, scope)
+      : database.prepare('SELECT payload FROM maki_app_records WHERE store_name = ? AND scope_key = ? ORDER BY record_key').all(store, '')
     return rows.map(row => JSON.parse(row.payload))
   }
 
   function remove(store, key, options = {}) {
     const scope = assertScope(store, options.companyId)
     if (COMPANY_SCOPED_STORES.has(store)) {
-      return database.prepare('DELETE FROM sqlite_app_records WHERE store_name = ? AND record_key = ? AND scope_key = ?')
+      return database.prepare('DELETE FROM maki_app_records WHERE store_name = ? AND record_key = ? AND scope_key = ?')
         .run(store, normalizeKey(key), scope).changes === 1
     }
-    return database.prepare('DELETE FROM sqlite_app_records WHERE store_name = ? AND record_key = ? AND scope_key = ?')
+    return database.prepare('DELETE FROM maki_app_records WHERE store_name = ? AND record_key = ? AND scope_key = ?')
       .run(store, normalizeKey(key), '').changes === 1
   }
 
@@ -241,9 +241,9 @@ function createSqliteRecordStore(database) {
     })
     const replace = database.transaction(() => {
       if (COMPANY_SCOPED_STORES.has(store)) {
-        database.prepare('DELETE FROM sqlite_app_records WHERE store_name = ? AND scope_key = ?').run(store, scope)
+        database.prepare('DELETE FROM maki_app_records WHERE store_name = ? AND scope_key = ?').run(store, scope)
       } else {
-        database.prepare('DELETE FROM sqlite_app_records WHERE store_name = ? AND scope_key = ?').run(store, '')
+        database.prepare('DELETE FROM maki_app_records WHERE store_name = ? AND scope_key = ?').run(store, '')
       }
       for (const row of prepared) upsert.run(...row)
     })
@@ -274,7 +274,7 @@ function createSqliteRecordStore(database) {
       if (!rows || rows.length !== table.rowCount) throw new Error('DEXIE_MIGRATION_ROW_COUNT_MISMATCH')
     }
     const insert = database.prepare(`
-      INSERT INTO sqlite_app_records (store_name, scope_key, record_key, company_id, payload, updated_at)
+      INSERT INTO maki_app_records (store_name, scope_key, record_key, company_id, payload, updated_at)
       VALUES (?, ?, ?, ?, ?, datetime('now'))
     `)
     const migrate = database.transaction(() => {
