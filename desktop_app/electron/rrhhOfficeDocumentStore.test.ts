@@ -53,4 +53,26 @@ describe('documentos privados del despacho (sin empresa cliente)', () => {
     expect(() => store.list('../cliente')).toThrow()
     expect(() => store.save({ employeeId: 4, fileName: 'contrato.pdf', category: 'contratos', mimeType: 'application/pdf', buffer: Buffer.from('no pdf') })).toThrow()
   })
+  it('importa y reemplaza completamente el expediente documental interno sin duplicar', () => {
+    const store = create()
+    store.save({ employeeId: 4, fileName: 'anterior.pdf', category: 'contratos', mimeType: 'application/pdf', buffer: pdf() })
+    const replacement = [{
+      employeeId: 5, fileName: 'nuevo.pdf', category: 'referencias', mimeType: 'application/pdf',
+      buffer: pdf().toString('base64')
+    }]
+    expect(store.replaceAll(replacement)).toEqual({ ok: true, documentCount: 1 })
+    expect(store.exportAll()).toEqual(replacement)
+    expect(store.list(4)).toHaveLength(0)
+    expect(store.list(5)).toHaveLength(1)
+  })
+  it('conserva el expediente activo si el respaldo interno es inválido', () => {
+    const store = create()
+    store.save({ employeeId: 4, fileName: 'conservar.pdf', category: 'contratos', mimeType: 'application/pdf', buffer: pdf() })
+    const before = store.exportAll()
+    expect(() => store.replaceAll([{
+      employeeId: 0, fileName: 'malo.pdf', category: 'contratos', mimeType: 'application/pdf',
+      buffer: pdf().toString('base64')
+    }])).toThrow()
+    expect(store.exportAll()).toEqual(before)
+  })
 })
