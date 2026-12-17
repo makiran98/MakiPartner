@@ -85,6 +85,7 @@ export async function registrarOperacionDocumentoSQLite(input:SqliteDocumentInpu
     const balance=productBalances.find(b=>b.bodegaId===line.bodegaId)
     const productLots=[...stagedLots.values()].filter(l=>l.productoId===product.id&&l.bodegaId===line.bodegaId&&l.empresaId===companyId)
     if(input.tipo==='compra') {
+      if(line.numeroLote&&!product.controlaLotes&&product.stock>0) throw new Error('No puedes activar el control por lotes mientras exista stock sin trazabilidad. Agota o migra primero las existencias actuales.')
       if(product.controlaLotes&&!line.numeroLote) throw new Error('El producto '+product.id+' exige número de lote y caducidad.')
       if(line.numeroLote&&productLots.some(l=>l.numeroLote===line.numeroLote!.trim())) throw new Error('El lote '+line.numeroLote+' ya existe para este producto y bodega.')
       const cost=round2(Number(line.costoUnitario))
@@ -122,6 +123,11 @@ export async function registrarOperacionDocumentoSQLite(input:SqliteDocumentInpu
     }
   }
 
+  // Validar todos los balances y lotes que participaron en los cálculos, no solo los escritos.
+  for(const productId of touchedProducts) {
+    for(const row of balances.filter(b=>b.productoId===productId&&b.empresaId===companyId)) check('inventarioExistencias',row)
+    for(const row of lots.filter(l=>l.productoId===productId&&l.empresaId===companyId)) check('inventarioLotes',row)
+  }
   for(const productId of touchedProducts) {
     const old=products.find(p=>p.id===productId)
     check('inventarioProductos',old)
@@ -140,7 +146,7 @@ export async function registrarOperacionDocumentoSQLite(input:SqliteDocumentInpu
     else { check('inventarioLotes',undefined,lotId); add('inventarioLotes',stagedLots.get(lotId)!) }
   }
   for(const movement of movements) add('inventarioMovimientos',movement)
-  const operation:Operation={id:id('opinv'),empresaId:companyId,documentoRef,idempotencyKey:key,tipo:input.tipo,fecha:input.fecha,payloadHash,movimientosIds:movements.map(m=>m.id),creadoEn:timestamp}
+  const operation:Operation={id:'opinv-'+encodeURIComponent(companyId+':'+key),empresaId:companyId,documentoRef,idempotencyKey:key,tipo:input.tipo,fecha:input.fecha,payloadHash,movimientosIds:movements.map(m=>m.id),creadoEn:timestamp}
   check('inventarioOperaciones',undefined,operation.id)
   add('inventarioOperaciones',operation)
   await sqliteInventoryCommit(operations,companyId)
