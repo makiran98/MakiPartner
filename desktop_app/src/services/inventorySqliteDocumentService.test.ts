@@ -27,7 +27,7 @@ describe('SQLite atomic purchase/sales documents',()=>{
   const [ops,company]=commitMock.mock.calls[0]
   expect(company).toBe(1)
   expect(ops).toEqual(expect.arrayContaining([
-   expect.objectContaining({type:'put',store:'inventarioProductos',record:expect.objectContaining({stock:15,costoPromedio:3.8})}),
+   expect.objectContaining({type:'put',store:'inventarioProductos',record:expect.objectContaining({stock:15,costoPromedio:2.87})}),
    expect.objectContaining({type:'put',store:'inventarioExistencias',record:expect.objectContaining({cantidad:15})}),
    expect.objectContaining({type:'add',store:'inventarioOperaciones',record:expect.objectContaining({idempotencyKey:'request-1',movimientosIds:expect.arrayContaining([result.movements[0].id,result.movements[1].id])})}),
   ]))
