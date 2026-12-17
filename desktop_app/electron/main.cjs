@@ -45,6 +45,8 @@ const { registerRrhhDocumentIpc } = require('./rrhhDocumentIpc.cjs')
 const { createRrhhOfficeDocumentStore } = require('./rrhhOfficeDocumentStore.cjs')
 const { registerRrhhOfficeDocumentIpc } = require('./rrhhOfficeDocumentIpc.cjs')
 const { registerRrhhIdentityIpc } = require('./rrhhIdentityIpc.cjs')
+const { assertNoPendingRestoreTransactions } = require('./restoreStartupGuard.cjs')
+const { COMPANY_SCOPED_STORES } = require('./sqliteRecordStore.cjs')
 
 const localSessions = createSessionRegistry()
 const rrhhDocumentStore = createRrhhDocumentStore({ app, safeStorage })
@@ -207,7 +209,12 @@ function setupAutoUpdater() {
 }
 
 function setupDatabaseIPC() {
-  registerMainFrameHandler(ipcMain, 'db:unlock', (_event, password) => db.initDatabase(global._makiApp, password))
+  registerMainFrameHandler(ipcMain, 'db:unlock', (_event, password) => {
+    // Fail closed: never open business data if a previous coordinated restore
+    // was interrupted. Recovery adapters must finish rollback before unlock.
+    assertNoPendingRestoreTransactions(app.getPath('userData'))
+    return db.initDatabase(global._makiApp, password)
+  })
 
   // ── Usuarios ──
   registerMainFrameHandler(ipcMain, 'db:getUsers', event => {
@@ -257,6 +264,42 @@ function setupDatabaseIPC() {
   registerRrhhIdentityIpc({ ipcMain, db, requireLocalRole, registerMainFrameHandler })
   registerRrhhDocumentIpc({ ipcMain, db, storage: rrhhDocumentStore, requireLocalRole, registerMainFrameHandler })
   registerRrhhOfficeDocumentIpc({ ipcMain, db, storage: rrhhOfficeDocumentStore, requireLocalRole, registerMainFrameHandler })
+
+  // ── Almacén SQLite común para la migración progresiva desde Dexie ──
+  // Todas las llamadas pasan por el proceso principal; las tablas por empresa
+  // exigen autorización de cartera antes de leer o escribir.
+  const requireRecordStoreAccess = (event, store, companyId) => {
+    if (COMPANY_SCOPED_STORES.has(store)) return requireEmpresaAccess(event, companyId)
+    return requireLocalRole(event, ['jefe'])
+  }
+  registerMainFrameHandler(ipcMain, 'sqlite:records:list', (event, store, companyId) => {
+    requireRecordStoreAccess(event, store, companyId)
+    return db.sqliteRecordList(store, companyId)
+  })
+  registerMainFrameHandler(ipcMain, 'sqlite:records:get', (event, store, key, companyId) => {
+    requireRecordStoreAccess(event, store, companyId)
+    return db.sqliteRecordGet(store, key, companyId)
+  })
+  registerMainFrameHandler(ipcMain, 'sqlite:records:addMany', (event, store, records, companyId) => {
+    requireRecordStoreAccess(event, store, companyId)
+    return db.sqliteRecordAddMany(store, records, companyId)
+  })
+  registerMainFrameHandler(ipcMain, 'sqlite:records:add', (event, store, record, companyId) => {
+    requireRecordStoreAccess(event, store, companyId)
+    return db.sqliteRecordAdd(store, record, companyId)
+  })
+  registerMainFrameHandler(ipcMain, 'sqlite:records:put', (event, store, record, companyId) => {
+    requireRecordStoreAccess(event, store, companyId)
+    return db.sqliteRecordPut(store, record, companyId)
+  })
+  registerMainFrameHandler(ipcMain, 'sqlite:records:remove', (event, store, key, companyId) => {
+    requireRecordStoreAccess(event, store, companyId)
+    return db.sqliteRecordRemove(store, key, companyId)
+  })
+  registerMainFrameHandler(ipcMain, 'sqlite:records:replaceStore', (event, store, records, companyId) => {
+    requireRecordStoreAccess(event, store, companyId)
+    return db.sqliteRecordReplaceStore(store, records, companyId)
+  })
 
   // ── Mensajes ──
   ipcMain.handle('db:getMessages', (_, limit) => db.getMessages(limit))
@@ -372,7 +415,7 @@ function setupDatabaseIPC() {
   registerMainFrameHandler(ipcMain, 'db:exportFullJSON', event => { requireLocalRole(event, ['jefe']); return db.exportFullJSON() })
   registerMainFrameHandler(ipcMain, 'db:createFullBackup', (event, dexieBytes, sqlitePassword, backupPassword) => {
     requireLocalRole(event, ['jefe'])
-    return db.createFullBackup(dexieBytes, rrhhDocumentStore.exportAll(), sqlitePassword, backupPassword, dialog, app.getVersion())
+    return db.createFullBackup(dexieBytes, rrhhDocumentStore.exportAll(), rrhhOfficeDocumentStore.exportAll(), sqlitePassword, backupPassword, dialog, app.getVersion())
   })
 }
 
