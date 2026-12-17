@@ -40,6 +40,7 @@ contextBridge.exposeInMainWorld('makiElectron', {
     records: {
       list: (store, companyId) => ipcRenderer.invoke('sqlite:records:list', store, companyId),
       get: (store, key, companyId) => ipcRenderer.invoke('sqlite:records:get', store, key, companyId),
+      add: (store, record, companyId) => ipcRenderer.invoke('sqlite:records:add', store, record, companyId),
       put: (store, record, companyId) => ipcRenderer.invoke('sqlite:records:put', store, record, companyId),
       remove: (store, key, companyId) => ipcRenderer.invoke('sqlite:records:remove', store, key, companyId),
       replaceStore: (store, records, companyId) => ipcRenderer.invoke('sqlite:records:replaceStore', store, records, companyId),
