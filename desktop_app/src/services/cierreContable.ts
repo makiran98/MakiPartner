@@ -241,37 +241,44 @@ export async function ejecutarCierreContable(
 
   // En escritorio, SQLite es la fuente primaria y el ID determinista impide
   // insertar dos veces el mismo cierre. En web se conserva la transacción Dexie.
-  const guardado = useElectronSqlite()
-    ? await (async () => {
-        const actuales = await sqliteRecords.list<AsientoContableEntity>('asientosContables', eid)
-        const duplicado = actuales.some(asiento =>
+  let guardado: boolean
+  if (useElectronSqlite()) {
+    const actuales = await sqliteRecords.list<AsientoContableEntity>('asientosContables', eid)
+    const duplicado = actuales.some(asiento =>
+      asiento.documentoRef === documentoCierre ||
+      asiento.documentoRef === referenciaCierreAntigua ||
+      asiento.descripcion === descripcionCierre
+    )
+    if (duplicado) {
+      guardado = false
+    } else {
+      try {
+        await sqliteRecords.add('asientosContables', asientoCierre, eid)
+        guardado = true
+      } catch (error: any) {
+        if (String(error?.message || '').includes('UNIQUE constraint failed')) {
+          guardado = false
+        } else {
+          throw error
+        }
+      }
+    }
+  } else {
+    guardado = await db.transaction('rw', db.asientosContables, async () => {
+      const existente = await db.asientosContables
+        .where('empresaId')
+        .equals(eid)
+        .and(asiento =>
           asiento.documentoRef === documentoCierre ||
           asiento.documentoRef === referenciaCierreAntigua ||
           asiento.descripcion === descripcionCierre
         )
-        if (duplicado) return false
-        try {
-          await sqliteRecords.add('asientosContables', asientoCierre, eid)
-          return true
-        } catch (error: any) {
-          if (String(error?.message || '').includes('UNIQUE constraint failed')) return false
-          throw error
-        }
-      })()
-    : await db.transaction('rw', db.asientosContables, async () => {
-        const existente = await db.asientosContables
-          .where('empresaId')
-          .equals(eid)
-          .and(asiento =>
-            asiento.documentoRef === documentoCierre ||
-            asiento.documentoRef === referenciaCierreAntigua ||
-            asiento.descripcion === descripcionCierre
-          )
-          .first()
-        if (existente) return false
-        await db.asientosContables.add(asientoCierre)
-        return true
-      })()
+        .first()
+      if (existente) return false
+      await db.asientosContables.add(asientoCierre)
+      return true
+    })
+  }
 
   if (!guardado) {
     return respuestaFallida(periodo, 0, asentados.length, `Ya existe un asiento de cierre para ${periodo}. No se creó otro.`)
