@@ -6,6 +6,7 @@ const { readManifest } = require('./restoreTransaction.cjs')
 const { readRestoreJournal } = require('./restoreJournal.cjs')
 
 const MANIFEST_RE = /^\.restore-transaction-([a-f0-9-]{36})\.json$/
+const JOURNAL_RE = /^\.restore-journal-([a-f0-9-]{36})\.json$/
 const TERMINAL = new Set(['committed', 'rolled_back'])
 
 /**
