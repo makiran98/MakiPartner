@@ -96,7 +96,7 @@ export default function RecursosHumanosInterno() {
 
 
   const auditar = (action: string, employeeId?: string | number, recordId?: string | number) => registrarAuditoriaInterna({
-    actorId: currentUser?.id || currentUser?.email, actorName: currentUser?.name || currentUser?.email,
+    actorId: currentUser?.id || currentUser?.email, actorName: currentUser?.email || 'Usuario',
     action, employeeId, recordId
   })
 
