@@ -256,7 +256,7 @@ function setupDatabaseIPC() {
   // ── Recursos Humanos: identidad y expedientes privados ──
   registerRrhhIdentityIpc({ ipcMain, db, requireLocalRole, registerMainFrameHandler })
   registerRrhhDocumentIpc({ ipcMain, db, storage: rrhhDocumentStore, requireLocalRole, registerMainFrameHandler })
-  registerRrhhOfficeDocumentIpc({ ipcMain, storage: rrhhOfficeDocumentStore, requireLocalRole, registerMainFrameHandler })
+  registerRrhhOfficeDocumentIpc({ ipcMain, db, storage: rrhhOfficeDocumentStore, requireLocalRole, registerMainFrameHandler })
 
   // ── Mensajes ──
   ipcMain.handle('db:getMessages', (_, limit) => db.getMessages(limit))
