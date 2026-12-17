@@ -36,6 +36,15 @@ contextBridge.exposeInMainWorld('makiElectron', {
     // Desbloqueo / Cifrado
     unlock: (password) => ipcRenderer.invoke('db:unlock', password),
 
+    // Almacén SQLite común: nuevo destino para migrar módulos desde Dexie.
+    records: {
+      list: (store, companyId) => ipcRenderer.invoke('sqlite:records:list', store, companyId),
+      get: (store, key, companyId) => ipcRenderer.invoke('sqlite:records:get', store, key, companyId),
+      put: (store, record, companyId) => ipcRenderer.invoke('sqlite:records:put', store, record, companyId),
+      remove: (store, key, companyId) => ipcRenderer.invoke('sqlite:records:remove', store, key, companyId),
+      replaceStore: (store, records, companyId) => ipcRenderer.invoke('sqlite:records:replaceStore', store, records, companyId),
+    },
+
     // Usuarios
     getUsers: () => ipcRenderer.invoke('db:getUsers'),
     getUserByEmail: (email) => ipcRenderer.invoke('db:getUserByEmail', email),
