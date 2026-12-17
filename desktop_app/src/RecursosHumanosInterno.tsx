@@ -41,7 +41,7 @@ export default function RecursosHumanosInterno() {
   const vacaciones = useLiveQuery(() => db.vacacionesPersonal.toArray(), []) || []
   const referencias = useLiveQuery(() => db.referenciasPersonal.toArray(), []) || []
   const asistencias = useLiveQuery(() => db.asistenciaPersonal.toArray(), []) || []
-  const propios = jefe ? personal : personal.filter(p => p.email?.toLowerCase() === currentUser?.email?.toLowerCase())
+  const propios = jefe ? personal : currentUser?.email ? personal.filter(p => p.email?.toLowerCase() === currentUser.email.toLowerCase()) : []
 
   const resetEmpleado = () => { setEditId(null); setNombre(''); setRol(''); setDepartamento(''); setSalario(''); setEmail(''); setTelefono('') }
   const guardarEmpleado = async () => {
