@@ -64,6 +64,8 @@ jobs:
           node --check electron/authSession.cjs
           node --check electron/rrhhDocumentIpc.cjs
           node --check electron/rrhhDocumentStore.cjs
+          node --check electron/rrhhOfficeDocumentIpc.cjs
+          node --check electron/rrhhOfficeDocumentStore.cjs
           node --check electron/rrhhIdentityIpc.cjs
           node --check electron/secureUpload.cjs
       - run: npm test
