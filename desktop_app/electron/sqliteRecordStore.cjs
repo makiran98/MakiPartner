@@ -80,23 +80,53 @@ function createSqliteRecordStore(database) {
   database.exec(`
     CREATE TABLE IF NOT EXISTS sqlite_app_records (
       store_name TEXT NOT NULL,
+      scope_key TEXT NOT NULL DEFAULT '',
       record_key TEXT NOT NULL,
       company_id TEXT,
       payload TEXT NOT NULL,
       updated_at TEXT NOT NULL DEFAULT (datetime('now')),
-      PRIMARY KEY (store_name, record_key)
+      PRIMARY KEY (store_name, scope_key, record_key)
     );
+  `)
+  // Upgrade the short-lived first schema safely: include the company in the
+  // primary key so identical IDs in two client companies never collide.
+  const columns = database.prepare('PRAGMA table_info(sqlite_app_records)').all()
+  if (!columns.some(column => column.name === 'scope_key')) {
+    const migrateSchema = database.transaction(() => {
+      database.exec('DROP INDEX IF EXISTS idx_sqlite_app_records_company')
+      database.exec('ALTER TABLE sqlite_app_records RENAME TO sqlite_app_records_legacy_scope')
+      database.exec(`
+        CREATE TABLE sqlite_app_records (
+          store_name TEXT NOT NULL,
+          scope_key TEXT NOT NULL DEFAULT '',
+          record_key TEXT NOT NULL,
+          company_id TEXT,
+          payload TEXT NOT NULL,
+          updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+          PRIMARY KEY (store_name, scope_key, record_key)
+        )
+      `)
+      database.exec(`
+        INSERT INTO sqlite_app_records (store_name, scope_key, record_key, company_id, payload, updated_at)
+        SELECT store_name, COALESCE(company_id, ''), record_key, company_id, payload, updated_at
+        FROM sqlite_app_records_legacy_scope
+      `)
+      database.exec('DROP TABLE sqlite_app_records_legacy_scope')
+    })
+    migrateSchema()
+  }
+  database.exec(`
     CREATE INDEX IF NOT EXISTS idx_sqlite_app_records_company
-      ON sqlite_app_records(store_name, company_id);
+      ON sqlite_app_records(store_name, company_id, scope_key);
   `)
 
   const selectOne = database.prepare(
-    'SELECT payload, company_id FROM sqlite_app_records WHERE store_name = ? AND record_key = ?'
+    'SELECT payload, company_id FROM sqlite_app_records WHERE store_name = ? AND scope_key = ? AND record_key = ?'
   )
   const upsert = database.prepare(`
-    INSERT INTO sqlite_app_records (store_name, record_key, company_id, payload, updated_at)
-    VALUES (?, ?, ?, ?, datetime('now'))
-    ON CONFLICT(store_name, record_key) DO UPDATE SET
+    INSERT INTO sqlite_app_records (store_name, scope_key, record_key, company_id, payload, updated_at)
+    VALUES (?, ?, ?, ?, ?, datetime('now'))
+    ON CONFLICT(store_name, scope_key, record_key) DO UPDATE SET
       company_id = excluded.company_id,
       payload = excluded.payload,
       updated_at = datetime('now')
@@ -119,7 +149,7 @@ function createSqliteRecordStore(database) {
     const rowCompany = companyOf(record)
     if (scope !== null && rowCompany !== scope) throw new Error('COMPANY_SCOPE_MISMATCH')
     if (scope === null && COMPANY_SCOPED_STORES.has(store)) throw new Error('COMPANY_SCOPE_REQUIRED')
-    upsert.run(store, key, rowCompany, serializeRecord(record))
+    upsert.run(store, rowCompany ?? '', key, rowCompany, serializeRecord(record))
     return key
   }
 
@@ -127,22 +157,22 @@ function createSqliteRecordStore(database) {
     const scope = assertScope(store, options.companyId)
     if (!record || typeof record !== 'object' || Array.isArray(record)) throw new Error('SQLITE_RECORD_INVALID')
     const insert = database.prepare(`
-      INSERT INTO sqlite_app_records (store_name, record_key, company_id, payload, updated_at)
-      VALUES (?, ?, ?, ?, datetime('now'))
+      INSERT INTO sqlite_app_records (store_name, scope_key, record_key, company_id, payload, updated_at)
+      VALUES (?, ?, ?, ?, ?, datetime('now'))
     `)
     const insertRecord = (value) => {
       const key = recordKey(value)
       const rowCompany = companyOf(value)
       if (COMPANY_SCOPED_STORES.has(store) && rowCompany !== scope) throw new Error('COMPANY_SCOPE_MISMATCH')
-      insert.run(store, key, rowCompany, serializeRecord(value))
+      insert.run(store, rowCompany ?? '', key, rowCompany, serializeRecord(value))
       return value.id
     }
     if (record.id !== undefined && record.id !== null) return insertRecord(record)
     if (!NUMERIC_ID_STORES.has(store)) throw new Error('SQLITE_RECORD_KEY_REQUIRED')
     const create = database.transaction(() => {
       const row = database.prepare(
-        "SELECT COALESCE(MAX(CAST(record_key AS INTEGER)), 0) + 1 AS nextId FROM sqlite_app_records WHERE store_name = ? AND record_key NOT GLOB '*[^0-9]*'"
-      ).get(store)
+        "SELECT COALESCE(MAX(CAST(record_key AS INTEGER)), 0) + 1 AS nextId FROM sqlite_app_records WHERE store_name = ? AND scope_key = ? AND record_key NOT GLOB '*[^0-9]*'"
+      ).get(store, scope ?? '')
       const value = { ...record, id: Number(row.nextId) }
       insertRecord(value)
       return value.id
@@ -154,8 +184,8 @@ function createSqliteRecordStore(database) {
     const scope = assertScope(store, options.companyId)
     if (!Array.isArray(records)) throw new Error('SQLITE_RECORDS_INVALID')
     const insert = database.prepare(`
-      INSERT INTO sqlite_app_records (store_name, record_key, company_id, payload, updated_at)
-      VALUES (?, ?, ?, ?, datetime('now'))
+      INSERT INTO sqlite_app_records (store_name, scope_key, record_key, company_id, payload, updated_at)
+      VALUES (?, ?, ?, ?, ?, datetime('now'))
     `)
     const run = database.transaction(() => {
       const ids = []
@@ -164,7 +194,7 @@ function createSqliteRecordStore(database) {
         const key = recordKey(record)
         const rowCompany = companyOf(record)
         if (COMPANY_SCOPED_STORES.has(store) && rowCompany !== scope) throw new Error('COMPANY_SCOPE_MISMATCH')
-        insert.run(store, key, rowCompany, serializeRecord(record))
+        insert.run(store, rowCompany ?? '', key, rowCompany, serializeRecord(record))
         ids.push(record.id)
       }
       return ids
@@ -174,7 +204,7 @@ function createSqliteRecordStore(database) {
 
   function get(store, key, options = {}) {
     const scope = assertScope(store, options.companyId)
-    const row = selectOne.get(store, normalizeKey(key))
+    const row = selectOne.get(store, scope ?? '', normalizeKey(key))
     if (!row) return null
     if (COMPANY_SCOPED_STORES.has(store) && row.company_id !== scope) return null
     return decode(row)
@@ -183,19 +213,19 @@ function createSqliteRecordStore(database) {
   function list(store, options = {}) {
     const scope = assertScope(store, options.companyId)
     const rows = COMPANY_SCOPED_STORES.has(store)
-      ? database.prepare('SELECT payload FROM sqlite_app_records WHERE store_name = ? AND company_id = ? ORDER BY record_key').all(store, scope)
-      : database.prepare('SELECT payload FROM sqlite_app_records WHERE store_name = ? ORDER BY record_key').all(store)
+      ? database.prepare('SELECT payload FROM sqlite_app_records WHERE store_name = ? AND scope_key = ? ORDER BY record_key').all(store, scope)
+      : database.prepare('SELECT payload FROM sqlite_app_records WHERE store_name = ? AND scope_key = ? ORDER BY record_key').all(store, '')
     return rows.map(row => JSON.parse(row.payload))
   }
 
   function remove(store, key, options = {}) {
     const scope = assertScope(store, options.companyId)
     if (COMPANY_SCOPED_STORES.has(store)) {
-      return database.prepare('DELETE FROM sqlite_app_records WHERE store_name = ? AND record_key = ? AND company_id = ?')
+      return database.prepare('DELETE FROM sqlite_app_records WHERE store_name = ? AND record_key = ? AND scope_key = ?')
         .run(store, normalizeKey(key), scope).changes === 1
     }
-    return database.prepare('DELETE FROM sqlite_app_records WHERE store_name = ? AND record_key = ?')
-      .run(store, normalizeKey(key)).changes === 1
+    return database.prepare('DELETE FROM sqlite_app_records WHERE store_name = ? AND record_key = ? AND scope_key = ?')
+      .run(store, normalizeKey(key), '').changes === 1
   }
 
   // One-store replacement is atomic. Company-scoped replacement affects only
@@ -207,13 +237,13 @@ function createSqliteRecordStore(database) {
       const key = recordKey(record)
       const rowCompany = companyOf(record)
       if (COMPANY_SCOPED_STORES.has(store) && rowCompany !== scope) throw new Error('COMPANY_SCOPE_MISMATCH')
-      return [store, key, rowCompany, serializeRecord(record)]
+      return [store, rowCompany ?? '', key, rowCompany, serializeRecord(record)]
     })
     const replace = database.transaction(() => {
       if (COMPANY_SCOPED_STORES.has(store)) {
-        database.prepare('DELETE FROM sqlite_app_records WHERE store_name = ? AND company_id = ?').run(store, scope)
+        database.prepare('DELETE FROM sqlite_app_records WHERE store_name = ? AND scope_key = ?').run(store, scope)
       } else {
-        database.prepare('DELETE FROM sqlite_app_records WHERE store_name = ?').run(store)
+        database.prepare('DELETE FROM sqlite_app_records WHERE store_name = ? AND scope_key = ?').run(store, '')
       }
       for (const row of prepared) upsert.run(...row)
     })
@@ -255,7 +285,7 @@ function createSqliteRecordStore(database) {
           const key = recordKey(record)
           if (seen.has(key)) throw new Error('DEXIE_MIGRATION_DUPLICATE_KEY')
           seen.add(key)
-          return [table.name, key, companyOf(record), serializeRecord(record)]
+          return [table.name, companyOf(record) ?? '', key, companyOf(record), serializeRecord(record)]
         })
         for (const row of prepared) insert.run(...row)
       }
