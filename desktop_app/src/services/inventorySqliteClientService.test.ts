@@ -4,7 +4,7 @@ vi.mock('../db/database',()=>({db:{inventarioCliente:{where:()=>({equals:()=>({t
 vi.mock('./inventorySqliteRepository',()=>({sqliteInventoryList:listMock,sqliteInventoryCommit:commitMock}))
 import {listarHistorialInventarioClienteSQLite,agregarDocumentoInventarioClienteSQLite} from './inventorySqliteClientService'
 const legacy={id:7,empresaId:1,empresaNombre:'Empresa A',empresaRuc:'111',documentos:[{id:'d1',titulo:'Antiguo'}]}
-const current={id:'inventario-cliente-1',empresaId:1,empresaNombre:'Empresa A',empresaRuc:'111',documentos:[{id:'d2',titulo:'SQLite'}]}
+const current={id:8,empresaId:1,empresaNombre:'Empresa A',empresaRuc:'111',documentos:[{id:'d2',titulo:'SQLite'}]}
 describe('SQLite client asset history migration',()=>{
  beforeEach(()=>{legacyRows.splice(0,legacyRows.length);deleteMock.mockReset();commitMock.mockReset().mockResolvedValue(undefined);listMock.mockReset().mockResolvedValue([])})
  it('returns only the active company SQLite history when no legacy rows exist',async()=>{listMock.mockResolvedValue([current]);expect(await listarHistorialInventarioClienteSQLite(1)).toEqual([current]);expect(commitMock).not.toHaveBeenCalled()})
