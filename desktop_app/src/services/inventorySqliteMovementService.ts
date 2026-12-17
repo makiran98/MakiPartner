@@ -67,10 +67,10 @@ export async function registrarMovimientoSQLite(input: SqliteMovementInput) {
 
   const companyId = input.empresaId
   const [products, warehouses, balances, lots] = await Promise.all([
-    sqliteInventoryList<Product>('inventarioProductos', companyId),
-    sqliteInventoryList<Warehouse>('inventarioBodegas', companyId),
-    sqliteInventoryList<Balance>('inventarioExistencias', companyId),
-    sqliteInventoryList<Lot>('inventarioLotes', companyId),
+    sqliteInventoryList<Product & Record<string, unknown>>('inventarioProductos', companyId),
+    sqliteInventoryList<Warehouse & Record<string, unknown>>('inventarioBodegas', companyId),
+    sqliteInventoryList<Balance & Record<string, unknown>>('inventarioExistencias', companyId),
+    sqliteInventoryList<Lot & Record<string, unknown>>('inventarioLotes', companyId),
   ])
   const product = products.find(row => row.id === input.productoId && sameCompany(row, companyId))
   if (!product || !product.activo) throw new Error('El producto no existe o no pertenece a esta empresa.')
