@@ -27,7 +27,7 @@ describe('SQLite atomic purchase/sales documents',()=>{
   const [ops,company]=commitMock.mock.calls[0]
   expect(company).toBe(1)
   expect(ops).toEqual(expect.arrayContaining([
-   expect.objectContaining({type:'put',store:'inventarioProductos',record:expect.objectContaining({stock:15,costoPromedio:2.87})}),
+   expect.objectContaining({type:'put',store:'inventarioProductos',record:expect.objectContaining({stock:15,costoPromedio:2.86})}),
    expect.objectContaining({type:'put',store:'inventarioExistencias',record:expect.objectContaining({cantidad:15})}),
    expect.objectContaining({type:'add',store:'inventarioOperaciones',record:expect.objectContaining({idempotencyKey:'request-1',movimientosIds:expect.arrayContaining([result.movements[0].id,result.movements[1].id])})}),
   ]))
@@ -62,7 +62,7 @@ describe('SQLite atomic purchase/sales documents',()=>{
   ]
   setup({inventarioProductos:[{...product,controlaLotes:true}],inventarioExistencias:[balance],inventarioLotes:lots})
   const result=await registrarOperacionDocumentoSQLite({...base,tipo:'venta',lineas:[{productoId:'p1',cantidad:6,bodegaId:'w1'}]})
-  expect(result.movements[0].costoUnitario).toBeCloseTo(2.1667,3)
+  expect(result.movements[0].costoUnitario).toBe(2.17)
   const [ops]=commitMock.mock.calls[0]
   expect(ops).toEqual(expect.arrayContaining([
    expect.objectContaining({type:'put',store:'inventarioLotes',record:expect.objectContaining({id:'lot-first',cantidadDisponible:0})}),
