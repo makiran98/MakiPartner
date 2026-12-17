@@ -1,7 +1,6 @@
 import { db, type PersonalInternoEntity, type VacacionPersonalEntity, type ReferenciaPersonalEntity, type AsistenciaPersonalEntity } from '../db/database'
 import { exigirPersonalInterno, validarRegistroPersonalInterno } from './rrhhInternalScope'
 import { validarPerfilLaboralBasico } from './rrhhEmployeeProfile'
-import { validarSinSolapamientoNovedad, type TipoNovedadRrhh } from './rrhhAttendance'
 
 function validarEmpleado(input: PersonalInternoEntity): PersonalInternoEntity {
   validarRegistroPersonalInterno(input as unknown as Record<string, unknown>)
@@ -85,10 +84,14 @@ export async function registrarAsistenciaPersonal(input: Omit<AsistenciaPersonal
       actualizadoEn: ahora
     } as AsistenciaPersonalEntity
     const existing = await db.asistenciaPersonal.where('empleadoId').equals(employee.id!).toArray()
-    validarSinSolapamientoNovedad(
-      { empresaId: 'internal-office-validation', empleadoId: employee.id!, tipo: record.tipo as TipoNovedadRrhh, fechaInicio: record.fechaInicio, fechaFin: record.fechaFin, horas: record.horas, motivo: record.motivo },
-      existing as any
-    )
+    const tiposAusencia = new Set(['ausencia', 'permiso', 'vacacion'])
+    const conflict = existing.find(item => {
+      if (item.estado === 'rechazado') return false
+      const overlaps = item.fechaInicio <= record.fechaFin && item.fechaFin >= record.fechaInicio
+      if (!overlaps) return false
+      return item.tipo === record.tipo || (tiposAusencia.has(item.tipo) && tiposAusencia.has(record.tipo))
+    })
+    if (conflict) throw new Error('La novedad se solapa con un registro activo del mismo integrante.')
     await db.asistenciaPersonal.add(record)
     return record.id!
   })
