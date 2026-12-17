@@ -54,7 +54,15 @@ export async function listarHistorialInventarioClienteSQLite(companyId:number):P
  await removeLegacy(legacy)
  return [merged]
 }
-export async function guardarHistorialInventarioClienteSQLite(history:Omit<InventoryClientHistory,'id'> & {id?:string|number}):Promise<InventoryClientHistory>{
+export type InventoryClientHistoryInput = {
+  id?: number
+  empresaId: number
+  empresaNombre: string
+  empresaRuc: string
+  documentos: InventoryClientHistory['documentos']
+  [key: string]: unknown
+}
+export async function guardarHistorialInventarioClienteSQLite(history:InventoryClientHistoryInput):Promise<InventoryClientHistory>{
  assertCompany(history.empresaId)
  const [rows,legacy]=await Promise.all([
   sqliteInventoryList<InventoryClientHistory&Record<string,unknown>>('inventarioCliente',history.empresaId),
