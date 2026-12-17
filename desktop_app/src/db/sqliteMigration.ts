@@ -1,0 +1,87 @@
+import { db } from './database'
+import { sqliteRecords, type SqliteRecordStore } from './sqliteRecords'
+
+type MigrationResult = {
+  store: SqliteRecordStore
+  companyId?: string
+  migrated: number
+  skippedUnassigned: number
+  verified: true
+}
+
+const COMPANY_SCOPED = new Set<SqliteRecordStore>([
+  'activosEstudio', 'empleadosCliente', 'inventarioCliente',
+  'vacacionesCliente', 'referenciasCliente', 'asistenciaNovedades',
+  'cuentasContables', 'asientosContables', 'cobrosPagos',
+  'archiveroDocumentos', 'inventarioProductos', 'inventarioBodegas',
+  'inventarioMovimientos', 'inventarioExistencias', 'inventarioOperaciones',
+  'inventarioLotes', 'inventarioConfigContable', 'inventarioFacturasOCR'
+])
+
+function stable(value: any): string {
+  if (value === null || typeof value !== 'object') return JSON.stringify(value)
+  if (Array.isArray(value)) return '[' + value.map(stable).join(',') + ']'
+  return '{' + Object.keys(value).sort().map(key => JSON.stringify(key) + ':' + stable(value[key])).join(',') + '}'
+}
+
+function assertJsonOnly(value: any, seen = new Set<object>()) {
+  if (!value || typeof value !== 'object') return
+  if (value instanceof Blob || value instanceof ArrayBuffer || ArrayBuffer.isView(value)) {
+    throw new Error('DEXIE_MIGRATION_BINARY_ADAPTER_REQUIRED')
+  }
+  if (seen.has(value)) throw new Error('DEXIE_MIGRATION_CIRCULAR_RECORD')
+  seen.add(value)
+  for (const child of Object.values(value)) assertJsonOnly(child, seen)
+  seen.delete(value)
+}
+
+/**
+ * Migrate one Dexie table (or one company's partition) into encrypted SQLite.
+ * This is deliberately explicit and idempotent at the call-site: the caller
+ * chooses a store and company. It never clears another company's records.
+ * Binary/Blob records are rejected until the lossless binary adapter is enabled.
+ */
+export async function migrateDexieStoreToSqlite(
+  store: SqliteRecordStore,
+  companyId?: string | number
+): Promise<MigrationResult> {
+  const scoped = COMPANY_SCOPED.has(store)
+  if (scoped && (companyId === undefined || companyId === null || String(companyId).trim() === '')) {
+    throw new Error('COMPANY_SCOPE_REQUIRED')
+  }
+
+  const table = (db as any).table(store)
+  if (!table) throw new Error('DEXIE_STORE_NOT_FOUND')
+  const source = await table.toArray() as Record<string, unknown>[]
+  const selected = scoped
+    ? source.filter(row => String(row.empresaId ?? row.empresa_id ?? row.companyId ?? row.company_id ?? '') === String(companyId))
+    : source
+  const skippedUnassigned = scoped
+    ? source.filter(row => row.empresaId == null && row.empresa_id == null && row.companyId == null && row.company_id == null).length
+    : 0
+
+  for (const row of selected) {
+    if (row.id === undefined || row.id === null) throw new Error('DEXIE_MIGRATION_PRIMARY_KEY_MISSING')
+    if (scoped) {
+      const rowCompany = row.empresaId ?? row.empresa_id ?? row.companyId ?? row.company_id
+      if (String(rowCompany) !== String(companyId)) throw new Error('COMPANY_SCOPE_MISMATCH')
+    }
+    assertJsonOnly(row)
+  }
+
+  const previous = await sqliteRecords.list<Record<string, unknown>>(store, companyId)
+  try {
+    await sqliteRecords.replaceStore(store, selected, companyId)
+    const installed = await sqliteRecords.list<Record<string, unknown>>(store, companyId)
+    const expected = [...selected].sort((a, b) => String(a.id).localeCompare(String(b.id)))
+    const actual = [...installed].sort((a, b) => String(a.id).localeCompare(String(b.id)))
+    if (expected.length !== actual.length || expected.some((row, index) => stable(row) !== stable(actual[index]))) {
+      throw new Error('DEXIE_MIGRATION_VERIFICATION_FAILED')
+    }
+    return { store, ...(scoped ? { companyId: String(companyId) } : {}), migrated: selected.length, skippedUnassigned, verified: true }
+  } catch (error) {
+    // Restore the previous SQLite partition if post-write verification fails.
+    await sqliteRecords.replaceStore(store, previous, companyId)
+    throw error
+  }
+}
