@@ -47,9 +47,10 @@ export default function RecursosHumanosInterno() {
   const asistencias = useLiveQuery(() => db.asistenciaPersonal.toArray(), []) || []
   // La identidad del empleado se vincula por correo normalizado; sin identidad verificada no se muestran registros.
   const correoSesion = String(currentUser?.email || '').trim().toLowerCase()
-  const propios = jefe ? personal : correoSesion
+  const coincidenciasPropias = !jefe && correoSesion
     ? personal.filter(p => String(p.email || '').trim().toLowerCase() === correoSesion)
     : []
+  const propios = jefe ? personal : coincidenciasPropias.length === 1 ? coincidenciasPropias : []
   const empleadoPropioId = !jefe && propios.length === 1 ? propios[0].id : undefined
   const vacacionesVisibles = jefe ? vacaciones : filtrarRegistrosPersonalInterno(vacaciones, empleadoPropioId)
   const referenciasVisibles = jefe ? referencias : filtrarRegistrosPersonalInterno(referencias, empleadoPropioId)
