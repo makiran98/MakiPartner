@@ -134,12 +134,12 @@ describe('restoreTransaction', () => {
       rrhh: 'old-rrhh',
       rrhhOffice: 'old-office',
     })
-    expect(events.slice(0, 6)).toEqual(['rollback:rrhhOffice', 'verify:rrhhOffice', 'rollback:rrhh', 'verify:rrhh', 'rollback:dexie', 'verify:dexie', 'rollback:sqlite', 'verify:sqlite'])
+    expect(events.slice(0, 8)).toEqual(['rollback:rrhhOffice', 'verify:rrhhOffice', 'rollback:rrhh', 'verify:rrhh', 'rollback:dexie', 'verify:dexie', 'rollback:sqlite', 'verify:sqlite'])
   })
 
   it('leaves a needs_recovery marker if rollback itself fails', async () => {
     const root = makeRoot()
-    const state = { sqlite: 'old-sqlite', dexie: 'old-dexie', rrhh: 'old-rrhh' }
+    const state = { sqlite: 'old-sqlite', dexie: 'old-dexie', rrhh: 'old-rrhh', rrhhOffice: 'old-office' }
     const events: string[] = []
     await expect(runRestoreTransaction({
       userDataPath: root,
