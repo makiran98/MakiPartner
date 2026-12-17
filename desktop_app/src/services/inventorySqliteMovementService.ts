@@ -140,6 +140,9 @@ export async function registrarMovimientoSQLite(input: SqliteMovementInput) {
   if (destinationWarehouse.id !== sourceWarehouse.id) check('inventarioBodegas', destinationWarehouse)
   for (const row of productBalances) check('inventarioExistencias', row)
 
+  // Todos los lotes de la bodega participan en la decisión FEFO y se
+  // comprueban para impedir confirmar contra un conjunto de lotes obsoleto.
+  for (const lot of productLots) check('inventarioLotes', lot)
   const lotAllocations: { loteId: string; cantidad: number }[] = []
   const today = timestamp().slice(0, 10)
   const eligibleLots = productLots
