@@ -42,10 +42,13 @@ const db = require('./database.cjs')
 const { createSessionRegistry, bindSessionLifecycle, registerMainFrameHandler } = require('./authSession.cjs')
 const { createRrhhDocumentStore } = require('./rrhhDocumentStore.cjs')
 const { registerRrhhDocumentIpc } = require('./rrhhDocumentIpc.cjs')
+const { createRrhhOfficeDocumentStore } = require('./rrhhOfficeDocumentStore.cjs')
+const { registerRrhhOfficeDocumentIpc } = require('./rrhhOfficeDocumentIpc.cjs')
 const { registerRrhhIdentityIpc } = require('./rrhhIdentityIpc.cjs')
 
 const localSessions = createSessionRegistry()
 const rrhhDocumentStore = createRrhhDocumentStore({ app, safeStorage })
+const rrhhOfficeDocumentStore = createRrhhOfficeDocumentStore({ app, safeStorage })
 function requireLocalRole(event, allowedRoles) {
   const session = localSessions.requireRole(event?.sender?.id, allowedRoles)
   if (!session) throw new Error('LOCAL_SESSION_REQUIRED')
@@ -253,6 +256,7 @@ function setupDatabaseIPC() {
   // ── Recursos Humanos: identidad y expedientes privados ──
   registerRrhhIdentityIpc({ ipcMain, db, requireLocalRole, registerMainFrameHandler })
   registerRrhhDocumentIpc({ ipcMain, db, storage: rrhhDocumentStore, requireLocalRole, registerMainFrameHandler })
+  registerRrhhOfficeDocumentIpc({ ipcMain, storage: rrhhOfficeDocumentStore, requireLocalRole, registerMainFrameHandler })
 
   // ── Mensajes ──
   ipcMain.handle('db:getMessages', (_, limit) => db.getMessages(limit))
