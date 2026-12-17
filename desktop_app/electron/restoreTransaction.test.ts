@@ -70,7 +70,7 @@ describe('restoreTransaction', () => {
     }) as { phase: string; manifestPath: string }
 
     expect(result.phase).toBe('committed')
-    expect(events.slice(0, 3)).toEqual(['snapshot:sqlite', 'snapshot:dexie', 'snapshot:rrhh', 'snapshot:rrhhOffice'])
+    expect(events.slice(0, 4)).toEqual(['snapshot:sqlite', 'snapshot:dexie', 'snapshot:rrhh', 'snapshot:rrhhOffice'])
     expect(events.indexOf('install:sqlite')).toBeGreaterThan(events.indexOf('snapshot:rrhhOffice'))
     expect(state).toEqual({
       sqlite: 'restored-sqlite',
@@ -83,7 +83,7 @@ describe('restoreTransaction', () => {
 
   it('rolls every component back when a later component fails', async () => {
     const root = makeRoot()
-    const state = { sqlite: 'old-sqlite', dexie: 'old-dexie', rrhh: 'old-rrhh' }
+    const state = { sqlite: 'old-sqlite', dexie: 'old-dexie', rrhh: 'old-rrhh', rrhhOffice: 'old-office' }
     const events: string[] = []
     await expect(runRestoreTransaction({
       userDataPath: root,
@@ -98,7 +98,7 @@ describe('restoreTransaction', () => {
       rrhh: 'old-rrhh',
       rrhhOffice: 'old-office',
     })
-    expect(events.slice(-6)).toEqual(['rollback:rrhhOffice', 'verify:rrhhOffice', 'rollback:rrhh', 'verify:rrhh', 'rollback:dexie', 'verify:dexie', 'rollback:sqlite', 'verify:sqlite'])
+    expect(events.slice(-8)).toEqual(['rollback:rrhhOffice', 'verify:rrhhOffice', 'rollback:rrhh', 'verify:rrhh', 'rollback:dexie', 'verify:dexie', 'rollback:sqlite', 'verify:sqlite'])
   })
 
   it('recovers an interrupted swap after restart by restoring all snapshots', async () => {
@@ -132,6 +132,7 @@ describe('restoreTransaction', () => {
       sqlite: 'old-sqlite',
       dexie: 'old-dexie',
       rrhh: 'old-rrhh',
+      rrhhOffice: 'old-office',
     })
     expect(events.slice(0, 6)).toEqual(['rollback:rrhhOffice', 'verify:rrhhOffice', 'rollback:rrhh', 'verify:rrhh', 'rollback:dexie', 'verify:dexie', 'rollback:sqlite', 'verify:sqlite'])
   })
