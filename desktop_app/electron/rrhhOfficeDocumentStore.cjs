@@ -7,13 +7,14 @@ const { validateRrhhDocumentMetadata, validateRrhhDocumentBuffer } = require('./
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
 
-function createRrhhOfficeDocumentStore({ app, safeStorage, fsImpl = fs, cryptoImpl = crypto }) {
+function createRrhhOfficeDocumentStore({ app, safeStorage, fsImpl = fs, cryptoImpl = crypto, rootPath }) {
   if (!app || typeof app.getPath !== 'function' || !safeStorage ||
       typeof safeStorage.isEncryptionAvailable !== 'function' ||
       typeof safeStorage.encryptString !== 'function' || typeof safeStorage.decryptString !== 'function') {
     throw new TypeError('Dependencias del archivo interno RRHH inválidas')
   }
-  const root = path.join(app.getPath('userData'), 'private', 'rrhh-office-documents')
+  const root = rootPath || path.join(app.getPath('userData'), 'private', 'rrhh-office-documents')
+  if (typeof root !== 'string' || !path.isAbsolute(root)) throw new TypeError('Ruta absoluta de archivo RRHH interno requerida')
   const keyPath = path.join(root, '.key')
   const employeeSegment = id => {
     const n = Number(id)
@@ -135,6 +136,94 @@ function createRrhhOfficeDocumentStore({ app, safeStorage, fsImpl = fs, cryptoIm
     return documents
   }
 
-  return Object.freeze({ save, list, read, remove, exportAll })
+  function importAll(input) {
+    if (!Array.isArray(input) || input.length > 10000) throw new Error('RRHH_INTERNAL_BACKUP_INVALID')
+    const validated = input.map(item => {
+      if (!item || typeof item !== 'object' || Array.isArray(item) ||
+          !Number.isSafeInteger(item.employeeId) || item.employeeId <= 0 ||
+          typeof item.buffer !== 'string' || item.buffer.length === 0 ||
+          item.buffer.length > 70 * 1024 * 1024 ||
+          !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(item.buffer)) {
+        throw new Error('RRHH_INTERNAL_BACKUP_DOCUMENT_INVALID')
+      }
+      employeeSegment(item.employeeId)
+      const buffer = Buffer.from(item.buffer, 'base64')
+      if (!buffer.length || buffer.toString('base64') !== item.buffer) throw new Error('RRHH_INTERNAL_BACKUP_DOCUMENT_INVALID')
+      const metadata = validateRrhhDocumentMetadata(item.fileName, item.category, item.mimeType)
+      validateRrhhDocumentBuffer(buffer, metadata)
+      return { employeeId: item.employeeId, fileName: metadata.fileName,
+        category: metadata.category, mimeType: metadata.mimeType, buffer }
+    })
+    const seen = new Set()
+    for (const item of validated) {
+      const identity = [item.employeeId, item.fileName, item.category].join('\\u0000')
+      if (seen.has(identity)) throw new Error('RRHH_INTERNAL_BACKUP_DUPLICATE_DOCUMENT')
+      seen.add(identity)
+    }
+    const imported = []
+    try {
+      for (const item of validated) imported.push(save(item))
+      return imported
+    } catch (error) {
+      for (const record of imported.reverse()) {
+        try { remove(record.employeeId, record.id) } catch {}
+      }
+      throw error
+    }
+  }
+
+  /**
+   * Prepara un árbol cifrado completo y lo instala por renombrado de directorio.
+   * El rollback cubre errores síncronos del proceso actual; la recuperación tras
+   * cierre inesperado sigue dependiendo del journal coordinador de la restauración.
+   */
+  function replaceAll(input) {
+    if (!Array.isArray(input) || input.length > 10000) throw new Error('RRHH_INTERNAL_BACKUP_INVALID')
+    const parent = path.dirname(root)
+    fsImpl.mkdirSync(parent, { recursive: true, mode: 0o700 })
+    const token = cryptoImpl.randomUUID()
+    const stagedRoot = path.join(parent, path.basename(root) + '.restore-' + token)
+    const previousRoot = path.join(parent, path.basename(root) + '.previous-' + token)
+    const stagedStore = createRrhhOfficeDocumentStore({ app, safeStorage, fsImpl, cryptoImpl, rootPath: stagedRoot })
+    let movedPrevious = false
+    let installedNew = false
+    try {
+      stagedStore.importAll(input)
+      const exported = stagedStore.exportAll()
+      const canonical = items => items.map(item => ({
+        employeeId: Number(item.employeeId), fileName: item.fileName,
+        category: item.category, mimeType: item.mimeType, buffer: item.buffer
+      })).sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b)))
+      if (JSON.stringify(canonical(exported)) !== JSON.stringify(canonical(input))) {
+        throw new Error('RRHH_INTERNAL_RESTORE_CONTENT_MISMATCH')
+      }
+      if (fsImpl.existsSync(root)) {
+        fsImpl.renameSync(root, previousRoot)
+        movedPrevious = true
+      }
+      fsImpl.renameSync(stagedRoot, root)
+      installedNew = true
+      if (movedPrevious) {
+        // Cleanup is best-effort after installation; never remove the new tree
+        // or roll back from a partially deleted previous snapshot.
+        try { fsImpl.rmSync(previousRoot, { recursive: true, force: true }) } catch {}
+      }
+      return Object.freeze({ ok: true, documentCount: exported.length })
+    } catch (error) {
+      if (installedNew) {
+        try { fsImpl.rmSync(root, { recursive: true, force: true }) } catch {}
+      }
+      if (movedPrevious && fsImpl.existsSync(previousRoot)) {
+        try { fsImpl.renameSync(previousRoot, root) } catch (rollbackError) {
+          error.rollbackError = rollbackError
+          error.code = 'RRHH_INTERNAL_RESTORE_NEEDS_RECOVERY'
+        }
+      }
+      try { fsImpl.rmSync(stagedRoot, { recursive: true, force: true }) } catch {}
+      throw error
+    }
+  }
+
+  return Object.freeze({ save, list, read, remove, exportAll, importAll, replaceAll })
 }
 module.exports = { createRrhhOfficeDocumentStore }
