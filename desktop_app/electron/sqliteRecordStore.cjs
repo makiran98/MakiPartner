@@ -201,7 +201,7 @@ function createSqliteRecordStore(database) {
           const key = recordKey(record)
           if (seen.has(key)) throw new Error('DEXIE_MIGRATION_DUPLICATE_KEY')
           seen.add(key)
-          return [table.name, key, companyOf(record), JSON.stringify(record)]
+          return [table.name, key, companyOf(record), serializeRecord(record)]
         })
         for (const row of prepared) insert.run(...row)
       }
