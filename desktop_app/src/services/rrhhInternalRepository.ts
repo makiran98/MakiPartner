@@ -45,7 +45,7 @@ export async function actualizarPersonalInterno(id: number, input: PersonalInter
       const duplicate = (await db.personalInterno.toArray()).find(row => row.email?.toLowerCase() === employee.email!.toLowerCase())
       if (duplicate && duplicate.id !== id) throw new Error('Ya existe personal interno con ese correo.')
     }
-    await db.personalInterno.put({ ...employee, id, email: employee.email?.toLowerCase() })
+    await db.personalInterno.put({ ...employee, id, estado: current.estado, email: employee.email?.toLowerCase() })
   })
 }
 
@@ -62,6 +62,7 @@ export async function registrarVacacionPersonal(input: Omit<VacacionPersonalEnti
   validarRegistroPersonalInterno(input as unknown as Record<string, unknown>)
   return db.transaction('rw', db.personalInterno, db.vacacionesPersonal, async () => {
     const employee = exigirPersonalInterno(await db.personalInterno.toArray(), input.empleadoId)
+    if (employee.estado !== 'Activo') throw new Error('No se pueden registrar vacaciones para personal inactivo.')
     const dias = Number(input.dias)
     if (!Number.isSafeInteger(dias) || dias < 1 || dias > 365) throw new Error('Los días de vacaciones deben ser un entero entre 1 y 365.')
     if (!String(input.fechas || '').trim()) throw new Error('Indica las fechas de vacaciones.')
@@ -73,6 +74,7 @@ export async function registrarReferenciaPersonal(input: Omit<ReferenciaPersonal
   validarRegistroPersonalInterno(input as unknown as Record<string, unknown>)
   return db.transaction('rw', db.personalInterno, db.referenciasPersonal, async () => {
     const employee = exigirPersonalInterno(await db.personalInterno.toArray(), input.empleadoId)
+    if (employee.estado !== 'Activo') throw new Error('No se pueden registrar novedades documentales para personal inactivo.')
     const doc = String(input.doc || '').trim()
     if (!doc || doc.length > 120) throw new Error('Indica un tipo de documento válido.')
     return db.referenciasPersonal.add({ ...input, empleadoId: employee.id, empleado: employee.nombre, doc })
@@ -83,6 +85,7 @@ export async function registrarAsistenciaPersonal(input: Omit<AsistenciaPersonal
   validarRegistroPersonalInterno(input as unknown as Record<string, unknown>)
   return db.transaction('rw', db.personalInterno, db.asistenciaPersonal, async () => {
     const employee = exigirPersonalInterno(await db.personalInterno.toArray(), input.empleadoId)
+    if (employee.estado !== 'Activo') throw new Error('No se pueden registrar novedades para personal inactivo.')
     validarFechaIso(input.fechaInicio, 'inicio')
     validarFechaIso(input.fechaFin || input.fechaInicio, 'fin')
     if (input.fechaFin && input.fechaFin < input.fechaInicio) throw new Error('La fecha final no puede ser anterior a la inicial.')
