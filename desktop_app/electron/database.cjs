@@ -166,6 +166,7 @@ function closeDatabase() {
   if (!db) return { ok: true, alreadyClosed: true }
   if (db.open !== true) {
     db = null
+    appRecordStore = null
     return { ok: true, alreadyClosed: true }
   }
 
