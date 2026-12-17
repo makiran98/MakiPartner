@@ -15,7 +15,6 @@ export type SqliteInventoryWarehouse = {
 }
 type Stock = { id:string; empresaId:number; productoId:string; bodegaId:string; cantidad:number; actualizadoEn:string }
 const now=()=>new Date().toISOString()
-const makeId=(prefix:string)=>prefix+'-'+(globalThis.crypto?.randomUUID?.()||Date.now().toString(36)+Math.random().toString(36).slice(2))
 // IDs deterministas para claves naturales: dos altas concurrentes del mismo SKU/nombre
 // colisionan en la PK dentro de SQLite en vez de crear duplicados.
 const naturalId=(prefix:string,companyId:number,value:string)=>{
