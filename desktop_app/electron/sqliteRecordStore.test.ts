@@ -30,6 +30,32 @@ describe('SQLite record store — migración progresiva de Dexie', () => {
     expect(store.get('empleadosCliente', 1, { companyId: 'B' })?.nombre).toBe('Beto')
   })
 
+  it('migra el esquema inicial sin perder filas y permite el mismo ID en otra empresa', () => {
+    connection = new Database(':memory:')
+    connection.exec(`
+      CREATE TABLE sqlite_app_records (
+        store_name TEXT NOT NULL,
+        record_key TEXT NOT NULL,
+        company_id TEXT,
+        payload TEXT NOT NULL,
+        updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+        PRIMARY KEY (store_name, record_key)
+      );
+      CREATE INDEX idx_sqlite_app_records_company
+        ON sqlite_app_records(store_name, company_id);
+    `)
+    connection.prepare(`
+      INSERT INTO sqlite_app_records (store_name, record_key, company_id, payload)
+      VALUES ('asientosContables', '1', 'A', ?)
+    `).run(JSON.stringify({ id: '1', empresaId: 'A', total: 10 }))
+    store = createSqliteRecordStore(connection)
+
+    store.add('asientosContables', { id: '1', empresaId: 'B', total: 20 }, { companyId: 'B' })
+
+    expect(store.get('asientosContables', '1', { companyId: 'A' })).toMatchObject({ total: 10 })
+    expect(store.get('asientosContables', '1', { companyId: 'B' })).toMatchObject({ total: 20 })
+  })
+
   it('genera identificadores numéricos dentro de SQLite para registros nuevos', () => {
     setup()
     const first = store.add('personalInterno', { nombre: 'Ana', estado: 'Activo' })
