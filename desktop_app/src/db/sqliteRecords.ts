@@ -11,6 +11,7 @@ export type SqliteRecordStore =
 
 type ElectronRecordApi = {
   add(store: SqliteRecordStore, record: Record<string, unknown>, companyId?: string | number): Promise<string | number>
+  addMany(store: SqliteRecordStore, records: Record<string, unknown>[], companyId?: string | number): Promise<(string | number)[]>
   put(store: SqliteRecordStore, record: Record<string, unknown>, companyId?: string | number): Promise<string>
   get(store: SqliteRecordStore, key: string | number, companyId?: string | number): Promise<Record<string, unknown> | null>
   list(store: SqliteRecordStore, companyId?: string | number): Promise<Record<string, unknown>[]>
@@ -32,6 +33,8 @@ function api(): ElectronRecordApi {
 export const sqliteRecords = {
   add: <T extends object>(store: SqliteRecordStore, record: T, companyId?: string | number) =>
     api().add(store, record as Record<string, unknown>, companyId),
+  addMany: <T extends object>(store: SqliteRecordStore, records: T[], companyId?: string | number) =>
+    api().addMany(store, records as Record<string, unknown>[], companyId),
   put: <T extends object>(store: SqliteRecordStore, record: T, companyId?: string | number) =>
     api().put(store, record as Record<string, unknown>, companyId),
   get: <T extends object>(store: SqliteRecordStore, key: string | number, companyId?: string | number) =>
