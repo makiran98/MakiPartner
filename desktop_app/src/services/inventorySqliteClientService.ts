@@ -92,7 +92,7 @@ export async function agregarDocumentoInventarioClienteSQLite(
  const histories=await listarHistorialInventarioClienteSQLite(companyId)
  const current=histories[0]
  return guardarHistorialInventarioClienteSQLite({
-  id:current?.id,empresaId:companyId,
+  id:current ? numericHistoryId(current.id) : undefined,empresaId:companyId,
   empresaNombre:metadata.empresaNombre,empresaRuc:metadata.empresaRuc,
   documentos:mergeDocuments(current?.documentos,[document]),
  })
