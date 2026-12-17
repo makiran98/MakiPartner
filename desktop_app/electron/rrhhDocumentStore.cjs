@@ -7,7 +7,7 @@ const { validateRrhhDocumentMetadata, validateRrhhDocumentBuffer, validateRrhhDo
 
 const DOCUMENT_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
 
-function createRrhhDocumentStore({ app, safeStorage, fsImpl = fs, cryptoImpl = crypto }) {
+function createRrhhDocumentStore({ app, safeStorage, fsImpl = fs, cryptoImpl = crypto, rootPath }) {
   if (!app || typeof app.getPath !== 'function' || !safeStorage ||
       typeof safeStorage.isEncryptionAvailable !== 'function' ||
       typeof safeStorage.encryptString !== 'function' ||
@@ -15,7 +15,8 @@ function createRrhhDocumentStore({ app, safeStorage, fsImpl = fs, cryptoImpl = c
     throw new TypeError('Dependencias de almacenamiento RRHH inválidas')
   }
 
-  const root = path.join(app.getPath('userData'), 'private', 'rrhh-documents')
+  const root = rootPath || path.join(app.getPath('userData'), 'private', 'rrhh-documents')
+  if (typeof root !== 'string' || !path.isAbsolute(root)) throw new TypeError('Ruta absoluta de documentos RRHH requerida')
   const keyPath = path.join(root, '.key')
 
   function ensureReady() {
@@ -225,7 +226,57 @@ function createRrhhDocumentStore({ app, safeStorage, fsImpl = fs, cryptoImpl = c
     return true
   }
 
-  return Object.freeze({ save, list, read, remove, exportAll, importAll })
+  /**
+   * Construye un almacén RRHH cifrado nuevo y lo instala mediante renombrado
+   * de directorio. La carpeta activa solo se mueve después de validar y releer
+   * todos los documentos del conjunto de reemplazo.
+   */
+  function replaceAll(input) {
+    if (!Array.isArray(input) || input.length > 10000) throw new Error('RRHH_BACKUP_DOCUMENTS_INVALID')
+    const parent = path.dirname(root)
+    fsImpl.mkdirSync(parent, { recursive: true, mode: 0o700 })
+    const token = cryptoImpl.randomUUID()
+    const stagedRoot = path.join(parent, path.basename(root) + '.restore-' + token)
+    const previousRoot = path.join(parent, path.basename(root) + '.previous-' + token)
+    const stagedStore = createRrhhDocumentStore({ app, safeStorage, fsImpl, cryptoImpl, rootPath: stagedRoot })
+    let movedPrevious = false
+    let installedNew = false
+    try {
+      stagedStore.importAll(input)
+      const exported = stagedStore.exportAll()
+      const canonical = items => items.map(item => ({
+        companyId: String(item.companyId), employeeId: String(item.employeeId),
+        fileName: item.fileName, category: item.category, mimeType: item.mimeType, buffer: item.buffer
+      })).sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b)))
+      if (JSON.stringify(canonical(exported)) !== JSON.stringify(canonical(input))) {
+        throw new Error('RRHH_RESTORE_CONTENT_MISMATCH')
+      }
+      if (fsImpl.existsSync(root)) {
+        fsImpl.renameSync(root, previousRoot)
+        movedPrevious = true
+      }
+      fsImpl.renameSync(stagedRoot, root)
+      installedNew = true
+      if (movedPrevious) {
+        try { fsImpl.rmSync(previousRoot, { recursive: true, force: true }) } catch {}
+      }
+      return Object.freeze({ ok: true, documentCount: exported.length })
+    } catch (error) {
+      if (installedNew) {
+        try { fsImpl.rmSync(root, { recursive: true, force: true }) } catch {}
+      }
+      if (movedPrevious && fsImpl.existsSync(previousRoot)) {
+        try { fsImpl.renameSync(previousRoot, root) } catch (rollbackError) {
+          error.rollbackError = rollbackError
+          error.code = 'RRHH_RESTORE_NEEDS_RECOVERY'
+        }
+      }
+      try { fsImpl.rmSync(stagedRoot, { recursive: true, force: true }) } catch {}
+      throw error
+    }
+  }
+
+  return Object.freeze({ save, list, read, remove, exportAll, importAll, replaceAll })
 }
 
 module.exports = { createRrhhDocumentStore }
