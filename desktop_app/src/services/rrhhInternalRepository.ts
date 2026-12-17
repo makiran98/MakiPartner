@@ -2,6 +2,15 @@ import { db, type PersonalInternoEntity, type VacacionPersonalEntity, type Refer
 import { exigirPersonalInterno, validarRegistroPersonalInterno } from './rrhhInternalScope'
 import { validarPerfilLaboralBasico } from './rrhhEmployeeProfile'
 
+function validarFechaIso(value: string, campo: string): void {
+  if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(value)) throw new Error(`La fecha de ${campo} no es válida.`)
+  const [year, month, day] = value.split('-').map(Number)
+  const date = new Date(year, month - 1, day)
+  if (date.getFullYear() !== year || date.getMonth() !== month - 1 || date.getDate() !== day) {
+    throw new Error(`La fecha de ${campo} no existe en el calendario.`)
+  }
+}
+
 function validarEmpleado(input: PersonalInternoEntity): PersonalInternoEntity {
   validarRegistroPersonalInterno(input as unknown as Record<string, unknown>)
   validarPerfilLaboralBasico({
@@ -74,6 +83,11 @@ export async function registrarAsistenciaPersonal(input: Omit<AsistenciaPersonal
   validarRegistroPersonalInterno(input as unknown as Record<string, unknown>)
   return db.transaction('rw', db.personalInterno, db.asistenciaPersonal, async () => {
     const employee = exigirPersonalInterno(await db.personalInterno.toArray(), input.empleadoId)
+    validarFechaIso(input.fechaInicio, 'inicio')
+    validarFechaIso(input.fechaFin || input.fechaInicio, 'fin')
+    if (input.fechaFin && input.fechaFin < input.fechaInicio) throw new Error('La fecha final no puede ser anterior a la inicial.')
+    if (!Number.isFinite(input.horas) || input.horas < 0 || input.horas > 24) throw new Error('Las horas deben estar entre 0 y 24.')
+    if (String(input.motivo || '').length > 500) throw new Error('El motivo no puede superar 500 caracteres.')
     const ahora = new Date().toISOString()
     const record = {
       ...input,
