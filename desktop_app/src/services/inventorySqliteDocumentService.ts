@@ -41,12 +41,12 @@ export async function registrarOperacionDocumentoSQLite(input:SqliteDocumentInpu
   const payloadHash=JSON.stringify(input.lineas.map(l=>[l.productoId,roundQ(l.cantidad),l.bodegaId,l.costoUnitario??'',l.numeroLote?.trim()??'',l.fechaCaducidad??'']))
   const companyId=input.empresaId
   const [products,warehouses,balances,lots,previousOps,previousMovements]=await Promise.all([
-    sqliteInventoryList<Product>('inventarioProductos',companyId),
-    sqliteInventoryList<Warehouse>('inventarioBodegas',companyId),
-    sqliteInventoryList<Balance>('inventarioExistencias',companyId),
-    sqliteInventoryList<Lot>('inventarioLotes',companyId),
-    sqliteInventoryList<Operation>('inventarioOperaciones',companyId),
-    sqliteInventoryList<Movement>('inventarioMovimientos',companyId),
+    sqliteInventoryList<Product & Record<string, unknown>>('inventarioProductos',companyId),
+    sqliteInventoryList<Warehouse & Record<string, unknown>>('inventarioBodegas',companyId),
+    sqliteInventoryList<Balance & Record<string, unknown>>('inventarioExistencias',companyId),
+    sqliteInventoryList<Lot & Record<string, unknown>>('inventarioLotes',companyId),
+    sqliteInventoryList<Operation & Record<string, unknown>>('inventarioOperaciones',companyId),
+    sqliteInventoryList<Movement & Record<string, unknown>>('inventarioMovimientos',companyId),
   ])
   const previous=previousOps.find(op=>op.idempotencyKey===key)
   if(previous) {
