@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { db } from './db/database'
 import type { PersonalInternoEntity } from './db/database'
@@ -31,6 +31,8 @@ export default function RecursosHumanosInterno() {
   const [fechas, setFechas] = useState('')
   const [dias, setDias] = useState('1')
   const [doc, setDoc] = useState('')
+  const [officeDocs, setOfficeDocs] = useState<any[]>([])
+  const [uploadingDoc, setUploadingDoc] = useState(false)
   const [tipo, setTipo] = useState<'asistencia' | 'ausencia' | 'permiso' | 'horas_extra' | 'vacacion'>('asistencia')
   const [fechaInicio, setFechaInicio] = useState('')
   const [fechaFin, setFechaFin] = useState('')
@@ -42,6 +44,45 @@ export default function RecursosHumanosInterno() {
   const referencias = useLiveQuery(() => db.referenciasPersonal.toArray(), []) || []
   const asistencias = useLiveQuery(() => db.asistenciaPersonal.toArray(), []) || []
   const propios = jefe ? personal : currentUser?.email ? personal.filter(p => p.email?.toLowerCase() === currentUser.email.toLowerCase()) : []
+  useEffect(() => {
+    let active = true
+    const api = (window as any).makiElectron?.rrhh
+    if (tab !== 'referencias' || !jefe || !empleadoId || !api?.listOfficeDocuments) { setOfficeDocs([]); return }
+    api.listOfficeDocuments(Number(empleadoId)).then((rows: any[]) => { if (active) setOfficeDocs(Array.isArray(rows) ? rows : []) })
+      .catch((error: unknown) => { if (active) setNotice(error instanceof Error ? error.message : 'No se pudieron cargar los documentos.') })
+    return () => { active = false }
+  }, [tab, empleadoId, jefe])
+
+  const subirDocumentoInterno = async (file?: File) => {
+    if (!jefe || !file || !empleadoId) return
+    const api = (window as any).makiElectron?.rrhh
+    if (!api?.uploadOfficeDocument) { setNotice('El puente seguro no está disponible.'); return }
+    setUploadingDoc(true)
+    try {
+      const ext = file.name.split('.').pop()?.toLowerCase() || ''
+      const types: Record<string, string> = { pdf: 'application/pdf', png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', doc: 'application/msword', docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' }
+      await api.uploadOfficeDocument({ employeeId: Number(empleadoId), fileName: file.name, category: 'documentos', mimeType: file.type || types[ext], buffer: await file.arrayBuffer() })
+      setOfficeDocs(await api.listOfficeDocuments(Number(empleadoId)))
+      setNotice('Documento interno cifrado y guardado.')
+    } catch (error) { setNotice(error instanceof Error ? error.message : 'No se pudo guardar el documento.') }
+    finally { setUploadingDoc(false) }
+  }
+
+  const descargarDocumentoInterno = async (documentId: string) => {
+    const api = (window as any).makiElectron?.rrhh
+    try {
+      const result = await api.readOfficeDocument({ employeeId: Number(empleadoId), documentId })
+      const url = URL.createObjectURL(new Blob([result.buffer], { type: result.metadata.mimeType }))
+      const anchor = document.createElement('a'); anchor.href = url; anchor.download = result.metadata.fileName; anchor.click(); URL.revokeObjectURL(url)
+    } catch (error) { setNotice(error instanceof Error ? error.message : 'No se pudo descargar el documento.') }
+  }
+
+  const eliminarDocumentoInterno = async (documentId: string) => {
+    const api = (window as any).makiElectron?.rrhh
+    try { await api.deleteOfficeDocument({ employeeId: Number(empleadoId), documentId }); setOfficeDocs(await api.listOfficeDocuments(Number(empleadoId))); setNotice('Documento eliminado.') }
+    catch (error) { setNotice(error instanceof Error ? error.message : 'No se pudo eliminar el documento.') }
+  }
+
 
   const resetEmpleado = () => { setEditId(null); setNombre(''); setRol(''); setDepartamento(''); setSalario(''); setEmail(''); setTelefono('') }
   const guardarEmpleado = async () => {
@@ -112,7 +153,7 @@ export default function RecursosHumanosInterno() {
       <h3>{tabs.find(x => x.id === tab)?.label}</h3>
       <label style={muted}>Integrante<select style={field} value={empleadoId} onChange={e => setEmpleadoId(e.target.value)}><option value="">Seleccionar personal interno</option>{propios.map(p => <option key={p.id} value={p.id}>{p.nombre}</option>)}</select></label>
       {tab === 'vacaciones' && <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, alignItems: 'end', marginTop: 12 }}><label style={muted}>Fechas<input style={field} value={fechas} onChange={e => setFechas(e.target.value)} placeholder="Ej. 10 al 15 de enero" /></label><label style={muted}>Días<input style={field} type="number" min="1" max="365" value={dias} onChange={e => setDias(e.target.value)} /></label><button style={button} onClick={() => void guardarVacacion()}>Registrar solicitud</button></div>}
-      {tab === 'referencias' && <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, alignItems: 'end', marginTop: 12 }}><label style={muted}>Documento requerido<input style={field} value={doc} onChange={e => setDoc(e.target.value)} placeholder="Ej. Contrato, identificación" /></label><button style={button} onClick={() => void guardarReferencia()}>Añadir documento</button></div>}
+      {tab === 'referencias' && <><div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, alignItems: 'end', marginTop: 12 }}><label style={muted}>Documento requerido<input style={field} value={doc} onChange={e => setDoc(e.target.value)} placeholder="Ej. Contrato, identificación" /></label><button style={button} onClick={() => void guardarReferencia()}>Añadir referencia</button></div>{jefe && <div style={{ marginTop: 18, paddingTop: 14, borderTop: '1px solid #30394d' }}><strong>Expediente privado del despacho</strong><p style={muted}>Archivos cifrados localmente, separados de empresas clientes. PDF, DOC, DOCX, JPG y PNG; máximo 50 MB.</p><input type="file" accept=".pdf,.doc,.docx,.jpg,.jpeg,.png" disabled={!empleadoId || uploadingDoc} onChange={e => { const file = e.target.files?.[0]; void subirDocumentoInterno(file); e.currentTarget.value = '' }} /><div style={{ marginTop: 10 }}>{officeDocs.map(item => <div key={item.id} style={{ display: 'flex', justifyContent: 'space-between', gap: 10, padding: 8, borderTop: '1px solid #30394d' }}><span>{item.fileName} · {Math.ceil(item.size / 1024)} KB</span><span><button style={button} onClick={() => void descargarDocumentoInterno(item.id)}>Descargar</button> <button style={{ ...button, background: '#991b1b' }} onClick={() => void eliminarDocumentoInterno(item.id)}>Eliminar</button></span></div>)}</div></div>}</>}
       {tab === 'asistencia' && <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(180px,1fr))', gap: 10, marginTop: 12 }}>
         <label style={muted}>Tipo<select style={field} value={tipo} onChange={e => setTipo(e.target.value as typeof tipo)}>{['asistencia','ausencia','permiso','horas_extra','vacacion'].map(x => <option key={x} value={x}>{x.replace('_',' ')}</option>)}</select></label>
         <label style={muted}>Desde<input style={field} type="date" value={fechaInicio} onChange={e => setFechaInicio(e.target.value)} /></label>
