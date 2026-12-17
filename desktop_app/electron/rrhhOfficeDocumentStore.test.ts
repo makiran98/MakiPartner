@@ -16,8 +16,9 @@ describe('documentos privados del despacho (sin empresa cliente)', () => {
   }
   const pdf = () => Buffer.from('%PDF-1.7 documento interno')
   const create = () => {
-    root = fs.mkdtempSync(path.join(os.tmpdir(), 'maki-office-docs-'))
-    return createRrhhOfficeDocumentStore({ app: { getPath: () => root }, safeStorage })
+    const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'maki-office-docs-'))
+    root = directory
+    return createRrhhOfficeDocumentStore({ app: { getPath: () => directory }, safeStorage })
   }
   afterEach(() => { if (root) fs.rmSync(root, { recursive: true, force: true }); root = undefined; keyring.clear() })
   it('guarda cifrado bajo ámbito exclusivo del despacho y del empleado', () => {
