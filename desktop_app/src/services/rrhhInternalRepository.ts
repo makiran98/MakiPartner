@@ -3,7 +3,7 @@ import { exigirPersonalInterno, validarRegistroPersonalInterno } from './rrhhInt
 import { validarPerfilLaboralBasico } from './rrhhEmployeeProfile'
 
 function validarFechaIso(value: string, campo: string): void {
-  if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(value)) throw new Error(`La fecha de ${campo} no es válida.`)
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) throw new Error(`La fecha de ${campo} no es válida.`)
   const [year, month, day] = value.split('-').map(Number)
   const date = new Date(year, month - 1, day)
   if (date.getFullYear() !== year || date.getMonth() !== month - 1 || date.getDate() !== day) {
@@ -20,8 +20,9 @@ function validarEmpleado(input: PersonalInternoEntity): PersonalInternoEntity {
   })
   const nombre = String(input.nombre || '').trim()
   if (nombre.length < 2 || nombre.length > 120) throw new Error('El nombre debe tener entre 2 y 120 caracteres.')
-  if (input.email && !/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(input.email)) throw new Error('El correo del personal interno no es válido.')
-  return { ...input, nombre }
+  const email = String(input.email || '').trim()
+  if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new Error('El correo del personal interno no es válido.')
+  return { ...input, nombre, email: email || undefined }
 }
 
 export async function crearPersonalInterno(input: PersonalInternoEntity): Promise<number> {
