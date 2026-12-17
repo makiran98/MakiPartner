@@ -1,0 +1,112 @@
+import { db, type PersonalInternoEntity, type VacacionPersonalEntity, type ReferenciaPersonalEntity, type AsistenciaPersonalEntity } from '../db/database'
+import { exigirPersonalInterno, validarRegistroPersonalInterno } from './rrhhInternalScope'
+import { validarPerfilLaboralBasico } from './rrhhEmployeeProfile'
+import { validarSinSolapamientoNovedad, type TipoNovedadRrhh } from './rrhhAttendance'
+
+function validarEmpleado(input: PersonalInternoEntity): PersonalInternoEntity {
+  validarRegistroPersonalInterno(input as unknown as Record<string, unknown>)
+  validarPerfilLaboralBasico({
+    fechaIngreso: input.fechaIngreso || undefined,
+    fechaSalida: input.fechaSalida || undefined,
+    horasSemanales: input.horasSemanales
+  })
+  const nombre = String(input.nombre || '').trim()
+  if (nombre.length < 2 || nombre.length > 120) throw new Error('El nombre debe tener entre 2 y 120 caracteres.')
+  if (input.email && !/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(input.email)) throw new Error('El correo del personal interno no es válido.')
+  return { ...input, nombre }
+}
+
+export async function crearPersonalInterno(input: PersonalInternoEntity): Promise<number> {
+  const employee = validarEmpleado(input)
+  return db.transaction('rw', db.personalInterno, async () => {
+    if (employee.email) {
+      const duplicate = await db.personalInterno.where('email').equals(employee.email.toLowerCase()).first()
+      if (duplicate) throw new Error('Ya existe personal interno con ese correo.')
+    }
+    return db.personalInterno.add({ ...employee, email: employee.email?.toLowerCase() })
+  })
+}
+
+export async function actualizarPersonalInterno(id: number, input: PersonalInternoEntity): Promise<void> {
+  if (!Number.isSafeInteger(id) || id <= 0) throw new Error('Identificador de personal inválido.')
+  const employee = validarEmpleado(input)
+  await db.transaction('rw', db.personalInterno, async () => {
+    const current = await db.personalInterno.get(id)
+    if (!current) throw new Error('El integrante de personal interno ya no existe.')
+    if (employee.email) {
+      const duplicate = await db.personalInterno.where('email').equals(employee.email.toLowerCase()).first()
+      if (duplicate && duplicate.id !== id) throw new Error('Ya existe personal interno con ese correo.')
+    }
+    await db.personalInterno.put({ ...employee, id, email: employee.email?.toLowerCase() })
+  })
+}
+
+export async function cambiarEstadoPersonalInterno(id: number, estado: string): Promise<void> {
+  if (!['Activo', 'Inactivo'].includes(estado)) throw new Error('Estado de personal interno no válido.')
+  await db.transaction('rw', db.personalInterno, async () => {
+    const current = await db.personalInterno.get(id)
+    if (!current) throw new Error('El integrante de personal interno ya no existe.')
+    await db.personalInterno.update(id, { estado })
+  })
+}
+
+export async function registrarVacacionPersonal(input: Omit<VacacionPersonalEntity, 'id'>): Promise<number> {
+  validarRegistroPersonalInterno(input as unknown as Record<string, unknown>)
+  return db.transaction('rw', db.personalInterno, db.vacacionesPersonal, async () => {
+    const employee = exigirPersonalInterno(await db.personalInterno.toArray(), input.empleadoId)
+    const dias = Number(input.dias)
+    if (!Number.isSafeInteger(dias) || dias < 1 || dias > 365) throw new Error('Los días de vacaciones deben ser un entero entre 1 y 365.')
+    if (!String(input.fechas || '').trim()) throw new Error('Indica las fechas de vacaciones.')
+    return db.vacacionesPersonal.add({ ...input, empleadoId: employee.id, empleado: employee.nombre, dias, estado: 'pendiente' })
+  })
+}
+
+export async function registrarReferenciaPersonal(input: Omit<ReferenciaPersonalEntity, 'id'>): Promise<number> {
+  validarRegistroPersonalInterno(input as unknown as Record<string, unknown>)
+  return db.transaction('rw', db.personalInterno, db.referenciasPersonal, async () => {
+    const employee = exigirPersonalInterno(await db.personalInterno.toArray(), input.empleadoId)
+    const doc = String(input.doc || '').trim()
+    if (!doc || doc.length > 120) throw new Error('Indica un tipo de documento válido.')
+    return db.referenciasPersonal.add({ ...input, empleadoId: employee.id, empleado: employee.nombre, doc })
+  })
+}
+
+export async function registrarAsistenciaPersonal(input: Omit<AsistenciaPersonalEntity, 'id' | 'creadoEn' | 'actualizadoEn' | 'estado'> & { estado?: AsistenciaPersonalEntity['estado'] }): Promise<string> {
+  validarRegistroPersonalInterno(input as unknown as Record<string, unknown>)
+  return db.transaction('rw', db.personalInterno, db.asistenciaPersonal, async () => {
+    const employee = exigirPersonalInterno(await db.personalInterno.toArray(), input.empleadoId)
+    const ahora = new Date().toISOString()
+    const record = {
+      ...input,
+      id: crypto.randomUUID(),
+      empleadoId: employee.id!,
+      estado: input.estado || 'pendiente',
+      creadoEn: ahora,
+      actualizadoEn: ahora
+    } as AsistenciaPersonalEntity
+    const existing = await db.asistenciaPersonal.where('empleadoId').equals(employee.id!).toArray()
+    validarSinSolapamientoNovedad(
+      { empresaId: 'internal-office-validation', empleadoId: employee.id!, tipo: record.tipo as TipoNovedadRrhh, fechaInicio: record.fechaInicio, fechaFin: record.fechaFin, horas: record.horas, motivo: record.motivo },
+      existing as any
+    )
+    await db.asistenciaPersonal.add(record)
+    return record.id!
+  })
+}
+
+export async function resolverSolicitudPersonal(tipo: 'vacacion' | 'asistencia', id: number | string, estado: 'aprobado' | 'rechazado', aprobadoPor: string): Promise<void> {
+  if (!['aprobado', 'rechazado'].includes(estado)) throw new Error('Estado de aprobación no válido.')
+  await db.transaction('rw', db.personalInterno, db.vacacionesPersonal, db.asistenciaPersonal, async () => {
+    if (tipo === 'vacacion') {
+      const record = await db.vacacionesPersonal.get(Number(id))
+      if (!record || !record.empleadoId) throw new Error('La solicitud de vacaciones no existe o no tiene empleado.')
+      exigirPersonalInterno(await db.personalInterno.toArray(), record.empleadoId)
+      await db.vacacionesPersonal.update(Number(id), { estado })
+    } else {
+      const record = await db.asistenciaPersonal.get(String(id))
+      if (!record) throw new Error('La novedad de asistencia no existe.')
+      exigirPersonalInterno(await db.personalInterno.toArray(), record.empleadoId)
+      await db.asistenciaPersonal.update(String(id), { estado, aprobadoPor, actualizadoEn: new Date().toISOString() })
+    }
+  })
+}
