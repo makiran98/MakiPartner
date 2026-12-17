@@ -754,21 +754,47 @@ export default function ConciliacionBancaria() {
       const referenciasContables = new Map<string, string>()
       const idsCreados = new Set<string>()
 
-      await db.transaction('rw', db.asientosContables, db.cuentasContables, async () => {
+      if (usaSQLiteEscritorio()) {
+        // Se calcula todo primero y se inserta en una única transacción SQLite.
+        // La lista local también evita duplicados entre movimientos del mismo lote.
+        const existentes = await sqliteRecords.list<any>('asientosContables', empresaId)
+        const pendientes: any[] = []
+        const coincide = (a: any, b: any) =>
+          a.fecha === b.fecha &&
+          a.documentoRef === b.documentoRef &&
+          Math.abs(Number(a.total || 0) - Number(b.total || 0)) < 0.005 &&
+          String(a.descripcion || '').startsWith('AJUSTE BANCARIO:')
         for (const item of gastosFaltantes) {
           const datos = await crearDatosAsientoBancario(item, empresaId)
-          const duplicado = await asientoBancarioYaExiste(empresaId, datos.fecha, datos.documentoRef, datos.total)
+          const duplicado = [...existentes, ...pendientes].find(a => coincide(a, datos))
           if (duplicado) {
             duplicados++
             referenciasContables.set(item.id, duplicado.documentoRef || datos.documentoRef)
             continue
           }
-          await db.asientosContables.add(datos)
+          pendientes.push(datos)
           creados++
           idsCreados.add(item.id)
           referenciasContables.set(item.id, datos.documentoRef)
         }
-      })
+        if (pendientes.length) await sqliteRecords.addMany('asientosContables', pendientes, empresaId)
+      } else {
+        await db.transaction('rw', db.asientosContables, db.cuentasContables, async () => {
+          for (const item of gastosFaltantes) {
+            const datos = await crearDatosAsientoBancario(item, empresaId)
+            const duplicado = await asientoBancarioYaExiste(empresaId, datos.fecha, datos.documentoRef, datos.total)
+            if (duplicado) {
+              duplicados++
+              referenciasContables.set(item.id, duplicado.documentoRef || datos.documentoRef)
+              continue
+            }
+            await db.asientosContables.add(datos)
+            creados++
+            idsCreados.add(item.id)
+            referenciasContables.set(item.id, datos.documentoRef)
+          }
+        })
+      }
 
       setResultados(prev => prev.map(r => {
         const referenciaContable = referenciasContables.get(r.id)
