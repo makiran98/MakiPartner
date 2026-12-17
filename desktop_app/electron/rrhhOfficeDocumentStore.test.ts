@@ -33,6 +33,21 @@ describe('documentos privados del despacho (sin empresa cliente)', () => {
     expect(fs.readFileSync(file, 'utf8')).not.toContain('%PDF-1.7')
     expect(store.remove(4, doc.id)).toBe(true)
   })
+  it('exporta los documentos internos descifrados para el contenedor integral sin incluir rutas ni claves', () => {
+    const store = create()
+    store.save({ employeeId: 4, fileName: 'contrato.pdf', category: 'contratos', mimeType: 'application/pdf', buffer: pdf() })
+    const exported = store.exportAll()
+    expect(exported).toHaveLength(1)
+    expect(exported[0]).toMatchObject({
+      employeeId: 4,
+      fileName: 'contrato.pdf',
+      category: 'contratos',
+      mimeType: 'application/pdf',
+      buffer: pdf().toString('base64')
+    })
+    expect(JSON.stringify(exported)).not.toContain('rrhh-office-documents')
+    expect(JSON.stringify(exported)).not.toContain('.key')
+  })
   it('rechaza IDs de empleado inválidos y archivos cuyo formato no coincide', () => {
     const store = create()
     expect(() => store.list('../cliente')).toThrow()
