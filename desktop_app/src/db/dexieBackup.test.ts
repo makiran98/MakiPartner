@@ -10,7 +10,7 @@ function fakeDatabase(overrides: Record<string, unknown> = {}) {
   return {
     isOpen: () => true,
     name: 'MakiPartnerDB',
-    verno: 18,
+    verno: 20,
     tables: [{ name: 'empresas' }, { name: 'cuentasContables' }, { name: 'archiveroDocumentos' }, { name: 'inventarioProductos' }, { name: 'inventarioBodegas' }, { name: 'inventarioMovimientos' }, { name: 'inventarioExistencias' }, { name: 'inventarioOperaciones' }, { name: 'inventarioLotes' }, { name: 'inventarioConfigContable' }, { name: 'inventarioFacturasOCR' }, { name: 'asistenciaNovedades' }, { name: '_encryptionSettings' }],
     ...overrides,
   } as never
@@ -21,7 +21,7 @@ const validMetadata = {
   formatVersion: 1,
   data: {
     databaseName: 'MakiPartnerDB',
-    databaseVersion: 18,
+    databaseVersion: 20,
     tables: [
       { name: 'empresas', rowCount: 2 },
       { name: 'cuentasContables', rowCount: 3 },
@@ -334,7 +334,7 @@ describe('respaldo Dexie con IndexedDB y dexie-encrypted', () => {
     // atravesar el hook de cifrado ni volver a cifrarse.
     source.close()
     const rawTarget = new Dexie('MakiPartnerDB')
-    rawTarget.version(18).stores(stores)
+    rawTarget.version(20).stores(stores)
     await rawTarget.open()
     try {
       const backupBuffer = new ArrayBuffer(backup.byteLength)

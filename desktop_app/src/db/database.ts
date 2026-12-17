@@ -98,6 +98,43 @@ export interface ReferenciaEntity {
   archNombre?: string;
 }
 
+/** Personal contratado por el despacho contable. No pertenece a ninguna empresa cliente. */
+export interface PersonalInternoEntity {
+  id?: number;
+  nombre: string;
+  rol: string;
+  departamento: string;
+  salario: string;
+  estado: string;
+  avatar: string;
+  email?: string;
+  telefono?: string;
+  identificacion?: string;
+  fechaIngreso?: string;
+  fechaSalida?: string;
+  tipoContrato?: 'indefinido' | 'plazo_fijo' | 'ocasional' | 'jornada_parcial' | 'obra' | 'servicios' | 'otro';
+  jornada?: 'completa' | 'parcial' | 'por_horas' | 'otra';
+  horasSemanales?: number;
+  afiliacionIess?: 'afiliado' | 'pendiente' | 'no_aplica';
+  regionLaboral?: 'sierra' | 'costa' | 'galapagos' | 'amazonia';
+  decimoTerceroModalidad?: 'mensualizado' | 'acumulado';
+  decimoCuartoModalidad?: 'mensualizado' | 'acumulado';
+  fondoReservaModalidad?: 'mensualizado' | 'acumulado' | 'no_corresponde';
+  rrhhDocumentId?: string;
+}
+
+export interface VacacionPersonalEntity {
+  id?: number; empleadoId?: number; empleado: string; fechas: string; dias: number; estado: string;
+}
+export interface ReferenciaPersonalEntity {
+  id?: number; empleadoId?: number; empleado: string; doc: string; estado: string; fecha: string; archNombre?: string;
+}
+export interface AsistenciaPersonalEntity {
+  id?: string; empleadoId: number; tipo: 'asistencia' | 'ausencia' | 'permiso' | 'horas_extra' | 'vacacion';
+  fechaInicio: string; fechaFin: string; horas: number; motivo: string;
+  estado: 'pendiente' | 'aprobado' | 'rechazado'; aprobadoPor?: string; creadoEn: string; actualizadoEn: string;
+}
+
 export interface CuentaContableEntity {
   id?: string;        // ej: "1.1.01"
   empresaId: string;
@@ -262,6 +299,10 @@ export class MakiDatabase extends Dexie {
   configuracion!: Table<ConfiguracionEntity, number>;
   activosEstudio!: Table<ActivoEstudioEntity, string>;
   empleadosCliente!: Table<EmpleadoClienteEntity, number>;
+  personalInterno!: Table<PersonalInternoEntity, number>;
+  vacacionesPersonal!: Table<VacacionPersonalEntity, number>;
+  referenciasPersonal!: Table<ReferenciaPersonalEntity, number>;
+  asistenciaPersonal!: Table<AsistenciaPersonalEntity, string>;
   inventarioCliente!: Table<HistorialInventarioEntity, number>;
   miembrosEquipo!: Table<MiembroEquipoEntity, string>;
   eventosFiscales!: Table<EventoFiscalEntity, string>;
@@ -401,6 +442,24 @@ export class MakiDatabase extends Dexie {
     this.version(18).stores({
       asistenciaNovedades: 'id, empresaId, empleadoId, tipo, estado, fechaInicio, fechaFin, [empresaId+empleadoId], [empresaId+estado], [empleadoId+fechaInicio]'
     });
+
+    // Esquema 19: RRHH interno del despacho, separado del personal de empresas clientes.
+    // No migrar automáticamente datos antiguos: requieren revisión y asignación explícita.
+    this.version(19).stores({
+      personalInterno: '++id, nombre, email, estado, departamento',
+      vacacionesPersonal: '++id, empleadoId, estado, [empleadoId+estado]',
+      referenciasPersonal: '++id, empleadoId, estado, [empleadoId+estado]',
+      asistenciaPersonal: 'id, empleadoId, tipo, estado, fechaInicio, fechaFin, [empleadoId+fechaInicio], [empleadoId+estado]'
+    });
+
+    // v20: no indexar PII ni metadatos laborales sensibles. dexie-encrypted
+    // deja los campos indexados en claro; solo las claves primarias permanecen indexadas.
+    this.version(20).stores({
+      personalInterno: '++id',
+      vacacionesPersonal: '++id',
+      referenciasPersonal: '++id',
+      asistenciaPersonal: 'id'
+    });
   }
 }
 
@@ -427,6 +486,10 @@ export async function unlockDatabase(password: string) {
     vacacionesCliente: NON_INDEXED_FIELDS,
     referenciasCliente:NON_INDEXED_FIELDS,
     asistenciaNovedades: NON_INDEXED_FIELDS,
+    personalInterno: NON_INDEXED_FIELDS,
+    vacacionesPersonal: NON_INDEXED_FIELDS,
+    referenciasPersonal: NON_INDEXED_FIELDS,
+    asistenciaPersonal: NON_INDEXED_FIELDS,
     cuentasContables:  NON_INDEXED_FIELDS,
     asientosContables: NON_INDEXED_FIELDS,
     cobrosPagos: NON_INDEXED_FIELDS,
