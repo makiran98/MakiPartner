@@ -150,6 +150,28 @@ function createSqliteRecordStore(database) {
     return create()
   }
 
+  function addMany(store, records, options = {}) {
+    const scope = assertScope(store, options.companyId)
+    if (!Array.isArray(records)) throw new Error('SQLITE_RECORDS_INVALID')
+    const insert = database.prepare(`
+      INSERT INTO sqlite_app_records (store_name, record_key, company_id, payload, updated_at)
+      VALUES (?, ?, ?, ?, datetime('now'))
+    `)
+    const run = database.transaction(() => {
+      const ids = []
+      for (const record of records) {
+        if (!record || typeof record !== 'object' || Array.isArray(record)) throw new Error('SQLITE_RECORD_INVALID')
+        const key = recordKey(record)
+        const rowCompany = companyOf(record)
+        if (COMPANY_SCOPED_STORES.has(store) && rowCompany !== scope) throw new Error('COMPANY_SCOPE_MISMATCH')
+        insert.run(store, key, rowCompany, serializeRecord(record))
+        ids.push(record.id)
+      }
+      return ids
+    })
+    return run()
+  }
+
   function get(store, key, options = {}) {
     const scope = assertScope(store, options.companyId)
     const row = selectOne.get(store, normalizeKey(key))
@@ -242,7 +264,7 @@ function createSqliteRecordStore(database) {
     return { stores: tables.length, records: [...incoming.values()].reduce((sum, rows) => sum + rows.length, 0) }
   }
 
-  return Object.freeze({ stores: STORES, companyScopedStores: [...COMPANY_SCOPED_STORES], add, put, get, list, remove, replaceStore, importDexieDump })
+  return Object.freeze({ stores: STORES, companyScopedStores: [...COMPANY_SCOPED_STORES], add, addMany, put, get, list, remove, replaceStore, importDexieDump })
 }
 
 module.exports = { STORES, COMPANY_SCOPED_STORES, createSqliteRecordStore }
