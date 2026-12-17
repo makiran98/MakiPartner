@@ -235,7 +235,9 @@ export async function registrarMovimientoSQLite(input: SqliteMovementInput) {
         id: makeId('stk'), empresaId: companyId, productoId: product.id,
         bodegaId: sourceId, cantidad: nextLocation, actualizadoEn: createdAt,
       }
-      check('inventarioExistencias', undefined)
+      // La clave de la fila nueva debe reservarse en el batch para evitar
+      // colisiones y mantener la comprobación optimista de ausencia.
+      check('inventarioExistencias', undefined, created.id)
       add('inventarioExistencias', created)
     }
   }
