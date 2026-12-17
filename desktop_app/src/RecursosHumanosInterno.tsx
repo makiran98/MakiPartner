@@ -9,6 +9,7 @@ import {
   resolverSolicitudPersonal
 } from './services/rrhhInternalRepository'
 import { registrarAuditoriaInterna } from './services/rrhhInternalAudit'
+import { filtrarRegistrosPersonalInterno } from './services/rrhhInternalScope'
 
 type Tab = 'personal' | 'vacaciones' | 'referencias' | 'asistencia'
 const panel: React.CSSProperties = { background: '#171b29', border: '1px solid rgba(255,255,255,.08)', borderRadius: 12, padding: 18 }
@@ -44,11 +45,15 @@ export default function RecursosHumanosInterno() {
   const vacaciones = useLiveQuery(() => db.vacacionesPersonal.toArray(), []) || []
   const referencias = useLiveQuery(() => db.referenciasPersonal.toArray(), []) || []
   const asistencias = useLiveQuery(() => db.asistenciaPersonal.toArray(), []) || []
-  const propios = jefe ? personal : currentUser?.email ? personal.filter(p => p.email?.toLowerCase() === currentUser.email.toLowerCase()) : []
-  const idsVisibles = new Set(propios.map(p => p.id).filter((id): id is number => typeof id === 'number'))
-  const vacacionesVisibles = jefe ? vacaciones : vacaciones.filter(v => idsVisibles.has(v.empleadoId))
-  const referenciasVisibles = jefe ? referencias : referencias.filter(r => idsVisibles.has(r.empleadoId))
-  const asistenciasVisibles = jefe ? asistencias : asistencias.filter(a => idsVisibles.has(a.empleadoId))
+  // La identidad del empleado se vincula por correo normalizado; sin identidad verificada no se muestran registros.
+  const correoSesion = String(currentUser?.email || '').trim().toLowerCase()
+  const propios = jefe ? personal : correoSesion
+    ? personal.filter(p => String(p.email || '').trim().toLowerCase() === correoSesion)
+    : []
+  const empleadoPropioId = !jefe && propios.length === 1 ? propios[0].id : undefined
+  const vacacionesVisibles = jefe ? vacaciones : filtrarRegistrosPersonalInterno(vacaciones, empleadoPropioId)
+  const referenciasVisibles = jefe ? referencias : filtrarRegistrosPersonalInterno(referencias, empleadoPropioId)
+  const asistenciasVisibles = jefe ? asistencias : filtrarRegistrosPersonalInterno(asistencias, empleadoPropioId)
   useEffect(() => {
     let active = true
     const api = (window as any).makiElectron?.rrhh
