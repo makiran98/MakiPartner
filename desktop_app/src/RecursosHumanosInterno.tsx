@@ -8,6 +8,7 @@ import {
   registrarVacacionPersonal, registrarReferenciaPersonal, registrarAsistenciaPersonal,
   resolverSolicitudPersonal
 } from './services/rrhhInternalRepository'
+import { registrarAuditoriaInterna } from './services/rrhhInternalAudit'
 
 type Tab = 'personal' | 'vacaciones' | 'referencias' | 'asistencia'
 const panel: React.CSSProperties = { background: '#171b29', border: '1px solid rgba(255,255,255,.08)', borderRadius: 12, padding: 18 }
@@ -84,6 +85,11 @@ export default function RecursosHumanosInterno() {
   }
 
 
+  const auditar = (action: string, employeeId?: string | number, recordId?: string | number) => registrarAuditoriaInterna({
+    actorId: currentUser?.id || currentUser?.email, actorName: currentUser?.name || currentUser?.email,
+    action, employeeId, recordId
+  })
+
   const resetEmpleado = () => { setEditId(null); setNombre(''); setRol(''); setDepartamento(''); setSalario(''); setEmail(''); setTelefono('') }
   const guardarEmpleado = async () => {
     if (!jefe) return
@@ -93,8 +99,8 @@ export default function RecursosHumanosInterno() {
         salario: salario.trim(), estado: 'Activo', avatar: nombre.trim().slice(0, 2).toUpperCase(),
         email: email.trim() || undefined, telefono: telefono.trim() || undefined
       }
-      if (editId === null) await crearPersonalInterno(record)
-      else await actualizarPersonalInterno(editId, record)
+      if (editId === null) { const id = await crearPersonalInterno(record); await auditar('crear_personal_interno', id, id) }
+      else { await actualizarPersonalInterno(editId, record); await auditar('actualizar_personal_interno', editId, editId) }
       resetEmpleado(); setNotice('Personal interno guardado correctamente.')
     } catch (e) { setNotice(e instanceof Error ? e.message : 'No se pudo guardar el integrante.') }
   }
@@ -109,23 +115,24 @@ export default function RecursosHumanosInterno() {
     return id
   }
   const guardarVacacion = async () => {
-    try { const id = empleadoSeleccionado(); await registrarVacacionPersonal({ empleadoId: id, empleado: '', fechas: fechas.trim(), dias: Number(dias), estado: 'pendiente' }); setFechas(''); setNotice('Solicitud de vacaciones registrada.') }
+    try { const id = empleadoSeleccionado(); const recordId = await registrarVacacionPersonal({ empleadoId: id, empleado: '', fechas: fechas.trim(), dias: Number(dias), estado: 'pendiente' }); await auditar('solicitar_vacaciones_personal_interno', id, recordId); setFechas(''); setNotice('Solicitud de vacaciones registrada.') }
     catch (e) { setNotice(e instanceof Error ? e.message : 'No se pudo registrar vacaciones.') }
   }
   const guardarReferencia = async () => {
-    try { const id = empleadoSeleccionado(); if (!doc.trim()) throw new Error('Indica el documento requerido.'); await registrarReferenciaPersonal({ empleadoId: id, empleado: '', doc: doc.trim(), estado: 'Faltante', fecha: '-', archNombre: undefined }); setDoc(''); setNotice('Referencia documental registrada.') }
+    try { const id = empleadoSeleccionado(); if (!doc.trim()) throw new Error('Indica el documento requerido.'); const recordId = await registrarReferenciaPersonal({ empleadoId: id, empleado: '', doc: doc.trim(), estado: 'Faltante', fecha: '-', archNombre: undefined }); await auditar('registrar_referencia_personal_interno', id, recordId); setDoc(''); setNotice('Referencia documental registrada.') }
     catch (e) { setNotice(e instanceof Error ? e.message : 'No se pudo registrar la referencia.') }
   }
   const guardarAsistencia = async () => {
     try {
       const id = empleadoSeleccionado()
-      await registrarAsistenciaPersonal({ empleadoId: id, tipo, fechaInicio, fechaFin: fechaFin || fechaInicio, horas: Number(horas), motivo: motivo.trim() })
+      const recordId = await registrarAsistenciaPersonal({ empleadoId: id, tipo, fechaInicio, fechaFin: fechaFin || fechaInicio, horas: Number(horas), motivo: motivo.trim() })
+      await auditar('registrar_novedad_personal_interno', id, recordId)
       setMotivo(''); setNotice('Novedad de asistencia registrada.')
     } catch (e) { setNotice(e instanceof Error ? e.message : 'No se pudo registrar la novedad.') }
   }
   const resolver = async (kind: 'vacacion' | 'asistencia', id: number | string, state: 'aprobado' | 'rechazado') => {
     if (!jefe) return
-    try { await resolverSolicitudPersonal(kind, id, state, String(currentUser?.id || currentUser?.email || 'jefatura')); setNotice('Solicitud actualizada.') }
+    try { await resolverSolicitudPersonal(kind, id, state, String(currentUser?.id || currentUser?.email || 'jefatura')); await auditar('resolver_solicitud_' + kind + '_' + state, undefined, id); setNotice('Solicitud actualizada.') }
     catch (e) { setNotice(e instanceof Error ? e.message : 'No se pudo actualizar la solicitud.') }
   }
 
@@ -146,7 +153,7 @@ export default function RecursosHumanosInterno() {
         <div style={{ display: 'flex', gap: 8, marginTop: 12 }}><button style={button} onClick={() => void guardarEmpleado()} disabled={!nombre.trim()}>{editId === null ? 'Guardar' : 'Actualizar'}</button>{editId !== null && <button style={{ ...button, background: '#374151' }} onClick={resetEmpleado}>Cancelar</button>}</div>
       </section>}
       <section style={panel}><h3>Equipo interno ({propios.length})</h3>{propios.length === 0 && <p style={muted}>Todavía no hay integrantes registrados en el nuevo registro interno.</p>}
-        {propios.map(p => <div key={p.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, borderTop: '1px solid #30394d', padding: '12px 0' }}><div><strong>{p.nombre}</strong><div style={muted}>{p.rol} · {p.departamento} · {p.estado}</div><div style={muted}>{p.email || 'Sin correo'} · {p.salario || 'Salario no indicado'}</div></div>{jefe && <div style={{ display: 'flex', gap: 6 }}><button style={button} onClick={() => editar(p)}>Editar</button><button style={{ ...button, background: p.estado === 'Activo' ? '#92400e' : '#166534' }} onClick={() => p.id && void cambiarEstadoPersonalInterno(p.id, p.estado === 'Activo' ? 'Inactivo' : 'Activo').then(() => setNotice('Estado actualizado.')).catch(e => setNotice(e.message))}>{p.estado === 'Activo' ? 'Desactivar' : 'Activar'}</button></div>}</div>)}
+        {propios.map(p => <div key={p.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, borderTop: '1px solid #30394d', padding: '12px 0' }}><div><strong>{p.nombre}</strong><div style={muted}>{p.rol} · {p.departamento} · {p.estado}</div><div style={muted}>{p.email || 'Sin correo'} · {p.salario || 'Salario no indicado'}</div></div>{jefe && <div style={{ display: 'flex', gap: 6 }}><button style={button} onClick={() => editar(p)}>Editar</button><button style={{ ...button, background: p.estado === 'Activo' ? '#92400e' : '#166534' }} onClick={() => p.id && void cambiarEstadoPersonalInterno(p.id, p.estado === 'Activo' ? 'Inactivo' : 'Activo').then(() => auditar('cambiar_estado_personal_interno', p.id, p.id)).then(() => setNotice('Estado actualizado.')).catch(e => setNotice(e.message))}>{p.estado === 'Activo' ? 'Desactivar' : 'Activar'}</button></div>}</div>)}
       </section>
     </div>}
     {tab !== 'personal' && <section style={panel}>
