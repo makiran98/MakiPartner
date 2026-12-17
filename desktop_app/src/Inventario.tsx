@@ -804,12 +804,14 @@ function VistaDetalleEmpresa({
   empresa, 
   documentos, 
   onBack, 
-  onSelectDoc 
+  onSelectDoc,
+  onHistorialChange
 }: { 
   empresa: { id: number; nombre: string; ruc: string; color: string }; 
   documentos: DocumentoInventario[]; 
   onBack: () => void; 
-  onSelectDoc: (d: DocumentoInventario) => void 
+  onSelectDoc: (d: DocumentoInventario) => void,
+  onHistorialChange: (h: HistorialInventariosEmpresa) => void
 }) {
   const t = useT()
   const i = t.inventario
@@ -853,7 +855,8 @@ function VistaDetalleEmpresa({
       fecha: new Date().toLocaleDateString('es-EC'),
       items: uploadResult.items
     }
-    await agregarDocumentoInventarioClienteSQLite(empresa.id, { empresaNombre: empresa.nombre, empresaRuc: empresa.ruc }, nuevo)
+    const saved = await agregarDocumentoInventarioClienteSQLite(empresa.id, { empresaNombre: empresa.nombre, empresaRuc: empresa.ruc }, nuevo)
+    onHistorialChange(saved as HistorialInventariosEmpresa)
     setUploadResult(null)
     onSelectDoc(nuevo)
   }
@@ -866,7 +869,8 @@ function VistaDetalleEmpresa({
       items: []
     }
     // Guardar en DB antes de navegar
-    await agregarDocumentoInventarioClienteSQLite(empresa.id, { empresaNombre: empresa.nombre, empresaRuc: empresa.ruc }, nuevo)
+    const saved = await agregarDocumentoInventarioClienteSQLite(empresa.id, { empresaNombre: empresa.nombre, empresaRuc: empresa.ruc }, nuevo)
+    onHistorialChange(saved as HistorialInventariosEmpresa)
     setShowNuevo(false)
     onSelectDoc(nuevo)
   }
@@ -1091,6 +1095,7 @@ export default function Inventario() {
         empresa={empresaSeleccionada}
         onBack={() => { setActiveEmpresaId(null); setDocumentoSeleccionado(null); }}
         onSelectDoc={setDocumentoSeleccionado}
+        onHistorialChange={handleUpdateHistorial}
       />
     )
   }
