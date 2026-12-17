@@ -6,6 +6,7 @@ import { createRequire } from 'node:module'
 
 const require = createRequire(import.meta.url)
 const { assertNoPendingRestoreTransactions } = require('./restoreStartupGuard.cjs')
+const { createRestoreJournal, advanceRestoreJournal } = require('./restoreJournal.cjs')
 
 describe('bloqueo de desbloqueo ante restauraciones interrumpidas', () => {
   let root: string | undefined
@@ -59,4 +60,26 @@ describe('bloqueo de desbloqueo ante restauraciones interrumpidas', () => {
     fs.writeFileSync(path.join(directory, '.restore-transaction-123e4567-e89b-42d3-a456-426614174000.json'), '{broken')
     expect(() => assertNoPendingRestoreTransactions(directory)).toThrow()
   })
+  it('bloquea el desbloqueo si queda un journal legado sin terminar', () => {
+    const directory = createRoot()
+    const created = createRestoreJournal(directory)
+    advanceRestoreJournal(created.path, 'snapshots_ready')
+    expect(() => assertNoPendingRestoreTransactions(directory)).toThrowError(
+      expect.objectContaining({ code: 'RESTORE_NEEDS_RECOVERY' })
+    )
+  })
+
+  it('permite desbloquear si el journal legado está en fase terminal', () => {
+    const directory = createRoot()
+    const created = createRestoreJournal(directory)
+    advanceRestoreJournal(created.path, 'rolled_back')
+    expect(assertNoPendingRestoreTransactions(directory)).toBe(true)
+  })
+
+  it('falla cerrado si un journal legado está corrupto', () => {
+    const directory = createRoot()
+    fs.writeFileSync(path.join(directory, '.restore-journal-123e4567-e89b-42d3-a456-426614174000.json'), '{broken')
+    expect(() => assertNoPendingRestoreTransactions(directory)).toThrow()
+  })
+
 })
