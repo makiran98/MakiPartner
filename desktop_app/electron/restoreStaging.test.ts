@@ -3,7 +3,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { createBackupContainer, openBackupContainer } from './backupContainer.cjs'
-import { prepareRestoreStaging, verifyRestoreStaging, validateRrhhBackupDocuments, validateStagedRrhh, discardRestoreStaging } from './restoreStaging.cjs'
+import { prepareRestoreStaging, verifyRestoreStaging, validateRrhhBackupDocuments, validateRrhhOfficeBackupDocuments, validateStagedRrhh, validateStagedRrhhOffice, discardRestoreStaging } from './restoreStaging.cjs'
 
 const password = 'Maki-Respaldo-Seguro-2026!'
 const fixture = {
@@ -42,6 +42,7 @@ describe('restoreStaging', () => {
     expect(verified.components.sqlite).toEqual(fixture.sqlite)
     expect(verified.components.dexie).toEqual(fixture.dexie)
     expect(verified.components.rrhh).toEqual(fixture.rrhh)
+    expect(verified.components.rrhhOffice).toEqual(Buffer.from('[]'))
     expect(fs.readFileSync(activeSentinel, 'utf8')).toBe('active database must remain unchanged')
     expect(prepared.manifest.state).toBe('prepared')
     expect(fs.statSync(stagingPath).mode & 0o777).toBe(0o700)
@@ -78,6 +79,23 @@ describe('restoreStaging', () => {
       .toThrow(/no coincide con el formato declarado/)
     expect(() => validateRrhhBackupDocuments([{ ...document, companyId: '../other' }])).toThrow(/Ámbito/)
     expect(() => validateRrhhBackupDocuments([{ ...document, buffer: '%%%invalid%%%' }])).toThrow(/RRHH_BACKUP_DOCUMENT_INVALID/)
+  })
+
+  it('valida documentos internos del despacho sin mezclarlos con RRHH de empresas cliente', () => {
+    const document = {
+      employeeId: 4, fileName: 'contrato.pdf', category: 'contratos',
+      mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.7 oficina').toString('base64')
+    }
+    expect(validateRrhhOfficeBackupDocuments([document])).toMatchObject({ ok: true, documentCount: 1 })
+    expect(() => validateRrhhOfficeBackupDocuments([{ ...document, employeeId: 0 }])).toThrow(/RRHH_INTERNAL_BACKUP_DOCUMENT_INVALID/)
+    expect(() => validateRrhhOfficeBackupDocuments([document, document])).toThrow(/DUPLICATE_DOCUMENT/)
+  })
+
+  it('valida el componente RRHH interno desde staging antes de cualquier restauración', () => {
+    root = fs.mkdtempSync(path.join(os.tmpdir(), 'maki-restore-test-'))
+    const prepared = prepareRestoreStaging(decodedFixture(), root)
+    stagingPath = prepared.stagingPath
+    expect(validateStagedRrhhOffice(stagingPath)).toMatchObject({ ok: true, documentCount: 0, totalBytes: 0 })
   })
 
   it('valida el componente RRHH desde staging antes de cualquier restauración', () => {
