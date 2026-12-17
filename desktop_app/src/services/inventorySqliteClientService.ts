@@ -15,6 +15,11 @@ export type InventoryClientHistory = {
   [key:string]: unknown
 }
 const assertCompany=(id:number)=>{if(!Number.isSafeInteger(id)||id<=0)throw new Error('Selecciona una empresa válida.')}
+function numericHistoryId(value: string | number): number {
+ const id = typeof value === 'number' ? value : Number(value)
+ if (!Number.isSafeInteger(id) || id <= 0) throw new Error('INVENTORY_CLIENT_HISTORY_ID_INVALID')
+ return id
+}
 const historyId=(companyId:number)=>{
  // inventarioCliente conserva la clave primaria numérica histórica de Dexie.
  let hash=2166136261
@@ -42,7 +47,7 @@ export async function listarHistorialInventarioClienteSQLite(companyId:number):P
  if(!legacy.length)return current?[current]:[]
  const merged:InventoryClientHistory={
   ...(legacy[0]??{}),...(current??{}),
-  id:current?.id??legacy[0]?.id??historyId(companyId),empresaId:companyId,
+  id:current ? numericHistoryId(current.id) : legacy[0] ? numericHistoryId(legacy[0].id) : historyId(companyId),empresaId:companyId,
   empresaNombre:current?.empresaNombre??legacy[0].empresaNombre,
   empresaRuc:current?.empresaRuc??legacy[0].empresaRuc,
   documentos:mergeDocuments(legacy.flatMap(row=>row.documentos??[]),current?.documentos),
@@ -70,7 +75,7 @@ export async function guardarHistorialInventarioClienteSQLite(history:InventoryC
  ])
  const current=rows.find(row=>Number(row.empresaId)===history.empresaId)
  const record:InventoryClientHistory={
-  ...history,id:current?.id??history.id??legacy[0]?.id??historyId(history.empresaId),
+  ...history,id:current ? numericHistoryId(current.id) : history.id ?? (legacy[0] ? numericHistoryId(legacy[0].id) : historyId(history.empresaId)),
   documentos:mergeDocuments(current?.documentos,legacy.flatMap(row=>row.documentos??[]),history.documentos),
  }
  const ops:InventoryBatchOperation[]=[]
