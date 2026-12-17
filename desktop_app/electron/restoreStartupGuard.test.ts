@@ -72,6 +72,7 @@ describe('bloqueo de desbloqueo ante restauraciones interrumpidas', () => {
   it('permite desbloquear si el journal legado está en fase terminal', () => {
     const directory = createRoot()
     const created = createRestoreJournal(directory)
+    advanceRestoreJournal(created.path, 'rolling_back')
     advanceRestoreJournal(created.path, 'rolled_back')
     expect(assertNoPendingRestoreTransactions(directory)).toBe(true)
   })
