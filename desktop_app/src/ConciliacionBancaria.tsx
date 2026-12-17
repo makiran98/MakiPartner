@@ -630,11 +630,19 @@ export default function ConciliacionBancaria() {
     return { cuentaBanco, cuentaGasto }
   }
 
-  const generarIdAsiento = () => (
-    typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
-      ? crypto.randomUUID()
-      : 'AJUSTE-BANCO-' + Date.now() + '-' + Math.random().toString(36).slice(2, 8)
-  )
+  // Identificador determinista para que dos clics/ventanas simultáneas no
+  // puedan insertar el mismo ajuste bancario con IDs distintos.
+  const generarIdAsiento = (empresaId: string, fecha: string, referencia: string, monto: number) => {
+    const source = [empresaId, fecha, referencia, monto.toFixed(2)].join('|')
+    let first = 2166136261
+    let second = 2246822519
+    for (let index = 0; index < source.length; index++) {
+      const code = source.charCodeAt(index)
+      first = Math.imul(first ^ code, 16777619)
+      second = Math.imul(second ^ (code + index), 3266489917)
+    }
+    return 'AJUSTE-BANCO-' + (first >>> 0).toString(16) + (second >>> 0).toString(16)
+  }
 
   const crearDatosAsientoBancario = async (item: MatchResult, empresaId: string) => {
     if (!item.esGastoBancario || item.monto >= 0) {
@@ -649,7 +657,7 @@ export default function ConciliacionBancaria() {
       : 'ND-AUTO-' + item.id
 
     return {
-      id: generarIdAsiento(),
+      id: generarIdAsiento(empresaId, fechaAsiento, referencia, montoAbs),
       empresaId,
       fecha: fechaAsiento,
       descripcion: 'AJUSTE BANCARIO: ' + item.descripcion + ' (' + referencia + ')',
