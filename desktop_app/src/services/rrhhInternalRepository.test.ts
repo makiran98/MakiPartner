@@ -60,7 +60,7 @@ describe('rrhhInternalRepository', () => {
       salario: '500', estado: 'Activo', avatar: 'LD'
     })
     await expect(registrarAsistenciaPersonal({
-      empleadoId, tipo: 'ausencia', fechaInicio: '2026-02-30', fechaFin: '2026-03-01',
+      empleadoId: employeeId, tipo: 'ausencia', fechaInicio: '2026-02-30', fechaFin: '2026-03-01',
       horas: 0, motivo: 'Prueba'
     })).rejects.toThrow(/fecha de inicio no existe/i)
   })
