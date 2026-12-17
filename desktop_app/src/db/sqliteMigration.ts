@@ -69,7 +69,6 @@ export async function migrateDexieStoreToSqlite(
     assertJsonOnly(row)
   }
 
-  const options = scoped ? { companyId } : undefined
   const previous = await sqliteRecords.list<Record<string, unknown>>(store, companyId)
   try {
     await sqliteRecords.replaceStore(store, selected, companyId)
