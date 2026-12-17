@@ -274,8 +274,8 @@ function createSqliteRecordStore(database) {
       if (!rows || rows.length !== table.rowCount) throw new Error('DEXIE_MIGRATION_ROW_COUNT_MISMATCH')
     }
     const insert = database.prepare(`
-      INSERT INTO sqlite_app_records (store_name, record_key, company_id, payload, updated_at)
-      VALUES (?, ?, ?, ?, datetime('now'))
+      INSERT INTO sqlite_app_records (store_name, scope_key, record_key, company_id, payload, updated_at)
+      VALUES (?, ?, ?, ?, ?, datetime('now'))
     `)
     const migrate = database.transaction(() => {
       for (const table of tables) {
@@ -283,9 +283,11 @@ function createSqliteRecordStore(database) {
         const seen = new Set()
         const prepared = rows.map(record => {
           const key = recordKey(record)
-          if (seen.has(key)) throw new Error('DEXIE_MIGRATION_DUPLICATE_KEY')
-          seen.add(key)
-          return [table.name, companyOf(record) ?? '', key, companyOf(record), serializeRecord(record)]
+          const scopeKey = companyOf(record) ?? ''
+          const compoundKey = scopeKey + '\u0000' + key
+          if (seen.has(compoundKey)) throw new Error('DEXIE_MIGRATION_DUPLICATE_KEY')
+          seen.add(compoundKey)
+          return [table.name, scopeKey, key, companyOf(record), serializeRecord(record)]
         })
         for (const row of prepared) insert.run(...row)
       }
