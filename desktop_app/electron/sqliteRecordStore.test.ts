@@ -33,7 +33,7 @@ describe('SQLite record store — migración progresiva de Dexie', () => {
   it('migra el esquema inicial sin perder filas y permite el mismo ID en otra empresa', () => {
     connection = new Database(':memory:')
     connection.exec(`
-      CREATE TABLE sqlite_app_records (
+      CREATE TABLE maki_app_records (
         store_name TEXT NOT NULL,
         record_key TEXT NOT NULL,
         company_id TEXT,
@@ -41,11 +41,11 @@ describe('SQLite record store — migración progresiva de Dexie', () => {
         updated_at TEXT NOT NULL DEFAULT (datetime('now')),
         PRIMARY KEY (store_name, record_key)
       );
-      CREATE INDEX idx_sqlite_app_records_company
-        ON sqlite_app_records(store_name, company_id);
+      CREATE INDEX idx_maki_app_records_company
+        ON maki_app_records(store_name, company_id);
     `)
     connection.prepare(`
-      INSERT INTO sqlite_app_records (store_name, record_key, company_id, payload)
+      INSERT INTO maki_app_records (store_name, record_key, company_id, payload)
       VALUES ('asientosContables', '1', 'A', ?)
     `).run(JSON.stringify({ id: '1', empresaId: 'A', total: 10 }))
     store = createSqliteRecordStore(connection)
