@@ -451,6 +451,15 @@ export class MakiDatabase extends Dexie {
       referenciasPersonal: '++id, empleadoId, estado, [empleadoId+estado]',
       asistenciaPersonal: 'id, empleadoId, tipo, estado, fechaInicio, fechaFin, [empleadoId+fechaInicio], [empleadoId+estado]'
     });
+
+    // v20: no indexar PII ni metadatos laborales sensibles. dexie-encrypted
+    // deja los campos indexados en claro; solo las claves primarias permanecen indexadas.
+    this.version(20).stores({
+      personalInterno: '++id',
+      vacacionesPersonal: '++id',
+      referenciasPersonal: '++id',
+      asistenciaPersonal: 'id'
+    });
   }
 }
 
