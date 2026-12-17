@@ -268,8 +268,8 @@ function createSqliteRecordStore(database) {
       if (companyOf(operation.record) !== scope) throw new Error('COMPANY_SCOPE_MISMATCH')
       return { type: operation.type, store, key, scope, companyId: scope, payload: serializeRecord(operation.record) }
     })
-    const insert = database.prepare('INSERT INTO maki_app_records (store_name, scope_key, record_key, company_id, payload, updated_at) VALUES (?, ?, ?, ?, ?, datetime(\'now\'))')
-    const update = database.prepare('INSERT INTO maki_app_records (store_name, scope_key, record_key, company_id, payload, updated_at) VALUES (?, ?, ?, ?, ?, datetime(\'now\')) ON CONFLICT(store_name, scope_key, record_key) DO UPDATE SET company_id = excluded.company_id, payload = excluded.payload, updated_at = datetime(\'now\')')
+    const insert = database.prepare(`INSERT INTO maki_app_records (store_name, scope_key, record_key, company_id, payload, updated_at) VALUES (?, ?, ?, ?, ?, datetime('now'))`)
+    const update = database.prepare(`INSERT INTO maki_app_records (store_name, scope_key, record_key, company_id, payload, updated_at) VALUES (?, ?, ?, ?, ?, datetime('now')) ON CONFLICT(store_name, scope_key, record_key) DO UPDATE SET company_id = excluded.company_id, payload = excluded.payload, updated_at = datetime('now')`)
     const removeRow = database.prepare('DELETE FROM maki_app_records WHERE store_name = ? AND scope_key = ? AND record_key = ?')
     const commit = database.transaction(() => {
       let affected = 0
