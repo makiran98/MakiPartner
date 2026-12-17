@@ -47,6 +47,38 @@ describe('SQLite record store — migración progresiva de Dexie', () => {
     expect(() => store.put('asientosContables', { id: 'x', empresaId: 'A' })).toThrow('COMPANY_SCOPE_REQUIRED')
   })
 
+  it('inserta lotes contables en una transacción y mantiene aisladas las empresas', () => {
+    setup()
+    const ids = store.addMany('asientosContables', [
+      { id: 'A-1', empresaId: 'A', fecha: '2026-01-31', total: 100 },
+      { id: 'A-2', empresaId: 'A', fecha: '2026-02-28', total: 200 }
+    ], { companyId: 'A' })
+    expect(ids).toEqual(['A-1', 'A-2'])
+    expect(store.list('asientosContables', { companyId: 'A' })).toHaveLength(2)
+    expect(store.list('asientosContables', { companyId: 'B' })).toEqual([])
+  })
+
+  it('revierte el lote completo si un asiento pertenece a otra empresa', () => {
+    setup()
+    expect(() => store.addMany('asientosContables', [
+      { id: 'A-1', empresaId: 'A', total: 100 },
+      { id: 'B-1', empresaId: 'B', total: 200 }
+    ], { companyId: 'A' })).toThrow('COMPANY_SCOPE_MISMATCH')
+    expect(store.list('asientosContables', { companyId: 'A' })).toEqual([])
+  })
+
+  it('revierte el lote completo si un identificador ya existe', () => {
+    setup()
+    store.add('asientosContables', { id: 'A-1', empresaId: 'A', total: 100 }, { companyId: 'A' })
+    expect(() => store.addMany('asientosContables', [
+      { id: 'A-2', empresaId: 'A', total: 200 },
+      { id: 'A-1', empresaId: 'A', total: 300 }
+    ], { companyId: 'A' })).toThrow()
+    expect(store.list('asientosContables', { companyId: 'A' })).toEqual([
+      { id: 'A-1', empresaId: 'A', total: 100 }
+    ])
+  })
+
   it('reemplaza los registros de una empresa sin tocar otras empresas', () => {
     setup()
     store.put('inventarioProductos', { id: 'a1', empresaId: 'A', nombre: 'Viejo A' }, { companyId: 'A' })
