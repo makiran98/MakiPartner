@@ -157,6 +157,39 @@ describe('SQLite record store — migración progresiva de Dexie', () => {
     expect(store.list('normativasFiscales')).toEqual([])
   })
 
+  it('aplica mutaciones de varias tablas de inventario en una sola transacción', () => {
+    setup()
+    store.applyBatch([
+      { type: 'put', store: 'inventarioProductos', record: { id: 'p1', empresaId: 'A', stock: 8 } },
+      { type: 'put', store: 'inventarioExistencias', record: { id: 's1', empresaId: 'A', productoId: 'p1', cantidad: 8 } },
+      { type: 'add', store: 'inventarioMovimientos', record: { id: 'm1', empresaId: 'A', productoId: 'p1', cantidad: 8 } }
+    ], { companyId: 'A' })
+    expect(store.get('inventarioProductos', 'p1', { companyId: 'A' })?.stock).toBe(8)
+    expect(store.list('inventarioExistencias', { companyId: 'A' })).toHaveLength(1)
+    expect(store.list('inventarioMovimientos', { companyId: 'A' })).toHaveLength(1)
+  })
+
+  it('revierte el lote completo si una escritura de inventario falla', () => {
+    setup()
+    store.put('inventarioProductos', { id: 'p1', empresaId: 'A', stock: 4 }, { companyId: 'A' })
+    expect(() => store.applyBatch([
+      { type: 'put', store: 'inventarioProductos', record: { id: 'p1', empresaId: 'A', stock: 0 } },
+      { type: 'add', store: 'inventarioMovimientos', record: { id: 'm1', empresaId: 'A', cantidad: 4 } },
+      { type: 'add', store: 'inventarioMovimientos', record: { id: 'm1', empresaId: 'A', cantidad: 99 } }
+    ], { companyId: 'A' })).toThrow()
+    expect(store.get('inventarioProductos', 'p1', { companyId: 'A' })?.stock).toBe(4)
+    expect(store.list('inventarioMovimientos', { companyId: 'A' })).toEqual([])
+  })
+
+  it('rechaza una mutación multiempresa sin modificar ninguna tabla', () => {
+    setup()
+    expect(() => store.applyBatch([
+      { type: 'put', store: 'inventarioProductos', record: { id: 'pA', empresaId: 'A' } },
+      { type: 'put', store: 'inventarioExistencias', record: { id: 'sB', empresaId: 'B' } }
+    ], { companyId: 'A' })).toThrow('COMPANY_SCOPE_MISMATCH')
+    expect(store.list('inventarioProductos', { companyId: 'A' })).toEqual([])
+    expect(store.list('inventarioExistencias', { companyId: 'B' })).toEqual([])
+  })
   it('no permite nombres de almacén fuera del registro aprobado', () => {
     setup()
     expect(() => store.list('usuarios')).toThrow('SQLITE_STORE_NOT_ALLOWED')
