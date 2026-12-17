@@ -204,6 +204,22 @@ describe('SQLite record store — migración progresiva de Dexie', () => {
     expect(store.get('inventarioProductos', 'p1', { companyId: 'A' })).toMatchObject({ stock: 2, actualizadoEn: 'v2' })
     expect(store.list('inventarioMovimientos', { companyId: 'A' })).toEqual([])
   })
+  it('acepta snapshots iguales aunque cambie el orden de las propiedades JSON', () => {
+    setup()
+    store.put('inventarioProductos', {
+      id: 'p-order', empresaId: 'A', stock: 5, metadata: { lote: 'L1', origen: 'compra' }
+    }, { companyId: 'A' })
+    expect(store.applyBatch([
+      { type: 'check', store: 'inventarioProductos', key: 'p-order', expected: {
+        metadata: { origen: 'compra', lote: 'L1' }, stock: 5, empresaId: 'A', id: 'p-order'
+      } },
+      { type: 'put', store: 'inventarioProductos', record: {
+        id: 'p-order', empresaId: 'A', stock: 4, metadata: { origen: 'compra', lote: 'L1' }
+      } }
+    ], { companyId: 'A' })).toMatchObject({ affected: 1, companyId: 'A' })
+    expect(store.get('inventarioProductos', 'p-order', { companyId: 'A' })?.stock).toBe(4)
+  })
+
   it('no permite nombres de almacén fuera del registro aprobado', () => {
     setup()
     expect(() => store.list('usuarios')).toThrow('SQLITE_STORE_NOT_ALLOWED')
