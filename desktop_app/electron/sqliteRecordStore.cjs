@@ -257,13 +257,20 @@ function createSqliteRecordStore(database) {
     const companyId = options.companyId
     const companyKey = companyId === undefined || companyId === null ? '' : String(companyId)
     const prepared = operations.map(operation => {
-      if (!operation || !['put', 'add', 'remove'].includes(operation.type)) throw new Error('SQLITE_BATCH_OPERATION_INVALID')
+      if (!operation || !['put', 'add', 'remove', 'check'].includes(operation.type)) throw new Error('SQLITE_BATCH_OPERATION_INVALID')
       const store = operation.store
       assertStore(store)
       if (!COMPANY_SCOPED_STORES.has(store)) throw new Error('SQLITE_BATCH_COMPANY_SCOPE_REQUIRED')
       const scope = assertScope(store, companyId)
       if (scope !== companyKey) throw new Error('COMPANY_SCOPE_MISMATCH')
       if (operation.type === 'remove') return { type: 'remove', store, key: normalizeKey(operation.key), scope }
+      if (operation.type === 'check') {
+        const key = normalizeKey(operation.key)
+        const expected = operation.expected === null ? null : serializeRecord(operation.expected)
+        if (operation.expected !== null && (!operation.expected || typeof operation.expected !== 'object' || Array.isArray(operation.expected))) throw new Error('SQLITE_BATCH_EXPECTATION_INVALID')
+        if (operation.expected !== null && companyOf(operation.expected) !== scope) throw new Error('COMPANY_SCOPE_MISMATCH')
+        return { type: 'check', store, key, scope, expected }
+      }
       const key = recordKey(operation.record)
       if (companyOf(operation.record) !== scope) throw new Error('COMPANY_SCOPE_MISMATCH')
       return { type: operation.type, store, key, scope, companyId: scope, payload: serializeRecord(operation.record) }
@@ -273,7 +280,16 @@ function createSqliteRecordStore(database) {
     const removeRow = database.prepare('DELETE FROM maki_app_records WHERE store_name = ? AND scope_key = ? AND record_key = ?')
     const commit = database.transaction(() => {
       let affected = 0
+      // Validate every read snapshot before the first write. This prevents a
+      // renderer-side inventory calculation from committing against stale stock.
+      const readCurrent = database.prepare('SELECT payload FROM maki_app_records WHERE store_name = ? AND scope_key = ? AND record_key = ?')
       for (const item of prepared) {
+        if (item.type !== 'check') continue
+        const current = readCurrent.get(item.store, item.scope, item.key)
+        if (item.expected === null ? !!current : (!current || current.payload !== item.expected)) throw new Error('SQLITE_INVENTORY_CONFLICT')
+      }
+      for (const item of prepared) {
+        if (item.type === 'check') continue
         if (item.type === 'remove') affected += removeRow.run(item.store, item.scope, item.key).changes
         else if (item.type === 'add') { insert.run(item.store, item.scope, item.key, item.companyId, item.payload); affected += 1 }
         else { update.run(item.store, item.scope, item.key, item.companyId, item.payload); affected += 1 }
