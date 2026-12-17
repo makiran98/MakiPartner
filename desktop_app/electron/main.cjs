@@ -280,6 +280,10 @@ function setupDatabaseIPC() {
     requireRecordStoreAccess(event, store, companyId)
     return db.sqliteRecordGet(store, key, companyId)
   })
+  registerMainFrameHandler(ipcMain, 'sqlite:records:add', (event, store, record, companyId) => {
+    requireRecordStoreAccess(event, store, companyId)
+    return db.sqliteRecordAdd(store, record, companyId)
+  })
   registerMainFrameHandler(ipcMain, 'sqlite:records:put', (event, store, record, companyId) => {
     requireRecordStoreAccess(event, store, companyId)
     return db.sqliteRecordPut(store, record, companyId)
