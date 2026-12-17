@@ -19,7 +19,7 @@ export async function crearPersonalInterno(input: PersonalInternoEntity): Promis
   const employee = validarEmpleado(input)
   return db.transaction('rw', db.personalInterno, async () => {
     if (employee.email) {
-      const duplicate = await db.personalInterno.where('email').equals(employee.email.toLowerCase()).first()
+      const duplicate = (await db.personalInterno.toArray()).find(row => row.email?.toLowerCase() === employee.email!.toLowerCase())
       if (duplicate) throw new Error('Ya existe personal interno con ese correo.')
     }
     return db.personalInterno.add({ ...employee, email: employee.email?.toLowerCase() })
@@ -33,7 +33,7 @@ export async function actualizarPersonalInterno(id: number, input: PersonalInter
     const current = await db.personalInterno.get(id)
     if (!current) throw new Error('El integrante de personal interno ya no existe.')
     if (employee.email) {
-      const duplicate = await db.personalInterno.where('email').equals(employee.email.toLowerCase()).first()
+      const duplicate = (await db.personalInterno.toArray()).find(row => row.email?.toLowerCase() === employee.email!.toLowerCase())
       if (duplicate && duplicate.id !== id) throw new Error('Ya existe personal interno con ese correo.')
     }
     await db.personalInterno.put({ ...employee, id, email: employee.email?.toLowerCase() })
@@ -83,7 +83,7 @@ export async function registrarAsistenciaPersonal(input: Omit<AsistenciaPersonal
       creadoEn: ahora,
       actualizadoEn: ahora
     } as AsistenciaPersonalEntity
-    const existing = await db.asistenciaPersonal.where('empleadoId').equals(employee.id!).toArray()
+    const existing = (await db.asistenciaPersonal.toArray()).filter(row => row.empleadoId === employee.id)
     const tiposAusencia = new Set(['ausencia', 'permiso', 'vacacion'])
     const conflict = existing.find(item => {
       if (item.estado === 'rechazado') return false
