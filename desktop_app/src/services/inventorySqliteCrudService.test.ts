@@ -13,4 +13,7 @@ describe('SQLite inventory CRUD',()=>{
  it('creates a warehouse with normalized unique key',async()=>{setup();const row=await crearBodegaSQLite({empresaId:1,nombre:'  Secundaria '});expect(row.nombreClave).toBe('secundaria');expect(commitMock).toHaveBeenCalledTimes(1)})
  it('prevents deactivating a warehouse with positive stock',async()=>{setup({inventarioExistencias:[{id:'s1',empresaId:1,productoId:'p1',bodegaId:'w1',cantidad:2}]});await expect(desactivarBodegaSQLite(1,'w1')).rejects.toThrow('conserva existencias');expect(commitMock).not.toHaveBeenCalled()})
  it('prevents deactivating a product with stock',async()=>{setup({inventarioProductos:[{...product,stock:1}]});await expect(desactivarProductoSQLite(1,'p1')).rejects.toThrow('conserva existencias');expect(commitMock).not.toHaveBeenCalled()})
+ it('uses deterministic natural keys to prevent concurrent duplicate creates',async()=>{setup();const first=await crearProductoSQLite({empresaId:1,sku:'new-sku',nombre:'Nuevo',categoria:'General',unidad:'u',precioVenta:3,stockMinimo:0});setup();const second=await crearProductoSQLite({empresaId:1,sku:' NEW-SKU ',nombre:'Nuevo',categoria:'General',unidad:'u',precioVenta:3,stockMinimo:0});expect(first.id).toBe(second.id)})
+ it('blocks product deactivation when balance rows reveal inconsistent positive stock',async()=>{setup({inventarioExistencias:[{id:'s1',empresaId:1,productoId:'p1',bodegaId:'w1',cantidad:4}]});await expect(desactivarProductoSQLite(1,'p1')).rejects.toThrow('conserva existencias');expect(commitMock).not.toHaveBeenCalled()})
+
 })
