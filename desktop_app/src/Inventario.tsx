@@ -1040,7 +1040,14 @@ export default function Inventario() {
     return { id: e.id, nombre: e.nombre, ruc: e.ruc, color: colors[idx % colors.length] }
   })
 
-  const inventarios = useLiveQuery(() => db.inventarioCliente.toArray()) as HistorialInventariosEmpresa[] || []
+  // Mantener en memoria únicamente el historial de la empresa activa; nunca cargar
+  // documentos de toda la cartera en el renderer de Inventario.
+  const inventarios = useLiveQuery(
+    () => activeEmpresaId
+      ? db.inventarioCliente.where('empresaId').equals(activeEmpresaId).toArray()
+      : Promise.resolve([]),
+    [activeEmpresaId]
+  ) as HistorialInventariosEmpresa[] || []
   const empresaSeleccionada = activeEmpresaId ? empresasLista.find(e => e.id === activeEmpresaId) || null : null
   const [documentoSeleccionado, setDocumentoSeleccionado] = useState<DocumentoInventario | null>(null)
   const [busqueda, setBusqueda] = useState('')
