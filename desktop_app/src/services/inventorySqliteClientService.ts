@@ -15,7 +15,12 @@ export type InventoryClientHistory = {
   [key:string]: unknown
 }
 const assertCompany=(id:number)=>{if(!Number.isSafeInteger(id)||id<=0)throw new Error('Selecciona una empresa válida.')}
-const historyId=(companyId:number)=>'inventario-cliente-'+companyId
+const historyId=(companyId:number)=>{
+ // inventarioCliente conserva la clave primaria numérica histórica de Dexie.
+ let hash=2166136261
+ for(const char of 'inventario-cliente:'+companyId){hash^=char.charCodeAt(0);hash=Math.imul(hash,16777619)}
+ return (hash>>>0)+1
+}
 function mergeDocuments(...groups:Array<InventoryClientHistory['documentos']|undefined>){
  const byId=new Map<string,InventoryClientHistory['documentos'][number]>()
  for(const group of groups)for(const document of group??[])if(document?.id)byId.set(document.id,document)
@@ -37,7 +42,7 @@ export async function listarHistorialInventarioClienteSQLite(companyId:number):P
  if(!legacy.length)return current?[current]:[]
  const merged:InventoryClientHistory={
   ...(legacy[0]??{}),...(current??{}),
-  id:current?.id??historyId(companyId),empresaId:companyId,
+  id:current?.id??legacy[0]?.id??historyId(companyId),empresaId:companyId,
   empresaNombre:current?.empresaNombre??legacy[0].empresaNombre,
   empresaRuc:current?.empresaRuc??legacy[0].empresaRuc,
   documentos:mergeDocuments(legacy.flatMap(row=>row.documentos??[]),current?.documentos),
