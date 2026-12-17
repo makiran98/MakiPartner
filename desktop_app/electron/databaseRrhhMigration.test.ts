@@ -20,6 +20,8 @@ describe('migración de identidad RRHH sobre SQLite histórica', () => {
   it('crea el esquema RRHH sin perder usuarios ni empresas y soporta reinicio idempotente', () => {
     const Database = loadEncryptedSqliteDriver()
     const legacyDb = new Database(dbPath)
+    legacyDb.pragma("cipher = 'chacha20'")
+    legacyDb.pragma("key = 'RRHH-Migration-Test-2026'")
     legacyDb.exec(`
       CREATE TABLE usuarios (
         id TEXT PRIMARY KEY, nombre TEXT NOT NULL, email TEXT UNIQUE NOT NULL,
@@ -43,7 +45,7 @@ describe('migración de identidad RRHH sobre SQLite histórica', () => {
     `)
     legacyDb.close()
 
-    expect(database.initDatabase({ getPath: () => userDataPath }).ok).toBe(true)
+    expect(database.initDatabase({ getPath: () => userDataPath }, 'RRHH-Migration-Test-2026').ok).toBe(true)
     const firstDb = database.__dbInstance
     expect(firstDb.prepare('SELECT nombre FROM usuarios WHERE id = ?').get('legacy-admin').nombre)
       .toBe('Administración histórica')
@@ -60,10 +62,10 @@ describe('migración de identidad RRHH sobre SQLite histórica', () => {
     expect(identity.user_id).toBe('legacy-employee')
 
     firstDb.close()
-    expect(database.initDatabase({ getPath: () => userDataPath }).ok).toBe(true)
+    expect(database.initDatabase({ getPath: () => userDataPath }, 'RRHH-Migration-Test-2026').ok).toBe(true)
     const migrated = database.__dbInstance
     expect(migrated.prepare('SELECT COUNT(*) AS total FROM rrhh_empleados').get().total).toBe(1)
     expect(migrated.prepare('SELECT nombre FROM empresas WHERE id = ?').get('legacy-company').nombre)
       .toBe('Empresa histórica')
-  })
+  }, 20000)
 })

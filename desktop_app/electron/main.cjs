@@ -1681,12 +1681,9 @@ app.whenReady().then(() => {
   // Guardamos la referencia de app para que el handler IPC pueda usarla.
   global._makiApp = app
 
-  // Pre-inicializar BD sin contraseña para permitir inicio rápido y freemium
-  try {
-    db.initDatabase(app, '')
-  } catch (e) {
-    console.error('[DB] Fallo al pre-inicializar BD vacía:', e)
-  }
+  // La base cifrada solo se abre tras el desbloqueo explícito (db:unlock).
+  // No inicializar SQLite aquí: abrirla sin contraseña puede dejar una conexión
+  // en estado incorrecto antes de validar la clave del usuario.
 
   // Registrar handlers IPC
   setupDatabaseIPC()

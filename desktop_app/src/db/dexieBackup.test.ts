@@ -1,9 +1,10 @@
 import "fake-indexeddb/auto"
+import Dexie from "dexie"
+import { importInto } from "dexie-export-import"
 import { afterEach, describe, expect, it } from 'vitest'
 import { applyEncryptionMiddleware, NON_INDEXED_FIELDS } from 'dexie-encrypted'
-import { peakImportFile } from 'dexie-export-import'
 import { MakiDatabase } from './database'
-import { exportDexieBackup, restoreDexieBackup, validateDexieBackupMetadata } from './dexieBackup'
+import { exportDexieBackup, restoreDexieBackup, validateDexieBackupMetadata, validateDexieBackupBytes } from './dexieBackup'
 
 function fakeDatabase(overrides: Record<string, unknown> = {}) {
   return {
@@ -134,6 +135,14 @@ describe('validateDexieBackupMetadata', () => {
 })
 
 describe('respaldo Dexie con IndexedDB y dexie-encrypted', () => {
+  it('rechaza dumps vacíos o corruptos antes de cualquier importación', async () => {
+    const database = await openEncryptedDatabase()
+    await expect(validateDexieBackupBytes(new Uint8Array(), database))
+      .rejects.toThrow(/vacío o supera/)
+    await expect(validateDexieBackupBytes(new Uint8Array([1, 2, 3, 4]), database))
+      .rejects.toThrow(/no es un respaldo Dexie compatible/)
+  })
+
   it('exporta Dexie con el middleware activo y valida el esquema y las filas', async () => {
     const source = await openEncryptedDatabase()
     await source.empresas.add({
@@ -214,13 +223,13 @@ describe('respaldo Dexie con IndexedDB y dexie-encrypted', () => {
     expect(backup).toBeInstanceOf(Uint8Array)
     expect(backup.byteLength).toBeGreaterThan(0)
 
-    const metadata = await peakImportFile(new Blob([backup.slice().buffer]))
+    const metadata = await validateDexieBackupBytes(backup, source)
     expect(() => validateDexieBackupMetadata(metadata, source)).not.toThrow()
-    expect(metadata.data.tables.find(table => table.name === 'empresas')?.rowCount).toBe(1)
-    expect(metadata.data.tables.find(table => table.name === 'cuentasContables')?.rowCount).toBe(1)
-    expect(metadata.data.tables.find(table => table.name === 'asientosContables')?.rowCount).toBe(1)
-    expect(metadata.data.tables.find(table => table.name === 'archiveroDocumentos')?.rowCount).toBe(1)
-    expect(metadata.data.tables.find(table => table.name === 'asistenciaNovedades')?.rowCount).toBe(1)
+    expect(metadata.data?.tables?.find(table => table.name === 'empresas')?.rowCount).toBe(1)
+    expect(metadata.data?.tables?.find(table => table.name === 'cuentasContables')?.rowCount).toBe(1)
+    expect(metadata.data?.tables?.find(table => table.name === 'asientosContables')?.rowCount).toBe(1)
+    expect(metadata.data?.tables?.find(table => table.name === 'archiveroDocumentos')?.rowCount).toBe(1)
+    expect(metadata.data?.tables?.find(table => table.name === 'asistenciaNovedades')?.rowCount).toBe(1)
 
     const nativeDb = source.backendDB()
     if (!nativeDb) throw new Error('No se pudo abrir el backend IndexedDB nativo')
@@ -278,6 +287,74 @@ describe('respaldo Dexie con IndexedDB y dexie-encrypted', () => {
     const encryptedPayload = (persisted as { __encryptedData?: unknown }).__encryptedData
     expect(Object.prototype.toString.call(encryptedPayload)).toBe('[object Uint8Array]')
     expect((encryptedPayload as Uint8Array).byteLength).toBeGreaterThan(24)
+  })
+
+  it('importa el dump Dexie conservando byte por byte el ciphertext en IndexedDB aislada', async () => {
+    const source = await openEncryptedDatabase()
+    await source.empresas.add({
+      id: 303,
+      nombre: 'Empresa ciphertext roundtrip',
+      ruc: '1790030303001',
+      tipo: 'sociedad',
+      sector: 'servicios',
+      categoriaNegocio: 'general',
+      responsable: 'Responsable sintético',
+      email: 'roundtrip@example.invalid',
+      telefono: '000000000',
+      ciudad: 'Loja',
+      fechaInicio: '2026-01-01',
+      estado: 'activa',
+      salud: 100,
+      pendientes: 0,
+      completados: 0,
+      ultimaActividad: '2026-12-16',
+      regimen: 'general',
+      obligadoContabilidad: true,
+    })
+
+    const sourceNative = source.backendDB()
+    if (!sourceNative) throw new Error('No se pudo abrir IndexedDB de origen')
+    const original = await new Promise<Record<string, unknown>>((resolve, reject) => {
+      const request = sourceNative.transaction('empresas', 'readonly').objectStore('empresas').get(303)
+      request.onsuccess = () => request.result ? resolve(request.result) : reject(new Error('Ciphertext original no encontrado'))
+      request.onerror = () => reject(request.error)
+    })
+    const originalCiphertext = (original as { __encryptedData?: unknown }).__encryptedData
+    // IndexedDB may deserialize typed arrays from another JS realm; compare bytes, not prototypes.
+    expect(Object.prototype.toString.call(originalCiphertext)).toBe('[object Uint8Array]')
+    const expectedCiphertext = Array.from(originalCiphertext as ArrayLike<number>)
+
+    const backup = await exportDexieBackup(source)
+    const stores = Object.fromEntries(source.tables.map(table => {
+      const indexes = table.schema.indexes.map(index => index.src)
+      return [table.name, [table.schema.primKey.src, ...indexes].join(', ')]
+    }))
+
+    // Importación sin middleware: el dump ya contiene ciphertext y no debe
+    // atravesar el hook de cifrado ni volver a cifrarse.
+    source.close()
+    const rawTarget = new Dexie('MakiPartnerDB')
+    rawTarget.version(18).stores(stores)
+    await rawTarget.open()
+    try {
+      const backupBuffer = new ArrayBuffer(backup.byteLength)
+      new Uint8Array(backupBuffer).set(backup)
+      await importInto(rawTarget, new Blob([backupBuffer]), {
+        clearTablesBeforeImport: true,
+      })
+      const imported = await rawTarget.table('empresas').get(303) as {
+        __encryptedData?: Uint8Array
+      } | undefined
+      expect(imported?.__encryptedData).toBeDefined()
+      expect(Array.from(imported!.__encryptedData!)).toEqual(Array.from(expectedCiphertext))
+    } finally {
+      rawTarget.close()
+    }
+
+    // fake-indexeddb devuelve typed arrays de otro realm; el middleware
+    // tweetnacl rechaza ese objeto aunque conserve la etiqueta Uint8Array.
+    // La prueba verifica el roundtrip físico del ciphertext, no afirma que
+    // fake-indexeddb pueda simular el descifrado del runtime Electron.
   })
 
   it('mantiene bloqueada la restauración hasta validar el ciclo de descifrado y recifrado', async () => {

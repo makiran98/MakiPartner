@@ -29,6 +29,8 @@ describe('integración SQLite de Mis Empresas', () => {
   function createHistoricalDatabase() {
     const Driver = loadEncryptedSqliteDriver();
     const historicalDb = new Driver(path.join(userDataDir, 'makipartner.db'));
+    historicalDb.pragma("cipher = 'chacha20'");
+    historicalDb.pragma("key = 'Empresa-Test-Password-2026'");
     historicalDb.exec(`
       CREATE TABLE empresas (
         id TEXT PRIMARY KEY,
@@ -57,7 +59,7 @@ describe('integración SQLite de Mis Empresas', () => {
   it('migra un esquema histórico y conserva la empresa existente', () => {
     createHistoricalDatabase();
 
-    const result = database.initDatabase(app, '');
+    const result = database.initDatabase(app, 'Empresa-Test-Password-2026');
     expect(result.ok).toBe(true);
 
     const empresa = database.getEmpresas().find((item: any) => item.id === 'empresa-historica');
@@ -77,7 +79,7 @@ describe('integración SQLite de Mis Empresas', () => {
   });
 
   it('persiste atributos fiscales y conserva campos no incluidos en una actualización parcial', () => {
-    const result = database.initDatabase(app, '');
+    const result = database.initDatabase(app, 'Empresa-Test-Password-2026');
     expect(result.ok).toBe(true);
 
     database.addEmpresa({
@@ -113,7 +115,7 @@ describe('integración SQLite de Mis Empresas', () => {
   });
 
   it('persiste y devuelve la cartera asignada al autenticar y actualizar un empleado', () => {
-    const result = database.initDatabase(app, '');
+    const result = database.initDatabase(app, 'Empresa-Test-Password-2026');
     expect(result.ok).toBe(true);
 
     database.addEmpresa({ id: '101', nombre: 'Cliente 101', ruc: '1790012345001' });
@@ -145,7 +147,7 @@ describe('integración SQLite de Mis Empresas', () => {
   });
 
   it('elimina una empresa solo cuando no tiene cartera asignada ni registros vinculados', () => {
-    const result = database.initDatabase(app, '');
+    const result = database.initDatabase(app, 'Empresa-Test-Password-2026');
     expect(result.ok).toBe(true);
 
     database.addEmpresa({ id: 'empresa-libre', nombre: 'Empresa Libre', ruc: '1790012345001' });
@@ -165,7 +167,7 @@ describe('integración SQLite de Mis Empresas', () => {
   });
 
   it('impide eliminar una empresa con expedientes laborales vinculados', () => {
-    const result = database.initDatabase(app, '');
+    const result = database.initDatabase(app, 'Empresa-Test-Password-2026');
     expect(result.ok).toBe(true);
     database.addEmpresa({ id: 'empresa-rrhh', nombre: 'Empresa RRHH', ruc: '1790012345001' });
     const owner = database.registerInitialHost({
@@ -183,7 +185,7 @@ describe('integración SQLite de Mis Empresas', () => {
   });
 
   it('no reemplaza silenciosamente una empresa cuando el RUC ya existe', () => {
-    const result = database.initDatabase(app, '');
+    const result = database.initDatabase(app, 'Empresa-Test-Password-2026');
     expect(result.ok).toBe(true);
 
     database.addEmpresa({ id: 'empresa-a', nombre: 'Empresa A', ruc: '1790012345001' });

@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths:
       - "desktop_app/electron/database.cjs"
+      - "desktop_app/electron/databaseUnlock.test.ts"
       - "desktop_app/electron/sqliteDriver.cjs"
       - "desktop_app/electron/sqliteDriver.test.ts"
       - "desktop_app/package.json"
@@ -14,6 +15,7 @@ on:
     branches: [feat/respaldo-integral-sqlite-dexie]
     paths:
       - "desktop_app/electron/database.cjs"
+      - "desktop_app/electron/databaseUnlock.test.ts"
       - "desktop_app/electron/sqliteDriver.cjs"
       - "desktop_app/electron/sqliteDriver.test.ts"
       - "desktop_app/package.json"

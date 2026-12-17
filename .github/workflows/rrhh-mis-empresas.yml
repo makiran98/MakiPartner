@@ -2,10 +2,11 @@ name: RRHH and multi-company integration
 
 on:
   pull_request:
-    branches: [main]
+    branches: [main, feat/full-restore-staging-foundation]
     paths:
       - "desktop_app/electron/**"
       - "desktop_app/src/RecursosHumanos.tsx"
+      - "desktop_app/src/RecursosHumanosInterno.tsx"
       - "desktop_app/src/Empresas.tsx"
       - "desktop_app/src/context/AuthContext.tsx"
       - "desktop_app/src/context/EmpresasContext.tsx"
