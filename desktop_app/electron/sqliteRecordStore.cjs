@@ -45,6 +45,19 @@ function companyOf(record) {
   if (id.length > 128) throw new Error('SQLITE_COMPANY_ID_INVALID')
   return id
 }
+function serializeRecord(record) {
+  const visit = (value, seen = new Set()) => {
+    if (!value || typeof value !== 'object') return
+    if (typeof Blob !== 'undefined' && value instanceof Blob) throw new Error('SQLITE_BINARY_FIELD_REQUIRES_DEDICATED_MIGRATION')
+    if (value instanceof ArrayBuffer || ArrayBuffer.isView(value)) throw new Error('SQLITE_BINARY_FIELD_REQUIRES_DEDICATED_MIGRATION')
+    if (seen.has(value)) throw new Error('SQLITE_RECORD_CIRCULAR_REFERENCE')
+    seen.add(value)
+    for (const child of Object.values(value)) visit(child, seen)
+    seen.delete(value)
+  }
+  visit(record)
+  return serializeRecord(record)
+}
 function recordKey(record) {
   if (!record || typeof record !== 'object' || Array.isArray(record)) throw new Error('SQLITE_RECORD_INVALID')
   return normalizeKey(record.id)
@@ -101,7 +114,7 @@ function createSqliteRecordStore(database) {
     const rowCompany = companyOf(record)
     if (scope !== null && rowCompany !== scope) throw new Error('COMPANY_SCOPE_MISMATCH')
     if (scope === null && COMPANY_SCOPED_STORES.has(store)) throw new Error('COMPANY_SCOPE_REQUIRED')
-    upsert.run(store, key, rowCompany, JSON.stringify(record))
+    upsert.run(store, key, rowCompany, serializeRecord(record))
     return key
   }
 
@@ -140,7 +153,7 @@ function createSqliteRecordStore(database) {
       const key = recordKey(record)
       const rowCompany = companyOf(record)
       if (COMPANY_SCOPED_STORES.has(store) && rowCompany !== scope) throw new Error('COMPANY_SCOPE_MISMATCH')
-      return [store, key, rowCompany, JSON.stringify(record)]
+      return [store, key, rowCompany, serializeRecord(record)]
     })
     const replace = database.transaction(() => {
       if (COMPANY_SCOPED_STORES.has(store)) {
