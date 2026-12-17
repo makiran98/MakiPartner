@@ -82,6 +82,14 @@ describe('SQLite record store — migración progresiva de Dexie', () => {
     expect(() => store.importDexieDump(dump)).toThrow()
   })
 
+  it('rechaza campos Blob/binarios para no perder archivos durante la migración', () => {
+    setup()
+    expect(() => store.put('normativasFiscales', {
+      id: 'ecuador-2026', pais: 'EC', pdfBlob: new Blob(['pdf'])
+    })).toThrow('SQLITE_BINARY_FIELD_REQUIRES_DEDICATED_MIGRATION')
+    expect(store.list('normativasFiscales')).toEqual([])
+  })
+
   it('no permite nombres de almacén fuera del registro aprobado', () => {
     setup()
     expect(() => store.list('usuarios')).toThrow('SQLITE_STORE_NOT_ALLOWED')
