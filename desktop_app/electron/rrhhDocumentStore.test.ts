@@ -116,6 +116,30 @@ describe('almacenamiento privado cifrado de documentos RRHH', () => {
     })).toThrow()
   })
 
+  it('reemplaza el almacén de documentos de empresas completo sin mezclar expedientes', () => {
+    const storage = createStore()
+    storage.save({ companyId: 'company_A', employeeId: '123e4567-e89b-42d3-a456-426614174000', fileName: 'anterior.pdf', category: 'contratos', mimeType: 'application/pdf', buffer: pdf() })
+    const replacement = [{
+      companyId: 'company_B', employeeId: '123e4567-e89b-42d3-a456-426614174001',
+      fileName: 'nuevo.pdf', category: 'certificados', mimeType: 'application/pdf', buffer: pdf().toString('base64')
+    }]
+    expect(storage.replaceAll(replacement)).toEqual({ ok: true, documentCount: 1 })
+    expect(storage.exportAll()).toEqual(replacement)
+    expect(storage.list({ companyId: 'company_A', employeeId: '123e4567-e89b-42d3-a456-426614174000' })).toHaveLength(0)
+    expect(storage.list({ companyId: 'company_B', employeeId: '123e4567-e89b-42d3-a456-426614174001' })).toHaveLength(1)
+  })
+
+  it('conserva los documentos activos si falla la validación del conjunto de reemplazo', () => {
+    const storage = createStore()
+    storage.save({ companyId: 'company_A', employeeId: '123e4567-e89b-42d3-a456-426614174000', fileName: 'conservar.pdf', category: 'contratos', mimeType: 'application/pdf', buffer: pdf() })
+    const before = storage.exportAll()
+    expect(() => storage.replaceAll([{
+      companyId: '../escape', employeeId: '123e4567-e89b-42d3-a456-426614174000',
+      fileName: 'invalido.pdf', category: 'contratos', mimeType: 'application/pdf', buffer: pdf().toString('base64')
+    }])).toThrow()
+    expect(storage.exportAll()).toEqual(before)
+  })
+
   it('bloquea el almacenamiento cuando el cifrado del sistema no está disponible', () => {
     const storage = createStore()
     available = false
