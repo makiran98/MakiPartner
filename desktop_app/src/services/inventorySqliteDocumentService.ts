@@ -146,7 +146,7 @@ export async function registrarOperacionDocumentoSQLite(input:SqliteDocumentInpu
     else { check('inventarioLotes',undefined,lotId); add('inventarioLotes',stagedLots.get(lotId)!) }
   }
   for(const movement of movements) add('inventarioMovimientos',movement)
-  const operation:Operation={id:'opinv-'+encodeURIComponent(companyId+':'+key),empresaId:companyId,documentoRef,idempotencyKey:key,tipo:input.tipo,fecha:input.fecha,payloadHash,movimientosIds:movements.map(m=>m.id),creadoEn:timestamp}
+  const operation:Operation={id:'opinv-'+encodeURIComponent(companyId+':'+key),empresaId:companyId,documentoRef:documentRef,idempotencyKey:key,tipo:input.tipo,fecha:input.fecha,payloadHash,movimientosIds:movements.map(m=>m.id),creadoEn:timestamp}
   check('inventarioOperaciones',undefined,operation.id)
   add('inventarioOperaciones',operation)
   await sqliteInventoryCommit(operations,companyId)
