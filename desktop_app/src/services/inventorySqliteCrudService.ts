@@ -16,6 +16,13 @@ export type SqliteInventoryWarehouse = {
 type Stock = { id:string; empresaId:number; productoId:string; bodegaId:string; cantidad:number; actualizadoEn:string }
 const now=()=>new Date().toISOString()
 const makeId=(prefix:string)=>prefix+'-'+(globalThis.crypto?.randomUUID?.()||Date.now().toString(36)+Math.random().toString(36).slice(2))
+// IDs deterministas para claves naturales: dos altas concurrentes del mismo SKU/nombre
+// colisionan en la PK dentro de SQLite en vez de crear duplicados.
+const naturalId=(prefix:string,companyId:number,value:string)=>{
+ let hash=2166136261
+ for(const char of companyId+':'+value){hash^=char.charCodeAt(0);hash=Math.imul(hash,16777619)}
+ return prefix+'-'+companyId+'-'+(hash>>>0).toString(36)
+}
 const round2=(n:number)=>Math.round((n+Number.EPSILON)*100)/100
 function assertCompany(id:number){if(!Number.isSafeInteger(id)||id<=0)throw new Error('Selecciona una empresa válida.')}
 function assertText(value:string,label:string){if(typeof value!=='string'||!value.trim())throw new Error(label+' es obligatorio.')}
@@ -42,7 +49,7 @@ export async function crearBodegaSQLite(input:{empresaId:number;nombre:string;ub
  assertCompany(input.empresaId);assertText(input.nombre,'El nombre de la bodega')
  const rows=await listarBodegasSQLite(input.empresaId),nombre=input.nombre.trim(),nombreClave=nombre.toLocaleLowerCase()
  if(rows.some(row=>row.nombreClave===nombreClave))throw new Error('Ya existe una bodega con ese nombre.')
- const row:SqliteInventoryWarehouse={...input,nombre,nombreClave,id:makeId('bod'),activo:true,creadoEn:now()}
+ const row:SqliteInventoryWarehouse={...input,nombre,nombreClave,id:naturalId('bod',input.empresaId,nombreClave),activo:true,creadoEn:now()}
  const ops:InventoryBatchOperation[]=[];for(const existing of rows)check(ops,'inventarioBodegas',existing)
  ops.push({type:'check',store:'inventarioBodegas',key:row.id,expected:null},{type:'add',store:'inventarioBodegas',record:row})
  await sqliteInventoryCommit(ops,input.empresaId);return row
@@ -74,7 +81,7 @@ export async function crearProductoSQLite(input:{empresaId:number;sku:string;cod
  const rows=await listarProductosSQLite(input.empresaId),sku=input.sku.trim().toLocaleUpperCase(),barcode=input.codigoBarras?.trim()||undefined
  if(rows.some(row=>row.sku===sku))throw new Error('Ya existe un producto con ese SKU en esta empresa.')
  if(barcode&&rows.some(row=>row.codigoBarras===barcode))throw new Error('Ya existe un producto con ese código de barras en esta empresa.')
- const timestamp=now(),row:SqliteInventoryProduct={...input,sku,codigoBarras:barcode,id:makeId('prd'),stock:0,costoPromedio:round2(cost),activo:true,creadoEn:timestamp,actualizadoEn:timestamp}
+ const timestamp=now(),row:SqliteInventoryProduct={...input,sku,codigoBarras:barcode,id:naturalId('prd',input.empresaId,sku),stock:0,costoPromedio:round2(cost),activo:true,creadoEn:timestamp,actualizadoEn:timestamp}
  const ops:InventoryBatchOperation[]=[];for(const existing of rows)check(ops,'inventarioProductos',existing)
  ops.push({type:'check',store:'inventarioProductos',key:row.id,expected:null},{type:'add',store:'inventarioProductos',record:row})
  await sqliteInventoryCommit(ops,input.empresaId);return row
@@ -96,7 +103,7 @@ export async function actualizarProductoSQLite(empresaId:number,productoId:strin
 export async function desactivarProductoSQLite(empresaId:number,productoId:string){
  assertCompany(empresaId);const [products,balances]=await Promise.all([listarProductosSQLite(empresaId),listarExistenciasSQLite(empresaId)])
  const product=products.find(row=>row.id===productoId);if(!product)throw new Error('Producto no encontrado en esta empresa.')
- if(product.stock!==0)throw new Error('No puedes archivar un producto que conserva existencias.')
+ if(product.stock!==0||balances.some(row=>row.productoId===productoId&&row.cantidad>0))throw new Error('No puedes archivar un producto que conserva existencias.')
  const ops:InventoryBatchOperation[]=[];for(const row of products)check(ops,'inventarioProductos',row)
  for(const row of balances.filter(row=>row.productoId===productoId))check(ops,'inventarioExistencias',row)
  ops.push({type:'put',store:'inventarioProductos',record:{...product,activo:false,actualizadoEn:now()}})
