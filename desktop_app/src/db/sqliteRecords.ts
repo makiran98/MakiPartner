@@ -30,16 +30,16 @@ function api(): ElectronRecordApi {
  * Company-scoped stores require an explicit companyId on every operation.
  */
 export const sqliteRecords = {
-  add: <T extends Record<string, unknown>>(store: SqliteRecordStore, record: T, companyId?: string | number) =>
-    api().add(store, record, companyId),
-  put: <T extends Record<string, unknown>>(store: SqliteRecordStore, record: T, companyId?: string | number) =>
-    api().put(store, record, companyId),
-  get: <T extends Record<string, unknown>>(store: SqliteRecordStore, key: string | number, companyId?: string | number) =>
+  add: <T extends object>(store: SqliteRecordStore, record: T, companyId?: string | number) =>
+    api().add(store, record as Record<string, unknown>, companyId),
+  put: <T extends object>(store: SqliteRecordStore, record: T, companyId?: string | number) =>
+    api().put(store, record as Record<string, unknown>, companyId),
+  get: <T extends object>(store: SqliteRecordStore, key: string | number, companyId?: string | number) =>
     api().get(store, key, companyId) as Promise<T | null>,
-  list: <T extends Record<string, unknown>>(store: SqliteRecordStore, companyId?: string | number) =>
+  list: <T extends object>(store: SqliteRecordStore, companyId?: string | number) =>
     api().list(store, companyId) as Promise<T[]>,
   remove: (store: SqliteRecordStore, key: string | number, companyId?: string | number) =>
     api().remove(store, key, companyId),
-  replaceStore: <T extends Record<string, unknown>>(store: SqliteRecordStore, records: T[], companyId?: string | number) =>
-    api().replaceStore(store, records, companyId),
+  replaceStore: <T extends object>(store: SqliteRecordStore, records: T[], companyId?: string | number) =>
+    api().replaceStore(store, records as Record<string, unknown>[], companyId),
 }
