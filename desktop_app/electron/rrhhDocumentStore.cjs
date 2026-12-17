@@ -275,8 +275,11 @@ function createRrhhDocumentStore({ app, safeStorage, fsImpl = fs, cryptoImpl = c
       }
       fsImpl.renameSync(stagedRoot, root)
       installedNew = true
-      // Keep the previous tree until the replacement is known to be installed.
-      if (movedPrevious) fsImpl.rmSync(previousRoot, { recursive: true, force: true })
+      // Cleanup is best-effort after commit. A cleanup error must never delete
+      // the newly installed tree or attempt to roll back from a partial snapshot.
+      if (movedPrevious) {
+        try { fsImpl.rmSync(previousRoot, { recursive: true, force: true }) } catch {}
+      }
       return Object.freeze({ ok: true, documentCount: stagedExport.length })
     } catch (error) {
       if (installedNew) {
