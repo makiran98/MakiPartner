@@ -10,6 +10,7 @@ const { loadEncryptedSqliteDriver } = require('./sqliteDriver.cjs')
 const { createSqliteSnapshot } = require('./sqliteSnapshot.cjs')
 const { createBackupContainer } = require('./backupContainer.cjs')
 const { assertWalCheckpointComplete } = require('./sqliteBackupSafety.cjs')
+const { createSqliteRecordStore } = require('./sqliteRecordStore.cjs')
 const { hashSecret, isPasswordHash, verifyCredential, verifyEmployeePin, authenticateUserRecord, stripCredentials } = require('./authSecurity.cjs')
 const { serializarCamposFiscalesEmpresa, deserializarCamposFiscalesEmpresa } = require('./empresaFiscalPersistence.cjs')
 
@@ -29,6 +30,7 @@ f6Wu7p9beFmte0Xagp1asAMCAwEAAQ==
 -----END PUBLIC KEY-----`
 
 let db = null
+let appRecordStore = null
 
 // ─── Whitelists Anti-Inyección SQL ───────────────────────────────────────────
 // Solo se permiten estas columnas en operaciones UPDATE dinámicas.
@@ -142,6 +144,8 @@ function initDatabase(app, password) {
 
     createSchema()
     seedInitialData()
+    // Dexie replacement records live inside this same encrypted SQLite file.
+    appRecordStore = createSqliteRecordStore(db)
 
     console.log('[DB] Base de datos inicializada correctamente')
     return { ok: true }
@@ -168,6 +172,7 @@ function closeDatabase() {
   assertWalCheckpointComplete(db)
   db.close()
   db = null
+  appRecordStore = null
   return { ok: true, closed: true }
 }
 
@@ -996,6 +1001,17 @@ async function createFullBackup(dexieBytes, rrhhDocuments, rrhhOfficeDocuments, 
   }
 }
 
+function requireAppRecordStore() {
+  if (!db || db.open !== true || !appRecordStore) throw new Error('DATABASE_LOCKED')
+  return appRecordStore
+}
+function sqliteRecordPut(store, record, companyId) { return requireAppRecordStore().put(store, record, { companyId }) }
+function sqliteRecordGet(store, key, companyId) { return requireAppRecordStore().get(store, key, { companyId }) }
+function sqliteRecordList(store, companyId) { return requireAppRecordStore().list(store, { companyId }) }
+function sqliteRecordRemove(store, key, companyId) { return requireAppRecordStore().remove(store, key, { companyId }) }
+function sqliteRecordReplaceStore(store, records, companyId) { return requireAppRecordStore().replaceStore(store, records, { companyId }) }
+function sqliteImportDexieDump(dump) { return requireAppRecordStore().importDexieDump(dump) }
+
 module.exports = {
   initDatabase: (app, password) => { _appRef = app; return initDatabase(app, password) },
   closeDatabase,
@@ -1023,6 +1039,8 @@ module.exports = {
   createFullBackup,
   // Seguridad — hash seguro de contraseñas PBKDF2
   hashPassword, verifyPassword,
+  sqliteRecordPut, sqliteRecordGet, sqliteRecordList, sqliteRecordRemove,
+  sqliteRecordReplaceStore, sqliteImportDexieDump,
   get __dbInstance() { return db }
 }
 
