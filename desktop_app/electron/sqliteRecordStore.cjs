@@ -63,6 +63,19 @@ function serializeRecord(record) {
   visit(record)
   return JSON.stringify(record)
 }
+function stableSerializeRecord(record) {
+  const normalize = (value) => {
+    if (Array.isArray(value)) return value.map(normalize)
+    if (value && typeof value === 'object') {
+      return Object.keys(value).sort().reduce((result, key) => {
+        result[key] = normalize(value[key])
+        return result
+      }, {})
+    }
+    return value
+  }
+  return JSON.stringify(normalize(record))
+}
 function recordKey(record) {
   if (!record || typeof record !== 'object' || Array.isArray(record)) throw new Error('SQLITE_RECORD_INVALID')
   return normalizeKey(record.id)
@@ -266,7 +279,7 @@ function createSqliteRecordStore(database) {
       if (operation.type === 'remove') return { type: 'remove', store, key: normalizeKey(operation.key), scope }
       if (operation.type === 'check') {
         const key = normalizeKey(operation.key)
-        const expected = operation.expected === null ? null : serializeRecord(operation.expected)
+        const expected = operation.expected === null ? null : stableSerializeRecord(operation.expected)
         if (operation.expected !== null && (!operation.expected || typeof operation.expected !== 'object' || Array.isArray(operation.expected))) throw new Error('SQLITE_BATCH_EXPECTATION_INVALID')
         if (operation.expected !== null && companyOf(operation.expected) !== scope) throw new Error('COMPANY_SCOPE_MISMATCH')
         return { type: 'check', store, key, scope, expected }
@@ -286,7 +299,7 @@ function createSqliteRecordStore(database) {
       for (const item of prepared) {
         if (item.type !== 'check') continue
         const current = readCurrent.get(item.store, item.scope, item.key)
-        if (item.expected === null ? !!current : (!current || current.payload !== item.expected)) throw new Error('SQLITE_INVENTORY_CONFLICT')
+        if (item.expected === null ? !!current : (!current || stableSerializeRecord(JSON.parse(current.payload)) !== item.expected)) throw new Error('SQLITE_INVENTORY_CONFLICT')
       }
       for (const item of prepared) {
         if (item.type === 'check') continue
