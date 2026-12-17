@@ -93,6 +93,48 @@ function createRrhhOfficeDocumentStore({ app, safeStorage, fsImpl = fs, cryptoIm
     fsImpl.unlinkSync(path.join(directory(employeeId), id + '.rrhhd'))
     return true
   }
-  return Object.freeze({ save, list, read, remove })
+  function exportAll() {
+    ensureReady()
+    if (!fsImpl.existsSync(root)) return []
+    const secret = key()
+    const documents = []
+    const walk = directory => {
+      for (const entry of fsImpl.readdirSync(directory, { withFileTypes: true })) {
+        const candidate = path.join(directory, entry.name)
+        if (entry.isDirectory() && !entry.isSymbolicLink()) {
+          walk(candidate)
+        } else if (entry.isFile() && entry.name.endsWith('.rrhhd')) {
+          const payload = decode(candidate, secret)
+          const metadata = payload.metadata
+          if (!metadata || metadata.scope !== 'despacho-interno' ||
+              !Number.isSafeInteger(metadata.employeeId) || metadata.employeeId <= 0 ||
+              typeof payload.content !== 'string') {
+            throw new Error('RRHH_INTERNAL_BACKUP_DOCUMENT_INVALID')
+          }
+          const buffer = Buffer.from(payload.content, 'base64')
+          if (!buffer.length || buffer.toString('base64') !== payload.content) {
+            throw new Error('RRHH_INTERNAL_BACKUP_DOCUMENT_INVALID')
+          }
+          const validated = validateRrhhDocumentMetadata(metadata.fileName, metadata.category, metadata.mimeType)
+          validateRrhhDocumentBuffer(buffer, validated)
+          documents.push({
+            employeeId: metadata.employeeId,
+            fileName: validated.fileName,
+            category: validated.category,
+            mimeType: validated.mimeType,
+            buffer: buffer.toString('base64')
+          })
+        }
+      }
+    }
+    for (const entry of fsImpl.readdirSync(root, { withFileTypes: true })) {
+      if (entry.isDirectory() && entry.name.startsWith('empleado-') && !entry.isSymbolicLink()) {
+        walk(path.join(root, entry.name))
+      }
+    }
+    return documents
+  }
+
+  return Object.freeze({ save, list, read, remove, exportAll })
 }
 module.exports = { createRrhhOfficeDocumentStore }
