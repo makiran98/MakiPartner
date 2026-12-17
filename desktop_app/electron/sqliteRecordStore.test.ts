@@ -30,6 +30,15 @@ describe('SQLite record store — migración progresiva de Dexie', () => {
     expect(store.get('empleadosCliente', 1, { companyId: 'B' })?.nombre).toBe('Beto')
   })
 
+  it('genera identificadores numéricos dentro de SQLite para registros nuevos', () => {
+    setup()
+    const first = store.add('personalInterno', { nombre: 'Ana', estado: 'Activo' })
+    const second = store.add('personalInterno', { nombre: 'Luis', estado: 'Activo' })
+    expect(first).toBe(1)
+    expect(second).toBe(2)
+    expect(store.get('personalInterno', first)).toMatchObject({ id: 1, nombre: 'Ana' })
+  })
+
   it('rechaza escrituras sin empresa o con empresa distinta a la autorizada', () => {
     setup()
     expect(() => store.put('asientosContables', { id: 'x', empresaId: 'B' }, { companyId: 'A' }))
