@@ -57,7 +57,7 @@ describe('documentos privados del despacho (sin empresa cliente)', () => {
     const store = create()
     store.save({ employeeId: 4, fileName: 'anterior.pdf', category: 'contratos', mimeType: 'application/pdf', buffer: pdf() })
     const replacement = [{
-      employeeId: 5, fileName: 'nuevo.pdf', category: 'referencias', mimeType: 'application/pdf',
+      employeeId: 5, fileName: 'nuevo.pdf', category: 'certificados', mimeType: 'application/pdf',
       buffer: pdf().toString('base64')
     }]
     expect(store.replaceAll(replacement)).toEqual({ ok: true, documentCount: 1 })
