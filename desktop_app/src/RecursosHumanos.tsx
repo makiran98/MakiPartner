@@ -1215,7 +1215,7 @@ function IdentidadesLaborales({ empresas }: { empresas: Array<{ id?: string | nu
   )
 }
 
-export default function RecursosHumanos() {
+export function RecursosHumanosLegacy() {
   const { config } = useConfig()
   const t = useT()
   const r = t.rrhh
@@ -1774,3 +1774,7 @@ export default function RecursosHumanos() {
     </div>
   )
 }
+
+
+// V1: la ruta visible usa exclusivamente el dominio de personal interno del despacho.
+export { default } from './RecursosHumanosInterno'
