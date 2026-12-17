@@ -239,6 +239,10 @@ contextBridge.exposeInMainWorld('makiElectron', {
     listDocuments: (employeeId) => ipcRenderer.invoke('rrhh:listDocuments', employeeId),
     readDocument: (documentId) => ipcRenderer.invoke('rrhh:readDocument', documentId),
     deleteDocument: (documentId) => ipcRenderer.invoke('rrhh:deleteDocument', documentId),
+    uploadOfficeDocument: (input) => ipcRenderer.invoke('rrhh:uploadOfficeDocument', input),
+    listOfficeDocuments: (employeeId) => ipcRenderer.invoke('rrhh:listOfficeDocuments', employeeId),
+    readOfficeDocument: (input) => ipcRenderer.invoke('rrhh:readOfficeDocument', input),
+    deleteOfficeDocument: (input) => ipcRenderer.invoke('rrhh:deleteOfficeDocument', input),
   },
 
   // ─── Shell / Ventana ──────────────────────────────────────────────────────
