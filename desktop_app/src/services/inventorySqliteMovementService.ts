@@ -124,11 +124,13 @@ export async function registrarMovimientoSQLite(input: SqliteMovementInput) {
 
   const operations: InventoryBatchOperation[] = []
   const checked = new Set<string>()
-  const check = (store: InventoryStore, row: { id: string } | undefined) => {
-    const key = store + ':' + (row?.id ?? '')
+  const check = (store: InventoryStore, row: { id: string } | undefined, absentKey?: string) => {
+    const recordKey = row?.id ?? absentKey
+    if (!recordKey) throw new Error('SQLITE_RECORD_KEY_REQUIRED')
+    const key = store + ':' + recordKey
     if (checked.has(key)) return
     checked.add(key)
-    operations.push({ type: 'check', store, key: row?.id ?? '', expected: row ? row as unknown as Record<string, unknown> : null })
+    operations.push({ type: 'check', store, key: recordKey, expected: row ? row as unknown as Record<string, unknown> : null })
   }
   const put = (store: InventoryStore, row: object) => operations.push({ type: 'put', store, record: row as Record<string, unknown> })
   const add = (store: InventoryStore, row: object) => operations.push({ type: 'add', store, record: row as Record<string, unknown> })
@@ -186,7 +188,7 @@ export async function registrarMovimientoSQLite(input: SqliteMovementInput) {
           ...lot, id: makeId('lot'), bodegaId: destinationId,
           cantidadInicial: take, cantidadDisponible: take, creadoEn: timestamp(),
         }
-        check('inventarioLotes', undefined)
+        check('inventarioLotes', undefined, created.id)
         add('inventarioLotes', created)
       }
       lotAllocations.push({ loteId: lot.id, cantidad: take })
@@ -215,7 +217,7 @@ export async function registrarMovimientoSQLite(input: SqliteMovementInput) {
         id: makeId('stk'), empresaId: companyId, productoId: product.id,
         bodegaId: destinationId, cantidad: quantity, actualizadoEn: createdAt,
       }
-      check('inventarioExistencias', undefined)
+      check('inventarioExistencias', undefined, created.id)
       add('inventarioExistencias', created)
     }
   } else {
