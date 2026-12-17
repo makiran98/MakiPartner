@@ -86,6 +86,28 @@ describe('SQLite inventory movement engine', () => {
     expect(commitMock).not.toHaveBeenCalled()
   })
 
+  it('creates a missing warehouse balance under an absent-key guard during adjustment', async () => {
+    configure({
+      inventarioProductos: [{ ...product, stock: 0 }],
+      inventarioExistencias: [],
+    })
+    const result = await registrarMovimientoSQLite({
+      empresaId: 1, productoId: 'p1', tipo: 'ajuste', cantidad: 4,
+      bodegaDestinoId: 'w1',
+    })
+    expect(result.product.stock).toBe(4)
+    const [operations] = commitMock.mock.calls[0]
+    const createdBalance = operations.find((operation: { type: string; store?: string; record?: { bodegaId?: string } }) =>
+      operation.type === 'add' && operation.store === 'inventarioExistencias' && operation.record?.bodegaId === 'w1')
+    expect(createdBalance).toBeDefined()
+    expect(operations).toEqual(expect.arrayContaining([
+      expect.objectContaining({
+        type: 'check', store: 'inventarioExistencias',
+        key: createdBalance.record.id, expected: null,
+      }),
+    ]))
+  })
+
   it('creates the destination balance under an absent-key guard during transfer', async () => {
     configure({
       inventarioProductos: [{ ...product, stock: 5 }],
