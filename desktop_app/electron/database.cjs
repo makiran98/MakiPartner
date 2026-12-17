@@ -1006,6 +1006,7 @@ function requireAppRecordStore() {
   if (!db || db.open !== true || !appRecordStore) throw new Error('DATABASE_LOCKED')
   return appRecordStore
 }
+function sqliteRecordAdd(store, record, companyId) { return requireAppRecordStore().add(store, record, { companyId }) }
 function sqliteRecordPut(store, record, companyId) { return requireAppRecordStore().put(store, record, { companyId }) }
 function sqliteRecordGet(store, key, companyId) { return requireAppRecordStore().get(store, key, { companyId }) }
 function sqliteRecordList(store, companyId) { return requireAppRecordStore().list(store, { companyId }) }
@@ -1040,7 +1041,7 @@ module.exports = {
   createFullBackup,
   // Seguridad — hash seguro de contraseñas PBKDF2
   hashPassword, verifyPassword,
-  sqliteRecordPut, sqliteRecordGet, sqliteRecordList, sqliteRecordRemove,
+  sqliteRecordAdd, sqliteRecordPut, sqliteRecordGet, sqliteRecordList, sqliteRecordRemove,
   sqliteRecordReplaceStore, sqliteImportDexieDump,
   get __dbInstance() { return db }
 }
