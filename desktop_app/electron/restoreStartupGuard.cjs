@@ -3,6 +3,7 @@
 const fs = require('node:fs')
 const path = require('node:path')
 const { readManifest } = require('./restoreTransaction.cjs')
+const { readRestoreJournal } = require('./restoreJournal.cjs')
 
 const MANIFEST_RE = /^\.restore-transaction-([a-f0-9-]{36})\.json$/
 const TERMINAL = new Set(['committed', 'rolled_back'])
@@ -26,11 +27,15 @@ function assertNoPendingRestoreTransactions(userDataPath, options = {}) {
     throw new Error('Directorio de transacciones de restauración inválido')
   }
   const root = fsImpl.realpathSync(userDataPath)
-  const names = fsImpl.readdirSync(root).filter(name => MANIFEST_RE.test(name))
+  const names = fsImpl.readdirSync(root)
   const pending = []
-  for (const name of names) {
+  for (const name of names.filter(item => MANIFEST_RE.test(item))) {
     const manifest = readManifest(path.join(root, name), { fs: fsImpl })
     if (!TERMINAL.has(manifest.phase)) pending.push(manifest.transactionId)
+  }
+  for (const name of names.filter(item => JOURNAL_RE.test(item))) {
+    const journal = readRestoreJournal(path.join(root, name), { fs: fsImpl })
+    if (!TERMINAL.has(journal.phase)) pending.push('journal:' + journal.transactionId)
   }
   if (pending.length) {
     const error = new Error('Existe una restauración integral interrumpida. Los datos permanecen bloqueados hasta recuperar la transacción.')
