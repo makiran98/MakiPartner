@@ -125,6 +125,13 @@ describe('backupContainer', () => {
     expect(restored.rrhh).toEqual(Buffer.from('[]', 'utf8'))
   })
 
+  it('mantiene compatibilidad con respaldos previos que incluyen RRHH pero no RRHH interno', () => {
+    const backup = sealManifest({}, true)
+    const restored = openBackupContainer(backup, password)
+    expect(restored.rrhh).toEqual(components.rrhh)
+    expect(restored.rrhhOffice).toEqual(Buffer.from('[]', 'utf8'))
+  })
+
   it('rechaza versiones de esquema inválidas', () => {
     expect(() => createBackupContainer({ ...components, dexieSchemaVersion: 0 }, password))
       .toThrow(/Versión de esquema Dexie inválida/)
