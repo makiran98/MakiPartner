@@ -28,6 +28,11 @@ const COMPANY_SCOPED_STORES = new Set([
   'inventarioLotes', 'inventarioConfigContable', 'inventarioFacturasOCR'
 ])
 const STORE_SET = new Set(STORES)
+const NUMERIC_ID_STORES = new Set([
+  'empresas', 'configuracion', 'empleadosCliente', 'personalInterno',
+  'vacacionesPersonal', 'referenciasPersonal', 'inventarioCliente',
+  'vacacionesCliente', 'referenciasCliente', 'archiveroDocumentos', 'syncQueue'
+])
 
 function assertStore(store) {
   if (!STORE_SET.has(store)) throw new Error('SQLITE_STORE_NOT_ALLOWED')
@@ -116,6 +121,33 @@ function createSqliteRecordStore(database) {
     if (scope === null && COMPANY_SCOPED_STORES.has(store)) throw new Error('COMPANY_SCOPE_REQUIRED')
     upsert.run(store, key, rowCompany, serializeRecord(record))
     return key
+  }
+
+  function add(store, record, options = {}) {
+    const scope = assertScope(store, options.companyId)
+    if (!record || typeof record !== 'object' || Array.isArray(record)) throw new Error('SQLITE_RECORD_INVALID')
+    const insert = database.prepare(`
+      INSERT INTO sqlite_app_records (store_name, record_key, company_id, payload, updated_at)
+      VALUES (?, ?, ?, ?, datetime('now'))
+    `)
+    const insertRecord = (value) => {
+      const key = recordKey(value)
+      const rowCompany = companyOf(value)
+      if (COMPANY_SCOPED_STORES.has(store) && rowCompany !== scope) throw new Error('COMPANY_SCOPE_MISMATCH')
+      insert.run(store, key, rowCompany, serializeRecord(value))
+      return value.id
+    }
+    if (record.id !== undefined && record.id !== null) return insertRecord(record)
+    if (!NUMERIC_ID_STORES.has(store)) throw new Error('SQLITE_RECORD_KEY_REQUIRED')
+    const create = database.transaction(() => {
+      const row = database.prepare(
+        "SELECT COALESCE(MAX(CAST(record_key AS INTEGER)), 0) + 1 AS nextId FROM sqlite_app_records WHERE store_name = ? AND record_key NOT GLOB '*[^0-9]*'"
+      ).get(store)
+      const value = { ...record, id: Number(row.nextId) }
+      insertRecord(value)
+      return value.id
+    })
+    return create()
   }
 
   function get(store, key, options = {}) {
@@ -210,7 +242,7 @@ function createSqliteRecordStore(database) {
     return { stores: tables.length, records: [...incoming.values()].reduce((sum, rows) => sum + rows.length, 0) }
   }
 
-  return Object.freeze({ stores: STORES, companyScopedStores: [...COMPANY_SCOPED_STORES], put, get, list, remove, replaceStore, importDexieDump })
+  return Object.freeze({ stores: STORES, companyScopedStores: [...COMPANY_SCOPED_STORES], add, put, get, list, remove, replaceStore, importDexieDump })
 }
 
 module.exports = { STORES, COMPANY_SCOPED_STORES, createSqliteRecordStore }
