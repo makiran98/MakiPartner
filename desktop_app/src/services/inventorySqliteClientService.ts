@@ -62,7 +62,7 @@ export async function guardarHistorialInventarioClienteSQLite(history:Omit<Inven
  ])
  const current=rows.find(row=>Number(row.empresaId)===history.empresaId)
  const record:InventoryClientHistory={
-  ...history,id:current?.id??history.id??historyId(history.empresaId),
+  ...history,id:current?.id??history.id??legacy[0]?.id??historyId(history.empresaId),
   documentos:mergeDocuments(current?.documentos,legacy.flatMap(row=>row.documentos??[]),history.documentos),
  }
  const ops:InventoryBatchOperation[]=[]
