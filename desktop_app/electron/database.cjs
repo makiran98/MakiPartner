@@ -151,6 +151,31 @@ function initDatabase(app, password) {
   }
 }
 
+/**
+ * Cierra la conexión SQLite de forma segura antes de cualquier operación
+ * administrativa sobre el archivo (por ejemplo, una futura restauración).
+ * Si el WAL no puede consolidarse por completo, conserva la conexión abierta
+ * y cancela el cierre: nunca deja una falsa señal de que la base está lista
+ * para ser reemplazada.
+ */
+function closeDatabase() {
+  if (!db) return { ok: true, alreadyClosed: true }
+  if (db.open !== true) {
+    db = null
+    return { ok: true, alreadyClosed: true }
+  }
+
+  assertWalCheckpointComplete(db)
+  db.close()
+  db = null
+  return { ok: true, closed: true }
+}
+
+function getActiveDatabasePath() {
+  if (!_appRef) return null
+  return getDbPath(_appRef)
+}
+
 function createSchema() {
   db.exec(`
     -- Usuarios del despacho
@@ -973,6 +998,8 @@ async function createFullBackup(dexieBytes, rrhhDocuments, rrhhOfficeDocuments, 
 
 module.exports = {
   initDatabase: (app, password) => { _appRef = app; return initDatabase(app, password) },
+  closeDatabase,
+  getActiveDatabasePath,
   // Users
   getUsers, getUserByEmail, getUserById, authenticateLocalUser, registerInitialHost, addUser, updateUser, deleteUser,
   // Messages
