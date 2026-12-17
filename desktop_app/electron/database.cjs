@@ -151,6 +151,31 @@ function initDatabase(app, password) {
   }
 }
 
+/**
+ * Cierra la conexión SQLite de forma segura antes de cualquier operación
+ * administrativa sobre el archivo (por ejemplo, una futura restauración).
+ * Si el WAL no puede consolidarse por completo, conserva la conexión abierta
+ * y cancela el cierre: nunca deja una falsa señal de que la base está lista
+ * para ser reemplazada.
+ */
+function closeDatabase() {
+  if (!db) return { ok: true, alreadyClosed: true }
+  if (db.open !== true) {
+    db = null
+    return { ok: true, alreadyClosed: true }
+  }
+
+  assertWalCheckpointComplete(db)
+  db.close()
+  db = null
+  return { ok: true, closed: true }
+}
+
+function getActiveDatabasePath() {
+  if (!_appRef) return null
+  return getDbPath(_appRef)
+}
+
 function createSchema() {
   db.exec(`
     -- Usuarios del despacho
@@ -909,7 +934,7 @@ function exportFullJSON() {
 }
 
 
-async function createFullBackup(dexieBytes, rrhhDocuments, sqlitePassword, backupPassword, dialog, appVersion = 'unknown') {
+async function createFullBackup(dexieBytes, rrhhDocuments, rrhhOfficeDocuments, sqlitePassword, backupPassword, dialog, appVersion = 'unknown') {
   if (!db || db.open !== true) throw new Error('SQLite debe estar desbloqueada para crear el respaldo integral')
   if (typeof sqlitePassword !== 'string' || sqlitePassword.length === 0) {
     throw new Error('Se requiere la contraseña actual de SQLite para verificar el snapshot')
@@ -933,10 +958,12 @@ async function createFullBackup(dexieBytes, rrhhDocuments, sqlitePassword, backu
   }
   const sqliteSnapshot = createSqliteSnapshot(db, Database, configureVerifier)
   const rrhhBytes = Buffer.from(JSON.stringify(Array.isArray(rrhhDocuments) ? rrhhDocuments : []), 'utf8')
+  const rrhhOfficeBytes = Buffer.from(JSON.stringify(Array.isArray(rrhhOfficeDocuments) ? rrhhOfficeDocuments : []), 'utf8')
   const encryptedContainer = createBackupContainer({
     sqlite: sqliteSnapshot,
     dexie: Buffer.from(dexieBytes),
     rrhh: rrhhBytes,
+    rrhhOffice: rrhhOfficeBytes,
     appVersion,
     dexieSchemaVersion: 20
   }, backupPassword)
@@ -971,6 +998,8 @@ async function createFullBackup(dexieBytes, rrhhDocuments, sqlitePassword, backu
 
 module.exports = {
   initDatabase: (app, password) => { _appRef = app; return initDatabase(app, password) },
+  closeDatabase,
+  getActiveDatabasePath,
   // Users
   getUsers, getUserByEmail, getUserById, authenticateLocalUser, registerInitialHost, addUser, updateUser, deleteUser,
   // Messages

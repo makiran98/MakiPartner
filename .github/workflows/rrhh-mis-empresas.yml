@@ -66,6 +66,12 @@ jobs:
           node --check electron/rrhhDocumentStore.cjs
           node --check electron/rrhhIdentityIpc.cjs
           node --check electron/secureUpload.cjs
+          node --check electron/rrhhOfficeDocumentIpc.cjs
+          node --check electron/rrhhOfficeDocumentStore.cjs
+          node --check electron/backupContainer.cjs
+          node --check electron/restoreStaging.cjs
+          node --check electron/restoreTransaction.cjs
+          node --check electron/restoreStartupGuard.cjs
       - run: npm test
       - run: npm run build
 

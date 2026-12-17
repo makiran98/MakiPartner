@@ -45,6 +45,7 @@ const { registerRrhhDocumentIpc } = require('./rrhhDocumentIpc.cjs')
 const { createRrhhOfficeDocumentStore } = require('./rrhhOfficeDocumentStore.cjs')
 const { registerRrhhOfficeDocumentIpc } = require('./rrhhOfficeDocumentIpc.cjs')
 const { registerRrhhIdentityIpc } = require('./rrhhIdentityIpc.cjs')
+const { assertNoPendingRestoreTransactions } = require('./restoreStartupGuard.cjs')
 
 const localSessions = createSessionRegistry()
 const rrhhDocumentStore = createRrhhDocumentStore({ app, safeStorage })
@@ -207,7 +208,12 @@ function setupAutoUpdater() {
 }
 
 function setupDatabaseIPC() {
-  registerMainFrameHandler(ipcMain, 'db:unlock', (_event, password) => db.initDatabase(global._makiApp, password))
+  registerMainFrameHandler(ipcMain, 'db:unlock', (_event, password) => {
+    // Fail closed: never open business data if a previous coordinated restore
+    // was interrupted. Recovery adapters must finish rollback before unlock.
+    assertNoPendingRestoreTransactions(app.getPath('userData'))
+    return db.initDatabase(global._makiApp, password)
+  })
 
   // ── Usuarios ──
   registerMainFrameHandler(ipcMain, 'db:getUsers', event => {
@@ -372,7 +378,7 @@ function setupDatabaseIPC() {
   registerMainFrameHandler(ipcMain, 'db:exportFullJSON', event => { requireLocalRole(event, ['jefe']); return db.exportFullJSON() })
   registerMainFrameHandler(ipcMain, 'db:createFullBackup', (event, dexieBytes, sqlitePassword, backupPassword) => {
     requireLocalRole(event, ['jefe'])
-    return db.createFullBackup(dexieBytes, rrhhDocumentStore.exportAll(), sqlitePassword, backupPassword, dialog, app.getVersion())
+    return db.createFullBackup(dexieBytes, rrhhDocumentStore.exportAll(), rrhhOfficeDocumentStore.exportAll(), sqlitePassword, backupPassword, dialog, app.getVersion())
   })
 }
 
