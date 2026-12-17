@@ -190,6 +190,20 @@ describe('SQLite record store — migración progresiva de Dexie', () => {
     expect(store.list('inventarioProductos', { companyId: 'A' })).toEqual([])
     expect(store.list('inventarioExistencias', { companyId: 'B' })).toEqual([])
   })
+  it('rechaza una operación calculada con existencias obsoletas sin modificar ninguna tabla', () => {
+    setup()
+    const original = { id: 'p1', empresaId: 'A', stock: 5, actualizadoEn: 'v1' }
+    store.put('inventarioProductos', original, { companyId: 'A' })
+    const staleSnapshot = { ...original }
+    store.put('inventarioProductos', { ...original, stock: 2, actualizadoEn: 'v2' }, { companyId: 'A' })
+    expect(() => store.applyBatch([
+      { type: 'check', store: 'inventarioProductos', key: 'p1', expected: staleSnapshot },
+      { type: 'put', store: 'inventarioProductos', record: { ...staleSnapshot, stock: 4 } },
+      { type: 'add', store: 'inventarioMovimientos', record: { id: 'm-stale', empresaId: 'A', cantidad: 1 } }
+    ], { companyId: 'A' })).toThrow('SQLITE_INVENTORY_CONFLICT')
+    expect(store.get('inventarioProductos', 'p1', { companyId: 'A' })).toMatchObject({ stock: 2, actualizadoEn: 'v2' })
+    expect(store.list('inventarioMovimientos', { companyId: 'A' })).toEqual([])
+  })
   it('no permite nombres de almacén fuera del registro aprobado', () => {
     setup()
     expect(() => store.list('usuarios')).toThrow('SQLITE_STORE_NOT_ALLOWED')
