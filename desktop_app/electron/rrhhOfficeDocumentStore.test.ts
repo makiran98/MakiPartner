@@ -1,0 +1,40 @@
+import { afterEach, describe, expect, it } from 'vitest'
+import { createRequire } from 'node:module'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+const require = createRequire(import.meta.url)
+const { createRrhhOfficeDocumentStore } = require('./rrhhOfficeDocumentStore.cjs')
+
+describe('documentos privados del despacho (sin empresa cliente)', () => {
+  let root: string | undefined
+  const keyring = new Map<string, string>()
+  const safeStorage = {
+    isEncryptionAvailable: () => true,
+    encryptString: (value: string) => { const b = Buffer.from('safe:' + value); keyring.set(b.toString('base64'), value); return b },
+    decryptString: (value: Buffer) => { const v = keyring.get(Buffer.from(value).toString('base64')); if (!v) throw Error('KEY_UNAVAILABLE'); return v }
+  }
+  const pdf = () => Buffer.from('%PDF-1.7 documento interno')
+  const create = () => {
+    root = fs.mkdtempSync(path.join(os.tmpdir(), 'maki-office-docs-'))
+    return createRrhhOfficeDocumentStore({ app: { getPath: () => root }, safeStorage })
+  }
+  afterEach(() => { if (root) fs.rmSync(root, { recursive: true, force: true }); root = undefined; keyring.clear() })
+  it('guarda cifrado bajo ámbito exclusivo del despacho y del empleado', () => {
+    const store = create()
+    const doc = store.save({ employeeId: 4, fileName: 'contrato.pdf', category: 'contratos', mimeType: 'application/pdf', buffer: pdf() })
+    expect(doc).toMatchObject({ scope: 'despacho-interno', employeeId: 4 })
+    expect(store.list(4)).toHaveLength(1)
+    expect(store.read(4, doc.id).buffer).toEqual(pdf())
+    expect(store.list(5)).toHaveLength(0)
+    expect(() => store.read(5, doc.id)).toThrow(/SCOPE_DENIED|NOT_FOUND/)
+    const file = path.join(root!, 'private', 'rrhh-office-documents', 'empleado-4', doc.id + '.rrhhd')
+    expect(fs.readFileSync(file, 'utf8')).not.toContain('%PDF-1.7')
+    expect(store.remove(4, doc.id)).toBe(true)
+  })
+  it('rechaza IDs de empleado inválidos y archivos cuyo formato no coincide', () => {
+    const store = create()
+    expect(() => store.list('../cliente')).toThrow()
+    expect(() => store.save({ employeeId: 4, fileName: 'contrato.pdf', category: 'contratos', mimeType: 'application/pdf', buffer: Buffer.from('no pdf') })).toThrow()
+  })
+})
