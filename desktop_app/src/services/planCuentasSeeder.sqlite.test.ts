@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const state = vi.hoisted(() => ({
   rows: [] as Record<string, unknown>[],
@@ -12,6 +12,8 @@ vi.mock('../db/sqliteRecords', () => ({ sqliteRecords: state }))
 import { asegurarPlanCuentas, obtenerPlanCuentas } from './planCuentasSeeder'
 
 describe('planCuentasSeeder — SQLite desktop', () => {
+  afterEach(() => vi.unstubAllGlobals())
+
   beforeEach(() => {
     state.rows = []
     state.list.mockClear()
@@ -44,8 +46,8 @@ describe('planCuentasSeeder — SQLite desktop', () => {
 
     const rows = await obtenerPlanCuentas('A')
 
-    expect(rows).toHaveLength(1)
-    expect(rows[0].codigo).toBe('1.1.01')
+    expect(rows.length).toBeGreaterThan(1)
+    expect(rows.find(row => row.codigo === '1.1.01')?.nombre).toBe('Caja')
     expect(state.list).toHaveBeenCalledWith('cuentasContables', 'A')
   })
 })
