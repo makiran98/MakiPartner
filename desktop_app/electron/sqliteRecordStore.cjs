@@ -56,7 +56,7 @@ function serializeRecord(record) {
     seen.delete(value)
   }
   visit(record)
-  return serializeRecord(record)
+  return JSON.stringify(record)
 }
 function recordKey(record) {
   if (!record || typeof record !== 'object' || Array.isArray(record)) throw new Error('SQLITE_RECORD_INVALID')
