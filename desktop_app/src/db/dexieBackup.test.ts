@@ -334,7 +334,7 @@ describe('respaldo Dexie con IndexedDB y dexie-encrypted', () => {
     // atravesar el hook de cifrado ni volver a cifrarse.
     source.close()
     const rawTarget = new Dexie('MakiPartnerDB')
-    rawTarget.version(18).stores(stores)
+    rawTarget.version(20).stores(stores)
     await rawTarget.open()
     try {
       const backupBuffer = new ArrayBuffer(backup.byteLength)
