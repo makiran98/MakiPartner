@@ -1236,7 +1236,7 @@ export function RecursosHumanosLegacy() {
   const [perfilEmp, setPerfilEmp] = useState<Empleado | null>(null)
   const [editEmp, setEditEmp] = useState<Empleado | null>(null)
 
-  const { team, addTeamMember, currentUser } = useAuth()
+  const { addTeamMember, currentUser } = useAuth()
   const { addNotif } = useNotif()
   const { activeEmpresaId, empresas } = useEmpresas()
   useEffect(() => {
@@ -1296,36 +1296,6 @@ export function RecursosHumanosLegacy() {
     ...emp,
     salario: (emp.salario || '').replace('$', currencySymbol)
   }))
-
-  // Sincronizar miembros de equipo solo dentro de la empresa activa.
-  useEffect(() => {
-    if (!activeEmpresaId) return
-    let cancelled = false
-    const sync = async () => {
-      const companyId = String(activeEmpresaId)
-      const existing = await listarRrhhEmpresa<Empleado & Record<string, any>>('empleadosCliente', companyId)
-      const emails = new Set(existing.map(employee => String(employee.email || '').toLowerCase()))
-      for (const user of team) {
-        if (user.role === 'jefe') continue
-        const email = String(user.email || '').toLowerCase()
-        if (!email || emails.has(email)) continue
-        await agregarRrhhEmpresa('empleadosCliente', {
-          nombre: user.nombre,
-          rol: user.role.replace('empleado_', '').replace(/_/g, ' ').toUpperCase(),
-          departamento: 'Por Asignar',
-          salario: 'Por definir',
-          estado: 'Activo',
-          avatar: (user.nombre || 'NN').substring(0, 2).toUpperCase(),
-          email: user.email,
-          empresaId: companyId,
-        }, companyId)
-        emails.add(email)
-      }
-      if (!cancelled) await reloadRrhhData()
-    }
-    sync().catch(error => console.error('[RRHH] No se pudo sincronizar el equipo de la empresa activa:', error))
-    return () => { cancelled = true }
-  }, [team, activeEmpresaId, reloadRrhhData])
 
   // Los registros históricos sin empresa nunca se asignan automáticamente.
   const vacaciones = filtrarRegistrosRrhhPorEmpresa(vacacionesTodos, activeEmpresaId ?? undefined)
