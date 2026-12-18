@@ -15,6 +15,8 @@ export type InventoryStore =
   | 'inventarioExistencias'
   | 'inventarioOperaciones'
   | 'inventarioLotes'
+  | 'inventarioConfigContable'
+  | 'inventarioFacturasOCR'
   | 'inventarioCliente'
 
 export type InventoryBatchOperation =
