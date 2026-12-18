@@ -60,6 +60,7 @@ jobs:
           node --check electron/preload.cjs
           node --check electron/database.cjs
           node --check electron/sqliteRecordStore.cjs
+          node --check electron/rrhhCompanyRecordAccess.cjs
           node --check electron/p2pSecureServer.cjs
           node --check electron/p2pPolicy.cjs
           node --check electron/authSession.cjs
