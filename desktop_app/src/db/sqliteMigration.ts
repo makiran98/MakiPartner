@@ -44,7 +44,7 @@ function assertJsonOnly(value: any, seen = new Set<object>()) {
 export async function migrateDexieStoreToSqlite(
   store: SqliteRecordStore,
   companyId?: string | number,
-  options: { countUnassigned?: boolean } = {}
+  options: { countUnassigned?: boolean; forbidCompanyId?: boolean } = {}
 ): Promise<MigrationResult> {
   const scoped = COMPANY_SCOPED.has(store)
   if (scoped && (companyId === undefined || companyId === null || String(companyId).trim() === '')) {
@@ -75,6 +75,9 @@ export async function migrateDexieStoreToSqlite(
     selected = await table.toArray() as Record<string, unknown>[]
   }
 
+  if (options.forbidCompanyId && selected.some(row => row.empresaId != null || row.empresa_id != null || row.companyId != null || row.company_id != null)) {
+    throw new Error('RRHH_INTERNAL_COMPANY_SCOPE_CONFLICT:' + store)
+  }
   for (const row of selected) {
     if (row.id === undefined || row.id === null) throw new Error('DEXIE_MIGRATION_PRIMARY_KEY_MISSING')
     if (scoped) {
