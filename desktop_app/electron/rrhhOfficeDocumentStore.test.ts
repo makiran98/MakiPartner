@@ -22,6 +22,16 @@ describe('documentos privados del despacho (sin empresa cliente)', () => {
     return createRrhhOfficeDocumentStore({ app: { getPath: () => directory }, safeStorage })
   }
   afterEach(() => { if (root) fs.rmSync(root, { recursive: true, force: true }); root = undefined; keyring.clear(); encryptionAvailable = true })
+  it('rechaza sobres cifrados internos manipulados o truncados', () => {
+    const store = create()
+    const doc = store.save({ employeeId: 4, fileName: 'contrato.pdf', category: 'contratos', mimeType: 'application/pdf', buffer: pdf() })
+    const file = path.join(root!, 'private', 'rrhh-office-documents', 'empleado-4', doc.id + '.rrhhd')
+    const envelope = JSON.parse(fs.readFileSync(file, 'utf8'))
+    envelope.tag = Buffer.from('short').toString('base64')
+    fs.writeFileSync(file, JSON.stringify(envelope))
+    expect(() => store.read(4, doc.id)).toThrowError(expect.objectContaining({ message: 'RRHH_INTERNAL_DOCUMENT_INTEGRITY_ERROR' }))
+  })
+
   it('guarda cifrado bajo ámbito exclusivo del despacho y del empleado', () => {
     const store = create()
     const doc = store.save({ employeeId: 4, fileName: 'contrato.pdf', category: 'contratos', mimeType: 'application/pdf', buffer: pdf() })
