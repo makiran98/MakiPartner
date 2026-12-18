@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 const state = vi.hoisted(() => ({ legacyRows: [] as Array<Record<string, unknown>>, deleteMock: vi.fn(), listMock: vi.fn(), commitMock: vi.fn() }))
-vi.mock('../db/database', () => ({ db: { table: () => ({ where: () => ({ equals: () => ({ toArray: async () => state.legacyRows }) }), delete: state.deleteMock }) } }))
+vi.mock('../db/database', () => ({ db: { table: (store: string) => ({ where: () => ({ equals: () => ({ toArray: async () => store === 'inventarioProductos' ? state.legacyRows : [] }) }), delete: state.deleteMock }) } }))
 vi.mock('./inventorySqliteRepository', () => ({ sqliteInventoryList: state.listMock, sqliteInventoryCommit: state.commitMock }))
 import { migrarInventarioEmpresaSQLite } from './inventorySqliteMigrationService'
 describe('safe company-scoped inventory migration', () => {
