@@ -52,6 +52,22 @@ describe('RRHH internal record access policy', () => {
     }, access)).toThrow('RRHH_INTERNAL_EMPLOYEE_SCOPE_DENIED')
   })
 
+  it('rejects overlapping attendance requests in the main-process policy', () => {
+    const overlapPolicy = createRrhhInternalRecordAccess({
+      db: {
+        ...db,
+        sqliteRecordList: (store: string) => store === 'personalInterno' ? employees : [
+          { id: 'old', empleadoId: 10, tipo: 'permiso', fechaInicio: '2026-12-18', fechaFin: '2026-12-19', estado: 'pendiente' }
+        ]
+      }
+    })
+    const access = overlapPolicy.resolve({ role: 'empleado_full', userId: 'ana-user' })
+    expect(() => overlapPolicy.assertEmployeeWrite('asistenciaPersonal', {
+      empleadoId: 10, estado: 'pendiente', tipo: 'ausencia',
+      fechaInicio: '2026-12-18', fechaFin: '2026-12-18', horas: 1, motivo: 'Cita'
+    }, access)).toThrow('RRHH_INTERNAL_ATTENDANCE_OVERLAP')
+  })
+
   it('preserves full access for the office manager', () => {
     const access = policy.resolve({ role: 'jefe', userId: 'boss' })
     expect(policy.filterRows('personalInterno', employees, access)).toBe(employees)
