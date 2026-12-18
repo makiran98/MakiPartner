@@ -15,7 +15,8 @@ const COMPANY_SCOPED = new Set<SqliteRecordStore>([
   'cuentasContables', 'asientosContables', 'cobrosPagos',
   'archiveroDocumentos', 'inventarioProductos', 'inventarioBodegas',
   'inventarioMovimientos', 'inventarioExistencias', 'inventarioOperaciones',
-  'inventarioLotes', 'inventarioConfigContable', 'inventarioFacturasOCR'
+  'inventarioLotes', 'inventarioConfigContable', 'inventarioFacturasOCR',
+  'estadoEventosFiscales', 'archiveroConfig'
 ])
 
 function stable(value: any): string {
