@@ -1,4 +1,3 @@
-import { db } from './database'
 import { sqliteRecords } from './sqliteRecords'
 
 export type InventarioHistorial = {
@@ -24,6 +23,7 @@ export async function listInventarioEmpresa(empresaId: string | number): Promise
   if (isElectronDesktop()) {
     return sqliteRecords.list<InventarioHistorial>('inventarioCliente', empresaId)
   }
+  const { db } = await import('./database')
   return db.inventarioCliente.where('empresaId').equals(empresaId as number).toArray() as Promise<InventarioHistorial[]>
 }
 
@@ -56,10 +56,12 @@ export async function saveInventarioEmpresa(historial: InventarioHistorial): Pro
 
   if (existing?.id !== undefined && existing?.id !== null) {
     const next = { ...historial, id: existing.id }
+    const { db } = await import('./database')
     await db.inventarioCliente.put(next as any)
     return next
   }
   const { id: _ignoredLegacyId, ...withoutId } = historial
+  const { db } = await import('./database')
   const id = await db.inventarioCliente.add(withoutId as any)
   return { ...withoutId, id: Number(id) }
 }
