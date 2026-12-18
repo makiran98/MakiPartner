@@ -1578,7 +1578,9 @@ export function RecursosHumanosLegacy() {
       {rrhhDataError && <div role="alert" style={{ position: 'absolute', zIndex: 20, top: 12, left: 240, right: 16, padding: 12, borderRadius: 8, background: 'rgba(127,29,29,.9)', color: '#fee2e2' }}>
         {rrhhDataError === 'RRHH_IDENTITY_REQUIRED'
           ? 'Tu usuario no tiene una identidad laboral activa vinculada a esta empresa. Solicita al contador que revise el vínculo de RRHH.'
-          : 'No se pudieron cargar los registros de RRHH. La migración se detuvo para proteger los datos: ' + rrhhDataError}
+          : rrhhDataError === 'RRHH_MIGRATION_REQUIRED'
+            ? 'La jefatura debe abrir primero RRHH para migrar el expediente de esta empresa. No se muestran datos de otros empleados.'
+            : 'No se pudieron cargar los registros de RRHH. La migración se detuvo para proteger los datos: ' + rrhhDataError}
       </div>}
       {!rrhhDataError && currentUser?.role !== 'jefe' && rrhhDataReady && !empleadoPropio && <div role="status" style={{ position: 'absolute', zIndex: 20, top: 12, left: 240, right: 16, padding: 12, borderRadius: 8, background: 'rgba(120,53,15,.9)', color: '#ffedd5' }}>
         La jefatura debe abrir primero este módulo para migrar y verificar los registros de esta empresa. No se muestran datos de otros empleados.
