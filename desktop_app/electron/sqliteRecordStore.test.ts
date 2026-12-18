@@ -30,6 +30,18 @@ describe('SQLite record store — migración progresiva de Dexie', () => {
     expect(store.get('empleadosCliente', 1, { companyId: 'B' })?.nombre).toBe('Beto')
   })
 
+  it('aísla configuración contable y facturas OCR de Inventario por empresa', () => {
+    setup()
+    store.put('inventarioConfigContable', { id: 'cfg', empresaId: 'A', cuentaInventarioId: 'A-INV' }, { companyId: 'A' })
+    store.put('inventarioConfigContable', { id: 'cfg', empresaId: 'B', cuentaInventarioId: 'B-INV' }, { companyId: 'B' })
+    store.put('inventarioFacturasOCR', { id: 'ocr', empresaId: 'A', documentoRef: 'A-001' }, { companyId: 'A' })
+    store.put('inventarioFacturasOCR', { id: 'ocr', empresaId: 'B', documentoRef: 'B-001' }, { companyId: 'B' })
+    expect(store.get('inventarioConfigContable', 'cfg', { companyId: 'A' })?.cuentaInventarioId).toBe('A-INV')
+    expect(store.get('inventarioConfigContable', 'cfg', { companyId: 'B' })?.cuentaInventarioId).toBe('B-INV')
+    expect(store.get('inventarioFacturasOCR', 'ocr', { companyId: 'A' })?.documentoRef).toBe('A-001')
+    expect(store.get('inventarioFacturasOCR', 'ocr', { companyId: 'B' })?.documentoRef).toBe('B-001')
+  })
+
   it('migra el esquema inicial sin perder filas y permite el mismo ID en otra empresa', () => {
     connection = new Database(':memory:')
     connection.exec(`
