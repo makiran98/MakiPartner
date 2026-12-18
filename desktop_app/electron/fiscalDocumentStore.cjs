@@ -60,11 +60,17 @@ function createFiscalDocumentStore({ app, safeStorage, fsImpl = fs, cryptoImpl =
     const item = validate(input)
     const encryptionKey = key()
     const iv = cryptoImpl.randomBytes(12)
+    const metadata = {
+      version: 2, id: item.id, pais: item.pais, anio: item.anio,
+      kind: item.kind || null, fileName: item.fileName
+    }
+    // Authenticate routing metadata as well as file bytes.
+    const aad = Buffer.from(JSON.stringify(metadata), 'utf8')
     const cipher = cryptoImpl.createCipheriv('aes-256-gcm', encryptionKey, iv)
+    cipher.setAAD(aad)
     const encrypted = Buffer.concat([cipher.update(item.buffer), cipher.final()])
     const envelope = Buffer.from(JSON.stringify({
-      version: 1, id: item.id, pais: item.pais, anio: item.anio, kind: item.kind || null,
-      fileName: item.fileName, iv: iv.toString('base64'),
+      ...metadata, iv: iv.toString('base64'),
       tag: cipher.getAuthTag().toString('base64'), data: encrypted.toString('base64')
     }))
     const target = path.join(root, item.id + '.fiscal')
@@ -81,12 +87,40 @@ function createFiscalDocumentStore({ app, safeStorage, fsImpl = fs, cryptoImpl =
     if (typeof id !== 'string' || !/^[a-z0-9_-]{2,20}-\d{4}(?:-(?:pdf|source))?$/i.test(id)) throw new Error('FISCAL_DOCUMENT_NOT_FOUND')
     const file = path.join(root, id + '.fiscal')
     if (!fsImpl.existsSync(file)) return null
+    const stat = fsImpl.lstatSync(file)
+    if (!stat.isFile() || stat.isSymbolicLink()) throw new Error('FISCAL_DOCUMENT_INTEGRITY_ERROR')
     const envelope = JSON.parse(fsImpl.readFileSync(file, 'utf8'))
-    if (envelope.version !== 1 || envelope.id !== id) throw new Error('FISCAL_DOCUMENT_INTEGRITY_ERROR')
-    const decipher = cryptoImpl.createDecipheriv('aes-256-gcm', key(), Buffer.from(envelope.iv, 'base64'))
-    decipher.setAuthTag(Buffer.from(envelope.tag, 'base64'))
-    const buffer = Buffer.concat([decipher.update(Buffer.from(envelope.data, 'base64')), decipher.final()])
-    return { id, pais: envelope.pais, anio: envelope.anio, kind: envelope.kind || null, fileName: envelope.fileName, buffer }
+    const match = id.match(/^([a-z0-9_-]{2,20})-(\d{4})(?:-(pdf|source))?$/i)
+    const pais = match?.[1]
+    const anio = Number(match?.[2])
+    const kind = match?.[3] || null
+    if (![1, 2].includes(envelope.version) || envelope.id !== id ||
+        envelope.pais !== pais || envelope.anio !== anio ||
+        (envelope.kind || null) !== kind ||
+        typeof envelope.fileName !== 'string' ||
+        !/^[^\\/\\0]{1,160}$/.test(envelope.fileName) ||
+        !EXTENSIONS.has(path.extname(envelope.fileName).toLowerCase()) ||
+        typeof envelope.iv !== 'string' || typeof envelope.tag !== 'string' ||
+        typeof envelope.data !== 'string') {
+      throw new Error('FISCAL_DOCUMENT_INTEGRITY_ERROR')
+    }
+    const iv = Buffer.from(envelope.iv, 'base64')
+    const tag = Buffer.from(envelope.tag, 'base64')
+    const data = Buffer.from(envelope.data, 'base64')
+    if (iv.length !== 12 || tag.length !== 16 || !data.length ||
+        iv.toString('base64') !== envelope.iv || tag.toString('base64') !== envelope.tag ||
+        data.toString('base64') !== envelope.data) throw new Error('FISCAL_DOCUMENT_INTEGRITY_ERROR')
+    const decipher = cryptoImpl.createDecipheriv('aes-256-gcm', key(), iv)
+    decipher.setAuthTag(tag)
+    if (envelope.version === 2) {
+      const aad = Buffer.from(JSON.stringify({
+        version: 2, id, pais, anio, kind, fileName: envelope.fileName
+      }), 'utf8')
+      decipher.setAAD(aad)
+    }
+    const buffer = Buffer.concat([decipher.update(data), decipher.final()])
+    if (!buffer.length || buffer.length > MAX_BYTES) throw new Error('FISCAL_DOCUMENT_INTEGRITY_ERROR')
+    return { id, pais, anio, kind, fileName: envelope.fileName, buffer }
   }
 
   function exportAll() {
