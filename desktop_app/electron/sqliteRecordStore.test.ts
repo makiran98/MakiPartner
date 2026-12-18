@@ -30,6 +30,18 @@ describe('SQLite record store — migración progresiva de Dexie', () => {
     expect(store.get('empleadosCliente', 1, { companyId: 'B' })?.nombre).toBe('Beto')
   })
 
+  it('aísla configuración contable y facturas OCR de Inventario por empresa', () => {
+    setup()
+    store.put('inventarioConfigContable', { id: 'cfg', empresaId: 'A', cuentaInventarioId: 'A-INV' }, { companyId: 'A' })
+    store.put('inventarioConfigContable', { id: 'cfg', empresaId: 'B', cuentaInventarioId: 'B-INV' }, { companyId: 'B' })
+    store.put('inventarioFacturasOCR', { id: 'ocr', empresaId: 'A', documentoRef: 'A-001' }, { companyId: 'A' })
+    store.put('inventarioFacturasOCR', { id: 'ocr', empresaId: 'B', documentoRef: 'B-001' }, { companyId: 'B' })
+    expect(store.get('inventarioConfigContable', 'cfg', { companyId: 'A' })?.cuentaInventarioId).toBe('A-INV')
+    expect(store.get('inventarioConfigContable', 'cfg', { companyId: 'B' })?.cuentaInventarioId).toBe('B-INV')
+    expect(store.get('inventarioFacturasOCR', 'ocr', { companyId: 'A' })?.documentoRef).toBe('A-001')
+    expect(store.get('inventarioFacturasOCR', 'ocr', { companyId: 'B' })?.documentoRef).toBe('B-001')
+  })
+
   it('migra el esquema inicial sin perder filas y permite el mismo ID en otra empresa', () => {
     connection = new Database(':memory:')
     connection.exec(`
@@ -155,6 +167,69 @@ describe('SQLite record store — migración progresiva de Dexie', () => {
       id: 'ecuador-2026', pais: 'EC', pdfBlob: new Blob(['pdf'])
     })).toThrow('SQLITE_BINARY_FIELD_REQUIRES_DEDICATED_MIGRATION')
     expect(store.list('normativasFiscales')).toEqual([])
+  })
+
+  it('aplica mutaciones de varias tablas de inventario en una sola transacción', () => {
+    setup()
+    store.applyBatch([
+      { type: 'put', store: 'inventarioProductos', record: { id: 'p1', empresaId: 'A', stock: 8 } },
+      { type: 'put', store: 'inventarioExistencias', record: { id: 's1', empresaId: 'A', productoId: 'p1', cantidad: 8 } },
+      { type: 'add', store: 'inventarioMovimientos', record: { id: 'm1', empresaId: 'A', productoId: 'p1', cantidad: 8 } }
+    ], { companyId: 'A' })
+    expect(store.get('inventarioProductos', 'p1', { companyId: 'A' })?.stock).toBe(8)
+    expect(store.list('inventarioExistencias', { companyId: 'A' })).toHaveLength(1)
+    expect(store.list('inventarioMovimientos', { companyId: 'A' })).toHaveLength(1)
+  })
+
+  it('revierte el lote completo si una escritura de inventario falla', () => {
+    setup()
+    store.put('inventarioProductos', { id: 'p1', empresaId: 'A', stock: 4 }, { companyId: 'A' })
+    expect(() => store.applyBatch([
+      { type: 'put', store: 'inventarioProductos', record: { id: 'p1', empresaId: 'A', stock: 0 } },
+      { type: 'add', store: 'inventarioMovimientos', record: { id: 'm1', empresaId: 'A', cantidad: 4 } },
+      { type: 'add', store: 'inventarioMovimientos', record: { id: 'm1', empresaId: 'A', cantidad: 99 } }
+    ], { companyId: 'A' })).toThrow()
+    expect(store.get('inventarioProductos', 'p1', { companyId: 'A' })?.stock).toBe(4)
+    expect(store.list('inventarioMovimientos', { companyId: 'A' })).toEqual([])
+  })
+
+  it('rechaza una mutación multiempresa sin modificar ninguna tabla', () => {
+    setup()
+    expect(() => store.applyBatch([
+      { type: 'put', store: 'inventarioProductos', record: { id: 'pA', empresaId: 'A' } },
+      { type: 'put', store: 'inventarioExistencias', record: { id: 'sB', empresaId: 'B' } }
+    ], { companyId: 'A' })).toThrow('COMPANY_SCOPE_MISMATCH')
+    expect(store.list('inventarioProductos', { companyId: 'A' })).toEqual([])
+    expect(store.list('inventarioExistencias', { companyId: 'B' })).toEqual([])
+  })
+  it('rechaza una operación calculada con existencias obsoletas sin modificar ninguna tabla', () => {
+    setup()
+    const original = { id: 'p1', empresaId: 'A', stock: 5, actualizadoEn: 'v1' }
+    store.put('inventarioProductos', original, { companyId: 'A' })
+    const staleSnapshot = { ...original }
+    store.put('inventarioProductos', { ...original, stock: 2, actualizadoEn: 'v2' }, { companyId: 'A' })
+    expect(() => store.applyBatch([
+      { type: 'check', store: 'inventarioProductos', key: 'p1', expected: staleSnapshot },
+      { type: 'put', store: 'inventarioProductos', record: { ...staleSnapshot, stock: 4 } },
+      { type: 'add', store: 'inventarioMovimientos', record: { id: 'm-stale', empresaId: 'A', cantidad: 1 } }
+    ], { companyId: 'A' })).toThrow('SQLITE_INVENTORY_CONFLICT')
+    expect(store.get('inventarioProductos', 'p1', { companyId: 'A' })).toMatchObject({ stock: 2, actualizadoEn: 'v2' })
+    expect(store.list('inventarioMovimientos', { companyId: 'A' })).toEqual([])
+  })
+  it('acepta snapshots iguales aunque cambie el orden de las propiedades JSON', () => {
+    setup()
+    store.put('inventarioProductos', {
+      id: 'p-order', empresaId: 'A', stock: 5, metadata: { lote: 'L1', origen: 'compra' }
+    }, { companyId: 'A' })
+    expect(store.applyBatch([
+      { type: 'check', store: 'inventarioProductos', key: 'p-order', expected: {
+        metadata: { origen: 'compra', lote: 'L1' }, stock: 5, empresaId: 'A', id: 'p-order'
+      } },
+      { type: 'put', store: 'inventarioProductos', record: {
+        id: 'p-order', empresaId: 'A', stock: 4, metadata: { origen: 'compra', lote: 'L1' }
+      } }
+    ], { companyId: 'A' })).toMatchObject({ affected: 1, companyId: 'A' })
+    expect(store.get('inventarioProductos', 'p-order', { companyId: 'A' })?.stock).toBe(4)
   })
 
   it('no permite nombres de almacén fuera del registro aprobado', () => {

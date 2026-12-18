@@ -1,0 +1,54 @@
+name: Inventory SQLite validation
+
+on:
+  pull_request:
+    branches: [feat/sqlite-progressive-migration-v1]
+    paths:
+      - "desktop_app/src/services/inventorySqlite*.ts"
+      - "desktop_app/src/services/inventorySqlite*.test.ts"
+      - "desktop_app/electron/sqliteRecordStore.cjs"
+      - "desktop_app/electron/sqliteRecordStore.test.ts"
+      - "desktop_app/electron/main.cjs"
+      - "desktop_app/electron/database.cjs"
+      - "desktop_app/electron/preload.cjs"
+      - "desktop_app/package.json"
+      - "desktop_app/package-lock.json"
+      - ".github/workflows/inventory-sqlite-validation.yml"
+  push:
+    branches: [feat/inventory-sqlite-atomic-batches]
+    paths:
+      - "desktop_app/src/services/inventorySqlite*.ts"
+      - "desktop_app/src/services/inventorySqlite*.test.ts"
+      - "desktop_app/electron/sqliteRecordStore.cjs"
+      - "desktop_app/electron/sqliteRecordStore.test.ts"
+      - "desktop_app/electron/main.cjs"
+      - "desktop_app/electron/database.cjs"
+      - "desktop_app/electron/preload.cjs"
+      - "desktop_app/package.json"
+      - "desktop_app/package-lock.json"
+      - ".github/workflows/inventory-sqlite-validation.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  inventory-sqlite:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: desktop_app
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: desktop_app/package-lock.json
+      - name: Install dependencies
+        run: npm ci
+      - name: Test SQLite inventory repository, CRUD and engines
+        run: npx vitest run src/services/inventorySqliteRepository.test.ts src/services/inventorySqliteMovementService.test.ts src/services/inventorySqliteDocumentService.test.ts src/services/inventorySqliteCrudService.test.ts src/services/inventorySqliteClientService.test.ts src/services/inventorySqliteMigrationService.test.ts electron/sqliteRecordStore.test.ts
+      - name: Build desktop renderer
+        run: npm run build

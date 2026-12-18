@@ -1,7 +1,6 @@
 // @ts-nocheck
-import { useState, useRef } from 'react'
-import { useLiveQuery } from 'dexie-react-hooks'
-import { db } from './db/database'
+import { useState, useRef, useEffect } from 'react'
+import { agregarDocumentoInventarioClienteSQLite, guardarHistorialInventarioClienteSQLite, listarHistorialInventarioClienteSQLite } from './services/inventorySqliteClientService'
 import {
   Building2, Plus, Search, Upload, Camera,
   Share2, Edit3, Trash2, X, Package,
@@ -805,12 +804,14 @@ function VistaDetalleEmpresa({
   empresa, 
   documentos, 
   onBack, 
-  onSelectDoc 
+  onSelectDoc,
+  onHistorialChange
 }: { 
   empresa: { id: number; nombre: string; ruc: string; color: string }; 
   documentos: DocumentoInventario[]; 
   onBack: () => void; 
-  onSelectDoc: (d: DocumentoInventario) => void 
+  onSelectDoc: (d: DocumentoInventario) => void,
+  onHistorialChange: (h: HistorialInventariosEmpresa) => void
 }) {
   const t = useT()
   const i = t.inventario
@@ -854,12 +855,8 @@ function VistaDetalleEmpresa({
       fecha: new Date().toLocaleDateString('es-EC'),
       items: uploadResult.items
     }
-    const histExist = await db.inventarioCliente.where('empresaId').equals(empresa.id).first() as any
-    if (histExist?.id) {
-      await db.inventarioCliente.put({ ...histExist, documentos: [...(histExist.documentos || []), nuevo] })
-    } else {
-      await db.inventarioCliente.add({ empresaId: empresa.id, empresaNombre: empresa.nombre, empresaRuc: empresa.ruc, documentos: [nuevo] } as any)
-    }
+    const saved = await agregarDocumentoInventarioClienteSQLite(empresa.id, { empresaNombre: empresa.nombre, empresaRuc: empresa.ruc }, nuevo)
+    onHistorialChange(saved as HistorialInventariosEmpresa)
     setUploadResult(null)
     onSelectDoc(nuevo)
   }
@@ -872,12 +869,8 @@ function VistaDetalleEmpresa({
       items: []
     }
     // Guardar en DB antes de navegar
-    const histExist = await db.inventarioCliente.where('empresaId').equals(empresa.id).first() as any
-    if (histExist?.id) {
-      await db.inventarioCliente.put({ ...histExist, documentos: [...(histExist.documentos || []), nuevo] })
-    } else {
-      await db.inventarioCliente.add({ empresaId: empresa.id, empresaNombre: empresa.nombre, empresaRuc: empresa.ruc, documentos: [nuevo] } as any)
-    }
+    const saved = await agregarDocumentoInventarioClienteSQLite(empresa.id, { empresaNombre: empresa.nombre, empresaRuc: empresa.ruc }, nuevo)
+    onHistorialChange(saved as HistorialInventariosEmpresa)
     setShowNuevo(false)
     onSelectDoc(nuevo)
   }
@@ -1040,18 +1033,24 @@ export default function Inventario() {
     return { id: e.id, nombre: e.nombre, ruc: e.ruc, color: colors[idx % colors.length] }
   })
 
-  const inventarios = useLiveQuery(() => db.inventarioCliente.toArray()) as HistorialInventariosEmpresa[] || []
+  // Solo se consulta SQLite para la empresa activa; Dexie se usa únicamente
+  // dentro del servicio de migración y se limpia tras confirmar la copia.
+  const [inventarios, setInventarios] = useState<HistorialInventariosEmpresa[]>([])
+  useEffect(() => {
+    let active = true
+    if (!activeEmpresaId) { setInventarios([]); return () => { active = false } }
+    listarHistorialInventarioClienteSQLite(activeEmpresaId)
+      .then(rows => { if (active) setInventarios(rows as HistorialInventariosEmpresa[]) })
+      .catch(error => console.error('[Inventario SQLite] No se pudo cargar el historial:', error))
+    return () => { active = false }
+  }, [activeEmpresaId])
   const empresaSeleccionada = activeEmpresaId ? empresasLista.find(e => e.id === activeEmpresaId) || null : null
   const [documentoSeleccionado, setDocumentoSeleccionado] = useState<DocumentoInventario | null>(null)
   const [busqueda, setBusqueda] = useState('')
 
   const handleUpdateHistorial = async (historial: HistorialInventariosEmpresa) => {
-    const exist = await db.inventarioCliente.where('empresaId').equals(historial.empresaId).first()
-    if (exist && (exist as any).id) {
-      await db.inventarioCliente.put({ ...historial, id: (exist as any).id } as any)
-    } else {
-      await db.inventarioCliente.add(historial as any)
-    }
+    const saved = await guardarHistorialInventarioClienteSQLite(historial as any)
+    setInventarios([saved as HistorialInventariosEmpresa])
   }
 
   const handleUpdateDocumento = (docActualizado: DocumentoInventario) => {
@@ -1068,7 +1067,8 @@ export default function Inventario() {
     const nuevo: HistorialInventariosEmpresa = {
       empresaId: empresa.id, empresaNombre: empresa.nombre, empresaRuc: empresa.ruc, documentos: []
     }
-    await db.inventarioCliente.add(nuevo as any)
+    const saved = await guardarHistorialInventarioClienteSQLite(nuevo as any)
+    setInventarios([saved as HistorialInventariosEmpresa])
     setActiveEmpresaId(empresa.id)
   }
 
@@ -1095,6 +1095,7 @@ export default function Inventario() {
         empresa={empresaSeleccionada}
         onBack={() => { setActiveEmpresaId(null); setDocumentoSeleccionado(null); }}
         onSelectDoc={setDocumentoSeleccionado}
+        onHistorialChange={handleUpdateHistorial}
       />
     )
   }

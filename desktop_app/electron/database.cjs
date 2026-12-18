@@ -1014,6 +1014,7 @@ function sqliteRecordList(store, companyId) { return requireAppRecordStore().lis
 function sqliteRecordRemove(store, key, companyId) { return requireAppRecordStore().remove(store, key, { companyId }) }
 function sqliteRecordReplaceStore(store, records, companyId) { return requireAppRecordStore().replaceStore(store, records, { companyId }) }
 function sqliteImportDexieDump(dump) { return requireAppRecordStore().importDexieDump(dump) }
+function sqliteRecordApplyBatch(operations, companyId) { return requireAppRecordStore().applyBatch(operations, { companyId }) }
 
 module.exports = {
   initDatabase: (app, password) => { _appRef = app; return initDatabase(app, password) },
@@ -1043,7 +1044,7 @@ module.exports = {
   // Seguridad — hash seguro de contraseñas PBKDF2
   hashPassword, verifyPassword,
   sqliteRecordAdd, sqliteRecordAddMany, sqliteRecordPut, sqliteRecordGet, sqliteRecordList, sqliteRecordRemove,
-  sqliteRecordReplaceStore, sqliteImportDexieDump,
+  sqliteRecordReplaceStore, sqliteRecordApplyBatch, sqliteImportDexieDump,
   get __dbInstance() { return db }
 }
 
