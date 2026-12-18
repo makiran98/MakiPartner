@@ -70,15 +70,30 @@ export async function migrateDexieStoreToSqlite(
   }
 
   const previous = await sqliteRecords.list<Record<string, unknown>>(store, companyId)
+  const mergedById = new Map(previous.map(row => [String(row.id), row]))
+  let migrated = 0
+  for (const row of selected) {
+    const key = String(row.id)
+    const existing = mergedById.get(key)
+    if (existing) {
+      if (stable(existing) !== stable(row)) {
+        throw new Error('DEXIE_MIGRATION_CONFLICT:' + store + ':' + key)
+      }
+      continue
+    }
+    mergedById.set(key, row)
+    migrated++
+  }
+  const merged = [...mergedById.values()]
   try {
-    await sqliteRecords.replaceStore(store, selected, companyId)
+    await sqliteRecords.replaceStore(store, merged, companyId)
     const installed = await sqliteRecords.list<Record<string, unknown>>(store, companyId)
-    const expected = [...selected].sort((a, b) => String(a.id).localeCompare(String(b.id)))
+    const expected = [...merged].sort((a, b) => String(a.id).localeCompare(String(b.id)))
     const actual = [...installed].sort((a, b) => String(a.id).localeCompare(String(b.id)))
     if (expected.length !== actual.length || expected.some((row, index) => stable(row) !== stable(actual[index]))) {
       throw new Error('DEXIE_MIGRATION_VERIFICATION_FAILED')
     }
-    return { store, ...(scoped ? { companyId: String(companyId) } : {}), migrated: selected.length, skippedUnassigned, verified: true }
+    return { store, ...(scoped ? { companyId: String(companyId) } : {}), migrated, skippedUnassigned, verified: true }
   } catch (error) {
     // Restore the previous SQLite partition if post-write verification fails.
     await sqliteRecords.replaceStore(store, previous, companyId)
