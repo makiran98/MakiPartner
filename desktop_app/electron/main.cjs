@@ -43,6 +43,7 @@ const { createSessionRegistry, bindSessionLifecycle, registerMainFrameHandler } 
 const { createRrhhDocumentStore } = require('./rrhhDocumentStore.cjs')
 const { registerRrhhDocumentIpc } = require('./rrhhDocumentIpc.cjs')
 const { createRrhhOfficeDocumentStore } = require('./rrhhOfficeDocumentStore.cjs')
+const { createFiscalDocumentStore } = require('./fiscalDocumentStore.cjs')
 const { registerRrhhOfficeDocumentIpc } = require('./rrhhOfficeDocumentIpc.cjs')
 const { registerRrhhIdentityIpc } = require('./rrhhIdentityIpc.cjs')
 const { assertNoPendingRestoreTransactions } = require('./restoreStartupGuard.cjs')
@@ -53,6 +54,7 @@ const { createRrhhInternalRecordAccess, RRHH_INTERNAL_STORES } = require('./rrhh
 const localSessions = createSessionRegistry()
 const rrhhDocumentStore = createRrhhDocumentStore({ app, safeStorage })
 const rrhhOfficeDocumentStore = createRrhhOfficeDocumentStore({ app, safeStorage })
+const fiscalDocumentStore = createFiscalDocumentStore({ app, safeStorage })
 function requireLocalRole(event, allowedRoles) {
   const session = localSessions.requireRole(event?.sender?.id, allowedRoles)
   if (!session) throw new Error('LOCAL_SESSION_REQUIRED')
@@ -266,6 +268,25 @@ function setupDatabaseIPC() {
   registerRrhhIdentityIpc({ ipcMain, db, requireLocalRole, registerMainFrameHandler })
   registerRrhhDocumentIpc({ ipcMain, db, storage: rrhhDocumentStore, requireLocalRole, registerMainFrameHandler })
   registerRrhhOfficeDocumentIpc({ ipcMain, db, storage: rrhhOfficeDocumentStore, requireLocalRole, registerMainFrameHandler })
+  registerMainFrameHandler(ipcMain, 'fiscal:saveDocument', (event, input) => {
+    requireLocalRole(event, ['jefe'])
+    if (!input || typeof input.base64 !== 'string' || input.base64.length > 36 * 1024 * 1024 ||
+        !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(input.base64)) {
+      throw new Error('FISCAL_DOCUMENT_INVALID')
+    }
+    const buffer = Buffer.from(input.base64, 'base64')
+    if (buffer.toString('base64') !== input.base64) throw new Error('FISCAL_DOCUMENT_INVALID')
+    return fiscalDocumentStore.save({ ...input, buffer })
+  })
+  registerMainFrameHandler(ipcMain, 'fiscal:readDocument', (event, id) => {
+    requireLocalRole(event, ['jefe'])
+    const document = fiscalDocumentStore.read(id)
+    return document ? { ...document, base64: document.buffer.toString('base64'), buffer: undefined } : null
+  })
+  registerMainFrameHandler(ipcMain, 'fiscal:deleteDocument', (event, id) => {
+    requireLocalRole(event, ['jefe'])
+    return fiscalDocumentStore.remove(id)
+  })
 
   // ── Almacén SQLite común para la migración progresiva desde Dexie ──
   // Todas las llamadas pasan por el proceso principal; las tablas por empresa
