@@ -2,7 +2,7 @@ export type SqliteRecordStore =
   | 'empresas' | 'configuracion' | 'activosEstudio' | 'empleadosCliente'
   | 'personalInterno' | 'vacacionesPersonal' | 'referenciasPersonal'
   | 'asistenciaPersonal' | 'inventarioCliente' | 'miembrosEquipo'
-  | 'eventosFiscales' | 'mensajesChat' | 'normativasFiscales' | 'syncQueue'
+  | 'eventosFiscales' | 'estadoEventosFiscales' | 'mensajesChat' | 'normativasFiscales' | 'syncQueue'
   | 'vacacionesCliente' | 'referenciasCliente' | 'asistenciaNovedades'
   | 'cuentasContables' | 'asientosContables' | 'cobrosPagos'
   | 'archiveroDocumentos' | 'archiveroConfig' | 'inventarioProductos' | 'inventarioBodegas'
