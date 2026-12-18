@@ -45,6 +45,7 @@ export default function RecursosHumanosInterno() {
   const [referencias, setReferencias] = useState<any[]>([])
   const [asistencias, setAsistencias] = useState<any[]>([])
   const [dataError, setDataError] = useState('')
+  // El proceso principal filtra por correo/empleado antes de devolver filas al renderer.
   const internalLoadSequence = useRef(0)
   const reloadInternalRrhh = useCallback(async () => {
     const requestId = ++internalLoadSequence.current
