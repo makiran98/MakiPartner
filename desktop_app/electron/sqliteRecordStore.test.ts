@@ -30,6 +30,28 @@ describe('SQLite record store — migración progresiva de Dexie', () => {
     expect(store.get('empleadosCliente', 1, { companyId: 'B' })?.nombre).toBe('Beto')
   })
 
+  it('aísla la configuración del Archivero por empresa aunque comparta el mismo ID', () => {
+    setup()
+    store.put('archiveroConfig', {
+      id: 'A', empresaId: 'A', tolerancias: { ivaEsperadoPct: 15 }, reglas: []
+    }, { companyId: 'A' })
+    store.put('archiveroConfig', {
+      id: 'B', empresaId: 'B', tolerancias: { ivaEsperadoPct: 12 }, reglas: []
+    }, { companyId: 'B' })
+
+    expect(store.get('archiveroConfig', 'A', { companyId: 'A' })).toMatchObject({
+      empresaId: 'A', tolerancias: { ivaEsperadoPct: 15 }
+    })
+    expect(store.get('archiveroConfig', 'B', { companyId: 'B' })).toMatchObject({
+      empresaId: 'B', tolerancias: { ivaEsperadoPct: 12 }
+    })
+    expect(() => store.get('archiveroConfig', 'A', { companyId: 'B' })).not.toThrow()
+    expect(store.get('archiveroConfig', 'A', { companyId: 'B' })).toBeNull()
+    expect(() => store.put('archiveroConfig', {
+      id: 'wrong', empresaId: 'A', tolerancias: {}, reglas: []
+    }, { companyId: 'B' })).toThrow('COMPANY_SCOPE_MISMATCH')
+  })
+
   it('migra el esquema inicial sin perder filas y permite el mismo ID en otra empresa', () => {
     connection = new Database(':memory:')
     connection.exec(`
