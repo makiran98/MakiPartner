@@ -105,6 +105,16 @@ describe('fiscalDocumentStore', () => {
     expect(encrypted.includes(bytes)).toBe(false)
   })
 
+  it('no permite importar encima de documentos activos fuera de replaceAll', () => {
+    const store = setup()
+    const original = Buffer.from('active')
+    store.save({ id: 'ecuador-2026', pais: 'ecuador', anio: 2026, kind: 'pdf', fileName: 'active.pdf', buffer: original })
+    const incoming = [{ id: 'ecuador-2026-pdf', pais: 'ecuador', anio: 2026, kind: 'pdf',
+      fileName: 'backup.pdf', buffer: Buffer.from('backup').toString('base64') }]
+    expect(() => store.importAll(incoming)).toThrow('FISCAL_BACKUP_DOCUMENT_ALREADY_EXISTS')
+    expect(store.read('ecuador-2026-pdf')?.buffer).toEqual(original)
+  })
+
   it('reemplaza el conjunto completo de adjuntos y conserva los bytes', () => {
     const store = setup()
     store.save({ id: 'ecuador-2025', pais: 'ecuador', anio: 2025, fileName: 'old.csv', buffer: Buffer.from('old') })
