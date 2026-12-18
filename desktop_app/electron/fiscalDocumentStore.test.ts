@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest'
+import crypto from 'node:crypto'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -39,6 +40,22 @@ describe('fiscalDocumentStore', () => {
     expect(store.read('ecuador-2026')?.buffer).toEqual(bytes)
     const raw = fs.readFileSync(path.join(root, 'private', 'fiscal', 'ecuador-2026.fiscal'))
     expect(raw.includes(bytes)).toBe(false)
+  })
+
+  it('sigue leyendo documentos cifrados con el formato anterior v1', () => {
+    const store = setup()
+    const bytes = Buffer.from('%PDF-1.7 legacy encrypted')
+    const directory = path.join(root, 'private', 'fiscal')
+    const secret = Buffer.from(fs.readFileSync(path.join(directory, '.key'), 'utf8'), 'base64')
+    const iv = crypto.randomBytes(12)
+    const cipher = crypto.createCipheriv('aes-256-gcm', secret, iv)
+    const encrypted = Buffer.concat([cipher.update(bytes), cipher.final()])
+    fs.writeFileSync(path.join(directory, 'ecuador-2026.fiscal'), JSON.stringify({
+      version: 1, id: 'ecuador-2026', pais: 'ecuador', anio: 2026, kind: null,
+      fileName: 'legacy.pdf', iv: iv.toString('base64'),
+      tag: cipher.getAuthTag().toString('base64'), data: encrypted.toString('base64')
+    }))
+    expect(store.read('ecuador-2026')).toMatchObject({ fileName: 'legacy.pdf', buffer: bytes })
   })
 
   it('mantiene PDF y archivo fuente cifrados por separado para el mismo ejercicio', () => {
