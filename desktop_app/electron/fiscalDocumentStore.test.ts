@@ -78,6 +78,16 @@ describe('fiscalDocumentStore', () => {
     })).toThrow('FISCAL_DOCUMENT_SCOPE_MISMATCH')
   })
 
+  it('exporta documentos descifrados para incluirlos dentro del contenedor cifrado', () => {
+    const store = setup()
+    const bytes = Buffer.from('%PDF-1.7 backup')
+    store.save({ id: 'ecuador-2026', pais: 'ecuador', anio: 2026, kind: 'pdf', fileName: 'calendario.pdf', buffer: bytes })
+    expect(store.exportAll()).toEqual([{
+      id: 'ecuador-2026-pdf', pais: 'ecuador', anio: 2026, kind: 'pdf',
+      fileName: 'calendario.pdf', buffer: bytes.toString('base64')
+    }])
+  })
+
   it('elimina solo el archivo del ejercicio solicitado', () => {
     const store = setup()
     store.save({ id: 'ecuador-2026', pais: 'ecuador', anio: 2026, fileName: 'a.csv', buffer: Buffer.from('a') })
