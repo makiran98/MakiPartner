@@ -11,7 +11,7 @@ const STORES = Object.freeze([
   'eventosFiscales', 'mensajesChat', 'normativasFiscales', 'syncQueue',
   'vacacionesCliente', 'referenciasCliente', 'asistenciaNovedades',
   'cuentasContables', 'asientosContables', 'cobrosPagos',
-  'archiveroDocumentos', 'inventarioProductos', 'inventarioBodegas',
+  'archiveroDocumentos', 'archiveroConfig', 'inventarioProductos', 'inventarioBodegas',
   'inventarioMovimientos', 'inventarioExistencias', 'inventarioOperaciones',
   'inventarioLotes', 'inventarioConfigContable', 'inventarioFacturasOCR'
 ])
@@ -23,7 +23,7 @@ const COMPANY_SCOPED_STORES = new Set([
   'activosEstudio', 'empleadosCliente', 'inventarioCliente',
   'vacacionesCliente', 'referenciasCliente', 'asistenciaNovedades',
   'cuentasContables', 'asientosContables', 'cobrosPagos',
-  'archiveroDocumentos', 'inventarioProductos', 'inventarioBodegas',
+  'archiveroDocumentos', 'archiveroConfig', 'inventarioProductos', 'inventarioBodegas',
   'inventarioMovimientos', 'inventarioExistencias', 'inventarioOperaciones',
   'inventarioLotes', 'inventarioConfigContable', 'inventarioFacturasOCR'
 ])
