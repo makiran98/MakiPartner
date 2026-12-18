@@ -4,7 +4,8 @@ const dexieRows = vi.hoisted(() => ({ rows: [] as Record<string, unknown>[] }))
 const sqlite = vi.hoisted(() => ({
   rows: [] as Record<string, unknown>[],
   list: vi.fn(async (_store: string, _companyId?: string | number) => sqlite.rows),
-  replaceStore: vi.fn(async (_store: string, records: Record<string, unknown>[]) => { sqlite.rows = [...records] })
+  replaceStore: vi.fn(async (_store: string, records: Record<string, unknown>[]) => { sqlite.rows = [...records] }),
+  addMany: vi.fn(async (_store: string, records: Record<string, unknown>[]) => { sqlite.rows.push(...records); return records.map(row => row.id) })
 }))
 
 vi.mock('./database', () => ({
@@ -20,6 +21,7 @@ describe('migrateDexieStoreToSqlite', () => {
     sqlite.rows = []
     sqlite.list.mockClear()
     sqlite.replaceStore.mockClear()
+    sqlite.addMany.mockClear()
   })
 
   it('migra y verifica solo la partición de la empresa solicitada', async () => {
@@ -39,10 +41,10 @@ describe('migrateDexieStoreToSqlite', () => {
       skippedUnassigned: 1,
       verified: true
     })
-    expect(sqlite.replaceStore).toHaveBeenCalledWith('cuentasContables', [
-      { id: 'a0', empresaId: 'A', nombre: 'Anterior A' },
+    expect(sqlite.addMany).toHaveBeenCalledWith('cuentasContables', [
       { id: 'a1', empresaId: 'A', codigo: '1.1', nombre: 'Caja A' }
     ], 'A')
+    expect(sqlite.replaceStore).not.toHaveBeenCalled()
     expect(sqlite.rows).toEqual([
       { id: 'a0', empresaId: 'A', nombre: 'Anterior A' },
       { id: 'a1', empresaId: 'A', codigo: '1.1', nombre: 'Caja A' }
@@ -54,7 +56,7 @@ describe('migrateDexieStoreToSqlite', () => {
     sqlite.rows = [{ id: 'same', empresaId: 'A', nombre: 'SQLite' }]
     await expect(migrateDexieStoreToSqlite('cuentasContables', 'A'))
       .rejects.toThrow('DEXIE_MIGRATION_CONFLICT:cuentasContables:same')
-    expect(sqlite.replaceStore).not.toHaveBeenCalled()
+    expect(sqlite.addMany).not.toHaveBeenCalled()
     expect(sqlite.rows).toEqual([{ id: 'same', empresaId: 'A', nombre: 'SQLite' }])
   })
 
@@ -64,6 +66,7 @@ describe('migrateDexieStoreToSqlite', () => {
     const result = await migrateDexieStoreToSqlite('cuentasContables', 'A')
     expect(result.migrated).toBe(1)
     expect(sqlite.rows.map(row => row.id).sort()).toEqual(['dexie-1', 'sqlite-1'])
+    expect(sqlite.replaceStore).not.toHaveBeenCalled()
   })
 
   it('exige empresa para tablas con datos de clientes', async () => {
@@ -87,15 +90,14 @@ describe('migrateDexieStoreToSqlite', () => {
     expect(sqlite.replaceStore).not.toHaveBeenCalled()
   })
 
-  it('revierte la partición anterior si la verificación no coincide', async () => {
+  it('uses an atomic insert batch and never replaces the existing SQLite partition', async () => {
     dexieRows.rows = [{ id: 'a1', empresaId: 'A', codigo: '1.1' }]
     sqlite.rows = [{ id: 'old', empresaId: 'A' }]
-    sqlite.list.mockImplementationOnce(async () => [{ id: 'old', empresaId: 'A' }])
-    sqlite.list.mockImplementationOnce(async () => [])
-    sqlite.list.mockImplementationOnce(async () => sqlite.rows)
+    sqlite.addMany.mockRejectedValueOnce(new Error('SQLITE_BATCH_ABORTED'))
 
     await expect(migrateDexieStoreToSqlite('cuentasContables', 'A'))
-      .rejects.toThrow('DEXIE_MIGRATION_VERIFICATION_FAILED')
+      .rejects.toThrow('SQLITE_BATCH_ABORTED')
+    expect(sqlite.replaceStore).not.toHaveBeenCalled()
     expect(sqlite.rows).toEqual([{ id: 'old', empresaId: 'A' }])
   })
 })
