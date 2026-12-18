@@ -29,7 +29,7 @@ export async function ensureRrhhInternalMigrated(allowMigration = true): Promise
   if (!isElectronRrhhInternalSqlite() || !allowMigration) return
   if (migration) return migration
   const task = (async () => {
-    for (const store of STORES) await migrateDexieStoreToSqlite(store)
+    for (const store of STORES) await migrateDexieStoreToSqlite(store, undefined, { forbidCompanyId: true })
   })()
   migration = task
   try {
