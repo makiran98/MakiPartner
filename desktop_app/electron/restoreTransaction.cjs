@@ -52,6 +52,12 @@ function validateManifest(value, expectedId) {
       throw new Error('Snapshot de transacción inválido')
     }
   }
+  // Once snapshot preparation is complete, recovery must have a durable
+  // snapshot for every component. Never mark a partial rollback as complete.
+  if (value.phase !== 'snapshots_preparing' &&
+      COMPONENTS.some(name => !Object.prototype.hasOwnProperty.call(value.snapshots, name))) {
+    throw new Error('Manifiesto de restauración sin snapshots completos')
+  }
   return value
 }
 
