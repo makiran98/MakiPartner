@@ -1247,6 +1247,7 @@ export function RecursosHumanosLegacy() {
   const [referenciasTodas, setReferenciasTodas] = useState<Referencia[]>([])
   const [novedadesTodas, setNovedadesTodas] = useState<NovedadRrhh[]>([])
   const [rrhhDataReady, setRrhhDataReady] = useState(false)
+  const [rrhhDataError, setRrhhDataError] = useState('')
 
   // En Electron cada consulta llega a SQLite con empresaId explícito.
   // En web se mantiene Dexie, pero también se consulta solo la empresa activa.
@@ -1260,6 +1261,7 @@ export function RecursosHumanosLegacy() {
       return
     }
     setRrhhDataReady(false)
+    setRrhhDataError('')
     const companyId = String(activeEmpresaId)
     const [employees, vacations, references, attendance] = await Promise.all([
       listarRrhhEmpresa<Empleado & Record<string, any>>('empleadosCliente', companyId, currentUser?.role === 'jefe'),
@@ -1284,6 +1286,7 @@ export function RecursosHumanosLegacy() {
         setReferenciasTodas([])
         setNovedadesTodas([])
         setRrhhDataReady(false)
+        setRrhhDataError(error instanceof Error ? error.message : 'RRHH_DATA_UNAVAILABLE')
       }
     })
     return () => { active = false }
@@ -1567,6 +1570,15 @@ export function RecursosHumanosLegacy() {
         {perfilEmp && <ModalPerfil key="perfil" emp={perfilEmp} onClose={() => setPerfilEmp(null)} onEdit={() => { setEditEmp(perfilEmp); setPerfilEmp(null) }} />}
         {editEmp && <ModalEditarEmpleado key="editar" emp={editEmp} empresas={empresas} onSave={handleSaveEdit} onClose={() => setEditEmp(null)} />}
       </AnimatePresence>
+
+      {rrhhDataError && <div role="alert" style={{ position: 'absolute', zIndex: 20, top: 12, left: 240, right: 16, padding: 12, borderRadius: 8, background: 'rgba(127,29,29,.9)', color: '#fee2e2' }}>
+        {rrhhDataError === 'RRHH_IDENTITY_REQUIRED'
+          ? 'Tu usuario no tiene una identidad laboral activa vinculada a esta empresa. Solicita al contador que revise el vínculo de RRHH.'
+          : 'No se pudieron cargar los registros de RRHH. La migración se detuvo para proteger los datos: ' + rrhhDataError}
+      </div>}
+      {!rrhhDataError && currentUser?.role !== 'jefe' && rrhhDataReady && !empleadoPropio && <div role="status" style={{ position: 'absolute', zIndex: 20, top: 12, left: 240, right: 16, padding: 12, borderRadius: 8, background: 'rgba(120,53,15,.9)', color: '#ffedd5' }}>
+        La jefatura debe abrir primero este módulo para migrar y verificar los registros de esta empresa. No se muestran datos de otros empleados.
+      </div>}
 
       {/* Sidebar RRHH */}
       <div style={{ width: 220, borderRight: '1px solid rgba(255,255,255,0.07)', background: 'rgba(15,17,26,0.5)', padding: '24px 14px', display: 'flex', flexDirection: 'column', gap: 6 }}>
