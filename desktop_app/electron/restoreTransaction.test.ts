@@ -84,7 +84,7 @@ describe('restoreTransaction', () => {
 
   it('rolls every component back when a later component fails', async () => {
     const root = makeRoot()
-    const state = { sqlite: 'old-sqlite', dexie: 'old-dexie', rrhh: 'old-rrhh', rrhhOffice: 'old-office' }
+    const state = { sqlite: 'old-sqlite', dexie: 'old-dexie', rrhh: 'old-rrhh', rrhhOffice: 'old-office', fiscal: 'old-fiscal' }
     const events: string[] = []
     await expect(runRestoreTransaction({
       userDataPath: root,
@@ -98,6 +98,7 @@ describe('restoreTransaction', () => {
       dexie: 'old-dexie',
       rrhh: 'old-rrhh',
       rrhhOffice: 'old-office',
+      fiscal: 'old-fiscal',
     })
     expect(events.slice(-10)).toEqual(['rollback:fiscal', 'verify:fiscal', 'rollback:rrhhOffice', 'verify:rrhhOffice', 'rollback:rrhh', 'verify:rrhh', 'rollback:dexie', 'verify:dexie', 'rollback:sqlite', 'verify:sqlite'])
   })
@@ -126,7 +127,7 @@ describe('restoreTransaction', () => {
       recoveryErrors: [],
     }), { mode: 0o600 })
 
-    const state = { sqlite: 'partially-restored-sqlite', dexie: 'old-dexie', rrhh: 'old-rrhh', rrhhOffice: 'old-office' }
+    const state = { sqlite: 'partially-restored-sqlite', dexie: 'old-dexie', rrhh: 'old-rrhh', rrhhOffice: 'old-office', fiscal: 'old-fiscal' }
     const events: string[] = []
     const result = await recoverRestoreTransactions(root, makeAdapters(state, events))
     expect(result).toEqual([{ transactionId, phase: 'rolled_back' }])
@@ -135,13 +136,14 @@ describe('restoreTransaction', () => {
       dexie: 'old-dexie',
       rrhh: 'old-rrhh',
       rrhhOffice: 'old-office',
+      fiscal: 'old-fiscal',
     })
     expect(events.slice(0, 10)).toEqual(['rollback:fiscal', 'verify:fiscal', 'rollback:rrhhOffice', 'verify:rrhhOffice', 'rollback:rrhh', 'verify:rrhh', 'rollback:dexie', 'verify:dexie', 'rollback:sqlite', 'verify:sqlite'])
   })
 
   it('leaves a needs_recovery marker if rollback itself fails', async () => {
     const root = makeRoot()
-    const state = { sqlite: 'old-sqlite', dexie: 'old-dexie', rrhh: 'old-rrhh', rrhhOffice: 'old-office' }
+    const state = { sqlite: 'old-sqlite', dexie: 'old-dexie', rrhh: 'old-rrhh', rrhhOffice: 'old-office', fiscal: 'old-fiscal' }
     const events: string[] = []
     await expect(runRestoreTransaction({
       userDataPath: root,
