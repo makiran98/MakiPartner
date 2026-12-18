@@ -84,19 +84,20 @@ export async function migrateDexieStoreToSqlite(
     mergedById.set(key, row)
     migrated++
   }
-  const merged = [...mergedById.values()]
-  try {
-    await sqliteRecords.replaceStore(store, merged, companyId)
-    const installed = await sqliteRecords.list<Record<string, unknown>>(store, companyId)
-    const expected = [...merged].sort((a, b) => String(a.id).localeCompare(String(b.id)))
-    const actual = [...installed].sort((a, b) => String(a.id).localeCompare(String(b.id)))
-    if (expected.length !== actual.length || expected.some((row, index) => stable(row) !== stable(actual[index]))) {
+  const additions = [...mergedById.entries()]
+    .filter(([key]) => !previous.some(row => String(row.id) === key))
+    .map(([, row]) => row)
+  // INSERT-only batch: never replace/delete a SQLite partition during migration.
+  // A concurrent writer either commits independently or causes this atomic
+  // insert batch to fail on a duplicate key; no existing row is overwritten.
+  if (additions.length) await sqliteRecords.addMany(store, additions, companyId)
+  const installed = await sqliteRecords.list<Record<string, unknown>>(store, companyId)
+  const installedById = new Map(installed.map(row => [String(row.id), row]))
+  for (const expected of mergedById.values()) {
+    const actual = installedById.get(String(expected.id))
+    if (!actual || stable(expected) !== stable(actual)) {
       throw new Error('DEXIE_MIGRATION_VERIFICATION_FAILED')
     }
-    return { store, ...(scoped ? { companyId: String(companyId) } : {}), migrated, skippedUnassigned, verified: true }
-  } catch (error) {
-    // Restore the previous SQLite partition if post-write verification fails.
-    await sqliteRecords.replaceStore(store, previous, companyId)
-    throw error
   }
+  return { store, ...(scoped ? { companyId: String(companyId) } : {}), migrated, skippedUnassigned, verified: true }
 }
