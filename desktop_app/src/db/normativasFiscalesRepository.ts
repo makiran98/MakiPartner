@@ -75,7 +75,7 @@ async function migrateLegacyNormativa(record: NormativaFiscalMetadata): Promise<
     migrated.pdfDocumentId = await saveEncryptedAttachment(record, 'pdf', record.pdfBlob, record.pdfNombre || 'normativa.pdf')
   }
   if (record.archivoBlob && !record.archivoDocumentId) {
-    migrated.archivoDocumentId = await saveEncryptedAttachment(record, 'source', record.archivoBlob, record.archivoNombre || 'normativa.bin')
+    migrated.archivoDocumentId = await saveEncryptedAttachment(record, 'source', record.archivoBlob, record.archivoNombre || (record.formatoArchivo === 'pdf' ? 'normativa.pdf' : record.formatoArchivo === 'xlsx' ? 'normativa.xlsx' : record.formatoArchivo === 'xls' ? 'normativa.xls' : 'normativa.csv'))
   }
   const { pdfBlob: _pdfBlob, archivoBlob: _archivoBlob, ...metadata } = migrated
   await sqliteRecords.put('normativasFiscales', metadata)
