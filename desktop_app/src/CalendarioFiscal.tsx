@@ -1,5 +1,4 @@
 import { useState, useMemo, useEffect, useRef } from 'react'
-import { useLiveQuery } from 'dexie-react-hooks'
 import { db } from './db/database'
 import {
   ChevronLeft, ChevronRight,
@@ -18,6 +17,7 @@ import { escucharCambiosCalendarioMovil, publicarEmpresasCalendario, publicarEve
 import type { TaxEventType, TaxEvent } from './countries/types'
 import type { ResponsabilidadesTributarias } from '../../shared/calendarioFiscalRules'
 import { estadoEventosFiscalesRepository } from './db/estadoEventosFiscalesRepository'
+import { normativasFiscalesRepository, type NormativaFiscalMetadata } from './db/normativasFiscalesRepository'
 
 interface Client {
   id: string
@@ -202,18 +202,30 @@ export default function CalendarioFiscal() {
   const [customVencimientos, setCustomVencimientos] = useState<Record<number, number> | null>(null)
   const currentYear = new Date().getFullYear();
 
-  useLiveQuery(async () => {
-    const norm = await db.normativasFiscales.get(`${config.pais}-${currentYear}`);
-    if (norm && norm.reglas) {
-      try {
-        setCustomVencimientos(JSON.parse(norm.reglas));
-      } catch (e) {
-        setCustomVencimientos(null);
-      }
-    } else {
-      setCustomVencimientos(null);
-    }
-  }, [config.pais, currentYear]);
+  const [normativasGuardadas, setNormativasGuardadas] = useState<NormativaFiscalMetadata[]>([])
+
+  useEffect(() => {
+    let cancelled = false
+    void normativasFiscalesRepository.get(`${config.pais}-${currentYear}`).then(norm => {
+      if (cancelled) return
+      if (norm?.reglas) {
+        try { setCustomVencimientos(JSON.parse(norm.reglas)) }
+        catch { setCustomVencimientos(null) }
+      } else setCustomVencimientos(null)
+    }).catch(error => {
+      console.error('[FiscalCalendar] No se pudo cargar la normativa:', error)
+      if (!cancelled) setCustomVencimientos(null)
+    })
+    return () => { cancelled = true }
+  }, [config.pais, currentYear])
+
+  useEffect(() => {
+    let cancelled = false
+    void normativasFiscalesRepository.listByCountry(config.pais).then(rows => {
+      if (!cancelled) setNormativasGuardadas(rows)
+    }).catch(error => console.error('[FiscalCalendar] No se pudieron listar normativas:', error))
+    return () => { cancelled = true }
+  }, [config.pais, currentYear])
 
   const extraObligations: {title: string, date: Date}[] = []
 
@@ -238,11 +250,6 @@ export default function CalendarioFiscal() {
   const [pdfViewerNombre, setPdfViewerNombre] = useState<string>('')
 
   // Listar todas las normativas guardadas para el país activo
-  const normativasGuardadas = useLiveQuery(
-    () => db.normativasFiscales.where('pais').equals(config.pais).toArray(),
-    [config.pais]
-  ) ?? []
-
   useEffect(() => {
     const normativa = normativasGuardadas.find(item => item.id === `${config.pais}-${currentYear}`)
     if (!normativa?.reglas) {
@@ -278,7 +285,8 @@ export default function CalendarioFiscal() {
   }
 
   const eliminarNormativa = async (id: string) => {
-    await db.normativasFiscales.delete(id)
+    await normativasFiscalesRepository.remove(id)
+    setNormativasGuardadas(await normativasFiscalesRepository.listByCountry(config.pais))
     cerrarPdf()
   }
 
@@ -302,7 +310,7 @@ export default function CalendarioFiscal() {
 
     try {
       const id = `${config.pais}-${currentYear}`
-      const normativaExistente = await db.normativasFiscales.get(id)
+      const normativaExistente = await normativasFiscalesRepository.get(id)
       const extension = file.name.split('.').pop()?.toLowerCase()
       const esTabla = ['xlsx', 'xls', 'csv'].includes(extension || '')
 
@@ -318,18 +326,22 @@ export default function CalendarioFiscal() {
           advertencias: imported.advertencias
         }
         setSriImportedRows(imported.filas)
-        await db.normativasFiscales.put({
-          id,
-          pais: config.pais,
-          anio: currentYear,
+        const record: NormativaFiscalMetadata = {
+          id, pais: config.pais, anio: currentYear,
           reglas: JSON.stringify(reglas),
           fechaImportacion: new Date().toISOString(),
           pdfBlob: normativaExistente?.pdfBlob,
           pdfNombre: normativaExistente?.pdfNombre,
+          pdfDocumentId: normativaExistente?.pdfDocumentId,
           archivoBlob: file,
           archivoNombre: file.name,
-          formatoArchivo: extension
-        })
+          formatoArchivo: extension,
+          archivoDocumentId: normativaExistente?.archivoDocumentId
+        }
+        const sourceId = await normativasFiscalesRepository.saveAttachment(record, 'source', file, file.name)
+        if (sourceId) { record.archivoDocumentId = sourceId; delete record.archivoBlob }
+        await normativasFiscalesRepository.save(record)
+        setNormativasGuardadas(await normativasFiscalesRepository.listByCountry(config.pais))
         setSriResult({
           msg: `Se importaron ${imported.filas.length} filas estructuradas desde la hoja "${imported.hoja}". Se guardaron obligación, periodicidad, mes, tipo de contribuyente y base legal. No se activaron vencimientos automáticamente: falta asociar cada fila a las responsabilidades de cada empresa y validar fechas oficiales.`,
           events: imported.filas.map(row => {
@@ -355,18 +367,24 @@ export default function CalendarioFiscal() {
         .filter(label => textUpper.includes(label))
 
       // PDF/OCR se archiva como referencia; nunca modifica reglas automáticamente.
-      await db.normativasFiscales.put({
-        id,
-        pais: config.pais,
-        anio: currentYear,
+      const record: NormativaFiscalMetadata = {
+        id, pais: config.pais, anio: currentYear,
         reglas: normativaExistente?.reglas || '{}',
         fechaImportacion: new Date().toISOString(),
-        pdfBlob: file,
-        pdfNombre: file.name,
-        archivoBlob: file,
-        archivoNombre: file.name,
-        formatoArchivo: 'pdf'
-      })
+        pdfBlob: file, pdfNombre: file.name,
+        pdfDocumentId: normativaExistente?.pdfDocumentId,
+        archivoBlob: file, archivoNombre: file.name, formatoArchivo: 'pdf',
+        archivoDocumentId: normativaExistente?.archivoDocumentId
+      }
+      const pdfId = await normativasFiscalesRepository.saveAttachment(record, 'pdf', file, file.name)
+      if (pdfId) {
+        record.pdfDocumentId = pdfId
+        record.archivoDocumentId = pdfId
+        delete record.pdfBlob
+        delete record.archivoBlob
+      }
+      await normativasFiscalesRepository.save(record)
+      setNormativasGuardadas(await normativasFiscalesRepository.listByCountry(config.pais))
 
       setSriResult({
         msg: obligacionesDetectadas.length
@@ -383,7 +401,7 @@ export default function CalendarioFiscal() {
 
   const guardarAsociacionSRI = async (index: number, responsabilidad: string) => {
     const id = `${config.pais}-${currentYear}`
-    const normativa = await db.normativasFiscales.get(id)
+    const normativa = await normativasFiscalesRepository.get(id)
     if (!normativa?.reglas) return
     try {
       const reglas = JSON.parse(normativa.reglas)
@@ -394,7 +412,8 @@ export default function CalendarioFiscal() {
         estadoAsociacion: responsabilidad ? 'confirmada' : 'pendiente_revision',
         confirmadaEn: responsabilidad ? new Date().toISOString() : undefined
       }
-      await db.normativasFiscales.put({ ...normativa, reglas: JSON.stringify(reglas) })
+      await normativasFiscalesRepository.save({ ...normativa, reglas: JSON.stringify(reglas) })
+      setNormativasGuardadas(await normativasFiscalesRepository.listByCountry(config.pais))
       setSriImportedRows(reglas.filas)
       setSriResult(previous => previous ? {
         ...previous,
@@ -482,7 +501,8 @@ export default function CalendarioFiscal() {
     }
 
     await updateEmpresa({ ...empresa, responsabilidadesTributarias: next })
-    await db.normativasFiscales.put({ ...normativa, reglas: JSON.stringify(reglasActualizadas) })
+    await normativasFiscalesRepository.save({ ...normativa, reglas: JSON.stringify(reglasActualizadas) })
+    setNormativasGuardadas(await normativasFiscalesRepository.listByCountry(config.pais))
     setSriImportedRows(filasActualizadas!)
     setSriResult(previous => previous ? {
       ...previous,
