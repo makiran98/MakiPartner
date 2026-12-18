@@ -256,6 +256,12 @@ contextBridge.exposeInMainWorld('makiElectron', {
     deleteOfficeDocument: (input) => ipcRenderer.invoke('rrhh:deleteOfficeDocument', input),
   },
 
+  fiscal: {
+    saveDocument: (input) => ipcRenderer.invoke('fiscal:saveDocument', input),
+    readDocument: (id) => ipcRenderer.invoke('fiscal:readDocument', id),
+    deleteDocument: (id) => ipcRenderer.invoke('fiscal:deleteDocument', id),
+  },
+
   // ─── Shell / Ventana ──────────────────────────────────────────────────────
   shell: {
     openExternal: (url) => ipcRenderer.invoke('shell:openExternal', url),
