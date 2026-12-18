@@ -1,4 +1,5 @@
 import { useState, useMemo, useEffect, useRef } from 'react'
+import { useLiveQuery } from 'dexie-react-hooks'
 import { db } from './db/database'
 import {
   ChevronLeft, ChevronRight,
@@ -168,7 +169,10 @@ export default function CalendarioFiscal() {
         const targets = filterClient !== 'all'
           ? [filterClient]
           : empresas.map(empresa => String(empresa.id))
-        const states = await Promise.all(targets.map(id => estadoEventosFiscalesRepository.listForCompany(id)))
+        const [states, catalog] = await Promise.all([
+          Promise.all(targets.map(id => estadoEventosFiscalesRepository.listForCompany(id))),
+          db.eventosFiscales.toArray()
+        ])
         if (cancelled) return
         const declaredByCompany = new Map(targets.map((id, index) => [
           id, new Set(states[index].filter(row => row.declarado).map(row => row.eventoId))
@@ -177,15 +181,12 @@ export default function CalendarioFiscal() {
           setEventosDeclarados([...(declaredByCompany.get(filterClient) || [])])
           return
         }
-        // En vista agregada, un evento se considera declarado solo cuando todas
-        // las empresas a las que aplica lo han marcado como declarado.
-        const allEventIds = new Set(states.flatMap(rows => rows.map(row => row.eventoId)))
-        const declared = [...allEventIds].filter(eventId => {
-          const event = empresas.length
-            ? empresas.every(empresa => declaredByCompany.get(String(empresa.id))?.has(eventId))
-            : false
-          return event
-        })
+        const declared = catalog.filter(event => {
+          const applicable = event.clientesIds?.includes('all')
+            ? empresas.map(empresa => String(empresa.id))
+            : (event.clientesIds || []).map(String)
+          return applicable.length > 0 && applicable.every(id => declaredByCompany.get(id)?.has(String(event.id)))
+        }).map(event => String(event.id))
         setEventosDeclarados(declared)
       } catch (error) {
         console.error('[FiscalCalendar] No se pudieron cargar estados por empresa:', error)
