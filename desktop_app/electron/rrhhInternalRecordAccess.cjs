@@ -10,7 +10,7 @@ function createRrhhInternalRecordAccess({ db }) {
     if (!email) throw new Error('RRHH_INTERNAL_IDENTITY_REQUIRED')
     const matches = db.sqliteRecordList('personalInterno')
       .filter(row => String(row.email || '').trim().toLowerCase() === email)
-    if (matches.length !== 1 || !matches[0].id) throw new Error('RRHH_INTERNAL_IDENTITY_REQUIRED')
+    if (matches.length !== 1 || !matches[0].id || matches[0].estado !== 'Activo') throw new Error('RRHH_INTERNAL_IDENTITY_REQUIRED')
     return { session, employeeId: String(matches[0].id) }
   }
 
