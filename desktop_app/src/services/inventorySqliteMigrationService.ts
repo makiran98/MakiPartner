@@ -97,8 +97,21 @@ export async function migrarInventarioEmpresaSQLite(empresaId: number): Promise<
       }
 
       // Solo borrar legacy después de que SQLite haya confirmado el lote.
+      // Releer y comparar dentro de una transacción Dexie: si otra operación
+      // modificó la fila durante la migración, conservarla y abortar en vez
+      // de borrar silenciosamente una versión más reciente.
       for (const item of chunk) {
-        await table.delete(item.legacy.id)
+        await db.transaction('rw', table, async () => {
+          const current = await table.get(item.legacy.id) as LegacyRow | undefined
+          if (!current) return
+          if (Number(current.empresaId) !== empresaId) {
+            throw new Error('COMPANY_SCOPE_MISMATCH')
+          }
+          if (stableValue(current) !== stableValue(item.legacy)) {
+            throw new Error('INVENTORY_MIGRATION_LEGACY_CHANGED:' + store + ':' + stableKey(item.legacy))
+          }
+          await table.delete(item.legacy.id)
+        })
       }
     }
   }
