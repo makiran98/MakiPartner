@@ -18,7 +18,6 @@ const LEGACY_STORES = [
   'inventarioLotes',
 ] as const
 
-type MigratableStore = typeof LEGACY_STORES[number]
 type LegacyRow = Record<string, unknown> & { id: string | number; empresaId: number }
 
 const CHUNK_SIZE = 3000
