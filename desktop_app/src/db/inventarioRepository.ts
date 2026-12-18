@@ -24,7 +24,7 @@ export async function listInventarioEmpresa(empresaId: string | number): Promise
     return sqliteRecords.list<InventarioHistorial>('inventarioCliente', empresaId)
   }
   const { db } = await import('./database')
-  return db.inventarioCliente.where('empresaId').equals(empresaId as number).toArray() as Promise<InventarioHistorial[]>
+  return await db.inventarioCliente.where('empresaId').equals(empresaId as number).toArray() as unknown as InventarioHistorial[]
 }
 
 export async function listInventariosEmpresas(empresaIds: Array<string | number>): Promise<InventarioHistorial[]> {
