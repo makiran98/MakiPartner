@@ -301,7 +301,7 @@ function setupDatabaseIPC() {
     return db.sqliteRecordReplaceStore(store, records, companyId)
   })
   // Inventory writes spanning products, stock, lots and movements are atomic.
-  const INVENTORY_SQLITE_STORES = new Set(['inventarioProductos', 'inventarioBodegas', 'inventarioMovimientos', 'inventarioExistencias', 'inventarioOperaciones', 'inventarioLotes', 'inventarioCliente'])
+  const INVENTORY_SQLITE_STORES = new Set(['inventarioProductos', 'inventarioBodegas', 'inventarioMovimientos', 'inventarioExistencias', 'inventarioOperaciones', 'inventarioLotes', 'inventarioConfigContable', 'inventarioFacturasOCR', 'inventarioCliente'])
   registerMainFrameHandler(ipcMain, 'sqlite:inventory:applyBatch', (event, operations, companyId) => {
     requireEmpresaAccess(event, companyId)
     if (!Array.isArray(operations) || operations.some(operation => !INVENTORY_SQLITE_STORES.has(operation?.store))) throw new Error('SQLITE_INVENTORY_STORE_NOT_ALLOWED')
