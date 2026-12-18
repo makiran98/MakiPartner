@@ -90,7 +90,6 @@ function createFiscalDocumentStore({ app, safeStorage, fsImpl = fs, cryptoImpl =
   }
 
   function exportAll() {
-    ensureReady()
     if (!fsImpl.existsSync(root)) return []
     const names = fsImpl.readdirSync(root).filter(name => name.endsWith('.fiscal')).sort()
     if (names.length > 10000) throw new Error('FISCAL_BACKUP_DOCUMENT_LIMIT')
