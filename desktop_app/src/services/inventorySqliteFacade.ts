@@ -58,6 +58,7 @@ export {
   actualizarProductoSQLite as actualizarProducto,
   desactivarProductoSQLite as desactivarProducto,
   listarProductosSQLite as listarProductos,
+  listarBodegasSQLite as listarBodegas,
   listarMovimientosSQLite as listarMovimientos,
   listarExistenciasSQLite as listarExistencias,
   productosBajoMinimoSQLite as productosBajoMinimo,
@@ -65,3 +66,5 @@ export {
 
 export { registrarMovimientoSQLite as registrarMovimiento } from './inventorySqliteMovementService'
 export { registrarOperacionDocumentoSQLite as registrarOperacionDocumento } from './inventorySqliteDocumentService'
+
+export { migrarInventarioEmpresaSQLite } from './inventorySqliteMigrationService'
