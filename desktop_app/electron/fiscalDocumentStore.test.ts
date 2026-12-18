@@ -54,6 +54,17 @@ describe('fiscalDocumentStore', () => {
     expect(store.read('ecuador-2026-source')?.buffer).toEqual(source)
   })
 
+  it('detecta alteraciones en los metadatos autenticados del documento', () => {
+    const store = setup()
+    store.save({ id: 'ecuador-2026', pais: 'ecuador', anio: 2026,
+      fileName: 'calendario.pdf', buffer: Buffer.from('%PDF-1.7 protected') })
+    const file = path.join(root, 'private', 'fiscal', 'ecuador-2026.fiscal')
+    const envelope = JSON.parse(fs.readFileSync(file, 'utf8'))
+    envelope.fileName = 'otro.pdf'
+    fs.writeFileSync(file, JSON.stringify(envelope))
+    expect(() => store.read('ecuador-2026')).toThrow('FISCAL_DOCUMENT_INTEGRITY_ERROR')
+  })
+
   it('rechaza categorías de adjunto no permitidas', () => {
     const store = setup()
     expect(() => store.save({
