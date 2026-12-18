@@ -1,0 +1,55 @@
+import { describe, expect, it } from 'vitest'
+import { createRrhhInternalRecordAccess } from './rrhhInternalRecordAccess.cjs'
+
+describe('RRHH internal record access policy', () => {
+  const employees = [
+    { id: 10, email: 'ana@example.com', nombre: 'Ana' },
+    { id: 11, email: 'beto@example.com', nombre: 'Beto' }
+  ]
+  const db = {
+    getUserById: (id: string) => ({ email: id === 'ana-user' ? 'ANA@example.com' : 'beto@example.com' }),
+    sqliteRecordList: (store: string) => store === 'personalInterno' ? employees : []
+  }
+  const policy = createRrhhInternalRecordAccess({ db })
+
+  it('returns only the authenticated office employee and their linked records', () => {
+    const access = policy.resolve({ role: 'empleado_full', userId: 'ana-user' })
+    expect(policy.filterRows('personalInterno', employees, access)).toEqual([employees[0]])
+    expect(policy.filterRows('vacacionesPersonal', [
+      { id: 1, empleadoId: 10 }, { id: 2, empleadoId: 11 }
+    ], access)).toEqual([{ id: 1, empleadoId: 10 }])
+  })
+
+  it('requires exactly one internal employee identity', () => {
+    const noMatch = createRrhhInternalRecordAccess({
+      db: { getUserById: () => ({ email: 'missing@example.com' }), sqliteRecordList: () => employees }
+    })
+    expect(() => noMatch.resolve({ role: 'empleado_full', userId: 'missing' }))
+      .toThrow('RRHH_INTERNAL_IDENTITY_REQUIRED')
+  })
+
+  it('allows only pending self-service requests for the authenticated employee', () => {
+    const access = policy.resolve({ role: 'empleado_full', userId: 'ana-user' })
+    expect(() => policy.assertEmployeeWrite('vacacionesPersonal', {
+      empleadoId: 10, estado: 'pendiente'
+    }, access)).not.toThrow()
+    expect(() => policy.assertEmployeeWrite('asistenciaPersonal', {
+      empleadoId: 10, estado: 'pendiente'
+    }, access)).not.toThrow()
+    expect(() => policy.assertEmployeeWrite('vacacionesPersonal', {
+      empleadoId: 11, estado: 'pendiente'
+    }, access)).toThrow('RRHH_INTERNAL_EMPLOYEE_SCOPE_DENIED')
+    expect(() => policy.assertEmployeeWrite('personalInterno', {
+      id: 10, estado: 'Activo'
+    }, access)).toThrow('RRHH_INTERNAL_EMPLOYEE_WRITE_DENIED')
+    expect(() => policy.assertEmployeeWrite('vacacionesPersonal', {
+      empleadoId: 10, estado: 'aprobado'
+    }, access)).toThrow('RRHH_INTERNAL_EMPLOYEE_SCOPE_DENIED')
+  })
+
+  it('preserves full access for the office manager', () => {
+    const access = policy.resolve({ role: 'jefe', userId: 'boss' })
+    expect(policy.filterRows('personalInterno', employees, access)).toBe(employees)
+    expect(() => policy.assertEmployeeWrite('personalInterno', { id: 12 }, access)).not.toThrow()
+  })
+})
