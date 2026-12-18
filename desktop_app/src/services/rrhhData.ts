@@ -66,7 +66,13 @@ export async function listarRrhhEmpresa<T extends Record<string, any>>(
     return sqliteRecords.list<T>(store, id)
   }
   const table = (db as any).table(store)
-  return table.where('empresaId').equals(id).toArray() as Promise<T[]>
+  const keys: Array<string | number> = [id]
+  const numericKey = Number(id)
+  if (Number.isSafeInteger(numericKey) && numericKey > 0 && String(numericKey) === id) keys.push(numericKey)
+  const partitions = await Promise.all(keys.map(key => table.where('empresaId').equals(key).toArray()))
+  const byId = new Map<string, T>()
+  for (const row of partitions.flat() as T[]) byId.set(String(row.id), row)
+  return [...byId.values()]
 }
 
 export async function obtenerRrhhEmpresa<T extends Record<string, any>>(
