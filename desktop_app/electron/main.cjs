@@ -270,6 +270,8 @@ function setupDatabaseIPC() {
   // ── Almacén SQLite común para la migración progresiva desde Dexie ──
   // Todas las llamadas pasan por el proceso principal; las tablas por empresa
   // exigen autorización de cartera antes de leer o escribir.
+  // RRHH aplica además permisos por fila: los empleados solo reciben su expediente
+  // y sus solicitudes; únicamente la jefatura puede administrar el conjunto completo.
   const rrhhCompanyAccess = createRrhhCompanyRecordAccess({ db })
   const rrhhInternalAccess = createRrhhInternalRecordAccess({ db })
   const requireRecordStoreAccess = (event, store, companyId) => {
