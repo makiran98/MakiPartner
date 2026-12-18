@@ -12,11 +12,11 @@ describe('safe company-scoped inventory migration', () => {
   expect(state.commitMock).toHaveBeenCalledWith(expect.arrayContaining([expect.objectContaining({type:'check',store:'inventarioProductos',key:'p1',expected:null}),expect.objectContaining({type:'add',store:'inventarioProductos',record:expect.objectContaining({id:'p1',empresaId:4})})]),4)
   expect(state.deleteMock).toHaveBeenCalledWith('p1')
  })
- it('keeps the SQLite version when the same primary key already exists', async () => {
+ it('retains conflicting copies when the same primary key has different content', async () => {
   state.legacyRows.push({id:'p1',empresaId:4,sku:'legacy'})
   state.listMock.mockImplementation(async(store:string)=>store==='inventarioProductos'?[{id:'p1',empresaId:4,sku:'sqlite'}]:[])
-  expect(await migrarInventarioEmpresaSQLite(4)).toEqual({empresaId:4,migrated:0,preserved:1})
-  expect(state.commitMock).not.toHaveBeenCalled(); expect(state.deleteMock).toHaveBeenCalledWith('p1')
+  await expect(migrarInventarioEmpresaSQLite(4)).rejects.toThrow('INVENTORY_MIGRATION_CONFLICT')
+  expect(state.commitMock).not.toHaveBeenCalled(); expect(state.deleteMock).not.toHaveBeenCalled()
  })
  it('never deletes Dexie data if SQLite rejects the transaction', async () => {
   state.legacyRows.push({id:'p1',empresaId:4,sku:'A'}); state.commitMock.mockRejectedValueOnce(new Error('disk full'))
