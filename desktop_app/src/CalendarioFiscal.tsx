@@ -428,13 +428,14 @@ export default function CalendarioFiscal() {
 
   const guardarPeriodicidadSRI = async (index: number, periodicidad: 'mensual' | 'semestral' | '') => {
     const id = `${config.pais}-${currentYear}`
-    const normativa = await db.normativasFiscales.get(id)
+    const normativa = await normativasFiscalesRepository.get(id)
     if (!normativa?.reglas) return
     try {
       const reglas = JSON.parse(normativa.reglas)
       if (!Array.isArray(reglas.filas) || !reglas.filas[index]) return
       reglas.filas[index] = { ...reglas.filas[index], periodicidadConfirmada: periodicidad || undefined }
-      await db.normativasFiscales.put({ ...normativa, reglas: JSON.stringify(reglas) })
+      await normativasFiscalesRepository.save({ ...normativa, reglas: JSON.stringify(reglas) })
+      setNormativasGuardadas(await normativasFiscalesRepository.listByCountry(config.pais))
       setSriImportedRows(reglas.filas)
     } catch {
       setSriResult(previous => previous ? { ...previous, msg: 'No se pudo guardar la periodicidad IVA; la fila permanece sin aplicar.' } : previous)
@@ -469,7 +470,7 @@ export default function CalendarioFiscal() {
     // Validar y preparar la trazabilidad antes de modificar la empresa.
     // Así evitamos aplicar una responsabilidad si el archivo de origen ya no existe.
     const id = `${config.pais}-${currentYear}`
-    const normativa = await db.normativasFiscales.get(id)
+    const normativa = await normativasFiscalesRepository.get(id)
     if (!normativa?.reglas) {
       setSriResult(previous => previous ? { ...previous, msg: 'No se encontró el archivo SRI del ejercicio. Vuelve a importar o recuperar la normativa antes de aplicar esta fila.' } : previous)
       return
