@@ -46,6 +46,9 @@ describe('fiscalDocumentStore', () => {
     const store = setup()
     const bytes = Buffer.from('%PDF-1.7 legacy encrypted')
     const directory = path.join(root, 'private', 'fiscal')
+    // Initialize the store key through the public API before constructing a v1 fixture.
+    store.save({ id: 'ecuador-2026', pais: 'ecuador', anio: 2026,
+      fileName: 'seed.pdf', buffer: Buffer.from('%PDF-1.7 seed') })
     const secret = Buffer.from(fs.readFileSync(path.join(directory, '.key'), 'utf8'), 'base64')
     const iv = crypto.randomBytes(12)
     const cipher = crypto.createCipheriv('aes-256-gcm', secret, iv)
