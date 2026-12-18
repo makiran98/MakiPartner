@@ -500,6 +500,7 @@ export async function unlockDatabase(password: string) {
     asientosContables: NON_INDEXED_FIELDS,
     cobrosPagos: NON_INDEXED_FIELDS,
     archiveroDocumentos: NON_INDEXED_FIELDS,
+    archiveroConfig: NON_INDEXED_FIELDS,
     inventarioProductos: NON_INDEXED_FIELDS,
     inventarioBodegas: NON_INDEXED_FIELDS,
     inventarioMovimientos: NON_INDEXED_FIELDS,
