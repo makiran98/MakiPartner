@@ -10,6 +10,8 @@ function createRrhhCompanyRecordAccess({ db }) {
         String(identity.company_id) !== String(companyId) || !identity.legacy_employee_id) {
       throw new Error('RRHH_IDENTITY_REQUIRED')
     }
+    const employee = db.sqliteRecordGet('empleadosCliente', identity.legacy_employee_id, companyId)
+    if (!employee || employee.estado !== 'Activo') throw new Error('RRHH_IDENTITY_REQUIRED')
     return { session, identity }
   }
 
