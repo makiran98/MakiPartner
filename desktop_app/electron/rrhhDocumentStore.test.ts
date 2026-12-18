@@ -71,6 +71,12 @@ describe('almacenamiento privado cifrado de documentos RRHH', () => {
     })])
   })
 
+  it('exporta una lista vacía sin depender del llavero del sistema', () => {
+    const storage = createStore()
+    available = false
+    expect(storage.exportAll()).toEqual([])
+  })
+
   it('restaura documentos exportados en almacenamiento privado cifrado', () => {
     const source = createStore()
     source.save({
