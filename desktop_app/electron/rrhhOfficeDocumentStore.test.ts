@@ -21,7 +21,7 @@ describe('documentos privados del despacho (sin empresa cliente)', () => {
     root = directory
     return createRrhhOfficeDocumentStore({ app: { getPath: () => directory }, safeStorage })
   }
-  afterEach(() => { if (root) fs.rmSync(root, { recursive: true, force: true }); root = undefined; keyring.clear() })
+  afterEach(() => { if (root) fs.rmSync(root, { recursive: true, force: true }); root = undefined; keyring.clear(); encryptionAvailable = true })
   it('guarda cifrado bajo ámbito exclusivo del despacho y del empleado', () => {
     const store = create()
     const doc = store.save({ employeeId: 4, fileName: 'contrato.pdf', category: 'contratos', mimeType: 'application/pdf', buffer: pdf() })
