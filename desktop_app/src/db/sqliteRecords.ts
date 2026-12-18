@@ -5,7 +5,7 @@ export type SqliteRecordStore =
   | 'eventosFiscales' | 'mensajesChat' | 'normativasFiscales' | 'syncQueue'
   | 'vacacionesCliente' | 'referenciasCliente' | 'asistenciaNovedades'
   | 'cuentasContables' | 'asientosContables' | 'cobrosPagos'
-  | 'archiveroDocumentos' | 'inventarioProductos' | 'inventarioBodegas'
+  | 'archiveroDocumentos' | 'archiveroConfig' | 'inventarioProductos' | 'inventarioBodegas'
   | 'inventarioMovimientos' | 'inventarioExistencias' | 'inventarioOperaciones'
   | 'inventarioLotes' | 'inventarioConfigContable' | 'inventarioFacturasOCR'
 
