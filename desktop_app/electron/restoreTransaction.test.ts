@@ -141,7 +141,7 @@ describe('restoreTransaction', () => {
     expect(events.slice(0, 10)).toEqual(['rollback:fiscal', 'verify:fiscal', 'rollback:rrhhOffice', 'verify:rrhhOffice', 'rollback:rrhh', 'verify:rrhh', 'rollback:dexie', 'verify:dexie', 'rollback:sqlite', 'verify:sqlite'])
   })
 
-  it('rechaza una transacción de intercambio sin snapshot de alguno de los componentes', () => {
+  it('rechaza una transacción de intercambio sin snapshot de alguno de los componentes', async () => {
     const root = makeRoot()
     const transactionId = '123e4567-e89b-42d3-a456-426614174004'
     const now = new Date().toISOString()
@@ -168,7 +168,7 @@ describe('restoreTransaction', () => {
     expect(() => readManifest(filePath)).toThrow(
       'Manifiesto de restauración sin snapshots completos'
     )
-    expect(() => recoverRestoreTransactions(root, makeAdapters(
+    await expect(recoverRestoreTransactions(root, makeAdapters(
       { sqlite: 'partial', dexie: 'old', rrhh: 'old', rrhhOffice: 'old', fiscal: 'old' },
       []
     ))).rejects.toThrow('Manifiesto de restauración sin snapshots completos')
