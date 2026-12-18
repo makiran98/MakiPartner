@@ -55,6 +55,16 @@ function createRrhhInternalRecordAccess({ db }) {
           String(record.motivo || '').length > 500) {
         throw new Error('RRHH_INTERNAL_ATTENDANCE_INVALID')
       }
+      const existing = db.sqliteRecordList('asistenciaPersonal')
+        .filter(item => String(item.empleadoId ?? '') === access.employeeId && item.estado !== 'rechazado')
+      const absenceTypes = new Set(['ausencia', 'permiso', 'vacacion'])
+      const overlap = existing.some(item => {
+        const itemEnd = String(item.fechaFin || item.fechaInicio || '')
+        const itemStart = String(item.fechaInicio || '')
+        if (itemStart > end || itemEnd < start) return false
+        return item.tipo === record.tipo || (absenceTypes.has(item.tipo) && absenceTypes.has(record.tipo))
+      })
+      if (overlap) throw new Error('RRHH_INTERNAL_ATTENDANCE_OVERLAP')
     }
   }
 
