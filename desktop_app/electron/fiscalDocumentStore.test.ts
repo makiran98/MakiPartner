@@ -88,6 +88,44 @@ describe('fiscalDocumentStore', () => {
     }])
   })
 
+  it('importa y re-cifra adjuntos en el almacén local de destino', () => {
+    const source = setup()
+    const bytes = Buffer.from('%PDF-1.7 portable backup')
+    source.save({ id: 'ecuador-2026', pais: 'ecuador', anio: 2026, kind: 'pdf', fileName: 'calendario.pdf', buffer: bytes })
+    const backupPayload = source.exportAll()
+
+    const destinationRoot = path.join(root, 'destination')
+    const destination = createFiscalDocumentStore({
+      app: { getPath: () => root }, safeStorage,
+      rootPath: path.join(destinationRoot, 'private', 'fiscal')
+    })
+    expect(destination.importAll(backupPayload)).toMatchObject({ ok: true, documentCount: 1 })
+    expect(destination.read('ecuador-2026-pdf')?.buffer).toEqual(bytes)
+    const encrypted = fs.readFileSync(path.join(destinationRoot, 'private', 'fiscal', 'ecuador-2026-pdf.fiscal'))
+    expect(encrypted.includes(bytes)).toBe(false)
+  })
+
+  it('reemplaza el conjunto completo de adjuntos y conserva los bytes', () => {
+    const store = setup()
+    store.save({ id: 'ecuador-2025', pais: 'ecuador', anio: 2025, fileName: 'old.csv', buffer: Buffer.from('old') })
+    const incoming = [{
+      id: 'ecuador-2026-source', pais: 'ecuador', anio: 2026, kind: 'source',
+      fileName: 'new.csv', buffer: Buffer.from('new').toString('base64')
+    }]
+    expect(store.replaceAll(incoming)).toMatchObject({ ok: true, documentCount: 1 })
+    expect(store.read('ecuador-2025')).toBeNull()
+    expect(store.read('ecuador-2026-source')?.buffer).toEqual(Buffer.from('new'))
+  })
+
+  it('rechaza una restauración inválida sin tocar los adjuntos activos', () => {
+    const store = setup()
+    const original = Buffer.from('original')
+    store.save({ id: 'ecuador-2026', pais: 'ecuador', anio: 2026, fileName: 'active.csv', buffer: original })
+    expect(() => store.replaceAll([{ id: 'invalid', pais: 'ecuador', anio: 2026,
+      fileName: 'bad.exe', kind: null, buffer: Buffer.from('bad').toString('base64') }])).toThrow()
+    expect(store.read('ecuador-2026')?.buffer).toEqual(original)
+  })
+
   it('elimina solo el archivo del ejercicio solicitado', () => {
     const store = setup()
     store.save({ id: 'ecuador-2026', pais: 'ecuador', anio: 2026, fileName: 'a.csv', buffer: Buffer.from('a') })
