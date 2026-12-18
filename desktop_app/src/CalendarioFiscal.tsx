@@ -529,13 +529,20 @@ export default function CalendarioFiscal() {
   const countDeclaradas = allEvents.filter(e => e.status === 'done').length
 
   const handleToggleEvent = async (id: string) => {
+    // El estado "declarado" pertenece a una empresa concreta, nunca al despacho
+    // completo. No permitir marcar desde la vista agregada "Todas".
+    const empresaId = filterClient !== 'all' ? filterClient : ''
+    if (!empresaId || !realClients.some(client => client.id === empresaId)) {
+      setSelectedEvent(null)
+      return
+    }
+
     const existente = await db.eventosFiscales.get(id)
     if (existente) {
-      const yaDeclarado = Object.values(existente.declaradoPor || {}).some(Boolean)
-      await db.eventosFiscales.put({
-        ...existente,
-        declaradoPor: yaDeclarado ? {} : { ...(existente.declaradoPor || {}), local: true }
-      })
+      const declaradoPor = { ...(existente.declaradoPor || {}) }
+      if (declaradoPor[empresaId]) delete declaradoPor[empresaId]
+      else declaradoPor[empresaId] = true
+      await db.eventosFiscales.put({ ...existente, declaradoPor })
     } else {
       await db.eventosFiscales.add({
         id,
@@ -543,8 +550,8 @@ export default function CalendarioFiscal() {
         titulo: id,
         tipo: 'custom',
         descripcion: 'Marcado como declarado por el usuario',
-        clientesIds: ['all'],
-        declaradoPor: { local: true }
+        clientesIds: [empresaId],
+        declaradoPor: { [empresaId]: true }
       })
     }
     setSelectedEvent(null)
