@@ -309,6 +309,12 @@ function setupDatabaseIPC() {
     const access = requireRecordStoreAccess(event, store, companyId)
     rrhhCompanyAccess.assertEmployeeWrite(store, record, access)
     rrhhInternalAccess.assertEmployeeWrite(store, record, access)
+    if (store === 'personalInterno' && record?.email) {
+      const email = String(record.email).trim().toLowerCase()
+      const duplicate = db.sqliteRecordList('personalInterno')
+        .some(row => String(row.email || '').trim().toLowerCase() === email)
+      if (duplicate) throw new Error('RRHH_INTERNAL_EMAIL_DUPLICATE')
+    }
     return db.sqliteRecordAdd(store, record, companyId)
   })
   registerMainFrameHandler(ipcMain, 'sqlite:records:put', (event, store, record, companyId) => {
@@ -322,6 +328,12 @@ function setupDatabaseIPC() {
       const current = db.sqliteRecordGet(store, record?.id, companyId)
       if (rrhhInternalAccess.filterRows(store, current ? [current] : [], access).length === 0) throw new Error('RRHH_INTERNAL_EMPLOYEE_SCOPE_DENIED')
       throw new Error('RRHH_INTERNAL_EMPLOYEE_UPDATE_DENIED')
+    }
+    if (store === 'personalInterno' && record?.email) {
+      const email = String(record.email).trim().toLowerCase()
+      const duplicate = db.sqliteRecordList('personalInterno')
+        .some(row => String(row.id) !== String(record.id) && String(row.email || '').trim().toLowerCase() === email)
+      if (duplicate) throw new Error('RRHH_INTERNAL_EMAIL_DUPLICATE')
     }
     return db.sqliteRecordPut(store, record, companyId)
   })
