@@ -32,7 +32,7 @@ function createRrhhInternalRecordAccess({ db }) {
     const expectedState = store === 'referenciasPersonal' ? 'Faltante' : 'pendiente'
     const employee = db.sqliteRecordGet('personalInterno', access.employeeId)
     if (!employee || employee.estado !== 'Activo' ||
-        !belongs(store, record, access) || Object.prototype.hasOwnProperty.call(record, 'empresaId') ||
+        !belongs(store, record, access) || ['empresaId', 'empresa_id', 'companyId', 'company_id'].some(key => Object.prototype.hasOwnProperty.call(record, key)) ||
         record.estado !== expectedState || record.aprobadoPor) {
       throw new Error('RRHH_INTERNAL_EMPLOYEE_SCOPE_DENIED')
     }
