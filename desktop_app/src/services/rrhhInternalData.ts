@@ -68,7 +68,7 @@ export async function agregarRrhhInterno<T extends Record<string, any>>(
   record: T,
   allowMigration = true
 ): Promise<string | number> {
-  if (Object.prototype.hasOwnProperty.call(record, 'empresaId')) {
+  if (['empresaId', 'empresa_id', 'companyId', 'company_id'].some(key => Object.prototype.hasOwnProperty.call(record, key))) {
     throw new Error('Los registros de RRHH interno no deben asociarse a empresas clientes.')
   }
   if (isElectronRrhhInternalSqlite()) {
