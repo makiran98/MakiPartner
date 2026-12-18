@@ -126,6 +126,15 @@ describe('migrateDexieStoreToSqlite', () => {
     expect(sqlite.replaceStore).not.toHaveBeenCalled()
   })
 
+  it('exige empresa para estados fiscales y configuración del archivero', async () => {
+    await expect(migrateDexieStoreToSqlite('estadoEventosFiscales'))
+      .rejects.toThrow('COMPANY_SCOPE_REQUIRED')
+    await expect(migrateDexieStoreToSqlite('archiveroConfig'))
+      .rejects.toThrow('COMPANY_SCOPE_REQUIRED')
+    expect(sqlite.addMany).not.toHaveBeenCalled()
+    expect(sqlite.replaceStore).not.toHaveBeenCalled()
+  })
+
   it('no asigna filas históricas sin empresa a ninguna cartera', async () => {
     dexieRows.rows = [{ id: 'legacy', nombre: 'Registro histórico' }]
     const result = await migrateDexieStoreToSqlite('empleadosCliente', 'A')
