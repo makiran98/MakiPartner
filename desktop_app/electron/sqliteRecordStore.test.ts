@@ -52,6 +52,29 @@ describe('SQLite record store — migración progresiva de Dexie', () => {
     }, { companyId: 'B' })).toThrow('COMPANY_SCOPE_MISMATCH')
   })
 
+  it('aísla el estado de declaración fiscal del mismo evento entre empresas', () => {
+    setup()
+    store.put('estadoEventosFiscales', {
+      id: 'A::iva-2026-01', empresaId: 'A', eventoId: 'iva-2026-01',
+      declarado: true, actualizadoEn: '2026-12-17T00:00:00.000Z'
+    }, { companyId: 'A' })
+    store.put('estadoEventosFiscales', {
+      id: 'B::iva-2026-01', empresaId: 'B', eventoId: 'iva-2026-01',
+      declarado: false, actualizadoEn: '2026-12-17T00:00:00.000Z'
+    }, { companyId: 'B' })
+
+    expect(store.list('estadoEventosFiscales', { companyId: 'A' })).toMatchObject([
+      { empresaId: 'A', eventoId: 'iva-2026-01', declarado: true }
+    ])
+    expect(store.list('estadoEventosFiscales', { companyId: 'B' })).toMatchObject([
+      { empresaId: 'B', eventoId: 'iva-2026-01', declarado: false }
+    ])
+    expect(store.get('estadoEventosFiscales', 'A::iva-2026-01', { companyId: 'B' })).toBeNull()
+    expect(() => store.put('estadoEventosFiscales', {
+      id: 'wrong', empresaId: 'A', eventoId: 'otro', declarado: true
+    }, { companyId: 'B' })).toThrow('COMPANY_SCOPE_MISMATCH')
+  })
+
   it('migra el esquema inicial sin perder filas y permite el mismo ID en otra empresa', () => {
     connection = new Database(':memory:')
     connection.exec(`
