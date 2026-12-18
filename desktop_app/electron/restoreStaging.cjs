@@ -226,7 +226,7 @@ function validateFiscalBackupDocuments(input) {
     if (!item || typeof item !== 'object' || Array.isArray(item) ||
         typeof item.id !== 'string' || typeof item.pais !== 'string' ||
         !Number.isInteger(item.anio) || !['pdf', 'source', null].includes(item.kind) ||
-        typeof item.fileName !== 'string' || typeof item.buffer !== 'string' ||
+        typeof item.fileName !== 'string' || item.fileName.length > 160 || typeof item.buffer !== 'string' ||
         item.buffer.length === 0 || item.buffer.length > 36 * 1024 * 1024 ||
         !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(item.buffer)) throw new Error('FISCAL_BACKUP_DOCUMENT_INVALID')
     const bytes = Buffer.from(item.buffer, 'base64')
@@ -234,7 +234,7 @@ function validateFiscalBackupDocuments(input) {
     if (!bytes.length || bytes.toString('base64') !== item.buffer || bytes.length > 25 * 1024 * 1024 ||
         !/^[a-z0-9_-]{2,20}$/i.test(item.pais) || item.anio < 2000 || item.anio > 2200 ||
         item.id !== item.pais + '-' + item.anio + (item.kind ? '-' + item.kind : '') ||
-        path.basename(item.fileName) !== item.fileName || item.fileName.includes('\0') ||
+        path.basename(item.fileName) !== item.fileName || item.fileName.includes('\\') || item.fileName.includes('\0') ||
         !['.pdf', '.xlsx', '.xls', '.csv'].includes(extension)) throw new Error('FISCAL_BACKUP_DOCUMENT_INVALID')
     totalBytes += bytes.length
     if (totalBytes > 512 * 1024 * 1024) throw new Error('FISCAL_BACKUP_TOTAL_SIZE_EXCEEDED')
