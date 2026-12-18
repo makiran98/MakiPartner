@@ -3,8 +3,8 @@ import { createRrhhInternalRecordAccess } from './rrhhInternalRecordAccess.cjs'
 
 describe('RRHH internal record access policy', () => {
   const employees = [
-    { id: 10, email: 'ana@example.com', nombre: 'Ana' },
-    { id: 11, email: 'beto@example.com', nombre: 'Beto' }
+    { id: 10, email: 'ana@example.com', nombre: 'Ana', estado: 'Activo' },
+    { id: 11, email: 'beto@example.com', nombre: 'Beto', estado: 'Activo' }
   ]
   const db = {
     getUserById: (id: string) => ({ email: id === 'ana-user' ? 'ANA@example.com' : 'beto@example.com' }),
