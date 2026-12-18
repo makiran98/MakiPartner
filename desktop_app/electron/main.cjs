@@ -48,6 +48,7 @@ const { registerRrhhIdentityIpc } = require('./rrhhIdentityIpc.cjs')
 const { assertNoPendingRestoreTransactions } = require('./restoreStartupGuard.cjs')
 const { COMPANY_SCOPED_STORES } = require('./sqliteRecordStore.cjs')
 const { createRrhhCompanyRecordAccess } = require('./rrhhCompanyRecordAccess.cjs')
+const { createRrhhInternalRecordAccess, RRHH_INTERNAL_STORES } = require('./rrhhInternalRecordAccess.cjs')
 
 const localSessions = createSessionRegistry()
 const rrhhDocumentStore = createRrhhDocumentStore({ app, safeStorage })
@@ -270,31 +271,42 @@ function setupDatabaseIPC() {
   // Todas las llamadas pasan por el proceso principal; las tablas por empresa
   // exigen autorización de cartera antes de leer o escribir.
   const rrhhCompanyAccess = createRrhhCompanyRecordAccess({ db })
+  const rrhhInternalAccess = createRrhhInternalRecordAccess({ db })
   const requireRecordStoreAccess = (event, store, companyId) => {
     if (COMPANY_SCOPED_STORES.has(store)) {
       const session = requireEmpresaAccess(event, companyId)
       return rrhhCompanyAccess.resolve(session, store, companyId)
+    }
+    if (RRHH_INTERNAL_STORES.has(store)) {
+      const session = requireLocalRole(event, ['jefe', 'empleado_full', 'empleado_limitado'])
+      return { ...rrhhInternalAccess.resolve(session), identity: null }
     }
     return { session: requireLocalRole(event, ['jefe']), identity: null }
   }
   registerMainFrameHandler(ipcMain, 'sqlite:records:list', (event, store, companyId) => {
     const access = requireRecordStoreAccess(event, store, companyId)
     const rows = db.sqliteRecordList(store, companyId)
-    return rrhhCompanyAccess.filterRows(store, rows, access)
+    if (access.identity) return rrhhCompanyAccess.filterRows(store, rows, access)
+    if (access.employeeId != null) return rrhhInternalAccess.filterRows(store, rows, access)
+    return rows
   })
   registerMainFrameHandler(ipcMain, 'sqlite:records:get', (event, store, key, companyId) => {
     const access = requireRecordStoreAccess(event, store, companyId)
     const row = db.sqliteRecordGet(store, key, companyId)
-    return access.identity && rrhhCompanyAccess.filterRows(store, row ? [row] : [], access).length === 0 ? null : row
+    if (access.identity && rrhhCompanyAccess.filterRows(store, row ? [row] : [], access).length === 0) return null
+    if (access.employeeId != null && rrhhInternalAccess.filterRows(store, row ? [row] : [], access).length === 0) return null
+    return row
   })
   registerMainFrameHandler(ipcMain, 'sqlite:records:addMany', (event, store, records, companyId) => {
     const access = requireRecordStoreAccess(event, store, companyId)
     if (access.identity) throw new Error('RRHH_EMPLOYEE_BATCH_WRITE_DENIED')
+    if (access.employeeId != null) throw new Error('RRHH_INTERNAL_EMPLOYEE_BATCH_WRITE_DENIED')
     return db.sqliteRecordAddMany(store, records, companyId)
   })
   registerMainFrameHandler(ipcMain, 'sqlite:records:add', (event, store, record, companyId) => {
     const access = requireRecordStoreAccess(event, store, companyId)
     rrhhCompanyAccess.assertEmployeeWrite(store, record, access)
+    rrhhInternalAccess.assertEmployeeWrite(store, record, access)
     return db.sqliteRecordAdd(store, record, companyId)
   })
   registerMainFrameHandler(ipcMain, 'sqlite:records:put', (event, store, record, companyId) => {
@@ -304,16 +316,23 @@ function setupDatabaseIPC() {
       if (rrhhCompanyAccess.filterRows(store, current ? [current] : [], access).length === 0) throw new Error('RRHH_EMPLOYEE_SCOPE_DENIED')
       throw new Error('RRHH_EMPLOYEE_UPDATE_DENIED')
     }
+    if (access.employeeId != null) {
+      const current = db.sqliteRecordGet(store, record?.id, companyId)
+      if (rrhhInternalAccess.filterRows(store, current ? [current] : [], access).length === 0) throw new Error('RRHH_INTERNAL_EMPLOYEE_SCOPE_DENIED')
+      throw new Error('RRHH_INTERNAL_EMPLOYEE_UPDATE_DENIED')
+    }
     return db.sqliteRecordPut(store, record, companyId)
   })
   registerMainFrameHandler(ipcMain, 'sqlite:records:remove', (event, store, key, companyId) => {
     const access = requireRecordStoreAccess(event, store, companyId)
     if (access.identity) throw new Error('RRHH_EMPLOYEE_DELETE_DENIED')
+    if (access.employeeId != null) throw new Error('RRHH_INTERNAL_EMPLOYEE_DELETE_DENIED')
     return db.sqliteRecordRemove(store, key, companyId)
   })
   registerMainFrameHandler(ipcMain, 'sqlite:records:replaceStore', (event, store, records, companyId) => {
     const access = requireRecordStoreAccess(event, store, companyId)
     if (access.identity) throw new Error('RRHH_EMPLOYEE_REPLACE_DENIED')
+    if (access.employeeId != null) throw new Error('RRHH_INTERNAL_EMPLOYEE_REPLACE_DENIED')
     return db.sqliteRecordReplaceStore(store, records, companyId)
   })
 
