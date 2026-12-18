@@ -156,6 +156,8 @@ function createRrhhDocumentStore({ app, safeStorage, fsImpl = fs, cryptoImpl = c
   }
 
   function exportAll() {
+    // An empty store needs neither a key nor an available OS keyring.
+    if (!fsImpl.existsSync(root)) return []
     const key = loadKey()
     const documents = []
     const walk = directory => {
