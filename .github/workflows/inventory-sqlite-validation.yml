@@ -7,6 +7,8 @@ on:
       - "desktop_app/src/services/inventorySqlite*.ts"
       - "desktop_app/src/services/inventorySqlite*.test.ts"
       - "desktop_app/electron/sqliteRecordStore.cjs"
+      - "desktop_app/electron/sqliteRecordStore.test.ts"
+      - "desktop_app/electron/main.cjs"
       - "desktop_app/electron/database.cjs"
       - "desktop_app/electron/preload.cjs"
       - "desktop_app/package.json"
