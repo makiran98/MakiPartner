@@ -46,13 +46,14 @@ function createFiscalDocumentStore({ app, safeStorage, fsImpl = fs, cryptoImpl =
     const pais = String(input.pais || '')
     const anio = Number(input.anio)
     const fileName = String(input.fileName || '')
+    const kind = input.kind === undefined ? '' : String(input.kind)
     const extension = path.extname(fileName).toLowerCase()
     const buffer = Buffer.isBuffer(input.buffer) ? input.buffer : Buffer.from(input.buffer || [])
     if (!/^[a-z0-9_-]{2,20}$/i.test(pais) || !Number.isInteger(anio) || anio < 2000 || anio > 2200 ||
         !/^[^\\/\\0]{1,160}$/.test(fileName) || !EXTENSIONS.has(extension) ||
-        !buffer.length || buffer.length > MAX_BYTES) throw new Error('FISCAL_DOCUMENT_INVALID')
+        !buffer.length || buffer.length > MAX_BYTES || (kind !== '' && !['pdf', 'source'].includes(kind))) throw new Error('FISCAL_DOCUMENT_INVALID')
     if (id !== pais + '-' + anio) throw new Error('FISCAL_DOCUMENT_SCOPE_MISMATCH')
-    return { id, pais, anio, fileName, buffer }
+    return { id: kind ? id + '-' + kind : id, pais, anio, kind, fileName, buffer }
   }
 
   function save(input) {
@@ -62,7 +63,7 @@ function createFiscalDocumentStore({ app, safeStorage, fsImpl = fs, cryptoImpl =
     const cipher = cryptoImpl.createCipheriv('aes-256-gcm', encryptionKey, iv)
     const encrypted = Buffer.concat([cipher.update(item.buffer), cipher.final()])
     const envelope = Buffer.from(JSON.stringify({
-      version: 1, id: item.id, pais: item.pais, anio: item.anio,
+      version: 1, id: item.id, pais: item.pais, anio: item.anio, kind: item.kind || null,
       fileName: item.fileName, iv: iv.toString('base64'),
       tag: cipher.getAuthTag().toString('base64'), data: encrypted.toString('base64')
     }))
@@ -77,7 +78,7 @@ function createFiscalDocumentStore({ app, safeStorage, fsImpl = fs, cryptoImpl =
   }
 
   function read(id) {
-    if (typeof id !== 'string' || !/^[a-z0-9_-]{2,20}-\d{4}$/i.test(id)) throw new Error('FISCAL_DOCUMENT_NOT_FOUND')
+    if (typeof id !== 'string' || !/^[a-z0-9_-]{2,20}-\d{4}(?:-(?:pdf|source))?$/i.test(id)) throw new Error('FISCAL_DOCUMENT_NOT_FOUND')
     const file = path.join(root, id + '.fiscal')
     if (!fsImpl.existsSync(file)) return null
     const envelope = JSON.parse(fsImpl.readFileSync(file, 'utf8'))
@@ -85,11 +86,12 @@ function createFiscalDocumentStore({ app, safeStorage, fsImpl = fs, cryptoImpl =
     const decipher = cryptoImpl.createDecipheriv('aes-256-gcm', key(), Buffer.from(envelope.iv, 'base64'))
     decipher.setAuthTag(Buffer.from(envelope.tag, 'base64'))
     const buffer = Buffer.concat([decipher.update(Buffer.from(envelope.data, 'base64')), decipher.final()])
-    return { id, pais: envelope.pais, anio: envelope.anio, fileName: envelope.fileName, buffer }
+    return { id, pais: envelope.pais, anio: envelope.anio, kind: envelope.kind || null, fileName: envelope.fileName, buffer }
   }
 
   function remove(id) {
-    const file = path.join(root, String(id) + '.fiscal')
+    if (typeof id !== 'string' || !/^[a-z0-9_-]{2,20}-\d{4}(?:-(?:pdf|source))?$/i.test(id)) throw new Error('FISCAL_DOCUMENT_NOT_FOUND')
+    const file = path.join(root, id + '.fiscal')
     if (!fsImpl.existsSync(file)) return false
     fsImpl.unlinkSync(file)
     return true
