@@ -27,7 +27,7 @@ function assertCompany(companyId: number) {
   if (!Number.isSafeInteger(companyId) || companyId <= 0) throw new Error('Selecciona una empresa válida.')
 }
 
-function stableKey(row: LegacyRow): string {
+function stableValue(value: unknown): string {\n  if (Array.isArray(value)) return '[' + value.map(stableValue).join(',') + ']'\n  if (value && typeof value === 'object') {\n    const record = value as Record<string, unknown>\n    return '{' + Object.keys(record).sort().map(key => JSON.stringify(key) + ':' + stableValue(record[key])).join(',') + '}'\n  }\n  return JSON.stringify(value) ?? 'undefined'\n}\n\nfunction stableKey(row: LegacyRow): string {
   if (row.id === undefined || row.id === null || String(row.id).trim() === '') {
     throw new Error('INVENTORY_MIGRATION_ROW_WITHOUT_ID')
   }
