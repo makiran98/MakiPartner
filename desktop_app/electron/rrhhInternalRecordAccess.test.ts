@@ -35,7 +35,8 @@ describe('RRHH internal record access policy', () => {
       empleadoId: 10, estado: 'pendiente'
     }, access)).not.toThrow()
     expect(() => policy.assertEmployeeWrite('asistenciaPersonal', {
-      empleadoId: 10, estado: 'pendiente'
+      empleadoId: 10, estado: 'pendiente', tipo: 'permiso',
+      fechaInicio: '2026-12-18', fechaFin: '2026-12-18', horas: 1, motivo: 'Cita médica'
     }, access)).not.toThrow()
     expect(() => policy.assertEmployeeWrite('referenciasPersonal', {
       empleadoId: 10, estado: 'Faltante', doc: 'Contrato'
