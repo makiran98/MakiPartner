@@ -17,6 +17,7 @@ import { useAuth } from './context/AuthContext'
 import { escucharCambiosCalendarioMovil, publicarEmpresasCalendario, publicarEventosCalendario } from './services/firebaseCalendarSync'
 import type { TaxEventType, TaxEvent } from './countries/types'
 import type { ResponsabilidadesTributarias } from '../../shared/calendarioFiscalRules'
+import { toggleDeclaradoPorEmpresa } from './services/calendarioEmpresaState'
 
 interface Client {
   id: string
@@ -539,9 +540,7 @@ export default function CalendarioFiscal() {
 
     const existente = await db.eventosFiscales.get(id)
     if (existente) {
-      const declaradoPor = { ...(existente.declaradoPor || {}) }
-      if (declaradoPor[empresaId]) delete declaradoPor[empresaId]
-      else declaradoPor[empresaId] = true
+      const declaradoPor = toggleDeclaradoPorEmpresa(existente.declaradoPor, empresaId)
       await db.eventosFiscales.put({ ...existente, declaradoPor })
     } else {
       await db.eventosFiscales.add({
