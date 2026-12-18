@@ -9,8 +9,9 @@ const { createRrhhOfficeDocumentStore } = require('./rrhhOfficeDocumentStore.cjs
 describe('documentos privados del despacho (sin empresa cliente)', () => {
   let root: string | undefined
   const keyring = new Map<string, string>()
+  let encryptionAvailable = true
   const safeStorage = {
-    isEncryptionAvailable: () => true,
+    isEncryptionAvailable: () => encryptionAvailable,
     encryptString: (value: string) => { const b = Buffer.from('safe:' + value); keyring.set(b.toString('base64'), value); return b },
     decryptString: (value: Buffer) => { const v = keyring.get(Buffer.from(value).toString('base64')); if (!v) throw Error('KEY_UNAVAILABLE'); return v }
   }
@@ -32,6 +33,11 @@ describe('documentos privados del despacho (sin empresa cliente)', () => {
     const file = path.join(root!, 'private', 'rrhh-office-documents', 'empleado-4', doc.id + '.rrhhd')
     expect(fs.readFileSync(file, 'utf8')).not.toContain('%PDF-1.7')
     expect(store.remove(4, doc.id)).toBe(true)
+  })
+  it('exporta una lista vacía sin depender del llavero del sistema', () => {
+    const store = create()
+    encryptionAvailable = false
+    expect(store.exportAll()).toEqual([])
   })
   it('exporta los documentos internos descifrados para el contenedor integral sin incluir rutas ni claves', () => {
     const store = create()
