@@ -1,5 +1,6 @@
 import { sqliteRecords } from './sqliteRecords'
 import { toggleDeclaradoPorEmpresa } from '../services/calendarioEmpresaState'
+import type { EventoFiscalEntity } from './database'
 
 export interface EstadoEventoFiscal {
   id: string
@@ -22,6 +23,12 @@ function isElectron() {
  * event catalog. Legacy Dexie maps are migrated lazily, one company at a time.
  */
 export const estadoEventosFiscalesRepository = {
+  async listCatalog(): Promise<EventoFiscalEntity[]> {
+    if (isElectron()) return sqliteRecords.list<EventoFiscalEntity>('eventosFiscales')
+    const { db } = await import('./database')
+    return db.eventosFiscales.toArray()
+  },
+
   async listForCompany(empresaId: string): Promise<EstadoEventoFiscal[]> {
     const scope = String(empresaId || '').trim()
     if (!scope) throw new Error('FISCAL_COMPANY_SCOPE_REQUIRED')
