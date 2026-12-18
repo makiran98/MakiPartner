@@ -3,7 +3,7 @@ import { createRrhhCompanyRecordAccess } from './rrhhCompanyRecordAccess.cjs'
 
 describe('RRHH company record access policy', () => {
   const identity = { company_id: 'A', legacy_employee_id: '101', status: 'active' }
-  const db = { getMyRrhhIdentity: () => identity }
+  const db = { getMyRrhhIdentity: () => identity, sqliteRecordGet: () => ({ id: 101, empresaId: 'A', estado: 'Activo' }) }
   const policy = createRrhhCompanyRecordAccess({ db })
   const employeeSession = { role: 'empleado_full', userId: 'user-1' }
 
@@ -21,6 +21,14 @@ describe('RRHH company record access policy', () => {
 
   it('denies an identity from a different company', () => {
     expect(() => policy.resolve(employeeSession, 'empleadosCliente', 'B'))
+      .toThrow('RRHH_IDENTITY_REQUIRED')
+  })
+
+  it('denies access when the linked client employee record is inactive', () => {
+    const inactive = createRrhhCompanyRecordAccess({
+      db: { getMyRrhhIdentity: () => identity, sqliteRecordGet: () => ({ id: 101, empresaId: 'A', estado: 'Inactivo' }) }
+    })
+    expect(() => inactive.resolve(employeeSession, 'empleadosCliente', 'A'))
       .toThrow('RRHH_IDENTITY_REQUIRED')
   })
 
