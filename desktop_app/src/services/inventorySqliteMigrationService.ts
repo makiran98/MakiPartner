@@ -16,6 +16,8 @@ const LEGACY_STORES = [
   'inventarioExistencias',
   'inventarioOperaciones',
   'inventarioLotes',
+  'inventarioConfigContable',
+  'inventarioFacturasOCR',
 ] as const
 
 type LegacyRow = Record<string, unknown> & { id: string | number; empresaId: number }
