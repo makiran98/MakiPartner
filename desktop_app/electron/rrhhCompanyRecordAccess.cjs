@@ -38,6 +38,32 @@ function createRrhhCompanyRecordAccess({ db }) {
         record.estado !== 'pendiente' || record.aprobadoPor) {
       throw new Error('RRHH_EMPLOYEE_SCOPE_DENIED')
     }
+    if (store === 'vacacionesCliente' &&
+        (!Number.isSafeInteger(Number(record.dias)) || Number(record.dias) < 1 || Number(record.dias) > 365 ||
+         !String(record.fechas || '').trim())) {
+      throw new Error('RRHH_EMPLOYEE_VACATION_INVALID')
+    }
+    if (store === 'asistenciaNovedades') {
+      const validTypes = new Set(['asistencia', 'ausencia', 'permiso', 'horas_extra', 'vacacion'])
+      const start = String(record.fechaInicio || '')
+      const end = String(record.fechaFin || start)
+      if (!validTypes.has(record.tipo) || !/^\d{4}-\d{2}-\d{2}$/.test(start) ||
+          !/^\d{4}-\d{2}-\d{2}$/.test(end) || end < start ||
+          !Number.isFinite(record.horas) || record.horas < 0 || record.horas > 24 ||
+          String(record.motivo || '').length > 500) {
+        throw new Error('RRHH_EMPLOYEE_ATTENDANCE_INVALID')
+      }
+      const absenceTypes = new Set(['ausencia', 'permiso', 'vacacion'])
+      const existing = db.sqliteRecordList('asistenciaNovedades', access.identity.company_id)
+        .filter(item => String(item.empleadoId ?? '') === String(access.identity.legacy_employee_id) && item.estado !== 'rechazado')
+      const overlap = existing.some(item => {
+        const itemStart = String(item.fechaInicio || '')
+        const itemEnd = String(item.fechaFin || itemStart)
+        if (itemStart > end || itemEnd < start) return false
+        return item.tipo === record.tipo || (absenceTypes.has(item.tipo) && absenceTypes.has(record.tipo))
+      })
+      if (overlap) throw new Error('RRHH_EMPLOYEE_ATTENDANCE_OVERLAP')
+    }
   }
 
   function assertEmployeeRead(store, row, access) {
