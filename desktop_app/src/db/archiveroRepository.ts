@@ -1,4 +1,3 @@
-import { db } from './database'
 import { sqliteRecords } from './sqliteRecords'
 
 export type ArchiveroEmpresaConfig = {
@@ -18,7 +17,8 @@ export async function getArchiveroEmpresaConfig(empresaId: string | number): Pro
   if (isElectronDesktop()) {
     return sqliteRecords.get<ArchiveroEmpresaConfig>('archiveroConfig', id, empresaId)
   }
-  return (await db.archiveroConfig.get(id)) as ArchiveroEmpresaConfig | undefined ?? null
+  const { db } = await import('./database')
+  return ((await db.archiveroConfig.get(id)) as ArchiveroEmpresaConfig | undefined) ?? null
 }
 
 export async function saveArchiveroEmpresaConfig(config: ArchiveroEmpresaConfig): Promise<void> {
@@ -29,5 +29,6 @@ export async function saveArchiveroEmpresaConfig(config: ArchiveroEmpresaConfig)
     await sqliteRecords.put('archiveroConfig', config, config.empresaId)
     return
   }
+  const { db } = await import('./database')
   await db.archiveroConfig.put(config as any)
 }
