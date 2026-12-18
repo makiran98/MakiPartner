@@ -84,14 +84,38 @@ async function migrateLegacyNormativa(record: NormativaFiscalMetadata): Promise<
   return migrated
 }
 
+async function reconcileLegacyAttachments(
+  current: NormativaFiscalMetadata,
+  legacy: NormativaFiscalMetadata | undefined
+): Promise<NormativaFiscalMetadata> {
+  if (!legacy) return current
+  // A metadata row may have reached SQLite before its legacy binary attachments
+  // were migrated. Recover only missing references; never replace a valid
+  // destination document or discard metadata already stored in SQLite.
+  const merged: NormativaFiscalMetadata = { ...current }
+  let needsMigration = false
+  if (!merged.pdfDocumentId && legacy.pdfBlob) {
+    merged.pdfBlob = legacy.pdfBlob
+    merged.pdfNombre = merged.pdfNombre || legacy.pdfNombre
+    needsMigration = true
+  }
+  if (!merged.archivoDocumentId && legacy.archivoBlob) {
+    merged.archivoBlob = legacy.archivoBlob
+    merged.archivoNombre = merged.archivoNombre || legacy.archivoNombre
+    merged.formatoArchivo = merged.formatoArchivo || legacy.formatoArchivo
+    needsMigration = true
+  }
+  return needsMigration ? migrateLegacyNormativa(merged) : current
+}
+
 /** Metadata is persisted in SQLite on Electron; binary attachments are stored separately with AES-GCM. */
 export const normativasFiscalesRepository = {
   async get(id: string): Promise<NormativaFiscalMetadata | undefined> {
     if (isElectron()) {
       const current = await sqliteRecords.get<NormativaFiscalMetadata>('normativasFiscales', id)
-      if (current) return current
       const { db } = await import('./database')
       const legacy = await db.normativasFiscales.get(id) as NormativaFiscalMetadata | undefined
+      if (current) return reconcileLegacyAttachments(current, legacy)
       return legacy ? migrateLegacyNormativa(legacy) : undefined
     }
     const { db } = await import('./database')
@@ -101,15 +125,21 @@ export const normativasFiscalesRepository = {
   async listByCountry(pais: string): Promise<NormativaFiscalMetadata[]> {
     if (isElectron()) {
       const current = await sqliteRecords.list<NormativaFiscalMetadata>('normativasFiscales')
-      const known = new Set(current.map(row => row.id))
+      const currentById = new Map(current.filter(row => row.id && row.pais === pais).map(row => [row.id, row]))
       const { db } = await import('./database')
       const legacy = await db.normativasFiscales.where('pais').equals(pais).toArray() as NormativaFiscalMetadata[]
       const migrated: NormativaFiscalMetadata[] = []
       for (const record of legacy) {
-        if (!record.id || known.has(record.id)) continue
+        if (!record.id) continue
+        const existing = currentById.get(record.id)
+        if (existing) {
+          const reconciled = await reconcileLegacyAttachments(existing, record)
+          if (reconciled !== existing) currentById.set(record.id, reconciled)
+          continue
+        }
         migrated.push(await migrateLegacyNormativa(record))
       }
-      return [...current.filter(row => row.pais === pais), ...migrated]
+      return [...currentById.values(), ...migrated]
     }
     const { db } = await import('./database')
     return (await db.normativasFiscales.where('pais').equals(pais).toArray()) as NormativaFiscalMetadata[]
