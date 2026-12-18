@@ -1,6 +1,9 @@
 import { useEffect, useState } from 'react'
 import { motion } from 'framer-motion'
 import { db, type AsientoContableEntity, type CuentaContableEntity } from './db/database'
+import { sqliteRecords } from './db/sqliteRecords'
+
+const usaSQLiteEscritorio = () => typeof window !== 'undefined' && !!(window as any).makiElectron?.db?.records
 import { useEmpresas } from './context/EmpresasContext'
 import {
   BookOpen, Calendar, Search, CheckCircle2, Hash, FileText,
@@ -44,10 +47,16 @@ export default function LibroMayor() {
     const loadData = async () => {
       try {
         const eid = activeEmpresaId.toString()
-        const [_asientos, _cuentas] = await Promise.all([
-          db.asientosContables.where('empresaId').equals(eid).toArray(),
-          db.cuentasContables.where('empresaId').equals(eid).sortBy('codigo'),
-        ])
+        const [_asientos, _cuentas] = usaSQLiteEscritorio()
+          ? await Promise.all([
+              sqliteRecords.list<AsientoContableEntity>('asientosContables', eid),
+              sqliteRecords.list<CuentaContableEntity>('cuentasContables', eid),
+            ])
+          : await Promise.all([
+              db.asientosContables.where('empresaId').equals(eid).toArray(),
+              db.cuentasContables.where('empresaId').equals(eid).sortBy('codigo'),
+            ])
+        _cuentas.sort((a, b) => String(a.codigo || '').localeCompare(String(b.codigo || '')))
         if (!activo) return
         setAsientos(_asientos.sort((a, b) => (a.fecha || '').localeCompare(b.fecha || '')).reverse())
         const detalle = _cuentas.filter(cuenta => cuenta.nivel === 3)
