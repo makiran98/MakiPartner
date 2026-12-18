@@ -36,10 +36,10 @@ describe('RRHH internal SQLite adapter', () => {
     const rows = await listarRrhhInterno('personalInterno', true)
     expect(rows).toEqual(state.rows)
     expect(state.migrated).toHaveBeenCalledTimes(4)
-    expect(state.migrated).toHaveBeenCalledWith('personalInterno')
-    expect(state.migrated).toHaveBeenCalledWith('vacacionesPersonal')
-    expect(state.migrated).toHaveBeenCalledWith('referenciasPersonal')
-    expect(state.migrated).toHaveBeenCalledWith('asistenciaPersonal')
+    expect(state.migrated).toHaveBeenCalledWith('personalInterno', undefined, { forbidCompanyId: true })
+    expect(state.migrated).toHaveBeenCalledWith('vacacionesPersonal', undefined, { forbidCompanyId: true })
+    expect(state.migrated).toHaveBeenCalledWith('referenciasPersonal', undefined, { forbidCompanyId: true })
+    expect(state.migrated).toHaveBeenCalledWith('asistenciaPersonal', undefined, { forbidCompanyId: true })
   })
 
   it('does not initiate migration from an employee renderer', async () => {
