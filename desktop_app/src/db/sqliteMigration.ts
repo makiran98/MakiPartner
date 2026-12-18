@@ -52,13 +52,27 @@ export async function migrateDexieStoreToSqlite(
 
   const table = (db as any).table(store)
   if (!table) throw new Error('DEXIE_STORE_NOT_FOUND')
-  const source = await table.toArray() as Record<string, unknown>[]
-  const selected = scoped
-    ? source.filter(row => String(row.empresaId ?? row.empresa_id ?? row.companyId ?? row.company_id ?? '') === String(companyId))
-    : source
-  const skippedUnassigned = scoped
-    ? source.filter(row => row.empresaId == null && row.empresa_id == null && row.companyId == null && row.company_id == null).length
-    : 0
+  let selected: Record<string, unknown>[]
+  let skippedUnassigned = 0
+  if (scoped) {
+    // Fetch only the requested partition. A canonical numeric string is also
+    // queried as a number to preserve older Dexie rows without reading other
+    // companies into the renderer.
+    const keys: Array<string | number> = [String(companyId)]
+    const numericKey = Number(companyId)
+    if (Number.isSafeInteger(numericKey) && numericKey > 0 && String(numericKey) === String(companyId)) {
+      keys.push(numericKey)
+    }
+    const partitions = await Promise.all(keys.map(key => table.where('empresaId').equals(key).toArray()))
+    const byId = new Map<string, Record<string, unknown>>()
+    for (const row of partitions.flat() as Record<string, unknown>[]) byId.set(String(row.id), row)
+    selected = [...byId.values()]
+    skippedUnassigned = await table.filter((row: Record<string, unknown>) =>
+      row.empresaId == null && row.empresa_id == null && row.companyId == null && row.company_id == null
+    ).count()
+  } else {
+    selected = await table.toArray() as Record<string, unknown>[]
+  }
 
   for (const row of selected) {
     if (row.id === undefined || row.id === null) throw new Error('DEXIE_MIGRATION_PRIMARY_KEY_MISSING')
