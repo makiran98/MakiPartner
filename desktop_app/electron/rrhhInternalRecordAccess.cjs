@@ -49,8 +49,8 @@ function createRrhhInternalRecordAccess({ db }) {
       const validTypes = new Set(['asistencia', 'ausencia', 'permiso', 'horas_extra', 'vacacion'])
       const start = String(record.fechaInicio || '')
       const end = String(record.fechaFin || start)
-      if (!validTypes.has(record.tipo) || !/^\\d{4}-\\d{2}-\\d{2}$/.test(start) ||
-          !/^\\d{4}-\\d{2}-\\d{2}$/.test(end) || end < start ||
+      if (!validTypes.has(record.tipo) || !/^\d{4}-\d{2}-\d{2}$/.test(start) ||
+          !/^\d{4}-\d{2}-\d{2}$/.test(end) || end < start ||
           !Number.isFinite(record.horas) || record.horas < 0 || record.horas > 24 ||
           String(record.motivo || '').length > 500) {
         throw new Error('RRHH_INTERNAL_ATTENDANCE_INVALID')
