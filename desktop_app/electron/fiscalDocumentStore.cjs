@@ -77,7 +77,7 @@ function createFiscalDocumentStore({ app, safeStorage, fsImpl = fs, cryptoImpl =
   }
 
   function read(id) {
-    if (typeof id !== 'string' || !/^[a-z0-9_-]{2,20}-\\d{4}$/i.test(id)) throw new Error('FISCAL_DOCUMENT_NOT_FOUND')
+    if (typeof id !== 'string' || !/^[a-z0-9_-]{2,20}-\d{4}$/i.test(id)) throw new Error('FISCAL_DOCUMENT_NOT_FOUND')
     const file = path.join(root, id + '.fiscal')
     if (!fsImpl.existsSync(file)) return null
     const envelope = JSON.parse(fsImpl.readFileSync(file, 'utf8'))
