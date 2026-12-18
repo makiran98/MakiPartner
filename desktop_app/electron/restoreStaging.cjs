@@ -7,7 +7,7 @@ const { validateStagedSqlite } = require('./sqliteRestoreValidation.cjs')
 const { validateRrhhDocumentMetadata, validateRrhhDocumentBuffer, validateRrhhDocumentScope } = require('./secureUpload.cjs')
 const { verifyRestoreTree } = require('./restoreTreeIntegrity.cjs')
 
-const COMPONENTS = Object.freeze(['sqlite', 'dexie', 'rrhh'])
+const COMPONENTS = Object.freeze(['sqlite', 'dexie', 'rrhh', 'rrhhOffice'])
 const MAX_COMPONENT_BYTES = 512 * 1024 * 1024
 
 function sha256(bytes) {
@@ -194,6 +194,47 @@ function validateRrhhBackupDocuments(input) {
   return Object.freeze({ ok: true, documentCount: input.length, totalBytes })
 }
 
+function validateRrhhOfficeBackupDocuments(input) {
+  if (!Array.isArray(input) || input.length > 10000) throw new Error('RRHH_INTERNAL_BACKUP_INVALID')
+  let totalBytes = 0
+  const seen = new Set()
+  for (const item of input) {
+    if (!item || typeof item !== 'object' || Array.isArray(item) ||
+        !Number.isSafeInteger(item.employeeId) || item.employeeId <= 0 ||
+        typeof item.buffer !== 'string' || item.buffer.length === 0 || item.buffer.length > 70 * 1024 * 1024 ||
+        !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(item.buffer)) {
+      throw new Error('RRHH_INTERNAL_BACKUP_DOCUMENT_INVALID')
+    }
+    const bytes = Buffer.from(item.buffer, 'base64')
+    if (!bytes.length || bytes.toString('base64') !== item.buffer) throw new Error('RRHH_INTERNAL_BACKUP_DOCUMENT_INVALID')
+    const metadata = validateRrhhDocumentMetadata(item.fileName, item.category, item.mimeType)
+    validateRrhhDocumentBuffer(bytes, metadata)
+    totalBytes += bytes.length
+    if (totalBytes > 512 * 1024 * 1024) throw new Error('RRHH_INTERNAL_BACKUP_TOTAL_SIZE_EXCEEDED')
+    const identity = [item.employeeId, metadata.fileName, metadata.category].join('\\u0000')
+    if (seen.has(identity)) throw new Error('RRHH_INTERNAL_BACKUP_DUPLICATE_DOCUMENT')
+    seen.add(identity)
+  }
+  return Object.freeze({ ok: true, documentCount: input.length, totalBytes })
+}
+
+function validateStagedRrhhOffice(stagingPath, options = {}) {
+  const fsImpl = options.fs || fs
+  const pathImpl = options.path || path
+  const root = fsImpl.realpathSync(stagingPath)
+  if (!pathImpl.basename(root).startsWith('.restore-staging-')) throw new Error('Directorio de staging inválido')
+  const filePath = pathImpl.join(root, 'rrhhOffice.stage')
+  const stat = fsImpl.lstatSync(filePath)
+  if (!stat.isFile() || stat.isSymbolicLink() || stat.size <= 0 || stat.size > MAX_COMPONENT_BYTES) {
+    throw new Error('Archivo RRHH interno de staging inválido')
+  }
+  let documents
+  try { documents = JSON.parse(fsImpl.readFileSync(filePath, 'utf8')) } catch {
+    throw new Error('El componente RRHH interno no contiene un JSON válido')
+  }
+  return validateRrhhOfficeBackupDocuments(documents)
+}
+
 function validateStagedRrhh(stagingPath, options = {}) {
   const fsImpl = options.fs || fs
   const pathImpl = options.path || path
@@ -232,7 +273,8 @@ function validatePreparedRestore(stagingPath, sqlitePassword, options = {}) {
     DatabaseCtor,
     configure: options.configureSqlite
   })
-  return Object.freeze({ ok: true, staging: verified.manifest, sqlite, rrhh })
+  const rrhhOffice = validateStagedRrhhOffice(stagingPath, options)
+  return Object.freeze({ ok: true, staging: verified.manifest, sqlite, rrhh, rrhhOffice })
 }
 
 function discardRestoreStaging(stagingPath, options = {}) {
@@ -249,4 +291,4 @@ function discardRestoreStaging(stagingPath, options = {}) {
   return true
 }
 
-module.exports = { prepareRestoreStaging, verifyRestoreStaging, validateRrhhBackupDocuments, validateStagedRrhh, validatePreparedRestore, discardRestoreStaging }
+module.exports = { prepareRestoreStaging, verifyRestoreStaging, validateRrhhBackupDocuments, validateRrhhOfficeBackupDocuments, validateStagedRrhh, validateStagedRrhhOffice, validatePreparedRestore, discardRestoreStaging }

@@ -9,6 +9,9 @@ import { useT } from './context/i18nContext'
 import { useFiles } from './context/FilesContext'
 import ExcelJS from 'exceljs'
 import { db } from './db/database'
+import { sqliteRecords } from './db/sqliteRecords'
+
+const usaSQLiteEscritorio = () => typeof window !== 'undefined' && !!(window as any).makiElectron?.db?.records
 import { useEmpresas } from './context/EmpresasContext'
 import { parsearEstadoCuentaBancario, detectarDuplicadosEntreArchivos, filtrarMovimientosCuentaBancaria, detectarCodigosCuentaBancaria, evaluarCuentaContableUnica, detectarCuentaPadreYSubcuentas } from './services/bankStatementParser'
 import { conciliarMovimientos } from './services/bankReconciliationEngine'
@@ -241,10 +244,12 @@ export default function ConciliacionBancaria() {
       // Los dos semilleros históricos del proyecto asignan códigos distintos a Bancos;
       // no se debe asumir que 1.1.02 o 1.1.03 es universal.
       const targetEmpresaId = String(activeEmpresaId)
-      const cuentasPlanEmpresa = await db.cuentasContables
-        .where('empresaId')
-        .equals(targetEmpresaId)
-        .toArray()
+      const cuentasPlanEmpresa = usaSQLiteEscritorio()
+        ? await sqliteRecords.list<any>('cuentasContables', targetEmpresaId)
+        : await db.cuentasContables
+            .where('empresaId')
+            .equals(targetEmpresaId)
+            .toArray()
       const codigosCuentaBancaria = detectarCodigosCuentaBancaria(cuentasPlanEmpresa)
       if (codigosCuentaBancaria.length === 0) {
         throw new Error(
@@ -348,10 +353,12 @@ export default function ConciliacionBancaria() {
         }
       } else {
         // Solo se leen asientos asentados de la empresa activa y sus cuentas bancarias del plan contable.
-        const asientosEmpresa = await db.asientosContables
-          .where('empresaId')
-          .equals(targetEmpresaId)
-          .toArray()
+        const asientosEmpresa = usaSQLiteEscritorio()
+          ? await sqliteRecords.list<any>('asientosContables', targetEmpresaId)
+          : await db.asientosContables
+              .where('empresaId')
+              .equals(targetEmpresaId)
+              .toArray()
 
         movimientosContablesBD = asientosEmpresa
           .filter(a => a.estado === 'asentado')
@@ -595,7 +602,9 @@ export default function ConciliacionBancaria() {
   }
 
   const obtenerCuentasParaGastoBancario = async (empresaId: string, item: MatchResult) => {
-    const cuentas = await db.cuentasContables.where('empresaId').equals(empresaId).toArray()
+    const cuentas = usaSQLiteEscritorio()
+      ? await sqliteRecords.list<any>('cuentasContables', empresaId)
+      : await db.cuentasContables.where('empresaId').equals(empresaId).toArray()
     const codigosBanco = detectarCodigosCuentaBancaria(cuentas)
     const codigoMovimiento = String(item.cuentaCodigo || '').trim().match(/^\d+(?:\.\d+)+/)?.[0] || ''
     const cuentaBanco = codigoMovimiento
@@ -621,11 +630,19 @@ export default function ConciliacionBancaria() {
     return { cuentaBanco, cuentaGasto }
   }
 
-  const generarIdAsiento = () => (
-    typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
-      ? crypto.randomUUID()
-      : 'AJUSTE-BANCO-' + Date.now() + '-' + Math.random().toString(36).slice(2, 8)
-  )
+  // Identificador determinista para que dos clics/ventanas simultáneas no
+  // puedan insertar el mismo ajuste bancario con IDs distintos.
+  const generarIdAsiento = (empresaId: string, fecha: string, referencia: string, monto: number) => {
+    const source = [empresaId, fecha, referencia, monto.toFixed(2)].join('|')
+    let first = 2166136261
+    let second = 2246822519
+    for (let index = 0; index < source.length; index++) {
+      const code = source.charCodeAt(index)
+      first = Math.imul(first ^ code, 16777619)
+      second = Math.imul(second ^ (code + index), 3266489917)
+    }
+    return 'AJUSTE-BANCO-' + (first >>> 0).toString(16) + (second >>> 0).toString(16)
+  }
 
   const crearDatosAsientoBancario = async (item: MatchResult, empresaId: string) => {
     if (!item.esGastoBancario || item.monto >= 0) {
@@ -640,7 +657,7 @@ export default function ConciliacionBancaria() {
       : 'ND-AUTO-' + item.id
 
     return {
-      id: generarIdAsiento(),
+      id: generarIdAsiento(empresaId, fechaAsiento, referencia, montoAbs),
       empresaId,
       fecha: fechaAsiento,
       descripcion: 'AJUSTE BANCARIO: ' + item.descripcion + ' (' + referencia + ')',
@@ -667,16 +684,15 @@ export default function ConciliacionBancaria() {
   }
 
   const asientoBancarioYaExiste = async (empresaId: string, fecha: string, referencia: string, monto: number) => {
-    return db.asientosContables
-      .where('empresaId')
-      .equals(empresaId)
-      .filter(asiento =>
-        asiento.fecha === fecha &&
-        asiento.documentoRef === referencia &&
-        Math.abs(Number(asiento.total || 0) - monto) < 0.005 &&
-        String(asiento.descripcion || '').startsWith('AJUSTE BANCARIO:')
-      )
-      .first()
+    const coincide = (asiento: any) =>
+      asiento.fecha === fecha &&
+      asiento.documentoRef === referencia &&
+      Math.abs(Number(asiento.total || 0) - monto) < 0.005 &&
+      String(asiento.descripcion || '').startsWith('AJUSTE BANCARIO:')
+    if (usaSQLiteEscritorio()) {
+      return (await sqliteRecords.list<any>('asientosContables', empresaId)).find(coincide) || null
+    }
+    return db.asientosContables.where('empresaId').equals(empresaId).filter(coincide).first()
   }
 
   const handleCrearAsientoGastoBancario = async (item: MatchResult) => {
@@ -686,12 +702,19 @@ export default function ConciliacionBancaria() {
       const datos = await crearDatosAsientoBancario(item, empresaId)
       // Comprobar duplicado y guardar en una sola transacción para evitar que
       // dos clics simultáneos creen el mismo ajuste bancario.
-      const guardado = await db.transaction('rw', db.asientosContables, async () => {
-        const duplicado = await asientoBancarioYaExiste(empresaId, datos.fecha, datos.documentoRef, datos.total)
-        if (duplicado) return { duplicado }
-        await db.asientosContables.add(datos)
-        return { duplicado: null }
-      })
+      const guardado = usaSQLiteEscritorio()
+        ? await (async () => {
+            const duplicado = await asientoBancarioYaExiste(empresaId, datos.fecha, datos.documentoRef, datos.total)
+            if (duplicado) return { duplicado }
+            await sqliteRecords.add('asientosContables', datos, empresaId)
+            return { duplicado: null }
+          })()
+        : await db.transaction('rw', db.asientosContables, async () => {
+            const duplicado = await asientoBancarioYaExiste(empresaId, datos.fecha, datos.documentoRef, datos.total)
+            if (duplicado) return { duplicado }
+            await db.asientosContables.add(datos)
+            return { duplicado: null }
+          })
       if (guardado.duplicado) {
         setResultados(prev => prev.map(r => r.id === item.id ? {
           ...r,
@@ -739,21 +762,47 @@ export default function ConciliacionBancaria() {
       const referenciasContables = new Map<string, string>()
       const idsCreados = new Set<string>()
 
-      await db.transaction('rw', db.asientosContables, db.cuentasContables, async () => {
+      if (usaSQLiteEscritorio()) {
+        // Se calcula todo primero y se inserta en una única transacción SQLite.
+        // La lista local también evita duplicados entre movimientos del mismo lote.
+        const existentes = await sqliteRecords.list<any>('asientosContables', empresaId)
+        const pendientes: any[] = []
+        const coincide = (a: any, b: any) =>
+          a.fecha === b.fecha &&
+          a.documentoRef === b.documentoRef &&
+          Math.abs(Number(a.total || 0) - Number(b.total || 0)) < 0.005 &&
+          String(a.descripcion || '').startsWith('AJUSTE BANCARIO:')
         for (const item of gastosFaltantes) {
           const datos = await crearDatosAsientoBancario(item, empresaId)
-          const duplicado = await asientoBancarioYaExiste(empresaId, datos.fecha, datos.documentoRef, datos.total)
+          const duplicado = [...existentes, ...pendientes].find(a => coincide(a, datos))
           if (duplicado) {
             duplicados++
             referenciasContables.set(item.id, duplicado.documentoRef || datos.documentoRef)
             continue
           }
-          await db.asientosContables.add(datos)
+          pendientes.push(datos)
           creados++
           idsCreados.add(item.id)
           referenciasContables.set(item.id, datos.documentoRef)
         }
-      })
+        if (pendientes.length) await sqliteRecords.addMany('asientosContables', pendientes, empresaId)
+      } else {
+        await db.transaction('rw', db.asientosContables, db.cuentasContables, async () => {
+          for (const item of gastosFaltantes) {
+            const datos = await crearDatosAsientoBancario(item, empresaId)
+            const duplicado = await asientoBancarioYaExiste(empresaId, datos.fecha, datos.documentoRef, datos.total)
+            if (duplicado) {
+              duplicados++
+              referenciasContables.set(item.id, duplicado.documentoRef || datos.documentoRef)
+              continue
+            }
+            await db.asientosContables.add(datos)
+            creados++
+            idsCreados.add(item.id)
+            referenciasContables.set(item.id, datos.documentoRef)
+          }
+        })
+      }
 
       setResultados(prev => prev.map(r => {
         const referenciaContable = referenciasContables.get(r.id)

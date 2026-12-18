@@ -4,6 +4,11 @@
  * el asiento de cierre y registra el período como cerrado para esa empresa.
  */
 import { db, type AsientoContableEntity } from '../db/database'
+import { sqliteRecords } from '../db/sqliteRecords'
+
+function useElectronSqlite(): boolean {
+  return typeof window !== 'undefined' && !!(window as any).makiElectron?.db?.records
+}
 import { asegurarPlanCuentas } from './planCuentasSeeder'
 import { calcularLineasCierre } from './cierreContableEngine'
 
@@ -105,10 +110,15 @@ export async function ejecutarCierreContable(
     return respuestaFallida(periodo, 0, 0, `El período ${periodo} ya fue cerrado para esta empresa.`)
   }
 
-  const [asientosEmpresa, cuentas] = await Promise.all([
-    db.asientosContables.where('empresaId').equals(eid).toArray(),
-    db.cuentasContables.where('empresaId').equals(eid).toArray(),
-  ])
+  const [asientosEmpresa, cuentas] = useElectronSqlite()
+    ? await Promise.all([
+        sqliteRecords.list<AsientoContableEntity>('asientosContables', eid),
+        sqliteRecords.list<import('../db/database').CuentaContableEntity>('cuentasContables', eid),
+      ])
+    : await Promise.all([
+        db.asientosContables.where('empresaId').equals(eid).toArray(),
+        db.cuentasContables.where('empresaId').equals(eid).toArray(),
+      ])
 
   // Detectar cierres con el identificador nuevo y con el formato histórico
   // anterior, que era global en localStorage y no incluía año-mes numérico.
@@ -229,21 +239,46 @@ export async function ejecutarCierreContable(
     estado: 'asentado',
   }
 
-  // La comprobación del cierre duplicado y el guardado se realizan atómicamente.
-  const guardado = await db.transaction('rw', db.asientosContables, async () => {
-    const existente = await db.asientosContables
-      .where('empresaId')
-      .equals(eid)
-      .and(asiento =>
-        asiento.documentoRef === documentoCierre ||
-        asiento.documentoRef === referenciaCierreAntigua ||
-        asiento.descripcion === descripcionCierre
-      )
-      .first()
-    if (existente) return false
-    await db.asientosContables.add(asientoCierre)
-    return true
-  })
+  // En escritorio, SQLite es la fuente primaria y el ID determinista impide
+  // insertar dos veces el mismo cierre. En web se conserva la transacción Dexie.
+  let guardado: boolean
+  if (useElectronSqlite()) {
+    const actuales = await sqliteRecords.list<AsientoContableEntity>('asientosContables', eid)
+    const duplicado = actuales.some(asiento =>
+      asiento.documentoRef === documentoCierre ||
+      asiento.documentoRef === referenciaCierreAntigua ||
+      asiento.descripcion === descripcionCierre
+    )
+    if (duplicado) {
+      guardado = false
+    } else {
+      try {
+        await sqliteRecords.add('asientosContables', asientoCierre, eid)
+        guardado = true
+      } catch (error: any) {
+        if (String(error?.message || '').includes('UNIQUE constraint failed')) {
+          guardado = false
+        } else {
+          throw error
+        }
+      }
+    }
+  } else {
+    guardado = await db.transaction('rw', db.asientosContables, async () => {
+      const existente = await db.asientosContables
+        .where('empresaId')
+        .equals(eid)
+        .and(asiento =>
+          asiento.documentoRef === documentoCierre ||
+          asiento.documentoRef === referenciaCierreAntigua ||
+          asiento.descripcion === descripcionCierre
+        )
+        .first()
+      if (existente) return false
+      await db.asientosContables.add(asientoCierre)
+      return true
+    })
+  }
 
   if (!guardado) {
     return respuestaFallida(periodo, 0, asentados.length, `Ya existe un asiento de cierre para ${periodo}. No se creó otro.`)

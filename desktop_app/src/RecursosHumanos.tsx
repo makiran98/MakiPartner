@@ -1,6 +1,5 @@
-import { useState, useRef, useEffect } from 'react'
-import { useLiveQuery } from 'dexie-react-hooks'
-import { db } from './db/database'
+import { useState, useRef, useEffect, useCallback } from 'react'
+import { listarRrhhEmpresa, obtenerRrhhEmpresa, agregarRrhhEmpresa, guardarRrhhEmpresa, eliminarRrhhEmpresa } from './services/rrhhData'
 import { motion, AnimatePresence } from 'framer-motion'
 import {
   Users, Calendar as CalendarIcon,
@@ -1237,57 +1236,79 @@ export function RecursosHumanosLegacy() {
   const [perfilEmp, setPerfilEmp] = useState<Empleado | null>(null)
   const [editEmp, setEditEmp] = useState<Empleado | null>(null)
 
-  const { team, addTeamMember, currentUser } = useAuth()
+  const { addTeamMember, currentUser } = useAuth()
   const { addNotif } = useNotif()
   const { activeEmpresaId, empresas } = useEmpresas()
   useEffect(() => {
     if (currentUser && currentUser.role !== 'jefe' && activeTab !== 'vacaciones' && activeTab !== 'asistencia') setActiveTab('vacaciones')
   }, [currentUser?.role, activeTab])
-  const empleadosDBTodos = useLiveQuery(() => db.empleadosCliente.toArray()) as Empleado[] || []
-  // Mostrar la empresa activa y empleados históricos sin asignación para
-  // poder vincularlos manualmente. No mezclar fichas de otras empresas.
-  // No mostrar fichas sin empresa ni de otras empresas en el contexto activo.
-  // Los registros históricos sin asignación se conservan para una bandeja de migración explícita.
-  const empleadosDB = activeEmpresaId
-    ? empleadosDBTodos.filter(emp => String(emp.empresaId || '') === String(activeEmpresaId))
-    : []
-  // Mapear símbolo de moneda en tiempo de renderizado
+  const [empleadosDBTodos, setEmpleadosDBTodos] = useState<Empleado[]>([])
+  const [vacacionesTodos, setVacacionesTodos] = useState<Vacacion[]>([])
+  const [referenciasTodas, setReferenciasTodas] = useState<Referencia[]>([])
+  const [novedadesTodas, setNovedadesTodas] = useState<NovedadRrhh[]>([])
+  const [rrhhDataReady, setRrhhDataReady] = useState(false)
+  const [rrhhDataError, setRrhhDataError] = useState('')
+  const rrhhLoadSequence = useRef(0)
+
+  // En Electron cada consulta llega a SQLite con empresaId explícito.
+  // En web se mantiene Dexie, pero también se consulta solo la empresa activa.
+  const reloadRrhhData = useCallback(async () => {
+    const requestId = ++rrhhLoadSequence.current
+    setRrhhDataError('')
+    setEmpleadosDBTodos([])
+    setVacacionesTodos([])
+    setReferenciasTodas([])
+    setNovedadesTodas([])
+    if (!activeEmpresaId) {
+      setEmpleadosDBTodos([])
+      setVacacionesTodos([])
+      setReferenciasTodas([])
+      setNovedadesTodas([])
+      setRrhhDataReady(true)
+      return
+    }
+    setRrhhDataReady(false)
+    setRrhhDataError('')
+    const companyId = String(activeEmpresaId)
+    const [employees, vacations, references, attendance] = await Promise.all([
+      listarRrhhEmpresa<Empleado & Record<string, any>>('empleadosCliente', companyId, currentUser?.role === 'jefe'),
+      listarRrhhEmpresa<Vacacion & Record<string, any>>('vacacionesCliente', companyId, currentUser?.role === 'jefe'),
+      listarRrhhEmpresa<Referencia & Record<string, any>>('referenciasCliente', companyId, currentUser?.role === 'jefe'),
+      listarRrhhEmpresa<NovedadRrhh & Record<string, any>>('asistenciaNovedades', companyId, currentUser?.role === 'jefe'),
+    ])
+    if (requestId !== rrhhLoadSequence.current) return
+    setEmpleadosDBTodos(employees as Empleado[])
+    setVacacionesTodos(vacations as Vacacion[])
+    setReferenciasTodas(references as Referencia[])
+    setNovedadesTodas(attendance as NovedadRrhh[])
+    setRrhhDataReady(true)
+  }, [activeEmpresaId, currentUser?.role, currentUser?.id, currentUser?.email])
+
+  useEffect(() => {
+    let active = true
+    reloadRrhhData().catch(error => {
+      console.error('[RRHH] No se pudo cargar la empresa activa desde SQLite/Dexie:', error)
+      if (active) {
+        setEmpleadosDBTodos([])
+        setVacacionesTodos([])
+        setReferenciasTodas([])
+        setNovedadesTodas([])
+        setRrhhDataReady(false)
+        setRrhhDataError(error instanceof Error ? error.message : 'RRHH_DATA_UNAVAILABLE')
+      }
+    })
+    return () => { active = false }
+  }, [reloadRrhhData])
+
+  // La capa de datos ya devuelve únicamente la empresa activa.
+  const empleadosDB = empleadosDBTodos
+  const currencySymbol = config.pais === 'peru' ? 'S/' : config.pais === 'colombia' ? 'COP$' : '$'
   const empleados = empleadosDB.map(emp => ({
     ...emp,
     salario: (emp.salario || '').replace('$', currencySymbol)
   }))
 
-  // Sincronizar miembros de equipo desde GestionEquipo a la tabla de empleadosCliente
-  useEffect(() => {
-    const sync = async () => {
-      for (const u of team) {
-        if (u.role === 'jefe') continue
-        const todos = await db.empleadosCliente.toArray()
-        const existe = todos.find(e => e.email?.toLowerCase() === u.email.toLowerCase())
-        if (!existe) {
-          await db.empleadosCliente.add({
-            nombre: u.nombre,
-            rol: u.role.replace('empleado_', '').replace(/_/g, ' ').toUpperCase(),
-            departamento: 'Por Asignar',
-            salario: 'Por definir',
-            estado: 'Activo',
-            avatar: (u.nombre || 'NN').substring(0, 2).toUpperCase(),
-            email: u.email,
-          })
-        }
-      }
-    }
-    sync()
-  }, [team])
-
-
-  const vacacionesTodosLive = useLiveQuery(() => db.vacacionesCliente.toArray()) as Vacacion[] | undefined
-  const referenciasTodasLive = useLiveQuery(() => db.referenciasCliente.toArray()) as Referencia[] | undefined
-  const novedadesTodasLive = useLiveQuery(() => db.asistenciaNovedades.toArray()) as NovedadRrhh[] | undefined
-  const vacacionesTodos = vacacionesTodosLive || []
-  const referenciasTodas = referenciasTodasLive || []
-  const novedadesTodas = novedadesTodasLive || []
-  // Registros históricos sin empresa quedan fuera hasta su asociación manual.
+  // Los registros históricos sin empresa nunca se asignan automáticamente.
   const vacaciones = filtrarRegistrosRrhhPorEmpresa(vacacionesTodos, activeEmpresaId ?? undefined)
   const referencias = filtrarRegistrosRrhhPorEmpresa(referenciasTodas, activeEmpresaId ?? undefined)
   const novedades = filtrarRegistrosRrhhPorEmpresa(novedadesTodas, activeEmpresaId ?? undefined) as NovedadRrhh[]
@@ -1299,7 +1320,7 @@ export function RecursosHumanosLegacy() {
     initialized: false, vacaciones: new Set(), vacacionesEstados: new Map(), novedades: new Set(), estados: new Map()
   })
   useEffect(() => {
-    if (!vacacionesTodosLive || !novedadesTodasLive || !activeEmpresaId) return
+    if (!rrhhDataReady || !activeEmpresaId) return
     const seen = rrhhNotifSeen.current
     if (!seen.initialized || seen.empresaId !== String(activeEmpresaId)) {
       seen.vacaciones.clear(); seen.vacacionesEstados.clear(); seen.novedades.clear(); seen.estados.clear()
@@ -1345,7 +1366,7 @@ export function RecursosHumanosLegacy() {
         seen.estados.set(id, item.estado)
       }
     }
-  }, [vacacionesTodosLive, novedadesTodasLive, vacacionesTodos, novedadesTodas, activeEmpresaId, currentUser, empleadoPropio?.id, empleadosDBTodos, addNotif])
+  }, [rrhhDataReady, vacacionesTodos, novedadesTodas, activeEmpresaId, currentUser, empleadoPropio?.id, empleadosDBTodos, addNotif])
 
   // Handlers
   const handleSave = async (data: any) => {
@@ -1374,7 +1395,7 @@ export function RecursosHumanosLegacy() {
           pin: data.pinAcceso
         })
       }
-      const nuevoEmpleadoId = await db.empleadosCliente.add({
+      const nuevoEmpleadoId = await agregarRrhhEmpresa('empleadosCliente', {
         nombre: data.nombre || 'Nuevo',
         rol: data.rol || '-',
         departamento: data.departamento || '-',
@@ -1399,7 +1420,7 @@ export function RecursosHumanosLegacy() {
         decimoTerceroModalidad: data.decimoTerceroModalidad || undefined,
         decimoCuartoModalidad: data.decimoCuartoModalidad || undefined,
         fondoReservaModalidad: data.fondoReservaModalidad || undefined
-      })
+      }, String(activeEmpresaId), currentUser?.role === 'jefe')
       const rrhhApi = (window as any).makiElectron?.rrhh
       if (rrhhApi?.createEmployeeIdentity) {
         try {
@@ -1425,7 +1446,9 @@ export function RecursosHumanosLegacy() {
               mimeType: data.contratoFile.type,
               buffer: await data.contratoFile.arrayBuffer()
             })
-            await db.empleadosCliente.update(nuevoEmpleadoId, { rrhhDocumentId: uploaded.id })
+            const employeeRow = await obtenerRrhhEmpresa<Empleado & Record<string, any>>('empleadosCliente', nuevoEmpleadoId, String(activeEmpresaId), currentUser?.role === 'jefe')
+            if (!employeeRow) throw new Error('RRHH_EMPLOYEE_SCOPE_NOT_FOUND')
+            await guardarRrhhEmpresa('empleadosCliente', { ...employeeRow, rrhhDocumentId: uploaded.id }, String(activeEmpresaId), currentUser?.role === 'jefe')
           }
         } catch (error: any) {
           console.error('[RRHH] No se pudo completar el expediente privado:', error)
@@ -1440,24 +1463,25 @@ export function RecursosHumanosLegacy() {
       const empleado = exigirEmpleadoDeEmpresa(empleadosDBTodos, currentUser?.role === 'jefe' ? Number(data.empleadoId) : empleadoPropio?.id, activeEmpresaId ?? undefined)
       const dias = Number(data.dias)
       if (!Number.isInteger(dias) || dias < 1 || dias > 365) throw new Error('Los días de vacaciones deben ser un número entero entre 1 y 365.')
-      const solicitudId = await db.vacacionesCliente.add({ empresaId: String(activeEmpresaId), empleadoId: Number(empleado.id), empleado: empleado.nombre, fechas: data.fechas || '-', dias, estado: 'pendiente' })
+      const solicitudId = await agregarRrhhEmpresa('vacacionesCliente', { empresaId: String(activeEmpresaId), empleadoId: Number(empleado.id), empleado: empleado.nombre, fechas: data.fechas || '-', dias, estado: 'pendiente' }, String(activeEmpresaId), currentUser?.role === 'jefe')
       await registrarAuditoriaRrhh({ actorId: currentUser?.id || currentUser?.email, actorName: currentUser?.nombre, action: 'solicitar_vacaciones', empresaId: activeEmpresaId, recordId: solicitudId })
     } else if (activeTab === 'asistencia') {
       const empleadoPropio = currentUser?.role === 'jefe' ? undefined : empleadosDBTodos.find(emp => emp.email?.toLowerCase() === currentUser?.email.toLowerCase() && String(emp.empresaId || '') === String(activeEmpresaId || ''))
       const empleado = exigirEmpleadoDeEmpresa(empleadosDBTodos, currentUser?.role === 'jefe' ? Number(data.empleadoId) : empleadoPropio?.id, activeEmpresaId ?? undefined)
       const entrada = validarNovedadRrhh({ empresaId: String(activeEmpresaId), empleadoId: Number(empleado.id), tipo: data.tipo || 'asistencia', fechaInicio: String(data.fechaInicio || ''), fechaFin: String(data.fechaFin || ''), horas: Number(data.horas || 0), motivo: String(data.motivo || '') })
-      const existentes = await db.asistenciaNovedades.where('empresaId').equals(String(activeEmpresaId)).toArray()
+      const existentes = await listarRrhhEmpresa<NovedadRrhh & Record<string, any>>('asistenciaNovedades', String(activeEmpresaId), currentUser?.role === 'jefe')
       validarSinSolapamientoNovedad(entrada, existentes)
       const ahora = new Date().toISOString()
       const novedadId = crypto.randomUUID()
-      await db.asistenciaNovedades.add({ ...entrada, id: novedadId, estado: 'pendiente', creadoEn: ahora, actualizadoEn: ahora })
+      await agregarRrhhEmpresa('asistenciaNovedades', { ...entrada, id: novedadId, estado: 'pendiente', creadoEn: ahora, actualizadoEn: ahora }, String(activeEmpresaId), currentUser?.role === 'jefe')
       await registrarAuditoriaRrhh({ actorId: currentUser?.id || currentUser?.email, actorName: currentUser?.nombre, action: 'registrar_novedad', empresaId: activeEmpresaId, recordId: novedadId })
     } else if (activeTab === 'referencias') {
       const empleado = exigirEmpleadoDeEmpresa(empleadosDBTodos, Number(data.empleadoId), activeEmpresaId ?? undefined)
       if (!String(data.doc || '').trim()) throw new Error('Indica el tipo de documento que se va a verificar.')
-      const referenciaId = await db.referenciasCliente.add({ empresaId: String(activeEmpresaId), empleadoId: Number(empleado.id), empleado: empleado.nombre, doc: String(data.doc).trim(), estado: data.estado || 'Faltante', fecha: data.estado === 'Verificado' ? new Date().toLocaleDateString('es-EC') : '-', archNombre: data.archNombre })
+      const referenciaId = await agregarRrhhEmpresa('referenciasCliente', { empresaId: String(activeEmpresaId), empleadoId: Number(empleado.id), empleado: empleado.nombre, doc: String(data.doc).trim(), estado: data.estado || 'Faltante', fecha: data.estado === 'Verificado' ? new Date().toLocaleDateString('es-EC') : '-', archNombre: data.archNombre }, String(activeEmpresaId), currentUser?.role === 'jefe')
       await registrarAuditoriaRrhh({ actorId: currentUser?.id || currentUser?.email, actorName: currentUser?.nombre, action: 'crear_referencia', empresaId: activeEmpresaId, recordId: referenciaId })
     }
+    await reloadRrhhData()
     setShowModal(false)
     } catch (error) {
       window.alert(error instanceof Error ? error.message : 'No se pudo guardar el registro de Recursos Humanos.')
@@ -1488,7 +1512,7 @@ export function RecursosHumanosLegacy() {
     try {
     if (currentUser?.role !== 'jefe') throw new Error('Solo el jefe puede editar expedientes laborales.')
     validarPerfilLaboralBasico({ fechaIngreso: emp.fechaIngreso, fechaSalida: emp.fechaSalida, horasSemanales: emp.horasSemanales })
-    const existente = await db.empleadosCliente.get(emp.id)
+    const existente = await obtenerRrhhEmpresa<Empleado & Record<string, any>>('empleadosCliente', emp.id, String(activeEmpresaId), currentUser?.role === 'jefe')
     if (!existente || String(existente.empresaId || '') !== String(activeEmpresaId || '')) {
       window.alert('No se puede editar una ficha que no pertenece a la empresa activa.')
       return
@@ -1497,7 +1521,8 @@ export function RecursosHumanosLegacy() {
       window.alert('El traslado de empleados entre empresas requiere un proceso específico; no se permite desde la edición de ficha.')
       return
     }
-    await db.empleadosCliente.put(emp as any)
+    await guardarRrhhEmpresa('empleadosCliente', emp as any, String(activeEmpresaId), currentUser?.role === 'jefe')
+    await reloadRrhhData()
     await registrarAuditoriaRrhh({ actorId: currentUser?.id || currentUser?.email, actorName: currentUser?.nombre, action: 'editar_expediente', empresaId: activeEmpresaId, recordId: emp.id })
     setEditEmp(null)
     if (perfilEmp?.id === emp.id) setPerfilEmp(emp)
@@ -1508,30 +1533,29 @@ export function RecursosHumanosLegacy() {
 
   const handleToggle = async (id: number) => {
     if (currentUser?.role !== 'jefe') return
-    const emp = await db.empleadosCliente.get(id)
+    const emp = await obtenerRrhhEmpresa<Empleado & Record<string, any>>('empleadosCliente', id, String(activeEmpresaId), currentUser?.role === 'jefe')
     if (!emp || String(emp.empresaId || '') !== String(activeEmpresaId || '')) return
-    await db.empleadosCliente.put({ ...emp, estado: emp.estado === 'Activo' ? 'Inactivo' : 'Activo' })
+    await guardarRrhhEmpresa('empleadosCliente', { ...emp, estado: emp.estado === 'Activo' ? 'Inactivo' : 'Activo' }, String(activeEmpresaId), currentUser?.role === 'jefe')
+    await reloadRrhhData()
     await registrarAuditoriaRrhh({ actorId: currentUser?.id || currentUser?.email, actorName: currentUser?.nombre, action: emp.estado === 'Activo' ? 'desactivar_empleado' : 'reactivar_empleado', empresaId: activeEmpresaId, recordId: id })
   }
   const handleDelete = async (id: number) => {
     if (currentUser?.role !== 'jefe') return
     try {
-      await db.transaction('rw', db.empleadosCliente, db.vacacionesCliente, db.referenciasCliente, db.asistenciaNovedades, async () => {
-        const emp = await db.empleadosCliente.get(id)
-        if (!emp || String(emp.empresaId || '') !== String(activeEmpresaId || '')) return
-        const vacacionesVinculadas = await db.vacacionesCliente.where('empleadoId').equals(id).count()
-        const documentosVinculados = await db.referenciasCliente.where('empleadoId').equals(id).count()
-        const novedadesVinculadas = await db.asistenciaNovedades.where('empleadoId').equals(id).count()
-        const historicosSinEmpleado = (await db.vacacionesCliente.toArray()).some(item => !item.empleadoId) ||
-          (await db.referenciasCliente.toArray()).some(item => !item.empleadoId)
-        if (historicosSinEmpleado) {
-          throw new Error('Hay registros históricos de RRHH sin empleado asignado. No se permite borrar fichas hasta revisar y asociar esos registros manualmente.')
-        }
-        if (vacacionesVinculadas || documentosVinculados || novedadesVinculadas) {
-          throw new Error('La ficha tiene vacaciones, documentos o novedades de asistencia vinculados. Desactívala para conservar la trazabilidad.')
-        }
-        await db.empleadosCliente.delete(id)
-      })
+      const companyId = String(activeEmpresaId || '')
+      const [emp, linkedVacations, linkedReferences, linkedAttendance] = await Promise.all([
+        obtenerRrhhEmpresa<Empleado & Record<string, any>>('empleadosCliente', id, companyId, currentUser?.role === 'jefe'),
+        listarRrhhEmpresa<Vacacion & Record<string, any>>('vacacionesCliente', companyId, currentUser?.role === 'jefe'),
+        listarRrhhEmpresa<Referencia & Record<string, any>>('referenciasCliente', companyId, currentUser?.role === 'jefe'),
+        listarRrhhEmpresa<NovedadRrhh & Record<string, any>>('asistenciaNovedades', companyId, currentUser?.role === 'jefe'),
+      ])
+      if (!emp) return
+      const linked = linkedVacations.some(item => item.empleadoId === id) ||
+        linkedReferences.some(item => item.empleadoId === id) ||
+        linkedAttendance.some(item => item.empleadoId === id)
+      if (linked) throw new Error('La ficha tiene vacaciones, documentos o novedades de asistencia vinculados. Desactívala para conservar la trazabilidad.')
+      await eliminarRrhhEmpresa('empleadosCliente', id, companyId, currentUser?.role === 'jefe')
+      await reloadRrhhData()
       await registrarAuditoriaRrhh({ actorId: currentUser?.id || currentUser?.email, actorName: currentUser?.nombre, action: 'eliminar_expediente', empresaId: activeEmpresaId, recordId: id })
     } catch (error) {
       window.alert(error instanceof Error ? error.message : 'No se pudo eliminar la ficha.')
@@ -1554,6 +1578,17 @@ export function RecursosHumanosLegacy() {
         {perfilEmp && <ModalPerfil key="perfil" emp={perfilEmp} onClose={() => setPerfilEmp(null)} onEdit={() => { setEditEmp(perfilEmp); setPerfilEmp(null) }} />}
         {editEmp && <ModalEditarEmpleado key="editar" emp={editEmp} empresas={empresas} onSave={handleSaveEdit} onClose={() => setEditEmp(null)} />}
       </AnimatePresence>
+
+      {rrhhDataError && <div role="alert" style={{ position: 'absolute', zIndex: 20, top: 12, left: 240, right: 16, padding: 12, borderRadius: 8, background: 'rgba(127,29,29,.9)', color: '#fee2e2' }}>
+        {rrhhDataError === 'RRHH_IDENTITY_REQUIRED'
+          ? 'Tu usuario no tiene una identidad laboral activa vinculada a esta empresa. Solicita al contador que revise el vínculo de RRHH.'
+          : rrhhDataError === 'RRHH_MIGRATION_REQUIRED'
+            ? 'La jefatura debe abrir primero RRHH para migrar el expediente de esta empresa. No se muestran datos de otros empleados.'
+            : 'No se pudieron cargar los registros de RRHH. La migración se detuvo para proteger los datos: ' + rrhhDataError}
+      </div>}
+      {!rrhhDataError && currentUser?.role !== 'jefe' && rrhhDataReady && !empleadoPropio && <div role="status" style={{ position: 'absolute', zIndex: 20, top: 12, left: 240, right: 16, padding: 12, borderRadius: 8, background: 'rgba(120,53,15,.9)', color: '#ffedd5' }}>
+        La jefatura debe abrir primero este módulo para migrar y verificar los registros de esta empresa. No se muestran datos de otros empleados.
+      </div>}
 
       {/* Sidebar RRHH */}
       <div style={{ width: 220, borderRight: '1px solid rgba(255,255,255,0.07)', background: 'rgba(15,17,26,0.5)', padding: '24px 14px', display: 'flex', flexDirection: 'column', gap: 6 }}>
@@ -1689,15 +1724,15 @@ export function RecursosHumanosLegacy() {
                       <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
                         {v.estado === 'pendiente' && currentUser?.role === 'jefe' ? (
                           <>
-                            <button onClick={async () => { if (currentUser?.role !== 'jefe') return; const record = await db.vacacionesCliente.get(v.id); if (record && record.empleadoId && String(record.empresaId || '') === String(activeEmpresaId || '') && empleadosDBTodos.some(emp => emp.id === record.empleadoId && String(emp.empresaId || '') === String(activeEmpresaId || ''))) { await db.vacacionesCliente.update(v.id, { estado: 'aprobado' }); await registrarAuditoriaRrhh({ actorId: currentUser?.id || currentUser?.email, actorName: currentUser?.nombre, action: 'aprobar_vacaciones', empresaId: activeEmpresaId, recordId: v.id }) } }} style={{ background: 'rgba(34,197,94,0.1)', color: '#22c55e', border: '1px solid rgba(34,197,94,0.3)', padding: '8px 16px', borderRadius: 7, fontSize: 12, fontWeight: 700, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 6 }}><Check size={14} /> {r.aprobar}</button>
-                            <button onClick={async () => { if (currentUser?.role !== 'jefe') return; const record = await db.vacacionesCliente.get(v.id); if (record && record.empleadoId && String(record.empresaId || '') === String(activeEmpresaId || '') && empleadosDBTodos.some(emp => emp.id === record.empleadoId && String(emp.empresaId || '') === String(activeEmpresaId || ''))) { await db.vacacionesCliente.update(v.id, { estado: 'rechazado' }); await registrarAuditoriaRrhh({ actorId: currentUser?.id || currentUser?.email, actorName: currentUser?.nombre, action: 'rechazar_vacaciones', empresaId: activeEmpresaId, recordId: v.id }) } }} style={{ background: 'rgba(239,68,68,0.1)', color: '#ef4444', border: '1px solid rgba(239,68,68,0.3)', padding: '8px 16px', borderRadius: 7, fontSize: 12, fontWeight: 700, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 6 }}><XCircle size={14} /> {r.denegar}</button>
+                            <button onClick={async () => { if (currentUser?.role !== 'jefe') return; const record = await obtenerRrhhEmpresa<Vacacion & Record<string, any>>('vacacionesCliente', v.id, String(activeEmpresaId), currentUser?.role === 'jefe'); if (record && record.empleadoId && empleadosDBTodos.some(emp => emp.id === record.empleadoId)) { await guardarRrhhEmpresa('vacacionesCliente', { ...record, estado: 'aprobado' }, String(activeEmpresaId), currentUser?.role === 'jefe'); await reloadRrhhData(); await registrarAuditoriaRrhh({ actorId: currentUser?.id || currentUser?.email, actorName: currentUser?.nombre, action: 'aprobar_vacaciones', empresaId: activeEmpresaId, recordId: v.id }) } }} style={{ background: 'rgba(34,197,94,0.1)', color: '#22c55e', border: '1px solid rgba(34,197,94,0.3)', padding: '8px 16px', borderRadius: 7, fontSize: 12, fontWeight: 700, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 6 }}><Check size={14} /> {r.aprobar}</button>
+                            <button onClick={async () => { if (currentUser?.role !== 'jefe') return; const record = await obtenerRrhhEmpresa<Vacacion & Record<string, any>>('vacacionesCliente', v.id, String(activeEmpresaId), currentUser?.role === 'jefe'); if (record && record.empleadoId && empleadosDBTodos.some(emp => emp.id === record.empleadoId)) { await guardarRrhhEmpresa('vacacionesCliente', { ...record, estado: 'rechazado' }, String(activeEmpresaId), currentUser?.role === 'jefe'); await reloadRrhhData(); await registrarAuditoriaRrhh({ actorId: currentUser?.id || currentUser?.email, actorName: currentUser?.nombre, action: 'rechazar_vacaciones', empresaId: activeEmpresaId, recordId: v.id }) } }} style={{ background: 'rgba(239,68,68,0.1)', color: '#ef4444', border: '1px solid rgba(239,68,68,0.3)', padding: '8px 16px', borderRadius: 7, fontSize: 12, fontWeight: 700, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 6 }}><XCircle size={14} /> {r.denegar}</button>
                           </>
                         ) : (
                           <span style={{ color: v.estado === 'aprobado' ? '#22c55e' : '#ef4444', fontSize: 12, fontWeight: 700, background: v.estado === 'aprobado' ? 'rgba(34,197,94,0.1)' : 'rgba(239,68,68,0.1)', padding: '6px 14px', borderRadius: 20, display: 'flex', alignItems: 'center', gap: 6 }}>
                             {v.estado === 'aprobado' ? <CheckCircle2 size={13} /> : <XCircle size={13} />} <span>{v.estado.toUpperCase()}</span>
                           </span>
                         )}
-                        <button onClick={async () => { if (currentUser?.role !== 'jefe') return; const record = await db.vacacionesCliente.get(v.id); if (record && record.empleadoId && String(record.empresaId || '') === String(activeEmpresaId || '') && empleadosDBTodos.some(emp => emp.id === record.empleadoId && String(emp.empresaId || '') === String(activeEmpresaId || ''))) { await db.vacacionesCliente.delete(v.id); await registrarAuditoriaRrhh({ actorId: currentUser?.id || currentUser?.email, actorName: currentUser?.nombre, action: 'eliminar_solicitud_vacaciones', empresaId: activeEmpresaId, recordId: v.id }) } }} style={{ background: 'transparent', border: 'none', color: '#4b5563', cursor: 'pointer', padding: 4 }}><Trash2 size={14} /></button>
+                        <button onClick={async () => { if (currentUser?.role !== 'jefe') return; const record = await obtenerRrhhEmpresa<Vacacion & Record<string, any>>('vacacionesCliente', v.id, String(activeEmpresaId), currentUser?.role === 'jefe'); if (record && record.empleadoId && empleadosDBTodos.some(emp => emp.id === record.empleadoId)) { await eliminarRrhhEmpresa('vacacionesCliente', v.id, String(activeEmpresaId)); await reloadRrhhData(); await registrarAuditoriaRrhh({ actorId: currentUser?.id || currentUser?.email, actorName: currentUser?.nombre, action: 'eliminar_solicitud_vacaciones', empresaId: activeEmpresaId, recordId: v.id }) } }} style={{ background: 'transparent', border: 'none', color: '#4b5563', cursor: 'pointer', padding: 4 }}><Trash2 size={14} /></button>
                       </div>
                     </div>
                   ))}
@@ -1725,10 +1760,10 @@ export function RecursosHumanosLegacy() {
                       <div style={{ display: 'flex', alignItems: 'center', gap: 16 }}>
                         <span style={{ color: '#9ca3af', fontSize: 12 }}>{rItem.fecha}</span>
                         <span style={{ color: rItem.estado === 'Verificado' ? '#22c55e' : '#f59e0b', fontSize: 12, fontWeight: 700, background: rItem.estado === 'Verificado' ? 'rgba(34,197,94,0.1)' : 'rgba(245,158,11,0.1)', padding: '4px 12px', borderRadius: 20, cursor: 'pointer' }}
-                          onClick={async () => { if (currentUser?.role !== 'jefe') return; const record = await db.referenciasCliente.get(rItem.id); if (record && record.empleadoId && String(record.empresaId || '') === String(activeEmpresaId || '') && empleadosDBTodos.some(emp => emp.id === record.empleadoId && String(emp.empresaId || '') === String(activeEmpresaId || ''))) { await db.referenciasCliente.update(rItem.id, { estado: rItem.estado === 'Verificado' ? 'Faltante' : 'Verificado', fecha: rItem.estado !== 'Verificado' ? new Date().toLocaleDateString('es-EC') : '-' }); await registrarAuditoriaRrhh({ actorId: currentUser?.id || currentUser?.email, actorName: currentUser?.nombre, action: rItem.estado === 'Verificado' ? 'marcar_documento_faltante' : 'verificar_documento', empresaId: activeEmpresaId, recordId: rItem.id }) } }}>
+                          onClick={async () => { if (currentUser?.role !== 'jefe') return; const record = await obtenerRrhhEmpresa<Referencia & Record<string, any>>('referenciasCliente', rItem.id, String(activeEmpresaId), currentUser?.role === 'jefe'); if (record && record.empleadoId && empleadosDBTodos.some(emp => emp.id === record.empleadoId)) { await guardarRrhhEmpresa('referenciasCliente', { ...record, estado: rItem.estado === 'Verificado' ? 'Faltante' : 'Verificado', fecha: rItem.estado !== 'Verificado' ? new Date().toLocaleDateString('es-EC') : '-' }, String(activeEmpresaId), currentUser?.role === 'jefe'); await reloadRrhhData(); await registrarAuditoriaRrhh({ actorId: currentUser?.id || currentUser?.email, actorName: currentUser?.nombre, action: rItem.estado === 'Verificado' ? 'marcar_documento_faltante' : 'verificar_documento', empresaId: activeEmpresaId, recordId: rItem.id }) } }}>
                           {rItem.estado === 'Verificado' ? r.verificado : r.faltante}
                         </span>
-                        <button onClick={async () => { if (currentUser?.role !== 'jefe') return; const record = await db.referenciasCliente.get(rItem.id); if (record && record.empleadoId && String(record.empresaId || '') === String(activeEmpresaId || '') && empleadosDBTodos.some(emp => emp.id === record.empleadoId && String(emp.empresaId || '') === String(activeEmpresaId || ''))) { await db.referenciasCliente.delete(rItem.id); await registrarAuditoriaRrhh({ actorId: currentUser?.id || currentUser?.email, actorName: currentUser?.nombre, action: 'eliminar_referencia', empresaId: activeEmpresaId, recordId: rItem.id }) } }} style={{ background: 'transparent', border: 'none', color: '#4b5563', cursor: 'pointer' }}><Trash2 size={14} /></button>
+                        <button onClick={async () => { if (currentUser?.role !== 'jefe') return; const record = await obtenerRrhhEmpresa<Referencia & Record<string, any>>('referenciasCliente', rItem.id, String(activeEmpresaId), currentUser?.role === 'jefe'); if (record && record.empleadoId && empleadosDBTodos.some(emp => emp.id === record.empleadoId)) { await eliminarRrhhEmpresa('referenciasCliente', rItem.id, String(activeEmpresaId), currentUser?.role === 'jefe'); await reloadRrhhData(); await registrarAuditoriaRrhh({ actorId: currentUser?.id || currentUser?.email, actorName: currentUser?.nombre, action: 'eliminar_referencia', empresaId: activeEmpresaId, recordId: rItem.id }) } }} style={{ background: 'transparent', border: 'none', color: '#4b5563', cursor: 'pointer' }}><Trash2 size={14} /></button>
                         <ChevronRight size={14} style={{ color: '#6b7280' }} />
                       </div>
                     </div>
@@ -1749,8 +1784,8 @@ export function RecursosHumanosLegacy() {
                       </div>
                       <div style={{ display: 'flex', gap: 6 }}>
                         {item.estado === 'pendiente' && currentUser?.role === 'jefe' && <>
-                          <button onClick={async () => { const row = await db.asistenciaNovedades.get(item.id!); if (currentUser?.role === 'jefe' && row && String(row.empresaId) === String(activeEmpresaId || '') && empleadosDBTodos.some(emp => emp.id === row.empleadoId && String(emp.empresaId || '') === String(activeEmpresaId || ''))) { await db.asistenciaNovedades.update(item.id!, { estado: 'aprobado', aprobadoPor: currentUser!.id, actualizadoEn: new Date().toISOString() }); await registrarAuditoriaRrhh({ actorId: currentUser?.id || currentUser?.email, actorName: currentUser?.nombre, action: 'aprobar_novedad', empresaId: activeEmpresaId, recordId: item.id }) } }} style={{ ...IS, width: 'auto', color: '#22c55e', cursor: 'pointer' }}>Aprobar</button>
-                          <button onClick={async () => { const row = await db.asistenciaNovedades.get(item.id!); if (currentUser?.role === 'jefe' && row && String(row.empresaId) === String(activeEmpresaId || '') && empleadosDBTodos.some(emp => emp.id === row.empleadoId && String(emp.empresaId || '') === String(activeEmpresaId || ''))) { await db.asistenciaNovedades.update(item.id!, { estado: 'rechazado', actualizadoEn: new Date().toISOString() }); await registrarAuditoriaRrhh({ actorId: currentUser?.id || currentUser?.email, actorName: currentUser?.nombre, action: 'rechazar_novedad', empresaId: activeEmpresaId, recordId: item.id }) } }} style={{ ...IS, width: 'auto', color: '#ef4444', cursor: 'pointer' }}>Rechazar</button>
+                          <button onClick={async () => { const row = await obtenerRrhhEmpresa<NovedadRrhh & Record<string, any>>('asistenciaNovedades', item.id!, String(activeEmpresaId), currentUser?.role === 'jefe'); if (currentUser?.role === 'jefe' && row && empleadosDBTodos.some(emp => emp.id === row.empleadoId)) { await guardarRrhhEmpresa('asistenciaNovedades', { ...row, estado: 'aprobado', aprobadoPor: currentUser!.id, actualizadoEn: new Date().toISOString() }, String(activeEmpresaId), currentUser?.role === 'jefe'); await reloadRrhhData(); await registrarAuditoriaRrhh({ actorId: currentUser?.id || currentUser?.email, actorName: currentUser?.nombre, action: 'aprobar_novedad', empresaId: activeEmpresaId, recordId: item.id }) } }} style={{ ...IS, width: 'auto', color: '#22c55e', cursor: 'pointer' }}>Aprobar</button>
+                          <button onClick={async () => { const row = await obtenerRrhhEmpresa<NovedadRrhh & Record<string, any>>('asistenciaNovedades', item.id!, String(activeEmpresaId), currentUser?.role === 'jefe'); if (currentUser?.role === 'jefe' && row && empleadosDBTodos.some(emp => emp.id === row.empleadoId)) { await guardarRrhhEmpresa('asistenciaNovedades', { ...row, estado: 'rechazado', actualizadoEn: new Date().toISOString() }, String(activeEmpresaId), currentUser?.role === 'jefe'); await reloadRrhhData(); await registrarAuditoriaRrhh({ actorId: currentUser?.id || currentUser?.email, actorName: currentUser?.nombre, action: 'rechazar_novedad', empresaId: activeEmpresaId, recordId: item.id }) } }} style={{ ...IS, width: 'auto', color: '#ef4444', cursor: 'pointer' }}>Rechazar</button>
                         </>}
                       </div>
                     </div>
