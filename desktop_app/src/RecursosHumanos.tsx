@@ -1254,6 +1254,7 @@ export function RecursosHumanosLegacy() {
   // En web se mantiene Dexie, pero también se consulta solo la empresa activa.
   const reloadRrhhData = useCallback(async () => {
     const requestId = ++rrhhLoadSequence.current
+    setRrhhDataError('')
     if (!activeEmpresaId) {
       setEmpleadosDBTodos([])
       setVacacionesTodos([])
