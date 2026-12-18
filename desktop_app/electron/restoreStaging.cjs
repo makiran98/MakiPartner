@@ -7,7 +7,7 @@ const { validateStagedSqlite } = require('./sqliteRestoreValidation.cjs')
 const { validateRrhhDocumentMetadata, validateRrhhDocumentBuffer, validateRrhhDocumentScope } = require('./secureUpload.cjs')
 const { verifyRestoreTree } = require('./restoreTreeIntegrity.cjs')
 
-const COMPONENTS = Object.freeze(['sqlite', 'dexie', 'rrhh', 'rrhhOffice'])
+const COMPONENTS = Object.freeze(['sqlite', 'dexie', 'rrhh', 'rrhhOffice', 'fiscal'])
 const MAX_COMPONENT_BYTES = 512 * 1024 * 1024
 
 function sha256(bytes) {
@@ -218,6 +218,45 @@ function validateRrhhOfficeBackupDocuments(input) {
   return Object.freeze({ ok: true, documentCount: input.length, totalBytes })
 }
 
+function validateFiscalBackupDocuments(input) {
+  if (!Array.isArray(input) || input.length > 10000) throw new Error('FISCAL_BACKUP_DOCUMENTS_INVALID')
+  let totalBytes = 0
+  const seen = new Set()
+  for (const item of input) {
+    if (!item || typeof item !== 'object' || Array.isArray(item) ||
+        typeof item.id !== 'string' || typeof item.pais !== 'string' ||
+        !Number.isInteger(item.anio) || !['pdf', 'source', null].includes(item.kind) ||
+        typeof item.fileName !== 'string' || typeof item.buffer !== 'string' ||
+        item.buffer.length === 0 || item.buffer.length > 36 * 1024 * 1024 ||
+        !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(item.buffer)) throw new Error('FISCAL_BACKUP_DOCUMENT_INVALID')
+    const bytes = Buffer.from(item.buffer, 'base64')
+    const extension = path.extname(item.fileName).toLowerCase()
+    if (!bytes.length || bytes.toString('base64') !== item.buffer || bytes.length > 25 * 1024 * 1024 ||
+        !/^[a-z0-9_-]{2,20}$/i.test(item.pais) || item.anio < 2000 || item.anio > 2200 ||
+        item.id !== item.pais + '-' + item.anio + (item.kind ? '-' + item.kind : '') ||
+        path.basename(item.fileName) !== item.fileName || item.fileName.includes('\0') ||
+        !['.pdf', '.xlsx', '.xls', '.csv'].includes(extension)) throw new Error('FISCAL_BACKUP_DOCUMENT_INVALID')
+    totalBytes += bytes.length
+    if (totalBytes > 512 * 1024 * 1024) throw new Error('FISCAL_BACKUP_TOTAL_SIZE_EXCEEDED')
+    if (seen.has(item.id)) throw new Error('FISCAL_BACKUP_DUPLICATE_DOCUMENT')
+    seen.add(item.id)
+  }
+  return Object.freeze({ ok: true, documentCount: input.length, totalBytes })
+}
+
+function validateStagedFiscal(stagingPath, options = {}) {
+  const fsImpl = options.fs || fs
+  const pathImpl = options.path || path
+  const root = fsImpl.realpathSync(stagingPath)
+  if (!pathImpl.basename(root).startsWith('.restore-staging-')) throw new Error('Directorio de staging inválido')
+  const filePath = pathImpl.join(root, 'fiscal.stage')
+  const stat = fsImpl.lstatSync(filePath)
+  if (!stat.isFile() || stat.isSymbolicLink() || stat.size <= 0 || stat.size > MAX_COMPONENT_BYTES) throw new Error('Archivo fiscal de staging inválido')
+  let documents
+  try { documents = JSON.parse(fsImpl.readFileSync(filePath, 'utf8')) } catch { throw new Error('El componente fiscal no contiene un JSON válido') }
+  return validateFiscalBackupDocuments(documents)
+}
+
 function validateStagedRrhhOffice(stagingPath, options = {}) {
   const fsImpl = options.fs || fs
   const pathImpl = options.path || path
@@ -274,7 +313,8 @@ function validatePreparedRestore(stagingPath, sqlitePassword, options = {}) {
     configure: options.configureSqlite
   })
   const rrhhOffice = validateStagedRrhhOffice(stagingPath, options)
-  return Object.freeze({ ok: true, staging: verified.manifest, sqlite, rrhh, rrhhOffice })
+  const fiscal = validateStagedFiscal(stagingPath, options)
+  return Object.freeze({ ok: true, staging: verified.manifest, sqlite, rrhh, rrhhOffice, fiscal })
 }
 
 function discardRestoreStaging(stagingPath, options = {}) {
@@ -291,4 +331,4 @@ function discardRestoreStaging(stagingPath, options = {}) {
   return true
 }
 
-module.exports = { prepareRestoreStaging, verifyRestoreStaging, validateRrhhBackupDocuments, validateRrhhOfficeBackupDocuments, validateStagedRrhh, validateStagedRrhhOffice, validatePreparedRestore, discardRestoreStaging }
+module.exports = { prepareRestoreStaging, verifyRestoreStaging, validateRrhhBackupDocuments, validateRrhhOfficeBackupDocuments, validateStagedRrhh, validateStagedRrhhOffice, validateFiscalBackupDocuments, validateStagedFiscal, validatePreparedRestore, discardRestoreStaging }
