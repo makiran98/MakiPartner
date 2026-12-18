@@ -940,7 +940,7 @@ function exportFullJSON() {
 }
 
 
-async function createFullBackup(dexieBytes, rrhhDocuments, rrhhOfficeDocuments, sqlitePassword, backupPassword, dialog, appVersion = 'unknown') {
+async function createFullBackup(dexieBytes, rrhhDocuments, rrhhOfficeDocuments, fiscalDocuments, sqlitePassword, backupPassword, dialog, appVersion = 'unknown') {
   if (!db || db.open !== true) throw new Error('SQLite debe estar desbloqueada para crear el respaldo integral')
   if (typeof sqlitePassword !== 'string' || sqlitePassword.length === 0) {
     throw new Error('Se requiere la contraseña actual de SQLite para verificar el snapshot')
@@ -965,11 +965,13 @@ async function createFullBackup(dexieBytes, rrhhDocuments, rrhhOfficeDocuments, 
   const sqliteSnapshot = createSqliteSnapshot(db, Database, configureVerifier)
   const rrhhBytes = Buffer.from(JSON.stringify(Array.isArray(rrhhDocuments) ? rrhhDocuments : []), 'utf8')
   const rrhhOfficeBytes = Buffer.from(JSON.stringify(Array.isArray(rrhhOfficeDocuments) ? rrhhOfficeDocuments : []), 'utf8')
+  const fiscalBytes = Buffer.from(JSON.stringify(Array.isArray(fiscalDocuments) ? fiscalDocuments : []), 'utf8')
   const encryptedContainer = createBackupContainer({
     sqlite: sqliteSnapshot,
     dexie: Buffer.from(dexieBytes),
     rrhh: rrhhBytes,
     rrhhOffice: rrhhOfficeBytes,
+    fiscal: fiscalBytes,
     appVersion,
     dexieSchemaVersion: 20
   }, backupPassword)
