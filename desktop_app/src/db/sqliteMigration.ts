@@ -88,6 +88,9 @@ export async function migrateDexieStoreToSqlite(
   }
 
   const previous = await sqliteRecords.list<Record<string, unknown>>(store, companyId)
+  if (options.forbidCompanyId && previous.some(row => row.empresaId != null || row.empresa_id != null || row.companyId != null || row.company_id != null)) {
+    throw new Error('RRHH_INTERNAL_COMPANY_SCOPE_CONFLICT:' + store)
+  }
   const mergedById = new Map(previous.map(row => [String(row.id), row]))
   for (const row of selected) {
     const key = String(row.id)
