@@ -95,8 +95,9 @@ function createRrhhOfficeDocumentStore({ app, safeStorage, fsImpl = fs, cryptoIm
     return true
   }
   function exportAll() {
-    ensureReady()
+    // Do not require OS encryption when there is no private office archive.
     if (!fsImpl.existsSync(root)) return []
+    ensureReady()
     const secret = key()
     const documents = []
     const walk = directory => {
