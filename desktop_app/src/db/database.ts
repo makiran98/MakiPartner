@@ -247,6 +247,14 @@ export interface EventoFiscalEntity {
   fechaBase?: string;
 }
 
+export interface EstadoEventoFiscalEntity {
+  id: string;
+  empresaId: string;
+  eventoId: string;
+  declarado: boolean;
+  actualizadoEn: string;
+}
+
 export interface MensajeChatEntity {
   id?: string;
   autorId: string;
@@ -306,6 +314,7 @@ export class MakiDatabase extends Dexie {
   inventarioCliente!: Table<HistorialInventarioEntity, number>;
   miembrosEquipo!: Table<MiembroEquipoEntity, string>;
   eventosFiscales!: Table<EventoFiscalEntity, string>;
+  estadoEventosFiscales!: Table<EstadoEventoFiscalEntity, string>;
   mensajesChat!: Table<MensajeChatEntity, string>;
   normativasFiscales!: Table<NormativaFiscalEntity, string>;
   syncQueue!: Table<SyncQueueEntity, number>;
@@ -465,6 +474,11 @@ export class MakiDatabase extends Dexie {
     // v21: reglas y tolerancias del Archivero separadas por empresa.
     this.version(21).stores({
       archiveroConfig: 'id, empresaId'
+    });
+
+    // v22: estado de declaración aislado por empresa, separado del catálogo global.
+    this.version(22).stores({
+      estadoEventosFiscales: 'id, empresaId, eventoId, [empresaId+eventoId]'
     });
   }
 }
