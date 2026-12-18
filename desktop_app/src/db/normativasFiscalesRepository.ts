@@ -66,7 +66,8 @@ async function readEncryptedAttachment(id: string): Promise<Blob | undefined> {
   if (!fiscal?.readDocument) throw new Error('FISCAL_DOCUMENT_BRIDGE_UNAVAILABLE')
   const result = await fiscal.readDocument(id)
   if (!result?.base64) return undefined
-  return new Blob([fromBase64(result.base64)], { type: result.fileName?.toLowerCase().endsWith('.pdf') ? 'application/pdf' : 'application/octet-stream' })
+  const bytes = fromBase64(result.base64)
+  return new Blob([bytes.buffer as ArrayBuffer], { type: result.fileName?.toLowerCase().endsWith('.pdf') ? 'application/pdf' : 'application/octet-stream' })
 }
 
 async function migrateLegacyNormativa(record: NormativaFiscalMetadata): Promise<NormativaFiscalMetadata> {
