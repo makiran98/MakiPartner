@@ -130,7 +130,7 @@ describe('migrateDexieStoreToSqlite', () => {
   it('uses an atomic insert batch and never replaces the existing SQLite partition', async () => {
     dexieRows.rows = [{ id: 'a1', empresaId: 'A', codigo: '1.1' }]
     sqlite.rows = [{ id: 'old', empresaId: 'A' }]
-    sqlite.addMany.mockRejectedValueOnce(new Error('SQLITE_BATCH_ABORTED'))
+    sqlite.addMany.mockRejectedValue(new Error('SQLITE_BATCH_ABORTED'))
 
     await expect(migrateDexieStoreToSqlite('cuentasContables', 'A'))
       .rejects.toThrow('SQLITE_BATCH_ABORTED')
