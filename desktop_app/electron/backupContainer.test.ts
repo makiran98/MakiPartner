@@ -8,7 +8,8 @@ describe('backupContainer', () => {
     sqlite: Buffer.from('SQLite synthetic fixture'),
     dexie: Buffer.from('Dexie synthetic fixture with accounting tables'),
     rrhh: Buffer.from(JSON.stringify([{ fileName: 'contrato.pdf', buffer: 'JVBERi0=' }])),
-    rrhhOffice: Buffer.from(JSON.stringify([{ employeeId: 4, fileName: 'interno.pdf', category: 'contratos', mimeType: 'application/pdf', buffer: 'JVBERi0=' }]))
+    rrhhOffice: Buffer.from(JSON.stringify([{ employeeId: 4, fileName: 'interno.pdf', category: 'contratos', mimeType: 'application/pdf', buffer: 'JVBERi0=' }])),
+    fiscal: Buffer.from(JSON.stringify([{ id: 'ecuador-2026-pdf', pais: 'ecuador', anio: 2026, kind: 'pdf', fileName: 'calendario.pdf', buffer: 'JVBERi0=' }]))
   }
 
   function sealManifest(overrides: Record<string, unknown> = {}, includeRrhh = true): Buffer {
@@ -61,6 +62,7 @@ describe('backupContainer', () => {
     expect(restored.dexie.equals(components.dexie)).toBe(true)
     expect(restored.rrhh.equals(components.rrhh)).toBe(true)
     expect(restored.rrhhOffice.equals(components.rrhhOffice)).toBe(true)
+    expect(restored.fiscal.equals(components.fiscal)).toBe(true)
     expect(restored.manifest.format).toBe('MakiPartnerBackup')
     expect(restored.manifest.dexieSchemaVersion).toBe(18)
   })
@@ -71,6 +73,7 @@ describe('backupContainer', () => {
     expect(restored.sqlite).toEqual(components.sqlite)
     expect(restored.dexie).toEqual(components.dexie)
     expect(restored.rrhhOffice).toEqual(components.rrhhOffice)
+    expect(restored.fiscal).toEqual(components.fiscal)
   })
 
   it('rechaza contraseñas cortas antes de crear el paquete', () => {
@@ -123,6 +126,7 @@ describe('backupContainer', () => {
     expect(restored.sqlite).toEqual(components.sqlite)
     expect(restored.dexie).toEqual(components.dexie)
     expect(restored.rrhh).toEqual(Buffer.from('[]', 'utf8'))
+    expect(restored.fiscal).toEqual(Buffer.from('[]', 'utf8'))
   })
 
   it('mantiene compatibilidad con respaldos previos que incluyen RRHH pero no RRHH interno', () => {
@@ -130,6 +134,7 @@ describe('backupContainer', () => {
     const restored = openBackupContainer(backup, password)
     expect(restored.rrhh).toEqual(components.rrhh)
     expect(restored.rrhhOffice).toEqual(Buffer.from('[]', 'utf8'))
+    expect(restored.fiscal).toEqual(Buffer.from('[]', 'utf8'))
   })
 
   it('rechaza versiones de esquema inválidas', () => {
