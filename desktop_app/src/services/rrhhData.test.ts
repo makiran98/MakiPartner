@@ -29,7 +29,7 @@ vi.mock('../db/database', () => ({
 vi.mock('../db/sqliteRecords', () => ({ sqliteRecords: state }))
 vi.mock('../db/sqliteMigration', () => ({ migrateDexieStoreToSqlite: state.migrated }))
 
-import { agregarRrhhEmpresa, ensureRrhhCompanyMigrated, listarRrhhEmpresa, obtenerRrhhEmpresa } from './rrhhData'
+import { agregarRrhhEmpresa, listarRrhhEmpresa, obtenerRrhhEmpresa } from './rrhhData'
 
 describe('RRHH company-scoped data adapter', () => {
   beforeEach(() => {
