@@ -49,6 +49,6 @@ jobs:
       - name: Install dependencies
         run: npm ci
       - name: Test SQLite inventory repository, CRUD and engines
-        run: npx vitest run src/services/inventorySqliteRepository.test.ts src/services/inventorySqliteMovementService.test.ts src/services/inventorySqliteDocumentService.test.ts src/services/inventorySqliteCrudService.test.ts src/services/inventorySqliteClientService.test.ts src/services/inventorySqliteMigrationService.test.ts
+        run: npx vitest run src/services/inventorySqliteRepository.test.ts src/services/inventorySqliteMovementService.test.ts src/services/inventorySqliteDocumentService.test.ts src/services/inventorySqliteCrudService.test.ts src/services/inventorySqliteClientService.test.ts src/services/inventorySqliteMigrationService.test.ts electron/sqliteRecordStore.test.ts
       - name: Build desktop renderer
         run: npm run build
