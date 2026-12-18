@@ -6,7 +6,7 @@ const crypto = require('node:crypto')
 
 const FORMAT = 'MakiPartnerRestoreTransaction'
 const VERSION = 1
-const COMPONENTS = Object.freeze(['sqlite', 'dexie', 'rrhh', 'rrhhOffice'])
+const COMPONENTS = Object.freeze(['sqlite', 'dexie', 'rrhh', 'rrhhOffice', 'fiscal'])
 const TERMINAL = new Set(['committed', 'rolled_back'])
 const MANIFEST_RE = /^\.restore-transaction-([a-f0-9-]{36})\.json$/
 
@@ -159,7 +159,7 @@ async function rollbackManifest(filePath, manifest, adapters, context, fsImpl) {
 /**
  * Runs a coordinated restore. Adapters must snapshot the ACTIVE component into
  * durable storage and return a JSON descriptor that can be used after restart.
- * No component is installed until all four snapshots have been persisted.
+ * No component is installed until all five snapshots have been persisted.
  */
 async function runRestoreTransaction(options) {
   const fsImpl = options.fs || fs
