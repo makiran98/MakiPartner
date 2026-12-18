@@ -98,7 +98,8 @@ function createFiscalDocumentStore({ app, safeStorage, fsImpl = fs, cryptoImpl =
         envelope.pais !== pais || envelope.anio !== anio ||
         (envelope.kind || null) !== kind ||
         typeof envelope.fileName !== 'string' ||
-        !/^[^\\/\\0]{1,160}$/.test(envelope.fileName) ||
+        envelope.fileName.length < 1 || envelope.fileName.length > 160 ||
+        /[\/\\\0]/.test(envelope.fileName) ||
         !EXTENSIONS.has(path.extname(envelope.fileName).toLowerCase()) ||
         typeof envelope.iv !== 'string' || typeof envelope.tag !== 'string' ||
         typeof envelope.data !== 'string') {
@@ -118,7 +119,12 @@ function createFiscalDocumentStore({ app, safeStorage, fsImpl = fs, cryptoImpl =
       }), 'utf8')
       decipher.setAAD(aad)
     }
-    const buffer = Buffer.concat([decipher.update(data), decipher.final()])
+    let buffer
+    try {
+      buffer = Buffer.concat([decipher.update(data), decipher.final()])
+    } catch {
+      throw new Error('FISCAL_DOCUMENT_INTEGRITY_ERROR')
+    }
     if (!buffer.length || buffer.length > MAX_BYTES) throw new Error('FISCAL_DOCUMENT_INTEGRITY_ERROR')
     return { id, pais, anio, kind, fileName: envelope.fileName, buffer }
   }
