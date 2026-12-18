@@ -27,7 +27,16 @@ function assertCompany(companyId: number) {
   if (!Number.isSafeInteger(companyId) || companyId <= 0) throw new Error('Selecciona una empresa válida.')
 }
 
-function stableValue(value: unknown): string {\n  if (Array.isArray(value)) return '[' + value.map(stableValue).join(',') + ']'\n  if (value && typeof value === 'object') {\n    const record = value as Record<string, unknown>\n    return '{' + Object.keys(record).sort().map(key => JSON.stringify(key) + ':' + stableValue(record[key])).join(',') + '}'\n  }\n  return JSON.stringify(value) ?? 'undefined'\n}\n\nfunction stableKey(row: LegacyRow): string {
+function stableValue(value: unknown): string {
+  if (Array.isArray(value)) return '[' + value.map(stableValue).join(',') + ']'
+  if (value && typeof value === 'object') {
+    const record = value as Record<string, unknown>
+    return '{' + Object.keys(record).sort().map(key => JSON.stringify(key) + ':' + stableValue(record[key])).join(',') + '}'
+  }
+  return JSON.stringify(value) ?? 'undefined'
+}
+
+function stableKey(row: LegacyRow): string {
   if (row.id === undefined || row.id === null || String(row.id).trim() === '') {
     throw new Error('INVENTORY_MIGRATION_ROW_WITHOUT_ID')
   }
@@ -51,7 +60,9 @@ export async function migrarInventarioEmpresaSQLite(empresaId: number): Promise<
     for (const legacy of legacyRows) {
       if (Number(legacy.empresaId) !== empresaId) throw new Error('COMPANY_SCOPE_MISMATCH')
       const key = stableKey(legacy)
-      if (sqliteById.has(key)) {
+      const existing = sqliteById.get(key)
+      if (existing) {
+        if (stableValue(existing) !== stableValue(legacy)) throw new Error('INVENTORY_MIGRATION_CONFLICT:' + store + ':' + key)
         preserved++
         pending.push({ legacy })
       } else {
