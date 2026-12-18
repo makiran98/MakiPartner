@@ -91,7 +91,9 @@ function createFiscalDocumentStore({ app, safeStorage, fsImpl = fs, cryptoImpl =
 
   function exportAll() {
     if (!fsImpl.existsSync(root)) return []
-    const names = fsImpl.readdirSync(root).filter(name => name.endsWith('.fiscal')).sort()
+    const names = fsImpl.readdirSync(root, { withFileTypes: true })
+      .filter(entry => entry.isFile() && !entry.isSymbolicLink() && entry.name.endsWith('.fiscal'))
+      .map(entry => entry.name).sort()
     if (names.length > 10000) throw new Error('FISCAL_BACKUP_DOCUMENT_LIMIT')
     const exported = []
     let totalBytes = 0
@@ -137,8 +139,10 @@ function createFiscalDocumentStore({ app, safeStorage, fsImpl = fs, cryptoImpl =
     const imported = []
     try {
       for (const item of validated) {
+        const id = item.id + (item.kind ? '-' + item.kind : '')
+        if (read(id)) throw new Error('FISCAL_BACKUP_DOCUMENT_ALREADY_EXISTS')
         save(item)
-        imported.push(item.id + (item.kind ? '-' + item.kind : ''))
+        imported.push(id)
       }
       return Object.freeze({ ok: true, documentCount: imported.length })
     } catch (error) {
