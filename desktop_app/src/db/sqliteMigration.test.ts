@@ -9,7 +9,11 @@ const sqlite = vi.hoisted(() => ({
 }))
 
 vi.mock('./database', () => ({
-  db: { table: () => ({ toArray: async () => dexieRows.rows }) }
+  db: { table: () => ({
+    toArray: async () => dexieRows.rows,
+    where: () => ({ equals: (key: string | number) => ({ toArray: async () => dexieRows.rows.filter(row => row.empresaId === key) }) }),
+    filter: (predicate: (row: Record<string, unknown>) => boolean) => ({ count: async () => dexieRows.rows.filter(predicate).length })
+  }) }
 }))
 vi.mock('./sqliteRecords', () => ({ sqliteRecords: sqlite }))
 
@@ -49,6 +53,19 @@ describe('migrateDexieStoreToSqlite', () => {
       { id: 'a0', empresaId: 'A', nombre: 'Anterior A' },
       { id: 'a1', empresaId: 'A', codigo: '1.1', nombre: 'Caja A' }
     ])
+  })
+
+  it('reads legacy numeric company IDs without loading another company partition', async () => {
+    dexieRows.rows = [
+      { id: 'a1', empresaId: 1, nombre: 'Empresa uno' },
+      { id: 'b2', empresaId: 2, nombre: 'Empresa dos' }
+    ]
+    const result = await migrateDexieStoreToSqlite('empleadosCliente', '1')
+    expect(result.migrated).toBe(1)
+    expect(sqlite.addMany).toHaveBeenCalledWith('empleadosCliente', [
+      { id: 'a1', empresaId: 1, nombre: 'Empresa uno' }
+    ], '1')
+    expect(sqlite.rows.some(row => row.empresaId === 2)).toBe(false)
   })
 
   it('no sobrescribe un registro SQLite con contenido distinto para la misma clave', async () => {
