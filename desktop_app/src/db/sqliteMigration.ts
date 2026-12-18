@@ -86,7 +86,6 @@ export async function migrateDexieStoreToSqlite(
 
   const previous = await sqliteRecords.list<Record<string, unknown>>(store, companyId)
   const mergedById = new Map(previous.map(row => [String(row.id), row]))
-  let migrated = 0
   for (const row of selected) {
     const key = String(row.id)
     const existing = mergedById.get(key)
@@ -97,15 +96,32 @@ export async function migrateDexieStoreToSqlite(
       continue
     }
     mergedById.set(key, row)
-    migrated++
   }
   const additions = [...mergedById.entries()]
     .filter(([key]) => !previous.some(row => String(row.id) === key))
     .map(([, row]) => row)
   // INSERT-only batch: never replace/delete a SQLite partition during migration.
-  // A concurrent writer either commits independently or causes this atomic
-  // insert batch to fail on a duplicate key; no existing row is overwritten.
-  if (additions.length) await sqliteRecords.addMany(store, additions, companyId)
+  // If another window wins the same insert race, verify its rows and retry only
+  // the still-missing keys; conflicting payloads stop the migration safely.
+  let migrated = additions.length
+  if (additions.length) {
+    try {
+      await sqliteRecords.addMany(store, additions, companyId)
+    } catch (error) {
+      const latest = await sqliteRecords.list<Record<string, unknown>>(store, companyId)
+      const latestById = new Map(latest.map(row => [String(row.id), row]))
+      const missing: Record<string, unknown>[] = []
+      for (const row of additions) {
+        const existing = latestById.get(String(row.id))
+        if (existing && stable(existing) !== stable(row)) {
+          throw new Error('DEXIE_MIGRATION_CONFLICT:' + store + ':' + String(row.id))
+        }
+        if (!existing) missing.push(row)
+      }
+      if (missing.length) await sqliteRecords.addMany(store, missing, companyId)
+      migrated = missing.length
+    }
+  }
   const installed = await sqliteRecords.list<Record<string, unknown>>(store, companyId)
   const installedById = new Map(installed.map(row => [String(row.id), row]))
   for (const expected of mergedById.values()) {
