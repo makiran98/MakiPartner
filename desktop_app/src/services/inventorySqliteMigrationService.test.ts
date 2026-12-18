@@ -18,7 +18,13 @@ describe('safe company-scoped inventory migration', () => {
   expect(await migrarInventarioEmpresaSQLite(4)).toEqual({empresaId:4,migrated:0,preserved:1})
   expect(state.commitMock).not.toHaveBeenCalled(); expect(state.deleteMock).toHaveBeenCalledWith('p1')
  })
- it('retains both copies when the same ID contains different data', async () => {\n  state.legacyRows.push({id:'p1',empresaId:4,sku:'legacy'})\n  state.listMock.mockImplementation(async(store:string)=>store==='inventarioProductos'?[{id:'p1',empresaId:4,sku:'sqlite'}]:[])\n  await expect(migrarInventarioEmpresaSQLite(4)).rejects.toThrow('INVENTORY_MIGRATION_CONFLICT')\n  expect(state.deleteMock).not.toHaveBeenCalled()\n })\n it('never deletes Dexie data if SQLite rejects the transaction', async () => {
+ it('retains both copies when the same ID contains different data', async () => {
+  state.legacyRows.push({id:'p1',empresaId:4,sku:'legacy'})
+  state.listMock.mockImplementation(async(store:string)=>store==='inventarioProductos'?[{id:'p1',empresaId:4,sku:'sqlite'}]:[])
+  await expect(migrarInventarioEmpresaSQLite(4)).rejects.toThrow('INVENTORY_MIGRATION_CONFLICT')
+  expect(state.deleteMock).not.toHaveBeenCalled()
+ })
+ it('never deletes Dexie data if SQLite rejects the transaction', async () => {
   state.legacyRows.push({id:'p1',empresaId:4,sku:'A'}); state.commitMock.mockRejectedValueOnce(new Error('disk full'))
   await expect(migrarInventarioEmpresaSQLite(4)).rejects.toThrow('disk full'); expect(state.deleteMock).not.toHaveBeenCalled()
  })
