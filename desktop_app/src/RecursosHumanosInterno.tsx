@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import type { PersonalInternoEntity } from './db/database'
 import { useAuth } from './context/AuthContext'
 import {
@@ -45,19 +45,26 @@ export default function RecursosHumanosInterno() {
   const [referencias, setReferencias] = useState<any[]>([])
   const [asistencias, setAsistencias] = useState<any[]>([])
   const [dataError, setDataError] = useState('')
+  const internalLoadSequence = useRef(0)
   const reloadInternalRrhh = useCallback(async () => {
+    const requestId = ++internalLoadSequence.current
     setDataError('')
+    setPersonal([])
+    setVacaciones([])
+    setReferencias([])
+    setAsistencias([])
     const [employees, vacations, references, attendance] = await Promise.all([
       listarPersonalInterno(jefe),
       listarVacacionesPersonal(jefe),
       listarReferenciasPersonal(jefe),
       listarAsistenciaPersonal(jefe),
     ])
+    if (requestId !== internalLoadSequence.current) return
     setPersonal(employees)
     setVacaciones(vacations)
     setReferencias(references)
     setAsistencias(attendance)
-  }, [jefe])
+  }, [jefe, currentUser?.id, currentUser?.email])
   useEffect(() => {
     let active = true
     reloadInternalRrhh().catch(error => {
