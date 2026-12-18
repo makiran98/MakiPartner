@@ -1302,7 +1302,6 @@ export function RecursosHumanosLegacy() {
 
   // La capa de datos ya devuelve únicamente la empresa activa.
   const empleadosDB = empleadosDBTodos
-  const currencySymbol = config.pais === 'peru' ? 'S/' : config.pais === 'colombia' ? 'COP$' : '$'
   const empleados = empleadosDB.map(emp => ({
     ...emp,
     salario: (emp.salario || '').replace('$', currencySymbol)
