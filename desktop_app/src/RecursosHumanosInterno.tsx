@@ -1,12 +1,11 @@
-import { useEffect, useState } from 'react'
-import { useLiveQuery } from 'dexie-react-hooks'
-import { db } from './db/database'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import type { PersonalInternoEntity } from './db/database'
 import { useAuth } from './context/AuthContext'
 import {
   crearPersonalInterno, actualizarPersonalInterno, cambiarEstadoPersonalInterno,
   registrarVacacionPersonal, registrarReferenciaPersonal, registrarAsistenciaPersonal,
-  resolverSolicitudPersonal
+  resolverSolicitudPersonal, listarPersonalInterno, listarVacacionesPersonal,
+  listarReferenciasPersonal, listarAsistenciaPersonal
 } from './services/rrhhInternalRepository'
 import { registrarAuditoriaInterna } from './services/rrhhInternalAudit'
 import { filtrarRegistrosPersonalInterno } from './services/rrhhInternalScope'
@@ -41,10 +40,39 @@ export default function RecursosHumanosInterno() {
   const [horas, setHoras] = useState('0')
   const [motivo, setMotivo] = useState('')
 
-  const personal = useLiveQuery(() => db.personalInterno.toArray(), []) || []
-  const vacaciones = useLiveQuery(() => db.vacacionesPersonal.toArray(), []) || []
-  const referencias = useLiveQuery(() => db.referenciasPersonal.toArray(), []) || []
-  const asistencias = useLiveQuery(() => db.asistenciaPersonal.toArray(), []) || []
+  const [personal, setPersonal] = useState<PersonalInternoEntity[]>([])
+  const [vacaciones, setVacaciones] = useState<any[]>([])
+  const [referencias, setReferencias] = useState<any[]>([])
+  const [asistencias, setAsistencias] = useState<any[]>([])
+  const [dataError, setDataError] = useState('')
+  // El proceso principal filtra por correo/empleado antes de devolver filas al renderer.
+  const internalLoadSequence = useRef(0)
+  const reloadInternalRrhh = useCallback(async () => {
+    const requestId = ++internalLoadSequence.current
+    setDataError('')
+    setPersonal([])
+    setVacaciones([])
+    setReferencias([])
+    setAsistencias([])
+    const [employees, vacations, references, attendance] = await Promise.all([
+      listarPersonalInterno(jefe),
+      listarVacacionesPersonal(jefe),
+      listarReferenciasPersonal(jefe),
+      listarAsistenciaPersonal(jefe),
+    ])
+    if (requestId !== internalLoadSequence.current) return
+    setPersonal(employees)
+    setVacaciones(vacations)
+    setReferencias(references)
+    setAsistencias(attendance)
+  }, [jefe, currentUser?.id, currentUser?.email])
+  useEffect(() => {
+    let active = true
+    reloadInternalRrhh().catch(error => {
+      if (active) setDataError(error instanceof Error ? error.message : 'RRHH_INTERNAL_DATA_UNAVAILABLE')
+    })
+    return () => { active = false }
+  }, [reloadInternalRrhh])
   // La identidad del empleado se vincula por correo normalizado; sin identidad verificada no se muestran registros.
   const correoSesion = String(currentUser?.email || '').trim().toLowerCase()
   const coincidenciasPropias = !jefe && correoSesion
@@ -109,8 +137,9 @@ export default function RecursosHumanosInterno() {
         salario: salario.trim(), estado: 'Activo', avatar: nombre.trim().slice(0, 2).toUpperCase(),
         email: email.trim() || undefined, telefono: telefono.trim() || undefined
       }
-      if (editId === null) { const id = await crearPersonalInterno(record); await auditar('crear_personal_interno', id, id) }
-      else { await actualizarPersonalInterno(editId, record); await auditar('actualizar_personal_interno', editId, editId) }
+      if (editId === null) { const id = await crearPersonalInterno(record, jefe); await auditar('crear_personal_interno', id, id) }
+      else { await actualizarPersonalInterno(editId, record, jefe); await auditar('actualizar_personal_interno', editId, editId) }
+      await reloadInternalRrhh()
       resetEmpleado(); setNotice('Personal interno guardado correctamente.')
     } catch (e) { setNotice(e instanceof Error ? e.message : 'No se pudo guardar el integrante.') }
   }
@@ -125,24 +154,25 @@ export default function RecursosHumanosInterno() {
     return id
   }
   const guardarVacacion = async () => {
-    try { const id = empleadoSeleccionado(); const recordId = await registrarVacacionPersonal({ empleadoId: id, empleado: '', fechas: fechas.trim(), dias: Number(dias), estado: 'pendiente' }); await auditar('solicitar_vacaciones_personal_interno', id, recordId); setFechas(''); setNotice('Solicitud de vacaciones registrada.') }
+    try { const id = empleadoSeleccionado(); const recordId = await registrarVacacionPersonal({ empleadoId: id, empleado: '', fechas: fechas.trim(), dias: Number(dias), estado: 'pendiente' }, jefe); await auditar('solicitar_vacaciones_personal_interno', id, recordId); await reloadInternalRrhh(); setFechas(''); setNotice('Solicitud de vacaciones registrada.') }
     catch (e) { setNotice(e instanceof Error ? e.message : 'No se pudo registrar vacaciones.') }
   }
   const guardarReferencia = async () => {
-    try { const id = empleadoSeleccionado(); if (!doc.trim()) throw new Error('Indica el documento requerido.'); const recordId = await registrarReferenciaPersonal({ empleadoId: id, empleado: '', doc: doc.trim(), estado: 'Faltante', fecha: '-', archNombre: undefined }); await auditar('registrar_referencia_personal_interno', id, recordId); setDoc(''); setNotice('Referencia documental registrada.') }
+    try { const id = empleadoSeleccionado(); if (!doc.trim()) throw new Error('Indica el documento requerido.'); const recordId = await registrarReferenciaPersonal({ empleadoId: id, empleado: '', doc: doc.trim(), estado: 'Faltante', fecha: '-', archNombre: undefined }, jefe); await auditar('registrar_referencia_personal_interno', id, recordId); await reloadInternalRrhh(); setDoc(''); setNotice('Referencia documental registrada.') }
     catch (e) { setNotice(e instanceof Error ? e.message : 'No se pudo registrar la referencia.') }
   }
   const guardarAsistencia = async () => {
     try {
       const id = empleadoSeleccionado()
-      const recordId = await registrarAsistenciaPersonal({ empleadoId: id, tipo, fechaInicio, fechaFin: fechaFin || fechaInicio, horas: Number(horas), motivo: motivo.trim() })
+      const recordId = await registrarAsistenciaPersonal({ empleadoId: id, tipo, fechaInicio, fechaFin: fechaFin || fechaInicio, horas: Number(horas), motivo: motivo.trim() }, jefe)
       await auditar('registrar_novedad_personal_interno', id, recordId)
+      await reloadInternalRrhh()
       setMotivo(''); setNotice('Novedad de asistencia registrada.')
     } catch (e) { setNotice(e instanceof Error ? e.message : 'No se pudo registrar la novedad.') }
   }
   const resolver = async (kind: 'vacacion' | 'asistencia', id: number | string, state: 'aprobado' | 'rechazado') => {
     if (!jefe) return
-    try { await resolverSolicitudPersonal(kind, id, state, String(currentUser?.id || currentUser?.email || 'jefatura')); await auditar('resolver_solicitud_' + kind + '_' + state, undefined, id); setNotice('Solicitud actualizada.') }
+    try { await resolverSolicitudPersonal(kind, id, state, String(currentUser?.id || currentUser?.email || 'jefatura'), jefe); await auditar('resolver_solicitud_' + kind + '_' + state, undefined, id); await reloadInternalRrhh(); setNotice('Solicitud actualizada.') }
     catch (e) { setNotice(e instanceof Error ? e.message : 'No se pudo actualizar la solicitud.') }
   }
 
@@ -151,7 +181,9 @@ export default function RecursosHumanosInterno() {
   return <div style={{ minHeight: '100%', padding: 24, background: '#0a0c10', color: '#fff' }}>
     <header style={{ marginBottom: 20 }}><h1 style={{ fontSize: 23, margin: 0 }}>Recursos Humanos del despacho</h1><p style={muted}>Gestión interna del equipo contable. Estos registros no pertenecen a empresas clientes.</p></header>
     <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: 18 }}>{tabs.map(x => <button key={x.id} onClick={() => setTab(x.id)} style={{ ...button, background: tab === x.id ? '#087fe5' : '#20283a' }}>{x.label}</button>)}</div>
+    {dataError && <div role="alert" style={{ ...panel, marginBottom: 16, color: '#fecaca' }}>{dataError === 'RRHH_INTERNAL_IDENTITY_REQUIRED' ? 'No se encontró tu expediente interno activo en SQLite. La jefatura debe abrir primero este módulo para migrar los datos y verificar el vínculo por correo.' : 'No se pudieron cargar los registros internos: ' + dataError}</div>}
     {notice && <div role="status" style={{ ...panel, marginBottom: 16, color: '#bfdbfe' }}>{notice}</div>}
+    {!jefe && personal.length === 0 && !dataError && <div role="status" style={{ ...panel, marginBottom: 16, color: '#fed7aa' }}>La jefatura debe abrir primero este módulo para migrar los registros internos. Solo se mostrará tu propio expediente.</div>}
     {tab === 'personal' && <div style={{ display: 'grid', gridTemplateColumns: 'minmax(260px, 360px) minmax(0,1fr)', gap: 16 }}>
       {jefe && <section style={panel}><h3>{editId === null ? 'Registrar integrante' : 'Editar integrante'}</h3>
         <label style={muted}>Nombre<input style={field} value={nombre} onChange={e => setNombre(e.target.value)} /></label>
@@ -163,7 +195,7 @@ export default function RecursosHumanosInterno() {
         <div style={{ display: 'flex', gap: 8, marginTop: 12 }}><button style={button} onClick={() => void guardarEmpleado()} disabled={!nombre.trim()}>{editId === null ? 'Guardar' : 'Actualizar'}</button>{editId !== null && <button style={{ ...button, background: '#374151' }} onClick={resetEmpleado}>Cancelar</button>}</div>
       </section>}
       <section style={panel}><h3>Equipo interno ({propios.length})</h3>{propios.length === 0 && <p style={muted}>Todavía no hay integrantes registrados en el nuevo registro interno.</p>}
-        {propios.map(p => <div key={p.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, borderTop: '1px solid #30394d', padding: '12px 0' }}><div><strong>{p.nombre}</strong><div style={muted}>{p.rol} · {p.departamento} · {p.estado}</div><div style={muted}>{p.email || 'Sin correo'} · {p.salario || 'Salario no indicado'}</div></div>{jefe && <div style={{ display: 'flex', gap: 6 }}><button style={button} onClick={() => editar(p)}>Editar</button><button style={{ ...button, background: p.estado === 'Activo' ? '#92400e' : '#166534' }} onClick={() => p.id && void cambiarEstadoPersonalInterno(p.id, p.estado === 'Activo' ? 'Inactivo' : 'Activo').then(() => auditar('cambiar_estado_personal_interno', p.id, p.id)).then(() => setNotice('Estado actualizado.')).catch(e => setNotice(e.message))}>{p.estado === 'Activo' ? 'Desactivar' : 'Activar'}</button></div>}</div>)}
+        {propios.map(p => <div key={p.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, borderTop: '1px solid #30394d', padding: '12px 0' }}><div><strong>{p.nombre}</strong><div style={muted}>{p.rol} · {p.departamento} · {p.estado}</div><div style={muted}>{p.email || 'Sin correo'} · {p.salario || 'Salario no indicado'}</div></div>{jefe && <div style={{ display: 'flex', gap: 6 }}><button style={button} onClick={() => editar(p)}>Editar</button><button style={{ ...button, background: p.estado === 'Activo' ? '#92400e' : '#166534' }} onClick={() => p.id && void cambiarEstadoPersonalInterno(p.id, p.estado === 'Activo' ? 'Inactivo' : 'Activo', jefe).then(() => auditar('cambiar_estado_personal_interno', p.id, p.id)).then(() => reloadInternalRrhh()).then(() => setNotice('Estado actualizado.')).catch(e => setNotice(e.message))}>{p.estado === 'Activo' ? 'Desactivar' : 'Activar'}</button></div>}</div>)}
       </section>
     </div>}
     {tab !== 'personal' && <section style={panel}>
