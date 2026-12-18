@@ -822,7 +822,7 @@ function getEligibleRrhhUsers() {
 }
 function getMyRrhhIdentity(userId) {
   if (!db || typeof userId !== 'string' || !userId) throw new Error('INVALID_RRHH_USER')
-  return db.prepare(`SELECT e.employee_id, e.company_id, c.nombre AS company_name, e.user_id, e.display_name, e.status
+  return db.prepare(`SELECT e.employee_id, e.company_id, c.nombre AS company_name, e.user_id, e.display_name, e.legacy_employee_id, e.status
     FROM rrhh_empleados e JOIN empresas c ON c.id = e.company_id
     JOIN usuarios u ON u.id = e.user_id AND u.activo = 1 AND u.role = 'empleado_full'
     WHERE e.user_id = ? AND e.status = 'active'`).get(userId) || null
