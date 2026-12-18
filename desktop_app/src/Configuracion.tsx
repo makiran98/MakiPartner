@@ -112,7 +112,7 @@ export default function Configuracion({ onClose }: ConfiguracionProps) {
       if (result?.canceled) return
       if (!result?.ok) throw new Error('No se pudo guardar el respaldo integral')
 
-      alert('Respaldo integral SQLite + Dexie guardado correctamente.')
+      alert('Respaldo cifrado integral guardado: SQLite, Dexie, documentos RRHH de empresas cliente y documentos RRHH internos del despacho.')
     } catch (error) {
       console.error('Error creando respaldo integral', error)
       alert(error instanceof Error ? error.message : 'Error al crear el respaldo integral.')
@@ -281,8 +281,8 @@ export default function Configuracion({ onClose }: ConfiguracionProps) {
                       <div style={{ background: 'rgba(255,255,255,0.02)', padding: '20px 24px', borderRadius: 16, border: '1px solid rgba(255,255,255,0.05)', display: 'flex', flexDirection: 'column', gap: 24 }}>
                         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                           <div>
-                            <div style={{ color: '#fff', fontWeight: 600, fontSize: 13 }}>Respaldo cifrado SQLite + Dexie</div>
-                            <div style={{ color: '#6b7280', fontSize: 11, marginTop: 4 }}>Genera un archivo cifrado con SQLite y Dexie. Los adjuntos externos y la restauración segura siguen pendientes.</div>
+                            <div style={{ color: '#fff', fontWeight: 600, fontSize: 13 }}>Respaldo cifrado integral de datos</div>
+                            <div style={{ color: '#6b7280', fontSize: 11, marginTop: 4 }}>Incluye SQLite, Dexie, documentos de RRHH de empresas cliente y documentos internos del despacho, dentro de un único archivo cifrado.</div>
                           </div>
                           <button onClick={handleCreateBackup} style={{ background: 'rgba(0,170,255,0.1)', border: '1px solid rgba(0,170,255,0.2)', color: '#00aaff', padding: '8px 16px', borderRadius: 8, fontWeight: 600, fontSize: 13, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 6 }}><Upload size={14} /> Crear respaldo integral</button>
                         </div>
@@ -290,7 +290,7 @@ export default function Configuracion({ onClose }: ConfiguracionProps) {
                         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                           <div>
                             <div style={{ color: '#ffb454', fontWeight: 600, fontSize: 13 }}>Restauración integral temporalmente deshabilitada</div>
-                            <div style={{ color: '#6b7280', fontSize: 11, marginTop: 4 }}>El archivo incluye SQLite + Dexie cifrados; no restaura ninguna base todavía ni garantiza recuperación conjunta.</div>
+                            <div style={{ color: '#6b7280', fontSize: 11, marginTop: 4 }}>La restauración sigue bloqueada: falta conectar y probar los adaptadores de recuperación coordinada y rollback para los cuatro componentes.</div>
                           </div>
                           <button disabled title="Pendiente de restauración integral con validación y rollback" style={{ background: 'rgba(255,255,255,0.04)', border: '1px solid rgba(255,255,255,0.08)', color: '#6b7280', padding: '8px 16px', borderRadius: 8, fontWeight: 600, fontSize: 13, cursor: 'not-allowed', display: 'flex', alignItems: 'center', gap: 6 }}><Activity size={14} /> Restauración no disponible</button>
                         </div>
@@ -414,13 +414,13 @@ export default function Configuracion({ onClose }: ConfiguracionProps) {
                             onClick={handleCreateBackup}
                             style={{ display: 'flex', alignItems: 'center', gap: 8, background: 'linear-gradient(90deg, rgba(34,197,94,0.15), rgba(34,197,94,0.08))', border: '1px solid rgba(34,197,94,0.3)', color: '#22c55e', padding: '12px 24px', borderRadius: 10, fontSize: 13, fontWeight: 700, cursor: 'pointer' }}
                           >
-                            <HardDrive size={16} /> Crear respaldo cifrado SQLite + Dexie
+                            <HardDrive size={16} /> Crear respaldo cifrado integral
                           </button>
-                          <button disabled title="La restauración se reactivará cuando incluya SQLite + Dexie y rollback" style={{ display: 'flex', alignItems: 'center', gap: 8, background: 'rgba(255,255,255,0.02)', border: '1px solid rgba(255,255,255,0.06)', color: '#6b7280', padding: '12px 24px', borderRadius: 10, fontSize: 13, fontWeight: 700, cursor: 'not-allowed' }}>
+                          <button disabled title="La restauración se habilitará después de validar snapshots, recuperación tras reinicio y rollback de los cuatro componentes" style={{ display: 'flex', alignItems: 'center', gap: 8, background: 'rgba(255,255,255,0.02)', border: '1px solid rgba(255,255,255,0.06)', color: '#6b7280', padding: '12px 24px', borderRadius: 10, fontSize: 13, fontWeight: 700, cursor: 'not-allowed' }}>
                             <Upload size={16} /> Restauración integral en desarrollo
                           </button>
                           <div style={{ color: '#4b5563', fontSize: 11, flex: 1, minWidth: 200 }}>
-                            El archivo incluye SQLite + Dexie cifrados; los adjuntos externos y la restauración segura siguen pendientes.
+                            El respaldo incluye SQLite, Dexie y ambos almacenes documentales RRHH. La restauración aún no está habilitada hasta completar y probar su recuperación coordinada.
                           </div>
                         </div>
                       </div>
