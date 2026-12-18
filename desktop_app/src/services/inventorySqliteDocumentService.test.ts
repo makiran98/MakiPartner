@@ -41,10 +41,11 @@ describe('SQLite atomic purchase/sales documents',()=>{
   expect(commitMock).not.toHaveBeenCalled()
  })
  it('returns the prior operation for the same idempotency key and matching payload',async()=>{
-  const previous={id:'op1',empresaId:1,documentoRef:'FAC-001',idempotencyKey:'request-1',tipo:'compra',fecha:'2026-12-17',payloadHash:JSON.stringify([['p1',2,'w1',4,'','']]),movimientosIds:['m1'],creadoEn:'2026-12-17T10:00:00.000Z'}
+  const previous={id:'op1',empresaId:1,documentoRef:'FAC-001',idempotencyKey:'request-1',tipo:'compra',fecha:'2026-12-17',payloadHash:'p1|2|w1|4||',movimientosIds:['m1'],creadoEn:'2026-12-17T10:00:00.000Z'}
   const movement={id:'m1',empresaId:1,productoId:'p1',tipo:'entrada',cantidad:2}
   setup({inventarioOperaciones:[previous],inventarioMovimientos:[movement]})
   const result=await registrarOperacionDocumentoSQLite({...base,lineas:[{productoId:'p1',cantidad:2,bodegaId:'w1',costoUnitario:4}]})
+  expect(previous.payloadHash).toBe('p1|2|w1|4||')
   expect(result.duplicate).toBe(true)
   expect(result.movements).toEqual([movement])
   expect(commitMock).not.toHaveBeenCalled()
