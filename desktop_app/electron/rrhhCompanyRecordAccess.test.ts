@@ -3,7 +3,7 @@ import { createRrhhCompanyRecordAccess } from './rrhhCompanyRecordAccess.cjs'
 
 describe('RRHH company record access policy', () => {
   const identity = { company_id: 'A', legacy_employee_id: '101', status: 'active' }
-  const db = { getMyRrhhIdentity: () => identity, sqliteRecordGet: () => ({ id: 101, empresaId: 'A', estado: 'Activo' }) }
+  const db = { getMyRrhhIdentity: () => identity, sqliteRecordGet: () => ({ id: 101, empresaId: 'A', estado: 'Activo' }), sqliteRecordList: () => [] }
   const policy = createRrhhCompanyRecordAccess({ db })
   const employeeSession = { role: 'empleado_full', userId: 'user-1' }
 
@@ -43,16 +43,16 @@ describe('RRHH company record access policy', () => {
   it('allows only pending vacation and attendance requests for the linked employee', () => {
     const access = policy.resolve(employeeSession, 'vacacionesCliente', 'A')
     expect(() => policy.assertEmployeeWrite('vacacionesCliente', {
-      empresaId: 'A', empleadoId: 101, estado: 'pendiente'
+      empresaId: 'A', empleadoId: 101, estado: 'pendiente', dias: 5, fechas: '18/12/2026'
     }, access)).not.toThrow()
     expect(() => policy.assertEmployeeWrite('asistenciaNovedades', {
-      empresaId: 'A', empleadoId: 101, estado: 'pendiente'
+      empresaId: 'A', empleadoId: 101, estado: 'pendiente', tipo: 'permiso', fechaInicio: '2026-12-18', fechaFin: '2026-12-18', horas: 1, motivo: 'Cita'
     }, access)).not.toThrow()
     expect(() => policy.assertEmployeeWrite('vacacionesCliente', {
-      empresaId: 'A', empleadoId: 102, estado: 'pendiente'
+      empresaId: 'A', empleadoId: 102, estado: 'pendiente', dias: 5, fechas: '18/12/2026'
     }, access)).toThrow('RRHH_EMPLOYEE_SCOPE_DENIED')
     expect(() => policy.assertEmployeeWrite('vacacionesCliente', {
-      empresaId: 'A', empleadoId: 101, estado: 'aprobado'
+      empresaId: 'A', empleadoId: 101, estado: 'aprobado', dias: 5, fechas: '18/12/2026'
     }, access)).toThrow('RRHH_EMPLOYEE_SCOPE_DENIED')
     expect(() => policy.assertEmployeeWrite('referenciasCliente', {
       empresaId: 'A', empleadoId: 101, estado: 'pendiente'
