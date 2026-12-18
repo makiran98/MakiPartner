@@ -69,18 +69,46 @@ async function readEncryptedAttachment(id: string): Promise<Blob | undefined> {
   return new Blob([fromBase64(result.base64)], { type: result.fileName?.toLowerCase().endsWith('.pdf') ? 'application/pdf' : 'application/octet-stream' })
 }
 
+async function migrateLegacyNormativa(record: NormativaFiscalMetadata): Promise<NormativaFiscalMetadata> {
+  const migrated: NormativaFiscalMetadata = { ...record }
+  if (record.pdfBlob && !record.pdfDocumentId) {
+    migrated.pdfDocumentId = await saveEncryptedAttachment(record, 'pdf', record.pdfBlob, record.pdfNombre || 'normativa.pdf')
+  }
+  if (record.archivoBlob && !record.archivoDocumentId) {
+    migrated.archivoDocumentId = await saveEncryptedAttachment(record, 'source', record.archivoBlob, record.archivoNombre || 'normativa.bin')
+  }
+  const { pdfBlob: _pdfBlob, archivoBlob: _archivoBlob, ...metadata } = migrated
+  await sqliteRecords.put('normativasFiscales', metadata)
+  // Dexie legacy records are deliberately retained until a verified full backup/restore cycle.
+  return migrated
+}
+
 /** Metadata is persisted in SQLite on Electron; binary attachments are stored separately with AES-GCM. */
 export const normativasFiscalesRepository = {
   async get(id: string): Promise<NormativaFiscalMetadata | undefined> {
-    if (isElectron()) return (await sqliteRecords.get<NormativaFiscalMetadata>('normativasFiscales', id)) ?? undefined
+    if (isElectron()) {
+      const current = await sqliteRecords.get<NormativaFiscalMetadata>('normativasFiscales', id)
+      if (current) return current
+      const { db } = await import('./database')
+      const legacy = await db.normativasFiscales.get(id) as NormativaFiscalMetadata | undefined
+      return legacy ? migrateLegacyNormativa(legacy) : undefined
+    }
     const { db } = await import('./database')
     return (await db.normativasFiscales.get(id)) as NormativaFiscalMetadata | undefined
   },
 
   async listByCountry(pais: string): Promise<NormativaFiscalMetadata[]> {
     if (isElectron()) {
-      return (await sqliteRecords.list<NormativaFiscalMetadata>('normativasFiscales'))
-        .filter(row => row.pais === pais)
+      const current = await sqliteRecords.list<NormativaFiscalMetadata>('normativasFiscales')
+      const known = new Set(current.map(row => row.id))
+      const { db } = await import('./database')
+      const legacy = await db.normativasFiscales.where('pais').equals(pais).toArray() as NormativaFiscalMetadata[]
+      const migrated: NormativaFiscalMetadata[] = []
+      for (const record of legacy) {
+        if (!record.id || known.has(record.id)) continue
+        migrated.push(await migrateLegacyNormativa(record))
+      }
+      return [...current.filter(row => row.pais === pais), ...migrated]
     }
     const { db } = await import('./database')
     return (await db.normativasFiscales.where('pais').equals(pais).toArray()) as NormativaFiscalMetadata[]
