@@ -43,7 +43,7 @@ export async function ensureRrhhCompanyMigrated(companyId: string | number, allo
   if (current) return current
   const task = (async () => {
     for (const store of STORES) {
-      await migrateDexieStoreToSqlite(store, id)
+      await migrateDexieStoreToSqlite(store, id, { countUnassigned: false })
     }
   })()
   migrations.set(id, task)
