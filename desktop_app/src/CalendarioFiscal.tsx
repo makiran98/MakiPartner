@@ -174,8 +174,8 @@ export default function CalendarioFiscal() {
         ])
         if (cancelled) return
         const declaredByCompany = new Map<string, Set<string>>(targets.map((id, index) => [
-          id, new Set<string>(states[index].filter((row: { declarado: boolean; eventoId: string }) => row.declarado).map((row: { declarado: boolean; eventoId: string }) => row.eventoId))
-        ]))
+          id, new Set<string>(states[index].filter(row => row.declarado).map(row => row.eventoId))
+        ] as const))
         if (filterClient !== 'all') {
           setEventosDeclarados([...(declaredByCompany.get(filterClient) || [])])
           return
