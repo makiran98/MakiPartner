@@ -24,6 +24,14 @@ describe('RRHH company record access policy', () => {
       .toThrow('RRHH_IDENTITY_REQUIRED')
   })
 
+  it('signals that the manager must migrate the employee row before self-service access', () => {
+    const notMigrated = createRrhhCompanyRecordAccess({
+      db: { getMyRrhhIdentity: () => identity, sqliteRecordGet: () => null }
+    })
+    expect(() => notMigrated.resolve(employeeSession, 'empleadosCliente', 'A'))
+      .toThrow('RRHH_MIGRATION_REQUIRED')
+  })
+
   it('denies access when the linked client employee record is inactive', () => {
     const inactive = createRrhhCompanyRecordAccess({
       db: { getMyRrhhIdentity: () => identity, sqliteRecordGet: () => ({ id: 101, empresaId: 'A', estado: 'Inactivo' }) }
