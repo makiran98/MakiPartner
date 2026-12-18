@@ -141,6 +141,39 @@ describe('restoreTransaction', () => {
     expect(events.slice(0, 10)).toEqual(['rollback:fiscal', 'verify:fiscal', 'rollback:rrhhOffice', 'verify:rrhhOffice', 'rollback:rrhh', 'verify:rrhh', 'rollback:dexie', 'verify:dexie', 'rollback:sqlite', 'verify:sqlite'])
   })
 
+  it('rechaza una transacción de intercambio sin snapshot de alguno de los componentes', () => {
+    const root = makeRoot()
+    const transactionId = '123e4567-e89b-42d3-a456-426614174004'
+    const now = new Date().toISOString()
+    const filePath = path.join(root, '.restore-transaction-' + transactionId + '.json')
+    fs.writeFileSync(filePath, JSON.stringify({
+      format: 'MakiPartnerRestoreTransaction',
+      version: 1,
+      transactionId,
+      phase: 'swapping',
+      revision: 4,
+      createdAt: now,
+      updatedAt: now,
+      snapshots: {
+        sqlite: { value: 'old-sqlite' },
+        dexie: { value: 'old-dexie' },
+        rrhh: { value: 'old-rrhh' },
+        rrhhOffice: { value: 'old-office' },
+      },
+      installed: ['sqlite'],
+      recoveryErrors: [],
+    }), { mode: 0o600 })
+
+    // A partial snapshot set must never be accepted as a recoverable rollback.
+    expect(() => readManifest(filePath)).toThrow(
+      'Manifiesto de restauración sin snapshots completos'
+    )
+    expect(() => recoverRestoreTransactions(root, makeAdapters(
+      { sqlite: 'partial', dexie: 'old', rrhh: 'old', rrhhOffice: 'old', fiscal: 'old' },
+      []
+    ))).rejects.toThrow('Manifiesto de restauración sin snapshots completos')
+  })
+
   it('leaves a needs_recovery marker if rollback itself fails', async () => {
     const root = makeRoot()
     const state = { sqlite: 'old-sqlite', dexie: 'old-dexie', rrhh: 'old-rrhh', rrhhOffice: 'old-office', fiscal: 'old-fiscal' }
