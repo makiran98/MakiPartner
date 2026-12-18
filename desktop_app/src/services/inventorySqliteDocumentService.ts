@@ -38,7 +38,7 @@ export async function registrarOperacionDocumentoSQLite(input:SqliteDocumentInpu
     if(input.tipo==='compra'&&line.numeroLote&&(!line.numeroLote.trim()||!validDate(line.fechaCaducidad!)||line.fechaCaducidad!<now().slice(0,10))) throw new Error('La fecha o el número de lote no es válido.')
     if(input.tipo==='venta'&&(line.numeroLote||line.fechaCaducidad)) throw new Error('Las ventas seleccionan los lotes automáticamente por FEFO.')
   }
-  const payloadHash=JSON.stringify(input.lineas.map(l=>[l.productoId,roundQ(l.cantidad),l.bodegaId,l.costoUnitario??'',l.numeroLote?.trim()??'',l.fechaCaducidad??'']))
+  const payloadHash=input.lineas.map(line=>[line.productoId,line.cantidad,line.bodegaId,line.costoUnitario??'',line.numeroLote??'',line.fechaCaducidad??''].join('|')).join('||')
   const companyId=input.empresaId
   const [products,warehouses,balances,lots,previousOps,previousMovements]=await Promise.all([
     sqliteInventoryList<Product & Record<string, unknown>>('inventarioProductos',companyId),
