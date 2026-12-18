@@ -56,6 +56,13 @@ describe('migrateDexieStoreToSqlite', () => {
     ])
   })
 
+  it('refuses to migrate internal HR records that are linked to a client company', async () => {
+    dexieRows.rows = [{ id: 1, empresaId: 'CLIENT-A', nombre: 'Empleado cliente' }]
+    await expect(migrateDexieStoreToSqlite('personalInterno', undefined, { forbidCompanyId: true }))
+      .rejects.toThrow('RRHH_INTERNAL_COMPANY_SCOPE_CONFLICT:personalInterno')
+    expect(sqlite.addMany).not.toHaveBeenCalled()
+  })
+
   it('reads legacy numeric company IDs without loading another company partition', async () => {
     dexieRows.rows = [
       { id: 'a1', empresaId: 1, nombre: 'Empresa uno' },
