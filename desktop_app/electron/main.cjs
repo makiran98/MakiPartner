@@ -268,36 +268,74 @@ function setupDatabaseIPC() {
   // ── Almacén SQLite común para la migración progresiva desde Dexie ──
   // Todas las llamadas pasan por el proceso principal; las tablas por empresa
   // exigen autorización de cartera antes de leer o escribir.
+  const RRHH_COMPANY_STORES = new Set(['empleadosCliente', 'vacacionesCliente', 'referenciasCliente', 'asistenciaNovedades'])
+  const resolveRrhhCompanyIdentity = (session, companyId) => {
+    if (session.role === 'jefe') return null
+    const identity = db.getMyRrhhIdentity(session.userId)
+    if (!identity || identity.status !== 'active' || String(identity.company_id) !== String(companyId) || !identity.legacy_employee_id) {
+      throw new Error('RRHH_IDENTITY_REQUIRED')
+    }
+    return identity
+  }
   const requireRecordStoreAccess = (event, store, companyId) => {
-    if (COMPANY_SCOPED_STORES.has(store)) return requireEmpresaAccess(event, companyId)
-    return requireLocalRole(event, ['jefe'])
+    if (COMPANY_SCOPED_STORES.has(store)) {
+      const session = requireEmpresaAccess(event, companyId)
+      const identity = RRHH_COMPANY_STORES.has(store) ? resolveRrhhCompanyIdentity(session, companyId) : null
+      return { session, identity }
+    }
+    return { session: requireLocalRole(event, ['jefe']), identity: null }
+  }
+  const belongsToRrhhIdentity = (store, row, identity) => {
+    if (!identity || !row) return !identity
+    if (store === 'empleadosCliente') return String(row.id) === String(identity.legacy_employee_id)
+    return String(row.empleadoId ?? '') === String(identity.legacy_employee_id)
+  }
+  const assertRrhhEmployeeWrite = (store, record, access) => {
+    if (!access.identity) return
+    if (store !== 'vacacionesCliente' && store !== 'asistenciaNovedades') throw new Error('RRHH_EMPLOYEE_WRITE_DENIED')
+    if (!belongsToRrhhIdentity(store, record, access.identity) ||
+        String(record.empresaId ?? '') !== String(access.identity.company_id) ||
+        record.estado !== 'pendiente' || record.aprobadoPor) {
+      throw new Error('RRHH_EMPLOYEE_SCOPE_DENIED')
+    }
   }
   registerMainFrameHandler(ipcMain, 'sqlite:records:list', (event, store, companyId) => {
-    requireRecordStoreAccess(event, store, companyId)
-    return db.sqliteRecordList(store, companyId)
+    const access = requireRecordStoreAccess(event, store, companyId)
+    const rows = db.sqliteRecordList(store, companyId)
+    return access.identity ? rows.filter(row => belongsToRrhhIdentity(store, row, access.identity)) : rows
   })
   registerMainFrameHandler(ipcMain, 'sqlite:records:get', (event, store, key, companyId) => {
-    requireRecordStoreAccess(event, store, companyId)
-    return db.sqliteRecordGet(store, key, companyId)
+    const access = requireRecordStoreAccess(event, store, companyId)
+    const row = db.sqliteRecordGet(store, key, companyId)
+    return access.identity && !belongsToRrhhIdentity(store, row, access.identity) ? null : row
   })
   registerMainFrameHandler(ipcMain, 'sqlite:records:addMany', (event, store, records, companyId) => {
-    requireRecordStoreAccess(event, store, companyId)
+    const access = requireRecordStoreAccess(event, store, companyId)
+    if (access.identity) throw new Error('RRHH_EMPLOYEE_BATCH_WRITE_DENIED')
     return db.sqliteRecordAddMany(store, records, companyId)
   })
   registerMainFrameHandler(ipcMain, 'sqlite:records:add', (event, store, record, companyId) => {
-    requireRecordStoreAccess(event, store, companyId)
+    const access = requireRecordStoreAccess(event, store, companyId)
+    assertRrhhEmployeeWrite(store, record, access)
     return db.sqliteRecordAdd(store, record, companyId)
   })
   registerMainFrameHandler(ipcMain, 'sqlite:records:put', (event, store, record, companyId) => {
-    requireRecordStoreAccess(event, store, companyId)
+    const access = requireRecordStoreAccess(event, store, companyId)
+    if (access.identity) {
+      const current = db.sqliteRecordGet(store, record?.id, companyId)
+      if (!belongsToRrhhIdentity(store, current, access.identity)) throw new Error('RRHH_EMPLOYEE_SCOPE_DENIED')
+      throw new Error('RRHH_EMPLOYEE_UPDATE_DENIED')
+    }
     return db.sqliteRecordPut(store, record, companyId)
   })
   registerMainFrameHandler(ipcMain, 'sqlite:records:remove', (event, store, key, companyId) => {
-    requireRecordStoreAccess(event, store, companyId)
+    const access = requireRecordStoreAccess(event, store, companyId)
+    if (access.identity) throw new Error('RRHH_EMPLOYEE_DELETE_DENIED')
     return db.sqliteRecordRemove(store, key, companyId)
   })
   registerMainFrameHandler(ipcMain, 'sqlite:records:replaceStore', (event, store, records, companyId) => {
-    requireRecordStoreAccess(event, store, companyId)
+    const access = requireRecordStoreAccess(event, store, companyId)
+    if (access.identity) throw new Error('RRHH_EMPLOYEE_REPLACE_DENIED')
     return db.sqliteRecordReplaceStore(store, records, companyId)
   })
 
