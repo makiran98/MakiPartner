@@ -43,7 +43,8 @@ function assertJsonOnly(value: any, seen = new Set<object>()) {
  */
 export async function migrateDexieStoreToSqlite(
   store: SqliteRecordStore,
-  companyId?: string | number
+  companyId?: string | number,
+  options: { countUnassigned?: boolean } = {}
 ): Promise<MigrationResult> {
   const scoped = COMPANY_SCOPED.has(store)
   if (scoped && (companyId === undefined || companyId === null || String(companyId).trim() === '')) {
@@ -67,7 +68,7 @@ export async function migrateDexieStoreToSqlite(
     const byId = new Map<string, Record<string, unknown>>()
     for (const row of partitions.flat() as Record<string, unknown>[]) byId.set(String(row.id), row)
     selected = [...byId.values()]
-    skippedUnassigned = await table.filter((row: Record<string, unknown>) =>
+    skippedUnassigned = options.countUnassigned === false ? 0 : await table.filter((row: Record<string, unknown>) =>
       row.empresaId == null && row.empresa_id == null && row.companyId == null && row.company_id == null
     ).count()
   } else {
