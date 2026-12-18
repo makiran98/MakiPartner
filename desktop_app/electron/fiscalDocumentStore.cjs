@@ -106,6 +106,91 @@ function createFiscalDocumentStore({ app, safeStorage, fsImpl = fs, cryptoImpl =
     return exported
   }
 
+  function importAll(input) {
+    if (!Array.isArray(input) || input.length > 10000) throw new Error('FISCAL_BACKUP_DOCUMENTS_INVALID')
+    const validated = input.map(item => {
+      if (!item || typeof item !== 'object' || Array.isArray(item) ||
+          typeof item.id !== 'string' || typeof item.pais !== 'string' ||
+          !Number.isInteger(item.anio) || ![null, 'pdf', 'source'].includes(item.kind) ||
+          typeof item.fileName !== 'string' || typeof item.buffer !== 'string' ||
+          item.buffer.length === 0 || item.buffer.length > 36 * 1024 * 1024 ||
+          !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(item.buffer)) {
+        throw new Error('FISCAL_BACKUP_DOCUMENT_INVALID')
+      }
+      const buffer = Buffer.from(item.buffer, 'base64')
+      if (!buffer.length || buffer.toString('base64') !== item.buffer) throw new Error('FISCAL_BACKUP_DOCUMENT_INVALID')
+      const baseId = item.pais + '-' + item.anio
+      const expectedId = baseId + (item.kind ? '-' + item.kind : '')
+      if (item.id !== expectedId) throw new Error('FISCAL_BACKUP_DOCUMENT_INVALID')
+      return { id: baseId, pais: item.pais, anio: item.anio, kind: item.kind || undefined,
+        fileName: item.fileName, buffer }
+    })
+    const seen = new Set()
+    let total = 0
+    for (const item of validated) {
+      const id = item.id + (item.kind ? '-' + item.kind : '')
+      if (seen.has(id)) throw new Error('FISCAL_BACKUP_DUPLICATE_DOCUMENT')
+      seen.add(id)
+      total += item.buffer.length
+      if (total > 512 * 1024 * 1024) throw new Error('FISCAL_BACKUP_TOTAL_SIZE_EXCEEDED')
+    }
+    const imported = []
+    try {
+      for (const item of validated) {
+        save(item)
+        imported.push(item.id + (item.kind ? '-' + item.kind : ''))
+      }
+      return Object.freeze({ ok: true, documentCount: imported.length })
+    } catch (error) {
+      for (const id of imported.reverse()) {
+        try { remove(id) } catch {}
+      }
+      throw error
+    }
+  }
+
+  function replaceAll(input) {
+    if (!Array.isArray(input) || input.length > 10000) throw new Error('FISCAL_BACKUP_DOCUMENTS_INVALID')
+    const parent = path.dirname(root)
+    fsImpl.mkdirSync(parent, { recursive: true, mode: 0o700 })
+    const token = cryptoImpl.randomUUID()
+    const stagedRoot = path.join(parent, path.basename(root) + '.restore-' + token)
+    const previousRoot = path.join(parent, path.basename(root) + '.previous-' + token)
+    const stagedStore = createFiscalDocumentStore({ app, safeStorage, fsImpl, cryptoImpl, rootPath: stagedRoot })
+    let movedPrevious = false
+    let installedNew = false
+    try {
+      stagedStore.importAll(input)
+      const expected = input.map(item => ({ id: item.id, pais: item.pais, anio: item.anio,
+        kind: item.kind || null, fileName: item.fileName, buffer: item.buffer }))
+        .sort((a, b) => a.id.localeCompare(b.id))
+      const actual = stagedStore.exportAll().sort((a, b) => a.id.localeCompare(b.id))
+      if (JSON.stringify(actual) !== JSON.stringify(expected)) throw new Error('FISCAL_RESTORE_CONTENT_MISMATCH')
+      if (fsImpl.existsSync(root)) {
+        fsImpl.renameSync(root, previousRoot)
+        movedPrevious = true
+      }
+      fsImpl.renameSync(stagedRoot, root)
+      installedNew = true
+      if (movedPrevious) {
+        try { fsImpl.rmSync(previousRoot, { recursive: true, force: true }) } catch {}
+      }
+      return Object.freeze({ ok: true, documentCount: actual.length })
+    } catch (error) {
+      if (installedNew) {
+        try { fsImpl.rmSync(root, { recursive: true, force: true }) } catch {}
+      }
+      if (movedPrevious && fsImpl.existsSync(previousRoot)) {
+        try { fsImpl.renameSync(previousRoot, root) } catch (rollbackError) {
+          error.rollbackError = rollbackError
+          error.code = 'FISCAL_RESTORE_NEEDS_RECOVERY'
+        }
+      }
+      try { fsImpl.rmSync(stagedRoot, { recursive: true, force: true }) } catch {}
+      throw error
+    }
+  }
+
   function remove(id) {
     if (typeof id !== 'string' || !/^[a-z0-9_-]{2,20}-\d{4}(?:-(?:pdf|source))?$/i.test(id)) throw new Error('FISCAL_DOCUMENT_NOT_FOUND')
     const file = path.join(root, id + '.fiscal')
@@ -114,7 +199,7 @@ function createFiscalDocumentStore({ app, safeStorage, fsImpl = fs, cryptoImpl =
     return true
   }
 
-  return Object.freeze({ save, read, remove, exportAll })
+  return Object.freeze({ save, read, remove, exportAll, importAll, replaceAll })
 }
 
 module.exports = { createFiscalDocumentStore, MAX_BYTES }
