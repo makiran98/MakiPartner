@@ -8,7 +8,7 @@ const STORES = Object.freeze([
   'empresas', 'configuracion', 'activosEstudio', 'empleadosCliente',
   'personalInterno', 'vacacionesPersonal', 'referenciasPersonal',
   'asistenciaPersonal', 'inventarioCliente', 'miembrosEquipo',
-  'eventosFiscales', 'mensajesChat', 'normativasFiscales', 'syncQueue',
+  'eventosFiscales', 'estadoEventosFiscales', 'mensajesChat', 'normativasFiscales', 'syncQueue',
   'vacacionesCliente', 'referenciasCliente', 'asistenciaNovedades',
   'cuentasContables', 'asientosContables', 'cobrosPagos',
   'archiveroDocumentos', 'archiveroConfig', 'inventarioProductos', 'inventarioBodegas',
@@ -20,7 +20,7 @@ const STORES = Object.freeze([
 // explicit company id are retained with company_id=NULL and are never returned
 // by a company-scoped read until an accountant assigns them deliberately.
 const COMPANY_SCOPED_STORES = new Set([
-  'activosEstudio', 'empleadosCliente', 'inventarioCliente',
+  'activosEstudio', 'empleadosCliente', 'inventarioCliente', 'estadoEventosFiscales',
   'vacacionesCliente', 'referenciasCliente', 'asistenciaNovedades',
   'cuentasContables', 'asientosContables', 'cobrosPagos',
   'archiveroDocumentos', 'archiveroConfig', 'inventarioProductos', 'inventarioBodegas',
