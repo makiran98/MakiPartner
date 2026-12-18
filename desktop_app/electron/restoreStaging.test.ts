@@ -3,13 +3,14 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { createBackupContainer, openBackupContainer } from './backupContainer.cjs'
-import { prepareRestoreStaging, verifyRestoreStaging, validateRrhhBackupDocuments, validateRrhhOfficeBackupDocuments, validateStagedRrhh, validateStagedRrhhOffice, discardRestoreStaging } from './restoreStaging.cjs'
+import { prepareRestoreStaging, verifyRestoreStaging, validateRrhhBackupDocuments, validateRrhhOfficeBackupDocuments, validateFiscalBackupDocuments, validateStagedRrhh, validateStagedRrhhOffice, validateStagedFiscal, discardRestoreStaging } from './restoreStaging.cjs'
 
 const password = 'Maki-Respaldo-Seguro-2026!'
 const fixture = {
   sqlite: Buffer.from('sqlite staged fixture'),
   dexie: Buffer.from('dexie ciphertext staged fixture'),
-  rrhh: Buffer.from('[]')
+  rrhh: Buffer.from('[]'),
+  fiscal: Buffer.from('[]')
 }
 
 describe('restoreStaging', () => {
@@ -43,6 +44,7 @@ describe('restoreStaging', () => {
     expect(verified.components.dexie).toEqual(fixture.dexie)
     expect(verified.components.rrhh).toEqual(fixture.rrhh)
     expect(verified.components.rrhhOffice).toEqual(Buffer.from('[]'))
+    expect(verified.components.fiscal).toEqual(fixture.fiscal)
     expect(fs.readFileSync(activeSentinel, 'utf8')).toBe('active database must remain unchanged')
     expect(prepared.manifest.state).toBe('prepared')
     expect(fs.statSync(stagingPath).mode & 0o777).toBe(0o700)
@@ -81,6 +83,13 @@ describe('restoreStaging', () => {
     expect(() => validateRrhhBackupDocuments([{ ...document, buffer: '%%%invalid%%%' }])).toThrow(/RRHH_BACKUP_DOCUMENT_INVALID/)
   })
 
+  it('valida adjuntos fiscales y rechaza identidades o archivos no permitidos', () => {
+    const item = { id: 'ecuador-2026-pdf', pais: 'ecuador', anio: 2026, kind: 'pdf', fileName: 'calendario.pdf', buffer: Buffer.from('%PDF-1.7').toString('base64') }
+    expect(validateFiscalBackupDocuments([item])).toMatchObject({ ok: true, documentCount: 1 })
+    expect(() => validateFiscalBackupDocuments([{ ...item, id: 'peru-2026-pdf' }])).toThrow(/FISCAL_BACKUP_DOCUMENT_INVALID/)
+    expect(() => validateFiscalBackupDocuments([{ ...item, fileName: '../evil.pdf' }])).toThrow(/FISCAL_BACKUP_DOCUMENT_INVALID/)
+  })
+
   it('valida documentos internos del despacho sin mezclarlos con RRHH de empresas cliente', () => {
     const document = {
       employeeId: 4, fileName: 'contrato.pdf', category: 'contratos',
@@ -89,6 +98,13 @@ describe('restoreStaging', () => {
     expect(validateRrhhOfficeBackupDocuments([document])).toMatchObject({ ok: true, documentCount: 1 })
     expect(() => validateRrhhOfficeBackupDocuments([{ ...document, employeeId: 0 }])).toThrow(/RRHH_INTERNAL_BACKUP_DOCUMENT_INVALID/)
     expect(() => validateRrhhOfficeBackupDocuments([document, document])).toThrow(/DUPLICATE_DOCUMENT/)
+  })
+
+  it('valida el componente fiscal desde staging antes de cualquier restauración', () => {
+    root = fs.mkdtempSync(path.join(os.tmpdir(), 'maki-restore-test-'))
+    const prepared = prepareRestoreStaging(decodedFixture(), root)
+    stagingPath = prepared.stagingPath
+    expect(validateStagedFiscal(stagingPath)).toMatchObject({ ok: true, documentCount: 0, totalBytes: 0 })
   })
 
   it('valida el componente RRHH interno desde staging antes de cualquier restauración', () => {
