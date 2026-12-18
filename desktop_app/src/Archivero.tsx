@@ -12,8 +12,7 @@
  */
 
 import { useState, useCallback, useRef, useEffect } from 'react'
-import { useLiveQuery } from 'dexie-react-hooks'
-import { db } from './db/database'
+import { getArchiveroEmpresaConfig, saveArchiveroEmpresaConfig } from './db/archiveroRepository'
 import { motion, AnimatePresence } from 'framer-motion'
 import {
   FolderOpen, Zap, CheckCircle2, AlertTriangle, XCircle,
@@ -410,10 +409,22 @@ function TabReglas() {
   const { activeEmpresaId, empresas } = useEmpresas()
   const empresaActual = empresas.find(empresa => empresa.id === activeEmpresaId)
   const paisActual = config.pais || 'EC'
-  const stored = useLiveQuery(
-    () => activeEmpresaId ? db.archiveroConfig.get(String(activeEmpresaId)) : Promise.resolve(null),
-    [activeEmpresaId]
-  )
+  const [stored, setStored] = useState<any>(undefined)
+  useEffect(() => {
+    let cancelled = false
+    if (!activeEmpresaId) {
+      setStored(null)
+      return () => { cancelled = true }
+    }
+    setStored(undefined)
+    getArchiveroEmpresaConfig(activeEmpresaId)
+      .then(value => { if (!cancelled) setStored(value) })
+      .catch(error => {
+        console.error('[Archivero] No se pudo cargar la configuración SQLite:', error)
+        if (!cancelled) setStored(null)
+      })
+    return () => { cancelled = true }
+  }, [activeEmpresaId])
   const [tolerancias, setToleranacias] = useState<ToleranciaConfig>(() => ({
     ...DEFAULTS_TOLERANCIAS,
     ivaEsperadoPct: IVA_POR_PAIS[({ ecuador: 'EC', peru: 'PE', colombia: 'CO', mexico: 'MX' } as Record<string, string>)[paisActual] || 'EC'] || 15,
@@ -440,7 +451,7 @@ function TabReglas() {
       return
     }
     try {
-      await db.archiveroConfig.put({
+      await saveArchiveroEmpresaConfig({
         id: String(activeEmpresaId),
         empresaId: activeEmpresaId,
         tolerancias,
