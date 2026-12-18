@@ -1,5 +1,4 @@
 import { useState, useMemo, useEffect, useRef } from 'react'
-import { useLiveQuery } from 'dexie-react-hooks'
 import { db } from './db/database'
 import {
   ChevronLeft, ChevronRight,
@@ -17,7 +16,7 @@ import { useAuth } from './context/AuthContext'
 import { escucharCambiosCalendarioMovil, publicarEmpresasCalendario, publicarEventosCalendario } from './services/firebaseCalendarSync'
 import type { TaxEventType, TaxEvent } from './countries/types'
 import type { ResponsabilidadesTributarias } from '../../shared/calendarioFiscalRules'
-import { toggleDeclaradoPorEmpresa } from './services/calendarioEmpresaState'
+import { estadoEventosFiscalesRepository } from './db/estadoEventosFiscalesRepository'
 
 interface Client {
   id: string
@@ -160,19 +159,42 @@ export default function CalendarioFiscal() {
     else setActiveEmpresaId(null)
   }
   
-  // Cargar eventos declarados desde Dexie (persiste entre sesiones)
-  const eventosDeclaradosDexie = useLiveQuery(async () => {
-    const rows = await db.eventosFiscales.toArray()
-    return rows.filter(evento => {
-      const declarados = evento.declaradoPor || {}
-      if (filterClient !== 'all') return Boolean(declarados[String(filterClient)])
-      const idsAplicables = evento.clientesIds?.includes('all')
-        ? empresas.map(empresa => String(empresa.id))
-        : (evento.clientesIds || []).map(String)
-      return idsAplicables.length > 0 && idsAplicables.every(id => Boolean(declarados[id]))
-    }).map(evento => evento.id!)
-  }, [filterClient, empresas]) || []
-  const eventosDeclarados = eventosDeclaradosDexie
+  // Los estados de declaración se guardan por empresa en SQLite (Dexie solo como fallback web).
+  const [eventosDeclarados, setEventosDeclarados] = useState<string[]>([])
+  useEffect(() => {
+    let cancelled = false
+    const load = async () => {
+      try {
+        const targets = filterClient !== 'all'
+          ? [filterClient]
+          : empresas.map(empresa => String(empresa.id))
+        const states = await Promise.all(targets.map(id => estadoEventosFiscalesRepository.listForCompany(id)))
+        if (cancelled) return
+        const declaredByCompany = new Map(targets.map((id, index) => [
+          id, new Set(states[index].filter(row => row.declarado).map(row => row.eventoId))
+        ]))
+        if (filterClient !== 'all') {
+          setEventosDeclarados([...(declaredByCompany.get(filterClient) || [])])
+          return
+        }
+        // En vista agregada, un evento se considera declarado solo cuando todas
+        // las empresas a las que aplica lo han marcado como declarado.
+        const allEventIds = new Set(states.flatMap(rows => rows.map(row => row.eventoId)))
+        const declared = [...allEventIds].filter(eventId => {
+          const event = empresas.length
+            ? empresas.every(empresa => declaredByCompany.get(String(empresa.id))?.has(eventId))
+            : false
+          return event
+        })
+        setEventosDeclarados(declared)
+      } catch (error) {
+        console.error('[FiscalCalendar] No se pudieron cargar estados por empresa:', error)
+        if (!cancelled) setEventosDeclarados([])
+      }
+    }
+    void load()
+    return () => { cancelled = true }
+  }, [filterClient, empresas, refreshTick])
   const [selectedEvent, setSelectedEvent] = useState<TaxEvent | null>(null)
   
   // Cargar normativas (calendario) persistentes para el país activo
@@ -538,21 +560,8 @@ export default function CalendarioFiscal() {
       return
     }
 
-    const existente = await db.eventosFiscales.get(id)
-    if (existente) {
-      const declaradoPor = toggleDeclaradoPorEmpresa(existente.declaradoPor, empresaId)
-      await db.eventosFiscales.put({ ...existente, declaradoPor })
-    } else {
-      await db.eventosFiscales.add({
-        id,
-        fecha: new Date().toISOString().slice(0, 10),
-        titulo: id,
-        tipo: 'custom',
-        descripcion: 'Marcado como declarado por el usuario',
-        clientesIds: [empresaId],
-        declaradoPor: { [empresaId]: true }
-      })
-    }
+    await estadoEventosFiscalesRepository.toggle(empresaId, id)
+    setRefreshTick(tick => tick + 1)
     setSelectedEvent(null)
   }
 
