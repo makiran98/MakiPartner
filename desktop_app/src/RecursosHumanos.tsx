@@ -1248,10 +1248,12 @@ export function RecursosHumanosLegacy() {
   const [novedadesTodas, setNovedadesTodas] = useState<NovedadRrhh[]>([])
   const [rrhhDataReady, setRrhhDataReady] = useState(false)
   const [rrhhDataError, setRrhhDataError] = useState('')
+  const rrhhLoadSequence = useRef(0)
 
   // En Electron cada consulta llega a SQLite con empresaId explícito.
   // En web se mantiene Dexie, pero también se consulta solo la empresa activa.
   const reloadRrhhData = useCallback(async () => {
+    const requestId = ++rrhhLoadSequence.current
     if (!activeEmpresaId) {
       setEmpleadosDBTodos([])
       setVacacionesTodos([])
@@ -1269,6 +1271,7 @@ export function RecursosHumanosLegacy() {
       listarRrhhEmpresa<Referencia & Record<string, any>>('referenciasCliente', companyId, currentUser?.role === 'jefe'),
       listarRrhhEmpresa<NovedadRrhh & Record<string, any>>('asistenciaNovedades', companyId, currentUser?.role === 'jefe'),
     ])
+    if (requestId !== rrhhLoadSequence.current) return
     setEmpleadosDBTodos(employees as Empleado[])
     setVacacionesTodos(vacations as Vacacion[])
     setReferenciasTodas(references as Referencia[])
