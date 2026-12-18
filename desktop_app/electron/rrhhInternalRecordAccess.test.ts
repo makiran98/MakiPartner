@@ -32,7 +32,7 @@ describe('RRHH internal record access policy', () => {
   it('allows only pending self-service requests for the authenticated employee', () => {
     const access = policy.resolve({ role: 'empleado_full', userId: 'ana-user' })
     expect(() => policy.assertEmployeeWrite('vacacionesPersonal', {
-      empleadoId: 10, estado: 'pendiente'
+      empleadoId: 10, estado: 'pendiente', dias: 5, fechas: '18/12/2026'
     }, access)).not.toThrow()
     expect(() => policy.assertEmployeeWrite('asistenciaPersonal', {
       empleadoId: 10, estado: 'pendiente', tipo: 'permiso',
