@@ -30,7 +30,9 @@ function createRrhhCompanyRecordAccess({ db }) {
     if (store !== 'vacacionesCliente' && store !== 'asistenciaNovedades') {
       throw new Error('RRHH_EMPLOYEE_WRITE_DENIED')
     }
-    if (!belongs(store, record, access.identity) ||
+    const employee = db.sqliteRecordGet('empleadosCliente', access.identity.legacy_employee_id, access.identity.company_id)
+    if (!employee || employee.estado !== 'Activo' ||
+        !belongs(store, record, access.identity) ||
         String(record.empresaId ?? '') !== String(access.identity.company_id) ||
         record.estado !== 'pendiente' || record.aprobadoPor) {
       throw new Error('RRHH_EMPLOYEE_SCOPE_DENIED')
