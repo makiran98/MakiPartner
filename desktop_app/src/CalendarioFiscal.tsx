@@ -929,17 +929,17 @@ export default function CalendarioFiscal() {
                           </div>
                         </div>
                         <div style={{ display: 'flex', gap: 6, flexShrink: 0 }}>
-                          {norm.archivoBlob && (
+                          {(norm.archivoBlob || norm.archivoDocumentId) && (
                             <button
-                              onClick={() => descargarArchivoNormativa(norm.archivoBlob!, norm.archivoNombre || norm.pdfNombre || `normativa-${norm.anio}`)}
+                              onClick={async () => { const blob = norm.archivoBlob || await normativasFiscalesRepository.readAttachment(norm.archivoDocumentId); if (blob) descargarArchivoNormativa(blob, norm.archivoNombre || norm.pdfNombre || `normativa-${norm.anio}`) }}
                               style={{ background: 'rgba(34,197,94,0.12)', border: '1px solid rgba(34,197,94,0.3)', color: '#22c55e', padding: '4px 10px', borderRadius: 6, fontSize: 11, fontWeight: 700, cursor: 'pointer' }}
                             >
                               Descargar
                             </button>
                           )}
-                          {norm.pdfBlob && (
+                          {(norm.pdfBlob || norm.pdfDocumentId) && (
                             <button
-                              onClick={() => abrirPdf(norm.pdfBlob!, norm.pdfNombre || 'documento.pdf')}
+                              onClick={async () => { const blob = norm.pdfBlob || await normativasFiscalesRepository.readAttachment(norm.pdfDocumentId); if (blob) abrirPdf(blob, norm.pdfNombre || 'documento.pdf') }}
                               style={{ background: 'rgba(0,170,255,0.12)', border: '1px solid rgba(0,170,255,0.3)', color: '#00aaff', padding: '4px 10px', borderRadius: 6, fontSize: 11, fontWeight: 700, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 4 }}
                             >
                               <FileText size={12} /> Ver PDF
