@@ -41,6 +41,27 @@ describe('fiscalDocumentStore', () => {
     expect(raw.includes(bytes)).toBe(false)
   })
 
+  it('mantiene PDF y archivo fuente cifrados por separado para el mismo ejercicio', () => {
+    const store = setup()
+    const pdf = Buffer.from('%PDF-1.7 original')
+    const source = Buffer.from('codigo,fecha\\n001,2026-01-01')
+    store.save({ id: 'ecuador-2026', pais: 'ecuador', anio: 2026, kind: 'pdf', fileName: 'calendario.pdf', buffer: pdf })
+    store.save({ id: 'ecuador-2026', pais: 'ecuador', anio: 2026, kind: 'source', fileName: 'calendario.csv', buffer: source })
+    expect(store.read('ecuador-2026-pdf')?.buffer).toEqual(pdf)
+    expect(store.read('ecuador-2026-source')?.buffer).toEqual(source)
+    expect(store.remove('ecuador-2026-pdf')).toBe(true)
+    expect(store.read('ecuador-2026-pdf')).toBeNull()
+    expect(store.read('ecuador-2026-source')?.buffer).toEqual(source)
+  })
+
+  it('rechaza categorías de adjunto no permitidas', () => {
+    const store = setup()
+    expect(() => store.save({
+      id: 'ecuador-2026', pais: 'ecuador', anio: 2026, kind: 'other',
+      fileName: 'calendario.pdf', buffer: Buffer.from('x')
+    })).toThrow('FISCAL_DOCUMENT_INVALID')
+  })
+
   it('rechaza rutas, extensiones y ámbito país/año incorrectos', () => {
     const store = setup()
     expect(() => store.save({
