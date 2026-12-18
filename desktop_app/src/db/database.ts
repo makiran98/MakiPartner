@@ -316,6 +316,7 @@ export class MakiDatabase extends Dexie {
   asientosContables!: Table<AsientoContableEntity, string>;
   cobrosPagos!: Table<CobroPagoDocumentoEntity, string>;
   archiveroDocumentos!: Table<ArchiveroDocumentoEntity, number>;
+  archiveroConfig!: Table<Record<string, unknown>, string>;
   inventarioProductos!: Table<any, string>;
   inventarioBodegas!: Table<any, string>;
   inventarioMovimientos!: Table<any, string>;
@@ -459,6 +460,11 @@ export class MakiDatabase extends Dexie {
       vacacionesPersonal: '++id',
       referenciasPersonal: '++id',
       asistenciaPersonal: 'id'
+    });
+
+    // v21: reglas y tolerancias del Archivero separadas por empresa.
+    this.version(21).stores({
+      archiveroConfig: 'id, empresaId'
     });
   }
 }
