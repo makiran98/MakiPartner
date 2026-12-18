@@ -1,5 +1,4 @@
 import { useState, useMemo, useEffect, useRef } from 'react'
-import { db } from './db/database'
 import {
   ChevronLeft, ChevronRight,
   Filter, AlertTriangle, Clock,
