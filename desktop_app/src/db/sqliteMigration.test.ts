@@ -86,6 +86,17 @@ describe('migrateDexieStoreToSqlite', () => {
     expect(sqlite.rows).toEqual([{ id: 'same', empresaId: 'A', nombre: 'SQLite' }])
   })
 
+  it('treats an identical row inserted by another window as an idempotent migration', async () => {
+    dexieRows.rows = [{ id: 'same', empresaId: 'A', nombre: 'Ana' }]
+    sqlite.addMany.mockImplementationOnce(async (_store, records) => {
+      sqlite.rows.push(...records)
+      throw new Error('UNIQUE constraint: concurrent insert')
+    })
+    const result = await migrateDexieStoreToSqlite('empleadosCliente', 'A')
+    expect(result.migrated).toBe(0)
+    expect(sqlite.rows).toEqual([{ id: 'same', empresaId: 'A', nombre: 'Ana' }])
+  })
+
   it('conserva registros exclusivos de SQLite al migrar la partición Dexie', async () => {
     dexieRows.rows = [{ id: 'dexie-1', empresaId: 'A', nombre: 'Dexie' }]
     sqlite.rows = [{ id: 'sqlite-1', empresaId: 'A', nombre: 'SQLite' }]
