@@ -89,6 +89,24 @@ function createFiscalDocumentStore({ app, safeStorage, fsImpl = fs, cryptoImpl =
     return { id, pais: envelope.pais, anio: envelope.anio, kind: envelope.kind || null, fileName: envelope.fileName, buffer }
   }
 
+  function exportAll() {
+    ensureReady()
+    if (!fsImpl.existsSync(root)) return []
+    const names = fsImpl.readdirSync(root).filter(name => name.endsWith('.fiscal')).sort()
+    if (names.length > 10000) throw new Error('FISCAL_BACKUP_DOCUMENT_LIMIT')
+    const exported = []
+    let totalBytes = 0
+    for (const name of names) {
+      const id = name.slice(0, -'.fiscal'.length)
+      const document = read(id)
+      if (!document) continue
+      totalBytes += document.buffer.length
+      if (totalBytes > 512 * 1024 * 1024) throw new Error('FISCAL_BACKUP_TOTAL_SIZE_EXCEEDED')
+      exported.push({ id: document.id, pais: document.pais, anio: document.anio, kind: document.kind, fileName: document.fileName, buffer: document.buffer.toString('base64') })
+    }
+    return exported
+  }
+
   function remove(id) {
     if (typeof id !== 'string' || !/^[a-z0-9_-]{2,20}-\d{4}(?:-(?:pdf|source))?$/i.test(id)) throw new Error('FISCAL_DOCUMENT_NOT_FOUND')
     const file = path.join(root, id + '.fiscal')
@@ -97,7 +115,7 @@ function createFiscalDocumentStore({ app, safeStorage, fsImpl = fs, cryptoImpl =
     return true
   }
 
-  return Object.freeze({ save, read, remove })
+  return Object.freeze({ save, read, remove, exportAll })
 }
 
 module.exports = { createFiscalDocumentStore, MAX_BYTES }
