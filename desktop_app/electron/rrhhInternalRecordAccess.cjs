@@ -29,9 +29,32 @@ function createRrhhInternalRecordAccess({ db }) {
     if (!['vacacionesPersonal', 'referenciasPersonal', 'asistenciaPersonal'].includes(store)) {
       throw new Error('RRHH_INTERNAL_EMPLOYEE_WRITE_DENIED')
     }
-    if (!belongs(store, record, access) || Object.prototype.hasOwnProperty.call(record, 'empresaId') ||
-        record.estado !== 'pendiente' || record.aprobadoPor) {
+    const expectedState = store === 'referenciasPersonal' ? 'Faltante' : 'pendiente'
+    const employee = db.sqliteRecordGet('personalInterno', access.employeeId)
+    if (!employee || employee.estado !== 'Activo' ||
+        !belongs(store, record, access) || Object.prototype.hasOwnProperty.call(record, 'empresaId') ||
+        record.estado !== expectedState || record.aprobadoPor) {
       throw new Error('RRHH_INTERNAL_EMPLOYEE_SCOPE_DENIED')
+    }
+    if (store === 'vacacionesPersonal' &&
+        (!Number.isSafeInteger(Number(record.dias)) || Number(record.dias) < 1 || Number(record.dias) > 365 ||
+         !String(record.fechas || '').trim())) {
+      throw new Error('RRHH_INTERNAL_VACATION_INVALID')
+    }
+    if (store === 'referenciasPersonal' &&
+        (!String(record.doc || '').trim() || String(record.doc).length > 120)) {
+      throw new Error('RRHH_INTERNAL_REFERENCE_INVALID')
+    }
+    if (store === 'asistenciaPersonal') {
+      const validTypes = new Set(['asistencia', 'ausencia', 'permiso', 'horas_extra', 'vacacion'])
+      const start = String(record.fechaInicio || '')
+      const end = String(record.fechaFin || start)
+      if (!validTypes.has(record.tipo) || !/^\\d{4}-\\d{2}-\\d{2}$/.test(start) ||
+          !/^\\d{4}-\\d{2}-\\d{2}$/.test(end) || end < start ||
+          !Number.isFinite(record.horas) || record.horas < 0 || record.horas > 24 ||
+          String(record.motivo || '').length > 500) {
+        throw new Error('RRHH_INTERNAL_ATTENDANCE_INVALID')
+      }
     }
   }
 
