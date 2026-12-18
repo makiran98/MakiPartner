@@ -1255,6 +1255,10 @@ export function RecursosHumanosLegacy() {
   const reloadRrhhData = useCallback(async () => {
     const requestId = ++rrhhLoadSequence.current
     setRrhhDataError('')
+    setEmpleadosDBTodos([])
+    setVacacionesTodos([])
+    setReferenciasTodas([])
+    setNovedadesTodas([])
     if (!activeEmpresaId) {
       setEmpleadosDBTodos([])
       setVacacionesTodos([])
@@ -1278,7 +1282,7 @@ export function RecursosHumanosLegacy() {
     setReferenciasTodas(references as Referencia[])
     setNovedadesTodas(attendance as NovedadRrhh[])
     setRrhhDataReady(true)
-  }, [activeEmpresaId, currentUser?.role])
+  }, [activeEmpresaId, currentUser?.role, currentUser?.id, currentUser?.email])
 
   useEffect(() => {
     let active = true
