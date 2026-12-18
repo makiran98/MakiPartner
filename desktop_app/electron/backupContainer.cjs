@@ -29,14 +29,15 @@ function deriveKey(password, salt) {
 }
 
 function buildPayload(input = {}) {
-  const { sqlite, dexie, rrhh = Buffer.from('[]', 'utf8'), appVersion = 'unknown', dexieSchemaVersion = 20 } = input
+  const { sqlite, dexie, rrhh = Buffer.from('[]', 'utf8'), rrhhOffice = Buffer.from('[]', 'utf8'), appVersion = 'unknown', dexieSchemaVersion = 20 } = input
   if (sqlite == null || dexie == null) throw new Error('El respaldo debe incluir SQLite y Dexie')
 
   const sqliteBytes = asBuffer(sqlite, 'SQLite')
   const dexieBytes = asBuffer(dexie, 'Dexie')
   const rrhhBytes = asBuffer(rrhh, 'RRHH')
-  if (!sqliteBytes.length || !dexieBytes.length || !rrhhBytes.length) throw new Error('El respaldo debe incluir SQLite y Dexie')
-  if (sqliteBytes.length > MAX_COMPONENT_BYTES || dexieBytes.length > MAX_COMPONENT_BYTES || rrhhBytes.length > MAX_COMPONENT_BYTES) {
+  const rrhhOfficeBytes = asBuffer(rrhhOffice, 'RRHH interno')
+  if (!sqliteBytes.length || !dexieBytes.length || !rrhhBytes.length || !rrhhOfficeBytes.length) throw new Error('El respaldo debe incluir SQLite y Dexie')
+  if (sqliteBytes.length > MAX_COMPONENT_BYTES || dexieBytes.length > MAX_COMPONENT_BYTES || rrhhBytes.length > MAX_COMPONENT_BYTES || rrhhOfficeBytes.length > MAX_COMPONENT_BYTES) {
     throw new Error('Un componente supera el límite de 512 MiB')
   }
   if (!Number.isSafeInteger(Number(dexieSchemaVersion)) || Number(dexieSchemaVersion) < 1) {
@@ -52,13 +53,14 @@ function buildPayload(input = {}) {
     components: {
       sqlite: { size: sqliteBytes.length, sha256: sha256(sqliteBytes) },
       dexie: { size: dexieBytes.length, sha256: sha256(dexieBytes) },
-      rrhh: { size: rrhhBytes.length, sha256: sha256(rrhhBytes) }
+      rrhh: { size: rrhhBytes.length, sha256: sha256(rrhhBytes) },
+      rrhhOffice: { size: rrhhOfficeBytes.length, sha256: sha256(rrhhOfficeBytes) }
     }
   }
   const manifestBytes = Buffer.from(JSON.stringify(manifest), 'utf8')
   const length = Buffer.alloc(LENGTH_BYTES)
   length.writeUInt32BE(manifestBytes.length, 0)
-  return Buffer.concat([length, manifestBytes, sqliteBytes, dexieBytes, rrhhBytes])
+  return Buffer.concat([length, manifestBytes, sqliteBytes, dexieBytes, rrhhBytes, rrhhOfficeBytes])
 }
 
 function createBackupContainer(input, password) {
@@ -134,7 +136,8 @@ function openBackupContainer(input, password) {
       typeof manifest.appVersion !== 'string' || manifest.appVersion.length > 64 ||
       !manifest.components.sqlite || typeof manifest.components.sqlite !== 'object' ||
       !manifest.components.dexie || typeof manifest.components.dexie !== 'object' ||
-      (manifest.components.rrhh != null && typeof manifest.components.rrhh !== 'object')) {
+      (manifest.components.rrhh != null && typeof manifest.components.rrhh !== 'object') ||
+      (manifest.components.rrhhOffice != null && typeof manifest.components.rrhhOffice !== 'object')) {
     throw new Error('Versión o manifiesto de respaldo no compatible')
   }
 
@@ -143,18 +146,23 @@ function openBackupContainer(input, password) {
   const dexieSize = manifest.components.dexie && manifest.components.dexie.size
   const hasRrhhComponent = Boolean(manifest.components.rrhh)
   const rrhhSize = hasRrhhComponent ? manifest.components.rrhh.size : 0
-  if (!Number.isSafeInteger(sqliteSize) || !Number.isSafeInteger(dexieSize) || !Number.isSafeInteger(rrhhSize) ||
+  const hasOfficeRrhhComponent = Boolean(manifest.components.rrhhOffice)
+  const rrhhOfficeSize = hasOfficeRrhhComponent ? manifest.components.rrhhOffice.size : 0
+  if (!Number.isSafeInteger(sqliteSize) || !Number.isSafeInteger(dexieSize) || !Number.isSafeInteger(rrhhSize) || !Number.isSafeInteger(rrhhOfficeSize) ||
       sqliteSize <= 0 || dexieSize <= 0 ||
       sqliteSize > MAX_COMPONENT_BYTES || dexieSize > MAX_COMPONENT_BYTES ||
-      rrhhSize > MAX_COMPONENT_BYTES ||
-      dataOffset + sqliteSize + dexieSize + rrhhSize !== plaintext.length) {
+      rrhhSize > MAX_COMPONENT_BYTES || rrhhOfficeSize > MAX_COMPONENT_BYTES ||
+      dataOffset + sqliteSize + dexieSize + rrhhSize + rrhhOfficeSize !== plaintext.length) {
     throw new Error('Tamaño o estructura de componentes inválida')
   }
 
   const sqliteBytes = plaintext.subarray(dataOffset, dataOffset + sqliteSize)
   const dexieBytes = plaintext.subarray(dataOffset + sqliteSize, dataOffset + sqliteSize + dexieSize)
   const rrhhBytes = hasRrhhComponent
-    ? plaintext.subarray(dataOffset + sqliteSize + dexieSize)
+    ? plaintext.subarray(dataOffset + sqliteSize + dexieSize, dataOffset + sqliteSize + dexieSize + rrhhSize)
+    : Buffer.from('[]', 'utf8')
+  const rrhhOfficeBytes = hasOfficeRrhhComponent
+    ? plaintext.subarray(dataOffset + sqliteSize + dexieSize + rrhhSize)
     : Buffer.from('[]', 'utf8')
   return {
     manifest: {
@@ -166,7 +174,8 @@ function openBackupContainer(input, password) {
     },
     sqlite: decodeComponent(manifest.components.sqlite, sqliteBytes, 'SQLite'),
     dexie: decodeComponent(manifest.components.dexie, dexieBytes, 'Dexie'),
-    rrhh: hasRrhhComponent ? decodeComponent(manifest.components.rrhh, rrhhBytes, 'RRHH') : rrhhBytes
+    rrhh: hasRrhhComponent ? decodeComponent(manifest.components.rrhh, rrhhBytes, 'RRHH') : rrhhBytes,
+    rrhhOffice: hasOfficeRrhhComponent ? decodeComponent(manifest.components.rrhhOffice, rrhhOfficeBytes, 'RRHH interno') : rrhhOfficeBytes
   }
 }
 
