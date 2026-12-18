@@ -36,9 +36,9 @@ function requireCompany(companyId: string | number | undefined): string {
 }
 
 /** Migra una sola vez por empresa y sesión; los fallos permiten reintentar. */
-export async function ensureRrhhCompanyMigrated(companyId: string | number): Promise<void> {
+export async function ensureRrhhCompanyMigrated(companyId: string | number, allowMigration = true): Promise<void> {
   const id = requireCompany(companyId)
-  if (!isElectronRrhhSqlite()) return
+  if (!isElectronRrhhSqlite() || !allowMigration) return
   const current = migrations.get(id)
   if (current) return current
   const task = (async () => {
@@ -57,11 +57,12 @@ export async function ensureRrhhCompanyMigrated(companyId: string | number): Pro
 
 export async function listarRrhhEmpresa<T extends Record<string, any>>(
   store: RrhhCompanyStore,
-  companyId: string | number
+  companyId: string | number,
+  allowMigration = true
 ): Promise<T[]> {
   const id = requireCompany(companyId)
   if (isElectronRrhhSqlite()) {
-    await ensureRrhhCompanyMigrated(id)
+    await ensureRrhhCompanyMigrated(id, allowMigration)
     return sqliteRecords.list<T>(store, id)
   }
   const table = (db as any).table(store)
@@ -71,11 +72,12 @@ export async function listarRrhhEmpresa<T extends Record<string, any>>(
 export async function obtenerRrhhEmpresa<T extends Record<string, any>>(
   store: RrhhCompanyStore,
   recordId: string | number,
-  companyId: string | number
+  companyId: string | number,
+  allowMigration = true
 ): Promise<T | undefined> {
   const id = requireCompany(companyId)
   if (isElectronRrhhSqlite()) {
-    await ensureRrhhCompanyMigrated(id)
+    await ensureRrhhCompanyMigrated(id, allowMigration)
     return (await sqliteRecords.get<T>(store, recordId, id)) ?? undefined
   }
   const row = await (db as any).table(store).get(recordId) as T | undefined
@@ -85,12 +87,13 @@ export async function obtenerRrhhEmpresa<T extends Record<string, any>>(
 export async function agregarRrhhEmpresa<T extends Record<string, any>>(
   store: RrhhCompanyStore,
   record: T,
-  companyId: string | number
+  companyId: string | number,
+  allowMigration = true
 ): Promise<string | number> {
   const id = requireCompany(companyId)
   if (String(record.empresaId ?? '') !== id) throw new Error('COMPANY_SCOPE_MISMATCH')
   if (isElectronRrhhSqlite()) {
-    await ensureRrhhCompanyMigrated(id)
+    await ensureRrhhCompanyMigrated(id, allowMigration)
     return sqliteRecords.add(store, record, id)
   }
   return (db as any).table(store).add(record) as Promise<string | number>
@@ -99,12 +102,13 @@ export async function agregarRrhhEmpresa<T extends Record<string, any>>(
 export async function guardarRrhhEmpresa<T extends Record<string, any>>(
   store: RrhhCompanyStore,
   record: T,
-  companyId: string | number
+  companyId: string | number,
+  allowMigration = true
 ): Promise<void> {
   const id = requireCompany(companyId)
   if (String(record.empresaId ?? '') !== id) throw new Error('COMPANY_SCOPE_MISMATCH')
   if (isElectronRrhhSqlite()) {
-    await ensureRrhhCompanyMigrated(id)
+    await ensureRrhhCompanyMigrated(id, allowMigration)
     await sqliteRecords.put(store, record, id)
     return
   }
@@ -114,11 +118,12 @@ export async function guardarRrhhEmpresa<T extends Record<string, any>>(
 export async function eliminarRrhhEmpresa(
   store: RrhhCompanyStore,
   recordId: string | number,
-  companyId: string | number
+  companyId: string | number,
+  allowMigration = true
 ): Promise<boolean> {
   const id = requireCompany(companyId)
   if (isElectronRrhhSqlite()) {
-    await ensureRrhhCompanyMigrated(id)
+    await ensureRrhhCompanyMigrated(id, allowMigration)
     return sqliteRecords.remove(store, recordId, id)
   }
   const table = (db as any).table(store)
