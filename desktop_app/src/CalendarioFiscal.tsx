@@ -170,22 +170,22 @@ export default function CalendarioFiscal() {
           : empresas.map(empresa => String(empresa.id))
         const [states, catalog] = await Promise.all([
           Promise.all(targets.map(id => estadoEventosFiscalesRepository.listForCompany(id))),
-          db.eventosFiscales.toArray()
+          estadoEventosFiscalesRepository.listCatalog()
         ])
         if (cancelled) return
-        const declaredByCompany = new Map(targets.map((id, index) => [
-          id, new Set(states[index].filter(row => row.declarado).map(row => row.eventoId))
+        const declaredByCompany = new Map<string, Set<string>>(targets.map((id, index) => [
+          id, new Set<string>(states[index].filter((row: { declarado: boolean; eventoId: string }) => row.declarado).map((row: { declarado: boolean; eventoId: string }) => row.eventoId))
         ]))
         if (filterClient !== 'all') {
           setEventosDeclarados([...(declaredByCompany.get(filterClient) || [])])
           return
         }
-        const declared = catalog.filter(event => {
+        const declared = catalog.filter((event: { clientesIds?: string[]; id?: string }) => {
           const applicable = event.clientesIds?.includes('all')
             ? empresas.map(empresa => String(empresa.id))
             : (event.clientesIds || []).map(String)
           return applicable.length > 0 && applicable.every(id => declaredByCompany.get(id)?.has(String(event.id)))
-        }).map(event => String(event.id))
+        }).map((event: { id?: string }) => String(event.id))
         setEventosDeclarados(declared)
       } catch (error) {
         console.error('[FiscalCalendar] No se pudieron cargar estados por empresa:', error)
