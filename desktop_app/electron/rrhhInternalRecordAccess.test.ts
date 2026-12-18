@@ -8,7 +8,8 @@ describe('RRHH internal record access policy', () => {
   ]
   const db = {
     getUserById: (id: string) => ({ email: id === 'ana-user' ? 'ANA@example.com' : 'beto@example.com' }),
-    sqliteRecordList: (store: string) => store === 'personalInterno' ? employees : []
+    sqliteRecordList: (store: string) => store === 'personalInterno' ? employees : [],
+    sqliteRecordGet: (_store: string, id: string | number) => employees.find(row => String(row.id) === String(id))
   }
   const policy = createRrhhInternalRecordAccess({ db })
 
@@ -35,6 +36,9 @@ describe('RRHH internal record access policy', () => {
     }, access)).not.toThrow()
     expect(() => policy.assertEmployeeWrite('asistenciaPersonal', {
       empleadoId: 10, estado: 'pendiente'
+    }, access)).not.toThrow()
+    expect(() => policy.assertEmployeeWrite('referenciasPersonal', {
+      empleadoId: 10, estado: 'Faltante', doc: 'Contrato'
     }, access)).not.toThrow()
     expect(() => policy.assertEmployeeWrite('vacacionesPersonal', {
       empleadoId: 11, estado: 'pendiente'
