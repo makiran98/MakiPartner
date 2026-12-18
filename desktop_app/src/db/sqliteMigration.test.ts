@@ -40,11 +40,30 @@ describe('migrateDexieStoreToSqlite', () => {
       verified: true
     })
     expect(sqlite.replaceStore).toHaveBeenCalledWith('cuentasContables', [
+      { id: 'a0', empresaId: 'A', nombre: 'Anterior A' },
       { id: 'a1', empresaId: 'A', codigo: '1.1', nombre: 'Caja A' }
     ], 'A')
     expect(sqlite.rows).toEqual([
+      { id: 'a0', empresaId: 'A', nombre: 'Anterior A' },
       { id: 'a1', empresaId: 'A', codigo: '1.1', nombre: 'Caja A' }
     ])
+  })
+
+  it('no sobrescribe un registro SQLite con contenido distinto para la misma clave', async () => {
+    dexieRows.rows = [{ id: 'same', empresaId: 'A', nombre: 'Dexie' }]
+    sqlite.rows = [{ id: 'same', empresaId: 'A', nombre: 'SQLite' }]
+    await expect(migrateDexieStoreToSqlite('cuentasContables', 'A'))
+      .rejects.toThrow('DEXIE_MIGRATION_CONFLICT:cuentasContables:same')
+    expect(sqlite.replaceStore).not.toHaveBeenCalled()
+    expect(sqlite.rows).toEqual([{ id: 'same', empresaId: 'A', nombre: 'SQLite' }])
+  })
+
+  it('conserva registros exclusivos de SQLite al migrar la partición Dexie', async () => {
+    dexieRows.rows = [{ id: 'dexie-1', empresaId: 'A', nombre: 'Dexie' }]
+    sqlite.rows = [{ id: 'sqlite-1', empresaId: 'A', nombre: 'SQLite' }]
+    const result = await migrateDexieStoreToSqlite('cuentasContables', 'A')
+    expect(result.migrated).toBe(1)
+    expect(sqlite.rows.map(row => row.id).sort()).toEqual(['dexie-1', 'sqlite-1'])
   })
 
   it('exige empresa para tablas con datos de clientes', async () => {
