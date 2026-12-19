@@ -25,7 +25,13 @@ describe('bloqueo de desbloqueo ante restauraciones interrumpidas', () => {
       revision: 2,
       createdAt: now,
       updatedAt: now,
-      snapshots: {},
+      snapshots: {
+        sqlite: { snapshotId: 'sqlite-test' },
+        dexie: { snapshotId: 'dexie-test' },
+        rrhh: { snapshotId: 'rrhh-test' },
+        rrhhOffice: { snapshotId: 'rrhhOffice-test' },
+        fiscal: { snapshotId: 'fiscal-test' }
+      },
       installed: []
     }))
   }
