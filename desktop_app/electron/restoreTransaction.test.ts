@@ -179,7 +179,6 @@ describe('restoreTransaction', () => {
     const state = { sqlite: 'old-sqlite', dexie: 'old-dexie', rrhh: 'old-rrhh', rrhhOffice: 'old-office', fiscal: 'old-fiscal' }
     const events: string[] = []
     const adapters = makeAdapters(state, events)
-    const originalDexieSnapshot = adapters.dexie.createSnapshot
     adapters.dexie.createSnapshot = async () => {
       events.push('snapshot:dexie-failure')
       throw new Error('snapshot unavailable')
