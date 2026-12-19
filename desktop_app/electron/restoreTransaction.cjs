@@ -54,7 +54,10 @@ function validateManifest(value, expectedId) {
   }
   // Once snapshot preparation is complete, recovery must have a durable
   // snapshot for every component. Never mark a partial rollback as complete.
-  if (value.phase !== 'snapshots_preparing' &&
+  const requiresCompleteSnapshots =
+    ['snapshots_ready', 'swapping', 'committed'].includes(value.phase) ||
+    value.installed.length > 0
+  if (requiresCompleteSnapshots &&
       COMPONENTS.some(name => !Object.prototype.hasOwnProperty.call(value.snapshots, name))) {
     throw new Error('Manifiesto de restauración sin snapshots completos')
   }
