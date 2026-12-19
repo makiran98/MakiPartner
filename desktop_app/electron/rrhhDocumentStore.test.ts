@@ -41,6 +41,21 @@ describe('almacenamiento privado cifrado de documentos RRHH', () => {
 
   const pdf = () => Buffer.from('%PDF-1.7 documento de prueba')
 
+  it('rechaza sobres de cifrado RRHH manipulados o truncados', () => {
+    const storage = createStore()
+    const employeeId = '123e4567-e89b-42d3-a456-426614174000'
+    const metadata = storage.save({
+      companyId: 'company_1', employeeId,
+      fileName: 'contrato.pdf', category: 'contratos', mimeType: 'application/pdf', buffer: pdf()
+    })
+    const file = path.join(directory, 'private', 'rrhh-documents', 'RRHH',
+      'empresa-company_1', 'empleado-' + employeeId, metadata.id + '.rrhhd')
+    const envelope = JSON.parse(fs.readFileSync(file, 'utf8'))
+    envelope.iv = Buffer.from('short').toString('base64')
+    fs.writeFileSync(file, JSON.stringify(envelope))
+    expect(() => storage.read(metadata.id)).toThrowError(expect.objectContaining({ message: 'RRHH_DOCUMENT_INTEGRITY_ERROR' }))
+  })
+
   it('cifra en reposo y permite listar, leer y eliminar por UUID', () => {
     const storage = createStore()
     const metadata = storage.save({
@@ -69,6 +84,12 @@ describe('almacenamiento privado cifrado de documentos RRHH', () => {
       companyId: 'company_1', employeeId: metadata.employeeId,
       fileName: 'contrato.pdf', buffer: pdf().toString('base64')
     })])
+  })
+
+  it('exporta una lista vacía sin depender del llavero del sistema', () => {
+    const storage = createStore()
+    available = false
+    expect(storage.exportAll()).toEqual([])
   })
 
   it('restaura documentos exportados en almacenamiento privado cifrado', () => {

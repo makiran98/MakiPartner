@@ -10,7 +10,7 @@ function fakeDatabase(overrides: Record<string, unknown> = {}) {
   return {
     isOpen: () => true,
     name: 'MakiPartnerDB',
-    verno: 20,
+    verno: 22,
     tables: [{ name: 'empresas' }, { name: 'cuentasContables' }, { name: 'archiveroDocumentos' }, { name: 'inventarioProductos' }, { name: 'inventarioBodegas' }, { name: 'inventarioMovimientos' }, { name: 'inventarioExistencias' }, { name: 'inventarioOperaciones' }, { name: 'inventarioLotes' }, { name: 'inventarioConfigContable' }, { name: 'inventarioFacturasOCR' }, { name: 'asistenciaNovedades' }, { name: '_encryptionSettings' }],
     ...overrides,
   } as never
@@ -21,7 +21,7 @@ const validMetadata = {
   formatVersion: 1,
   data: {
     databaseName: 'MakiPartnerDB',
-    databaseVersion: 20,
+    databaseVersion: 22,
     tables: [
       { name: 'empresas', rowCount: 2 },
       { name: 'cuentasContables', rowCount: 3 },
@@ -334,7 +334,7 @@ describe('respaldo Dexie con IndexedDB y dexie-encrypted', () => {
     // atravesar el hook de cifrado ni volver a cifrarse.
     source.close()
     const rawTarget = new Dexie('MakiPartnerDB')
-    rawTarget.version(20).stores(stores)
+    rawTarget.version(22).stores(stores)
     await rawTarget.open()
     try {
       const backupBuffer = new ArrayBuffer(backup.byteLength)
@@ -357,9 +357,79 @@ describe('respaldo Dexie con IndexedDB y dexie-encrypted', () => {
     // fake-indexeddb pueda simular el descifrado del runtime Electron.
   })
 
-  it('mantiene bloqueada la restauración hasta validar el ciclo de descifrado y recifrado', async () => {
-    const database = await openEncryptedDatabase()
-    await expect(restoreDexieBackup(database, new Uint8Array([1, 2, 3])))
-      .rejects.toThrow(/todavía no está habilitada/)
+  it('restaura el dump cifrado en la base activa sin doble cifrado ni duplicados', async () => {
+    const active = await openEncryptedDatabase()
+    await active.empresas.add({
+      id: 404,
+      nombre: 'Empresa respaldada',
+      ruc: '1790040404001',
+      tipo: 'sociedad',
+      sector: 'servicios',
+      categoriaNegocio: 'general',
+      responsable: 'Responsable de prueba',
+      email: 'restore@example.invalid',
+      telefono: '000000000',
+      ciudad: 'Loja',
+      fechaInicio: '2026-01-01',
+      estado: 'activa',
+      salud: 100,
+      pendientes: 0,
+      completados: 0,
+      ultimaActividad: '2026-12-16',
+      regimen: 'general',
+      obligadoContabilidad: true,
+    })
+
+    const beforeNative = active.backendDB()
+    if (!beforeNative) throw new Error('No se pudo abrir IndexedDB antes del respaldo')
+    const before = await new Promise<Record<string, unknown>>((resolve, reject) => {
+      const request = beforeNative.transaction('empresas', 'readonly').objectStore('empresas').get(404)
+      request.onsuccess = () => request.result ? resolve(request.result) : reject(new Error('Registro de respaldo ausente'))
+      request.onerror = () => reject(request.error)
+    })
+    const expectedCiphertext = Array.from((before as { __encryptedData: Uint8Array }).__encryptedData)
+    const backup = await exportDexieBackup(active)
+
+    await active.empresas.delete(404)
+    await active.empresas.add({
+      id: 405,
+      nombre: 'Registro que debe desaparecer',
+      ruc: '1790040505001',
+      tipo: 'sociedad',
+      sector: 'servicios',
+      categoriaNegocio: 'general',
+      responsable: 'Responsable de prueba',
+      email: 'stale@example.invalid',
+      telefono: '000000000',
+      ciudad: 'Loja',
+      fechaInicio: '2026-01-01',
+      estado: 'activa',
+      salud: 100,
+      pendientes: 0,
+      completados: 0,
+      ultimaActividad: '2026-12-16',
+      regimen: 'general',
+      obligadoContabilidad: true,
+    })
+
+    await restoreDexieBackup(active, backup)
+
+    expect(active.isOpen()).toBe(true)
+    const afterNative = active.backendDB()
+    if (!afterNative) throw new Error('No se pudo reabrir IndexedDB después de restaurar')
+    const restored = await new Promise<Record<string, unknown>>((resolve, reject) => {
+      const request = afterNative.transaction('empresas', 'readonly').objectStore('empresas').get(404)
+      request.onsuccess = () => request.result ? resolve(request.result) : reject(new Error('Registro restaurado ausente'))
+      request.onerror = () => reject(request.error)
+    })
+    expect(Array.from((restored as { __encryptedData: Uint8Array }).__encryptedData)).toEqual(expectedCiphertext)
+
+    const stale = await new Promise<unknown>((resolve, reject) => {
+      const request = afterNative.transaction('empresas', 'readonly').objectStore('empresas').get(405)
+      request.onsuccess = () => resolve(request.result)
+      request.onerror = () => reject(request.error)
+    })
+    expect(stale).toBeUndefined()
+    expect(await active.empresas.count()).toBe(1)
   })
 })

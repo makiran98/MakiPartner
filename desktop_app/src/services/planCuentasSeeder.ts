@@ -5,6 +5,11 @@
  */
 
 import { db, type CuentaContableEntity } from '../db/database'
+import { sqliteRecords } from '../db/sqliteRecords'
+
+function useElectronSqlite(): boolean {
+  return typeof window !== 'undefined' && !!(window as any).makiElectron?.db?.records
+}
 
 const PLAN_BASE: Omit<CuentaContableEntity, 'id' | 'empresaId'>[] = [
   // ACTIVOS
@@ -155,13 +160,26 @@ export async function asegurarPlanCuentas(empresaId: string | number): Promise<{
   const eid = String(empresaId || '').trim()
   if (!eid) return { creadoNuevo: false, totalCuentas: 0 }
   try {
+    if (useElectronSqlite()) {
+      // Desktop V1: SQLite es la fuente principal para el plan contable.
+      // El reemplazo por empresa es una única transacción y conserva cuentas
+      // personalizadas; no toca las cuentas de ninguna otra empresa.
+      const existentes = await sqliteRecords.list<CuentaContableEntity>('cuentasContables', eid)
+      const faltantes = construirCuentasFaltantes(eid, existentes)
+      if (faltantes.length > 0) {
+        await sqliteRecords.replaceStore('cuentasContables', [...existentes, ...faltantes], eid)
+      }
+      const totalCuentas = existentes.length + faltantes.length
+      if (faltantes.length > 0) {
+        console.log(`[PlanCuentas/SQLite] Se agregaron ${faltantes.length} cuentas faltantes para empresa ${eid}; total: ${totalCuentas}`)
+      }
+      return { creadoNuevo: faltantes.length > 0, totalCuentas }
+    }
+
     return await db.transaction('rw', db.cuentasContables, async () => {
       const existentes = await db.cuentasContables.where('empresaId').equals(eid).toArray()
       const faltantes = construirCuentasFaltantes(eid, existentes)
-      if (faltantes.length > 0) {
-        // bulkAdd evita sobrescribir registros existentes, a diferencia de bulkPut.
-        await db.cuentasContables.bulkAdd(faltantes)
-      }
+      if (faltantes.length > 0) await db.cuentasContables.bulkAdd(faltantes)
       const totalCuentas = await db.cuentasContables.where('empresaId').equals(eid).count()
       if (faltantes.length > 0) {
         console.log(`[PlanCuentas] Se agregaron ${faltantes.length} cuentas faltantes para empresa ${eid}; total: ${totalCuentas}`)
@@ -176,11 +194,15 @@ export async function asegurarPlanCuentas(empresaId: string | number): Promise<{
 
 export async function obtenerPlanCuentas(empresaId: string | number): Promise<CuentaContableEntity[]> {
   await asegurarPlanCuentas(empresaId)
-  return db.cuentasContables.where('empresaId').equals(String(empresaId)).sortBy('codigo')
+  const eid = String(empresaId)
+  if (useElectronSqlite()) {
+    return (await sqliteRecords.list<CuentaContableEntity>('cuentasContables', eid)).sort((a, b) => a.codigo.localeCompare(b.codigo))
+  }
+  return db.cuentasContables.where('empresaId').equals(eid).sortBy('codigo')
 }
 
 export async function buscarCuenta(empresaId: string, query: string): Promise<CuentaContableEntity | undefined> {
   const lower = query.toLowerCase()
-  const cuentas = await db.cuentasContables.where('empresaId').equals(String(empresaId)).toArray()
+  const cuentas = await obtenerPlanCuentas(empresaId)
   return cuentas.find(c => c.codigo === query || c.nombre.toLowerCase().includes(lower))
 }

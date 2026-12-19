@@ -57,11 +57,46 @@ function createRrhhOfficeDocumentStore({ app, safeStorage, fsImpl = fs, cryptoIm
     return JSON.stringify({ version: 1, iv: iv.toString('base64'), tag: cipher.getAuthTag().toString('base64'), body: body.toString('base64') })
   }
   function decode(file, secret) {
-    const envelope = JSON.parse(fsImpl.readFileSync(file, 'utf8'))
-    if (envelope.version !== 1) throw new Error('RRHH_INTERNAL_DOCUMENT_VERSION')
-    const decipher = cryptoImpl.createDecipheriv('aes-256-gcm', secret, Buffer.from(envelope.iv, 'base64'))
-    decipher.setAuthTag(Buffer.from(envelope.tag, 'base64'))
-    return JSON.parse(Buffer.concat([decipher.update(Buffer.from(envelope.body, 'base64')), decipher.final()]).toString('utf8'))
+    try {
+      const stat = fsImpl.lstatSync(file)
+      if (!stat.isFile() || stat.isSymbolicLink() || stat.size <= 0 || stat.size > 100 * 1024 * 1024) {
+        throw new Error('RRHH_INTERNAL_DOCUMENT_ENVELOPE_INVALID')
+      }
+      const envelope = JSON.parse(fsImpl.readFileSync(file, 'utf8'))
+      const canonical = value => typeof value === 'string' &&
+        /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(value) &&
+        Buffer.from(value, 'base64').toString('base64') === value
+      if (!envelope || envelope.version !== 1 || !canonical(envelope.iv) ||
+          !canonical(envelope.tag) || !canonical(envelope.body)) {
+        throw new Error('RRHH_INTERNAL_DOCUMENT_ENVELOPE_INVALID')
+      }
+      const iv = Buffer.from(envelope.iv, 'base64')
+      const tag = Buffer.from(envelope.tag, 'base64')
+      const body = Buffer.from(envelope.body, 'base64')
+      if (iv.length !== 12 || tag.length !== 16 || !body.length) {
+        throw new Error('RRHH_INTERNAL_DOCUMENT_ENVELOPE_INVALID')
+      }
+      const decipher = cryptoImpl.createDecipheriv('aes-256-gcm', secret, iv)
+      decipher.setAuthTag(tag)
+      const payload = JSON.parse(Buffer.concat([decipher.update(body), decipher.final()]).toString('utf8'))
+      if (!payload || !payload.metadata || typeof payload.content !== 'string' || !canonical(payload.content)) {
+        throw new Error('RRHH_INTERNAL_DOCUMENT_PAYLOAD_INVALID')
+      }
+      const content = Buffer.from(payload.content, 'base64')
+      const metadata = payload.metadata
+      const validated = validateRrhhDocumentMetadata(metadata.fileName, metadata.category, metadata.mimeType)
+      validateRrhhDocumentBuffer(content, validated)
+      if (!content.length || content.toString('base64') !== payload.content ||
+          metadata.scope !== 'despacho-interno' || !UUID.test(metadata.id || '') ||
+          !Number.isSafeInteger(metadata.employeeId) || metadata.employeeId <= 0 ||
+          metadata.size !== content.length) throw new Error('RRHH_INTERNAL_DOCUMENT_INTEGRITY_ERROR')
+      return payload
+    } catch (error) {
+      if (error && error.message === 'RRHH_INTERNAL_DOCUMENT_VERSION') throw error
+      const integrity = new Error('RRHH_INTERNAL_DOCUMENT_INTEGRITY_ERROR')
+      integrity.cause = error
+      throw integrity
+    }
   }
   function save({ employeeId, fileName, category, mimeType, buffer }) {
     const metadata = validateRrhhDocumentMetadata(fileName, category, mimeType)
@@ -95,8 +130,9 @@ function createRrhhOfficeDocumentStore({ app, safeStorage, fsImpl = fs, cryptoIm
     return true
   }
   function exportAll() {
-    ensureReady()
+    // Do not require OS encryption when there is no private office archive.
     if (!fsImpl.existsSync(root)) return []
+    ensureReady()
     const secret = key()
     const documents = []
     const walk = directory => {

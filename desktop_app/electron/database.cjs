@@ -10,6 +10,7 @@ const { loadEncryptedSqliteDriver } = require('./sqliteDriver.cjs')
 const { createSqliteSnapshot } = require('./sqliteSnapshot.cjs')
 const { createBackupContainer } = require('./backupContainer.cjs')
 const { assertWalCheckpointComplete } = require('./sqliteBackupSafety.cjs')
+const { createSqliteRecordStore } = require('./sqliteRecordStore.cjs')
 const { hashSecret, isPasswordHash, verifyCredential, verifyEmployeePin, authenticateUserRecord, stripCredentials } = require('./authSecurity.cjs')
 const { serializarCamposFiscalesEmpresa, deserializarCamposFiscalesEmpresa } = require('./empresaFiscalPersistence.cjs')
 
@@ -29,6 +30,7 @@ f6Wu7p9beFmte0Xagp1asAMCAwEAAQ==
 -----END PUBLIC KEY-----`
 
 let db = null
+let appRecordStore = null
 
 // ─── Whitelists Anti-Inyección SQL ───────────────────────────────────────────
 // Solo se permiten estas columnas en operaciones UPDATE dinámicas.
@@ -142,6 +144,8 @@ function initDatabase(app, password) {
 
     createSchema()
     seedInitialData()
+    // Dexie replacement records live inside this same encrypted SQLite file.
+    appRecordStore = createSqliteRecordStore(db)
 
     console.log('[DB] Base de datos inicializada correctamente')
     return { ok: true }
@@ -149,6 +153,33 @@ function initDatabase(app, password) {
     console.error('[DB] Error al inicializar:', err.message)
     return { ok: false, error: err.message }
   }
+}
+
+/**
+ * Cierra la conexión SQLite de forma segura antes de cualquier operación
+ * administrativa sobre el archivo (por ejemplo, una futura restauración).
+ * Si el WAL no puede consolidarse por completo, conserva la conexión abierta
+ * y cancela el cierre: nunca deja una falsa señal de que la base está lista
+ * para ser reemplazada.
+ */
+function closeDatabase() {
+  if (!db) return { ok: true, alreadyClosed: true }
+  if (db.open !== true) {
+    db = null
+    appRecordStore = null
+    return { ok: true, alreadyClosed: true }
+  }
+
+  assertWalCheckpointComplete(db)
+  db.close()
+  db = null
+  appRecordStore = null
+  return { ok: true, closed: true }
+}
+
+function getActiveDatabasePath() {
+  if (!_appRef) return null
+  return getDbPath(_appRef)
 }
 
 function createSchema() {
@@ -791,7 +822,7 @@ function getEligibleRrhhUsers() {
 }
 function getMyRrhhIdentity(userId) {
   if (!db || typeof userId !== 'string' || !userId) throw new Error('INVALID_RRHH_USER')
-  return db.prepare(`SELECT e.employee_id, e.company_id, c.nombre AS company_name, e.user_id, e.display_name, e.status
+  return db.prepare(`SELECT e.employee_id, e.company_id, c.nombre AS company_name, e.user_id, e.display_name, e.legacy_employee_id, e.status
     FROM rrhh_empleados e JOIN empresas c ON c.id = e.company_id
     JOIN usuarios u ON u.id = e.user_id AND u.activo = 1 AND u.role = 'empleado_full'
     WHERE e.user_id = ? AND e.status = 'active'`).get(userId) || null
@@ -909,7 +940,7 @@ function exportFullJSON() {
 }
 
 
-async function createFullBackup(dexieBytes, rrhhDocuments, sqlitePassword, backupPassword, dialog, appVersion = 'unknown') {
+async function createFullBackup(dexieBytes, rrhhDocuments, rrhhOfficeDocuments, fiscalDocuments, sqlitePassword, backupPassword, dialog, appVersion = 'unknown') {
   if (!db || db.open !== true) throw new Error('SQLite debe estar desbloqueada para crear el respaldo integral')
   if (typeof sqlitePassword !== 'string' || sqlitePassword.length === 0) {
     throw new Error('Se requiere la contraseña actual de SQLite para verificar el snapshot')
@@ -933,12 +964,16 @@ async function createFullBackup(dexieBytes, rrhhDocuments, sqlitePassword, backu
   }
   const sqliteSnapshot = createSqliteSnapshot(db, Database, configureVerifier)
   const rrhhBytes = Buffer.from(JSON.stringify(Array.isArray(rrhhDocuments) ? rrhhDocuments : []), 'utf8')
+  const rrhhOfficeBytes = Buffer.from(JSON.stringify(Array.isArray(rrhhOfficeDocuments) ? rrhhOfficeDocuments : []), 'utf8')
+  const fiscalBytes = Buffer.from(JSON.stringify(Array.isArray(fiscalDocuments) ? fiscalDocuments : []), 'utf8')
   const encryptedContainer = createBackupContainer({
     sqlite: sqliteSnapshot,
     dexie: Buffer.from(dexieBytes),
     rrhh: rrhhBytes,
+    rrhhOffice: rrhhOfficeBytes,
+    fiscal: fiscalBytes,
     appVersion,
-    dexieSchemaVersion: 20
+    dexieSchemaVersion: 22
   }, backupPassword)
 
   const defaultPath = `MakiPartner-Backup-${new Date().toISOString().slice(0, 10)}.makibak`
@@ -969,8 +1004,23 @@ async function createFullBackup(dexieBytes, rrhhDocuments, sqlitePassword, backu
   }
 }
 
+function requireAppRecordStore() {
+  if (!db || db.open !== true || !appRecordStore) throw new Error('DATABASE_LOCKED')
+  return appRecordStore
+}
+function sqliteRecordAdd(store, record, companyId) { return requireAppRecordStore().add(store, record, { companyId }) }
+function sqliteRecordAddMany(store, records, companyId) { return requireAppRecordStore().addMany(store, records, { companyId }) }
+function sqliteRecordPut(store, record, companyId) { return requireAppRecordStore().put(store, record, { companyId }) }
+function sqliteRecordGet(store, key, companyId) { return requireAppRecordStore().get(store, key, { companyId }) }
+function sqliteRecordList(store, companyId) { return requireAppRecordStore().list(store, { companyId }) }
+function sqliteRecordRemove(store, key, companyId) { return requireAppRecordStore().remove(store, key, { companyId }) }
+function sqliteRecordReplaceStore(store, records, companyId) { return requireAppRecordStore().replaceStore(store, records, { companyId }) }
+function sqliteImportDexieDump(dump) { return requireAppRecordStore().importDexieDump(dump) }
+
 module.exports = {
   initDatabase: (app, password) => { _appRef = app; return initDatabase(app, password) },
+  closeDatabase,
+  getActiveDatabasePath,
   // Users
   getUsers, getUserByEmail, getUserById, authenticateLocalUser, registerInitialHost, addUser, updateUser, deleteUser,
   // Messages
@@ -994,6 +1044,8 @@ module.exports = {
   createFullBackup,
   // Seguridad — hash seguro de contraseñas PBKDF2
   hashPassword, verifyPassword,
+  sqliteRecordAdd, sqliteRecordAddMany, sqliteRecordPut, sqliteRecordGet, sqliteRecordList, sqliteRecordRemove,
+  sqliteRecordReplaceStore, sqliteImportDexieDump,
   get __dbInstance() { return db }
 }
 

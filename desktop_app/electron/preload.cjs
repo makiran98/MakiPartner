@@ -36,6 +36,17 @@ contextBridge.exposeInMainWorld('makiElectron', {
     // Desbloqueo / Cifrado
     unlock: (password) => ipcRenderer.invoke('db:unlock', password),
 
+    // Almacén SQLite común: nuevo destino para migrar módulos desde Dexie.
+    records: {
+      list: (store, companyId) => ipcRenderer.invoke('sqlite:records:list', store, companyId),
+      get: (store, key, companyId) => ipcRenderer.invoke('sqlite:records:get', store, key, companyId),
+      add: (store, record, companyId) => ipcRenderer.invoke('sqlite:records:add', store, record, companyId),
+      addMany: (store, records, companyId) => ipcRenderer.invoke('sqlite:records:addMany', store, records, companyId),
+      put: (store, record, companyId) => ipcRenderer.invoke('sqlite:records:put', store, record, companyId),
+      remove: (store, key, companyId) => ipcRenderer.invoke('sqlite:records:remove', store, key, companyId),
+      replaceStore: (store, records, companyId) => ipcRenderer.invoke('sqlite:records:replaceStore', store, records, companyId),
+    },
+
     // Usuarios
     getUsers: () => ipcRenderer.invoke('db:getUsers'),
     getUserByEmail: (email) => ipcRenderer.invoke('db:getUserByEmail', email),
@@ -243,6 +254,12 @@ contextBridge.exposeInMainWorld('makiElectron', {
     listOfficeDocuments: (employeeId) => ipcRenderer.invoke('rrhh:listOfficeDocuments', employeeId),
     readOfficeDocument: (input) => ipcRenderer.invoke('rrhh:readOfficeDocument', input),
     deleteOfficeDocument: (input) => ipcRenderer.invoke('rrhh:deleteOfficeDocument', input),
+  },
+
+  fiscal: {
+    saveDocument: (input) => ipcRenderer.invoke('fiscal:saveDocument', input),
+    readDocument: (id) => ipcRenderer.invoke('fiscal:readDocument', id),
+    deleteDocument: (id) => ipcRenderer.invoke('fiscal:deleteDocument', id),
   },
 
   // ─── Shell / Ventana ──────────────────────────────────────────────────────

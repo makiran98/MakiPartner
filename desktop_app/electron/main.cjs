@@ -43,12 +43,18 @@ const { createSessionRegistry, bindSessionLifecycle, registerMainFrameHandler } 
 const { createRrhhDocumentStore } = require('./rrhhDocumentStore.cjs')
 const { registerRrhhDocumentIpc } = require('./rrhhDocumentIpc.cjs')
 const { createRrhhOfficeDocumentStore } = require('./rrhhOfficeDocumentStore.cjs')
+const { createFiscalDocumentStore } = require('./fiscalDocumentStore.cjs')
 const { registerRrhhOfficeDocumentIpc } = require('./rrhhOfficeDocumentIpc.cjs')
 const { registerRrhhIdentityIpc } = require('./rrhhIdentityIpc.cjs')
+const { assertNoPendingRestoreTransactions } = require('./restoreStartupGuard.cjs')
+const { COMPANY_SCOPED_STORES } = require('./sqliteRecordStore.cjs')
+const { createRrhhCompanyRecordAccess } = require('./rrhhCompanyRecordAccess.cjs')
+const { createRrhhInternalRecordAccess, RRHH_INTERNAL_STORES } = require('./rrhhInternalRecordAccess.cjs')
 
 const localSessions = createSessionRegistry()
 const rrhhDocumentStore = createRrhhDocumentStore({ app, safeStorage })
 const rrhhOfficeDocumentStore = createRrhhOfficeDocumentStore({ app, safeStorage })
+const fiscalDocumentStore = createFiscalDocumentStore({ app, safeStorage })
 function requireLocalRole(event, allowedRoles) {
   const session = localSessions.requireRole(event?.sender?.id, allowedRoles)
   if (!session) throw new Error('LOCAL_SESSION_REQUIRED')
@@ -207,7 +213,12 @@ function setupAutoUpdater() {
 }
 
 function setupDatabaseIPC() {
-  registerMainFrameHandler(ipcMain, 'db:unlock', (_event, password) => db.initDatabase(global._makiApp, password))
+  registerMainFrameHandler(ipcMain, 'db:unlock', (_event, password) => {
+    // Fail closed: never open business data if a previous coordinated restore
+    // was interrupted. Recovery adapters must finish rollback before unlock.
+    assertNoPendingRestoreTransactions(app.getPath('userData'))
+    return db.initDatabase(global._makiApp, password)
+  })
 
   // ── Usuarios ──
   registerMainFrameHandler(ipcMain, 'db:getUsers', event => {
@@ -257,6 +268,108 @@ function setupDatabaseIPC() {
   registerRrhhIdentityIpc({ ipcMain, db, requireLocalRole, registerMainFrameHandler })
   registerRrhhDocumentIpc({ ipcMain, db, storage: rrhhDocumentStore, requireLocalRole, registerMainFrameHandler })
   registerRrhhOfficeDocumentIpc({ ipcMain, db, storage: rrhhOfficeDocumentStore, requireLocalRole, registerMainFrameHandler })
+  registerMainFrameHandler(ipcMain, 'fiscal:saveDocument', (event, input) => {
+    requireLocalRole(event, ['jefe'])
+    if (!input || typeof input.base64 !== 'string' || input.base64.length > 36 * 1024 * 1024 ||
+        !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(input.base64)) {
+      throw new Error('FISCAL_DOCUMENT_INVALID')
+    }
+    const buffer = Buffer.from(input.base64, 'base64')
+    if (buffer.toString('base64') !== input.base64) throw new Error('FISCAL_DOCUMENT_INVALID')
+    return fiscalDocumentStore.save({ ...input, buffer })
+  })
+  registerMainFrameHandler(ipcMain, 'fiscal:readDocument', (event, id) => {
+    requireLocalRole(event, ['jefe'])
+    const document = fiscalDocumentStore.read(id)
+    return document ? { ...document, base64: document.buffer.toString('base64'), buffer: undefined } : null
+  })
+  registerMainFrameHandler(ipcMain, 'fiscal:deleteDocument', (event, id) => {
+    requireLocalRole(event, ['jefe'])
+    return fiscalDocumentStore.remove(id)
+  })
+
+  // ── Almacén SQLite común para la migración progresiva desde Dexie ──
+  // Todas las llamadas pasan por el proceso principal; las tablas por empresa
+  // exigen autorización de cartera antes de leer o escribir.
+  // RRHH aplica además permisos por fila: los empleados solo reciben su expediente
+  // y sus solicitudes; únicamente la jefatura puede administrar el conjunto completo.
+  const rrhhCompanyAccess = createRrhhCompanyRecordAccess({ db })
+  const rrhhInternalAccess = createRrhhInternalRecordAccess({ db })
+  const requireRecordStoreAccess = (event, store, companyId) => {
+    if (COMPANY_SCOPED_STORES.has(store)) {
+      const session = requireEmpresaAccess(event, companyId)
+      return rrhhCompanyAccess.resolve(session, store, companyId)
+    }
+    if (RRHH_INTERNAL_STORES.has(store)) {
+      const session = requireLocalRole(event, ['jefe', 'empleado_full', 'empleado_limitado'])
+      return { ...rrhhInternalAccess.resolve(session), identity: null }
+    }
+    return { session: requireLocalRole(event, ['jefe']), identity: null }
+  }
+  registerMainFrameHandler(ipcMain, 'sqlite:records:list', (event, store, companyId) => {
+    const access = requireRecordStoreAccess(event, store, companyId)
+    const rows = db.sqliteRecordList(store, companyId)
+    if (access.identity) return rrhhCompanyAccess.filterRows(store, rows, access)
+    if (access.employeeId != null) return rrhhInternalAccess.filterRows(store, rows, access)
+    return rows
+  })
+  registerMainFrameHandler(ipcMain, 'sqlite:records:get', (event, store, key, companyId) => {
+    const access = requireRecordStoreAccess(event, store, companyId)
+    const row = db.sqliteRecordGet(store, key, companyId)
+    if (access.identity && rrhhCompanyAccess.filterRows(store, row ? [row] : [], access).length === 0) return null
+    if (access.employeeId != null && rrhhInternalAccess.filterRows(store, row ? [row] : [], access).length === 0) return null
+    return row
+  })
+  registerMainFrameHandler(ipcMain, 'sqlite:records:addMany', (event, store, records, companyId) => {
+    const access = requireRecordStoreAccess(event, store, companyId)
+    if (access.identity) throw new Error('RRHH_EMPLOYEE_BATCH_WRITE_DENIED')
+    if (access.employeeId != null) throw new Error('RRHH_INTERNAL_EMPLOYEE_BATCH_WRITE_DENIED')
+    return db.sqliteRecordAddMany(store, records, companyId)
+  })
+  registerMainFrameHandler(ipcMain, 'sqlite:records:add', (event, store, record, companyId) => {
+    const access = requireRecordStoreAccess(event, store, companyId)
+    rrhhCompanyAccess.assertEmployeeWrite(store, record, access)
+    rrhhInternalAccess.assertEmployeeWrite(store, record, access)
+    if (store === 'personalInterno' && record?.email) {
+      const email = String(record.email).trim().toLowerCase()
+      const duplicate = db.sqliteRecordList('personalInterno')
+        .some(row => String(row.email || '').trim().toLowerCase() === email)
+      if (duplicate) throw new Error('RRHH_INTERNAL_EMAIL_DUPLICATE')
+    }
+    return db.sqliteRecordAdd(store, record, companyId)
+  })
+  registerMainFrameHandler(ipcMain, 'sqlite:records:put', (event, store, record, companyId) => {
+    const access = requireRecordStoreAccess(event, store, companyId)
+    if (access.identity) {
+      const current = db.sqliteRecordGet(store, record?.id, companyId)
+      if (rrhhCompanyAccess.filterRows(store, current ? [current] : [], access).length === 0) throw new Error('RRHH_EMPLOYEE_SCOPE_DENIED')
+      throw new Error('RRHH_EMPLOYEE_UPDATE_DENIED')
+    }
+    if (access.employeeId != null) {
+      const current = db.sqliteRecordGet(store, record?.id, companyId)
+      if (rrhhInternalAccess.filterRows(store, current ? [current] : [], access).length === 0) throw new Error('RRHH_INTERNAL_EMPLOYEE_SCOPE_DENIED')
+      throw new Error('RRHH_INTERNAL_EMPLOYEE_UPDATE_DENIED')
+    }
+    if (store === 'personalInterno' && record?.email) {
+      const email = String(record.email).trim().toLowerCase()
+      const duplicate = db.sqliteRecordList('personalInterno')
+        .some(row => String(row.id) !== String(record.id) && String(row.email || '').trim().toLowerCase() === email)
+      if (duplicate) throw new Error('RRHH_INTERNAL_EMAIL_DUPLICATE')
+    }
+    return db.sqliteRecordPut(store, record, companyId)
+  })
+  registerMainFrameHandler(ipcMain, 'sqlite:records:remove', (event, store, key, companyId) => {
+    const access = requireRecordStoreAccess(event, store, companyId)
+    if (access.identity) throw new Error('RRHH_EMPLOYEE_DELETE_DENIED')
+    if (access.employeeId != null) throw new Error('RRHH_INTERNAL_EMPLOYEE_DELETE_DENIED')
+    return db.sqliteRecordRemove(store, key, companyId)
+  })
+  registerMainFrameHandler(ipcMain, 'sqlite:records:replaceStore', (event, store, records, companyId) => {
+    const access = requireRecordStoreAccess(event, store, companyId)
+    if (access.identity) throw new Error('RRHH_EMPLOYEE_REPLACE_DENIED')
+    if (access.employeeId != null) throw new Error('RRHH_INTERNAL_EMPLOYEE_REPLACE_DENIED')
+    return db.sqliteRecordReplaceStore(store, records, companyId)
+  })
 
   // ── Mensajes ──
   ipcMain.handle('db:getMessages', (_, limit) => db.getMessages(limit))
@@ -372,7 +485,7 @@ function setupDatabaseIPC() {
   registerMainFrameHandler(ipcMain, 'db:exportFullJSON', event => { requireLocalRole(event, ['jefe']); return db.exportFullJSON() })
   registerMainFrameHandler(ipcMain, 'db:createFullBackup', (event, dexieBytes, sqlitePassword, backupPassword) => {
     requireLocalRole(event, ['jefe'])
-    return db.createFullBackup(dexieBytes, rrhhDocumentStore.exportAll(), sqlitePassword, backupPassword, dialog, app.getVersion())
+    return db.createFullBackup(dexieBytes, rrhhDocumentStore.exportAll(), rrhhOfficeDocumentStore.exportAll(), fiscalDocumentStore.exportAll(), sqlitePassword, backupPassword, dialog, app.getVersion())
   })
 }
 
