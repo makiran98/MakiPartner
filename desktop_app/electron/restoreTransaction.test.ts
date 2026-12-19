@@ -174,6 +174,27 @@ describe('restoreTransaction', () => {
     ))).rejects.toThrow('Manifiesto de restauración sin snapshots completos')
   })
 
+  it('acepta rollback terminal incompleto si falló antes de instalar cualquier componente', () => {
+    const root = makeRoot()
+    const transactionId = '123e4567-e89b-42d3-a456-426614174005'
+    const now = new Date().toISOString()
+    const filePath = path.join(root, '.restore-transaction-' + transactionId + '.json')
+    fs.writeFileSync(filePath, JSON.stringify({
+      format: 'MakiPartnerRestoreTransaction',
+      version: 1,
+      transactionId,
+      phase: 'rolled_back',
+      revision: 3,
+      createdAt: now,
+      updatedAt: now,
+      snapshots: { sqlite: { value: 'old-sqlite' } },
+      installed: [],
+      recoveryErrors: [],
+    }), { mode: 0o600 })
+
+    expect(readManifest(filePath).phase).toBe('rolled_back')
+  })
+
   it('leaves a needs_recovery marker if rollback itself fails', async () => {
     const root = makeRoot()
     const state = { sqlite: 'old-sqlite', dexie: 'old-dexie', rrhh: 'old-rrhh', rrhhOffice: 'old-office', fiscal: 'old-fiscal' }
