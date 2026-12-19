@@ -174,6 +174,33 @@ describe('restoreTransaction', () => {
     ))).rejects.toThrow('Manifiesto de restauración sin snapshots completos')
   })
 
+  it('cierra sin instalar cuando falla la preparación de snapshots', async () => {
+    const root = makeRoot()
+    const state = { sqlite: 'old-sqlite', dexie: 'old-dexie', rrhh: 'old-rrhh', rrhhOffice: 'old-office', fiscal: 'old-fiscal' }
+    const events: string[] = []
+    const adapters = makeAdapters(state, events)
+    const originalDexieSnapshot = adapters.dexie.createSnapshot
+    adapters.dexie.createSnapshot = async () => {
+      events.push('snapshot:dexie-failure')
+      throw new Error('snapshot unavailable')
+    }
+
+    await expect(runRestoreTransaction({
+      userDataPath: root,
+      stagingPath: makeStaging(root),
+      transactionId: '123e4567-e89b-42d3-a456-426614174006',
+      adapters,
+    })).rejects.toThrow('snapshot unavailable')
+
+    expect(events.some(event => event.startsWith('install:'))).toBe(false)
+    expect(state).toEqual({
+      sqlite: 'old-sqlite', dexie: 'old-dexie', rrhh: 'old-rrhh',
+      rrhhOffice: 'old-office', fiscal: 'old-fiscal',
+    })
+    const manifestPath = path.join(root, '.restore-transaction-123e4567-e89b-42d3-a456-426614174006.json')
+    expect(readManifest(manifestPath).phase).toBe('rolled_back')
+  })
+
   it('acepta rollback terminal incompleto si falló antes de instalar cualquier componente', () => {
     const root = makeRoot()
     const transactionId = '123e4567-e89b-42d3-a456-426614174005'
