@@ -348,3 +348,36 @@ describe('SQLite record store — migración progresiva de Dexie', () => {
   })
 
 })
+
+
+  it('no permite que put inserte un registro inexistente usando expected=null', () => {
+    setup()
+    expect(() => store.applyInventoryBatch([
+      { type: 'check', store: 'inventarioProductos', key: 'missing', expected: null },
+      { type: 'put', store: 'inventarioProductos', record: { id: 'missing', empresaId: 'A', stock: 1 } }
+    ], { companyId: 'A' })).toThrow('SQLITE_INVENTORY_PRECONDITION_REQUIRED')
+    expect(store.get('inventarioProductos', 'missing', { companyId: 'A' })).toBeNull()
+  })
+
+  it('no permite eliminar un registro cuya precondición indica que no existe', () => {
+    setup()
+    expect(() => store.applyInventoryBatch([
+      { type: 'check', store: 'inventarioProductos', key: 'missing', expected: null },
+      { type: 'remove', store: 'inventarioProductos', key: 'missing' }
+    ], { companyId: 'A' })).toThrow('SQLITE_INVENTORY_PRECONDITION_REQUIRED')
+  })
+
+  it('rechaza precondiciones y mutaciones duplicadas para la misma clave', () => {
+    setup()
+    store.put('inventarioProductos', { id: 'p-dup', empresaId: 'A', stock: 5 }, { companyId: 'A' })
+    expect(() => store.applyInventoryBatch([
+      { type: 'check', store: 'inventarioProductos', key: 'p-dup', expected: { id: 'p-dup', empresaId: 'A', stock: 5 } },
+      { type: 'check', store: 'inventarioProductos', key: 'p-dup', expected: { id: 'p-dup', empresaId: 'A', stock: 5 } }
+    ], { companyId: 'A' })).toThrow('SQLITE_INVENTORY_DUPLICATE_PRECONDITION')
+    expect(() => store.applyInventoryBatch([
+      { type: 'check', store: 'inventarioProductos', key: 'p-dup', expected: { id: 'p-dup', empresaId: 'A', stock: 5 } },
+      { type: 'put', store: 'inventarioProductos', record: { id: 'p-dup', empresaId: 'A', stock: 4 } },
+      { type: 'put', store: 'inventarioProductos', record: { id: 'p-dup', empresaId: 'A', stock: 3 } }
+    ], { companyId: 'A' })).toThrow('SQLITE_INVENTORY_DUPLICATE_MUTATION')
+    expect(store.get('inventarioProductos', 'p-dup', { companyId: 'A' })?.stock).toBe(5)
+  })
