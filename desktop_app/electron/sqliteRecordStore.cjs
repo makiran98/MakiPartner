@@ -258,27 +258,39 @@ function createSqliteRecordStore(database) {
     const scope = String(companyId)
     const inventoryStores = new Set(['inventarioProductos', 'inventarioBodegas', 'inventarioMovimientos', 'inventarioExistencias', 'inventarioOperaciones', 'inventarioLotes', 'inventarioConfigContable', 'inventarioFacturasOCR', 'inventarioCliente'])
     if (!Array.isArray(operations) || operations.length === 0 || operations.length > 5000) throw new Error('SQLITE_RECORD_BATCH_INVALID')
-    const checkedKeys = new Set()
+    const checkedKeys = new Map()
+    const mutatedKeys = new Set()
+    const keyOf = (store, key) => store + '\u0000' + key
     const prepared = operations.map(operation => {
       if (!operation || !inventoryStores.has(operation.store)) throw new Error('SQLITE_INVENTORY_STORE_NOT_ALLOWED')
       assertScope(operation.store, companyId)
       if (operation.type === 'check') {
         const key = normalizeKey(operation.key)
+        const identity = keyOf(operation.store, key)
+        if (checkedKeys.has(identity)) throw new Error('SQLITE_INVENTORY_DUPLICATE_PRECONDITION')
         if (operation.expected !== null && companyOf(operation.expected) !== scope) throw new Error('COMPANY_SCOPE_MISMATCH')
-        checkedKeys.add(operation.store + '\u0000' + key)
+        checkedKeys.set(identity, operation.expected)
         return { ...operation, key }
       }
       if (operation.type === 'put' || operation.type === 'add') {
         const key = recordKey(operation.record)
+        const identity = keyOf(operation.store, key)
         if (companyOf(operation.record) !== scope) throw new Error('COMPANY_SCOPE_MISMATCH')
-        if (operation.type === 'put' && !checkedKeys.has(operation.store + '\u0000' + key)) {
+        if (mutatedKeys.has(identity)) throw new Error('SQLITE_INVENTORY_DUPLICATE_MUTATION')
+        if (operation.type === 'put' && (!checkedKeys.has(identity) || checkedKeys.get(identity) === null)) {
           throw new Error('SQLITE_INVENTORY_PRECONDITION_REQUIRED')
         }
+        mutatedKeys.add(identity)
         return { ...operation, key, payload: serializeRecord(operation.record) }
       }
       if (operation.type === 'remove') {
         const key = normalizeKey(operation.key)
-        if (!checkedKeys.has(operation.store + '\u0000' + key)) throw new Error('SQLITE_INVENTORY_PRECONDITION_REQUIRED')
+        const identity = keyOf(operation.store, key)
+        if (!checkedKeys.has(identity) || checkedKeys.get(identity) === null) {
+          throw new Error('SQLITE_INVENTORY_PRECONDITION_REQUIRED')
+        }
+        if (mutatedKeys.has(identity)) throw new Error('SQLITE_INVENTORY_DUPLICATE_MUTATION')
+        mutatedKeys.add(identity)
         return { ...operation, key }
       }
       throw new Error('SQLITE_RECORD_BATCH_OPERATION_INVALID')
