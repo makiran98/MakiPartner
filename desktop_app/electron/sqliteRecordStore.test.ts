@@ -273,4 +273,58 @@ describe('SQLite record store — migración progresiva de Dexie', () => {
     expect(store.list('cuentasContables', { companyId: 'A' })).toEqual([])
   })
 
+
+  it('confirma producto, existencia, lote y movimiento como una sola operación atómica', () => {
+    setup()
+    store.put('inventarioProductos', {
+      id: 'p-atomic', empresaId: 'A', stock: 10, costoPromedio: 2
+    }, { companyId: 'A' })
+    store.put('inventarioExistencias', {
+      id: 'stk-atomic', empresaId: 'A', productoId: 'p-atomic',
+      bodegaId: 'wh-1', cantidad: 10
+    }, { companyId: 'A' })
+    store.put('inventarioLotes', {
+      id: 'lot-atomic', empresaId: 'A', productoId: 'p-atomic',
+      bodegaId: 'wh-1', cantidadDisponible: 10, fechaCaducidad: '2027-12-31'
+    }, { companyId: 'A' })
+
+    expect(() => store.applyInventoryBatch([
+      { type: 'check', store: 'inventarioProductos', key: 'p-atomic',
+        expected: { id: 'p-atomic', empresaId: 'A', stock: 10, costoPromedio: 2 } },
+      { type: 'put', store: 'inventarioProductos',
+        record: { id: 'p-atomic', empresaId: 'A', stock: 7, costoPromedio: 2 } },
+      { type: 'put', store: 'inventarioExistencias',
+        record: { id: 'stk-atomic', empresaId: 'A', productoId: 'p-atomic', bodegaId: 'wh-1', cantidad: 7 } },
+      { type: 'put', store: 'inventarioLotes',
+        record: { id: 'lot-atomic', empresaId: 'A', productoId: 'p-atomic', bodegaId: 'wh-1', cantidadDisponible: 7, fechaCaducidad: '2027-12-31' } },
+      { type: 'add', store: 'inventarioMovimientos',
+        record: { id: 'mov-atomic', empresaId: 'A', productoId: 'p-atomic', tipo: 'salida', cantidad: 3 } },
+      { type: 'check', store: 'inventarioBodegas', key: 'missing',
+        expected: { id: 'missing', empresaId: 'A' } }
+    ], { companyId: 'A' })).toThrow('SQLITE_INVENTORY_CONFLICT')
+
+    expect(store.get('inventarioProductos', 'p-atomic', { companyId: 'A' })?.stock).toBe(10)
+    expect(store.get('inventarioExistencias', 'stk-atomic', { companyId: 'A' })?.cantidad).toBe(10)
+    expect(store.get('inventarioLotes', 'lot-atomic', { companyId: 'A' })?.cantidadDisponible).toBe(10)
+    expect(store.list('inventarioMovimientos', { companyId: 'A' })).toEqual([])
+  })
+
+  it('confirma movimientos de inventario de una empresa sin alterar saldos de otra', () => {
+    setup()
+    store.put('inventarioProductos', { id: 'shared-id', empresaId: 'A', stock: 5 }, { companyId: 'A' })
+    store.put('inventarioProductos', { id: 'shared-id', empresaId: 'B', stock: 50 }, { companyId: 'B' })
+    store.applyInventoryBatch([
+      { type: 'check', store: 'inventarioProductos', key: 'shared-id',
+        expected: { id: 'shared-id', empresaId: 'A', stock: 5 } },
+      { type: 'put', store: 'inventarioProductos',
+        record: { id: 'shared-id', empresaId: 'A', stock: 4 } },
+      { type: 'add', store: 'inventarioMovimientos',
+        record: { id: 'out-A', empresaId: 'A', productoId: 'shared-id', cantidad: 1 } }
+    ], { companyId: 'A' })
+
+    expect(store.get('inventarioProductos', 'shared-id', { companyId: 'A' })?.stock).toBe(4)
+    expect(store.get('inventarioProductos', 'shared-id', { companyId: 'B' })?.stock).toBe(50)
+    expect(store.list('inventarioMovimientos', { companyId: 'B' })).toEqual([])
+  })
+
 })
