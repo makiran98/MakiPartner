@@ -45,6 +45,7 @@ contextBridge.exposeInMainWorld('makiElectron', {
       put: (store, record, companyId) => ipcRenderer.invoke('sqlite:records:put', store, record, companyId),
       remove: (store, key, companyId) => ipcRenderer.invoke('sqlite:records:remove', store, key, companyId),
       replaceStore: (store, records, companyId) => ipcRenderer.invoke('sqlite:records:replaceStore', store, records, companyId),
+      applyInventoryBatch: (operations, companyId) => ipcRenderer.invoke('sqlite:records:applyInventoryBatch', operations, companyId),
     },
 
     // Usuarios
