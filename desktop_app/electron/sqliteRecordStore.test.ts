@@ -291,6 +291,10 @@ describe('SQLite record store — migración progresiva de Dexie', () => {
     expect(() => store.applyInventoryBatch([
       { type: 'check', store: 'inventarioProductos', key: 'p-atomic',
         expected: { id: 'p-atomic', empresaId: 'A', stock: 10, costoPromedio: 2 } },
+      { type: 'check', store: 'inventarioExistencias', key: 'stk-atomic',
+        expected: { id: 'stk-atomic', empresaId: 'A', productoId: 'p-atomic', bodegaId: 'wh-1', cantidad: 10 } },
+      { type: 'check', store: 'inventarioLotes', key: 'lot-atomic',
+        expected: { id: 'lot-atomic', empresaId: 'A', productoId: 'p-atomic', bodegaId: 'wh-1', cantidadDisponible: 10, fechaCaducidad: '2027-12-31' } },
       { type: 'put', store: 'inventarioProductos',
         record: { id: 'p-atomic', empresaId: 'A', stock: 7, costoPromedio: 2 } },
       { type: 'put', store: 'inventarioExistencias',
@@ -307,6 +311,22 @@ describe('SQLite record store — migración progresiva de Dexie', () => {
     expect(store.get('inventarioExistencias', 'stk-atomic', { companyId: 'A' })?.cantidad).toBe(10)
     expect(store.get('inventarioLotes', 'lot-atomic', { companyId: 'A' })?.cantidadDisponible).toBe(10)
     expect(store.list('inventarioMovimientos', { companyId: 'A' })).toEqual([])
+  })
+
+  it('rechaza actualizar o eliminar inventario sin una precondición de concurrencia', () => {
+    setup()
+    store.put('inventarioProductos', { id: 'guarded', empresaId: 'A', stock: 8 }, { companyId: 'A' })
+
+    expect(() => store.applyInventoryBatch([
+      { type: 'put', store: 'inventarioProductos',
+        record: { id: 'guarded', empresaId: 'A', stock: 2 } }
+    ], { companyId: 'A' })).toThrow('SQLITE_INVENTORY_PRECONDITION_REQUIRED')
+
+    expect(() => store.applyInventoryBatch([
+      { type: 'remove', store: 'inventarioProductos', key: 'guarded' }
+    ], { companyId: 'A' })).toThrow('SQLITE_INVENTORY_PRECONDITION_REQUIRED')
+
+    expect(store.get('inventarioProductos', 'guarded', { companyId: 'A' })?.stock).toBe(8)
   })
 
   it('confirma movimientos de inventario de una empresa sin alterar saldos de otra', () => {
