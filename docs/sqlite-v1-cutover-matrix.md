@@ -22,6 +22,7 @@ Electron must use encrypted SQLite as the single source of truth for a module be
 - `services/inventoryService.ts` still performs direct Dexie reads, writes and compound transactions for products, warehouses, stock, movements, lots and document idempotency.
 - `services/inventoryAdvanced.ts` still performs direct Dexie operations for CSV imports, lot receipts, FEFO dispatch, lot adjustments and accounting configuration.
 - `services/inventorySqliteRepository.ts` provides a company-scoped unit of work and atomic SQLite batch commit, but it is not yet wired into those two business services.
+- The SQLite inventory batch now rejects `put`/`remove` when the precondition says the row is absent, and rejects duplicate preconditions or multiple mutations of the same key in one batch; this hardens the transaction boundary but does not complete the service cutover.
 - Do not route inventory reads to SQLite while related writes remain on Dexie. That would split the source of truth.
 - Accounting account/journal stores are deliberately excluded from the inventory batch IPC and need their own atomic accounting workflow.
 
