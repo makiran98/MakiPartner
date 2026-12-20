@@ -251,6 +251,52 @@ function createSqliteRecordStore(database) {
     return { store, count: prepared.length }
   }
 
+  // Commit an inventory business operation atomically. Checks and writes share one SQLite transaction.
+  function applyInventoryBatch(operations, options = {}) {
+    const companyId = options.companyId
+    if (companyId === undefined || companyId === null || String(companyId).trim() === '') throw new Error('COMPANY_SCOPE_REQUIRED')
+    const scope = String(companyId)
+    const inventoryStores = new Set(['inventarioProductos', 'inventarioBodegas', 'inventarioMovimientos', 'inventarioExistencias', 'inventarioOperaciones', 'inventarioLotes', 'inventarioConfigContable', 'inventarioFacturasOCR', 'inventarioCliente'])
+    if (!Array.isArray(operations) || operations.length === 0 || operations.length > 5000) throw new Error('SQLITE_RECORD_BATCH_INVALID')
+    const prepared = operations.map(operation => {
+      if (!operation || !inventoryStores.has(operation.store)) throw new Error('SQLITE_INVENTORY_STORE_NOT_ALLOWED')
+      assertScope(operation.store, companyId)
+      if (operation.type === 'check') {
+        const key = normalizeKey(operation.key)
+        if (operation.expected !== null && companyOf(operation.expected) !== scope) throw new Error('COMPANY_SCOPE_MISMATCH')
+        return { ...operation, key }
+      }
+      if (operation.type === 'put' || operation.type === 'add') {
+        const key = recordKey(operation.record)
+        if (companyOf(operation.record) !== scope) throw new Error('COMPANY_SCOPE_MISMATCH')
+        return { ...operation, key, payload: serializeRecord(operation.record) }
+      }
+      if (operation.type === 'remove') return { ...operation, key: normalizeKey(operation.key) }
+      throw new Error('SQLITE_RECORD_BATCH_OPERATION_INVALID')
+    })
+    const select = database.prepare('SELECT payload FROM maki_app_records WHERE store_name = ? AND scope_key = ? AND record_key = ?')
+    const insert = database.prepare('INSERT INTO maki_app_records (store_name, scope_key, record_key, company_id, payload, updated_at) VALUES (?, ?, ?, ?, ?, datetime(\'now\'))')
+    const update = database.prepare('INSERT INTO maki_app_records (store_name, scope_key, record_key, company_id, payload, updated_at) VALUES (?, ?, ?, ?, ?, datetime(\'now\')) ON CONFLICT(store_name, scope_key, record_key) DO UPDATE SET company_id = excluded.company_id, payload = excluded.payload, updated_at = datetime(\'now\')')
+    const removeRow = database.prepare('DELETE FROM maki_app_records WHERE store_name = ? AND scope_key = ? AND record_key = ?')
+    const run = database.transaction(() => {
+      let affected = 0
+      for (const operation of prepared) {
+        const current = select.get(operation.store, scope, operation.key)
+        if (operation.type === 'check') {
+          const actual = current ? JSON.parse(current.payload) : null
+          if (JSON.stringify(actual) !== JSON.stringify(operation.expected)) throw new Error('SQLITE_INVENTORY_CONFLICT')
+        } else if (operation.type === 'add') {
+          insert.run(operation.store, scope, operation.key, scope, operation.payload); affected++
+        } else if (operation.type === 'put') {
+          update.run(operation.store, scope, operation.key, scope, operation.payload); affected++
+        } else if (operation.type === 'remove') {
+          affected += removeRow.run(operation.store, scope, operation.key).changes
+        }
+      }
+      return { operations: prepared.length, affected, companyId: scope }
+    })
+    return run()
+  }
   // Import a Dexie export as a one-time migration. This preserves every row,
   // including legacy company rows with no company id (NULL), without assigning
   // those records to a client or making them visible in scoped queries.
@@ -296,7 +342,7 @@ function createSqliteRecordStore(database) {
     return { stores: tables.length, records: [...incoming.values()].reduce((sum, rows) => sum + rows.length, 0) }
   }
 
-  return Object.freeze({ stores: STORES, companyScopedStores: [...COMPANY_SCOPED_STORES], add, addMany, put, get, list, remove, replaceStore, importDexieDump })
+  return Object.freeze({ stores: STORES, companyScopedStores: [...COMPANY_SCOPED_STORES], add, addMany, put, get, list, remove, replaceStore, applyInventoryBatch, importDexieDump })
 }
 
 module.exports = { STORES, COMPANY_SCOPED_STORES, createSqliteRecordStore }
