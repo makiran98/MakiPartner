@@ -307,7 +307,7 @@ function createSqliteRecordStore(database) {
         }
       } else if (operation.store === 'inventarioBodegas' && typeof record.nombreClave === 'string' && record.nombreClave.trim()) {
         field = 'nombreClave'
-        value = record.nombreClave.trim().toLocaleLowerCase()
+        value = record.nombreClave.trim().toLocaleUpperCase()
       }
       if (!field) return
       const rows = selectStoreRows.all(operation.store, scope)
