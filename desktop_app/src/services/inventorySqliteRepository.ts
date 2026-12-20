@@ -19,6 +19,10 @@ export type InventoryStore =
   | 'inventarioFacturasOCR'
   | 'inventarioCliente'
 
+// Las cuentas y los asientos se consultan desde Inventario, pero sus cambios
+// no se admiten en applyInventoryBatch: conservan su propio flujo contable.
+export type InventoryDataStore = InventoryStore | 'cuentasContables' | 'asientosContables'
+
 export type InventoryBatchOperation =
   | { type: 'check'; store: InventoryStore; key: string | number; expected: Record<string, unknown> | null }
   | { type: 'put' | 'add'; store: InventoryStore; record: Record<string, unknown> }
@@ -27,11 +31,11 @@ export type InventoryBatchOperation =
 type ElectronInventoryBridge = {
   db: {
     records: {
-      list<T extends Record<string, unknown>>(store: InventoryStore, companyId: number): Promise<T[]>
-      get<T extends Record<string, unknown>>(store: InventoryStore, key: string | number, companyId: number): Promise<T | null>
-      put<T extends Record<string, unknown>>(store: InventoryStore, record: T, companyId: number): Promise<unknown>
-      add<T extends Record<string, unknown>>(store: InventoryStore, record: T, companyId: number): Promise<unknown>
-      remove(store: InventoryStore, key: string | number, companyId: number): Promise<unknown>
+      list<T extends Record<string, unknown>>(store: InventoryDataStore, companyId: number): Promise<T[]>
+      get<T extends Record<string, unknown>>(store: InventoryDataStore, key: string | number, companyId: number): Promise<T | null>
+      put<T extends Record<string, unknown>>(store: InventoryDataStore, record: T, companyId: number): Promise<unknown>
+      add<T extends Record<string, unknown>>(store: InventoryDataStore, record: T, companyId: number): Promise<unknown>
+      remove(store: InventoryDataStore, key: string | number, companyId: number): Promise<unknown>
       applyInventoryBatch(operations: InventoryBatchOperation[], companyId: number): Promise<{ operations: number; affected: number; companyId: string }>
     }
   }
@@ -52,13 +56,13 @@ function assertRecordCompany(record: Record<string, unknown>, companyId: number)
   if (String(rowCompany) !== String(companyId)) throw new Error('COMPANY_SCOPE_MISMATCH')
 }
 
-export async function sqliteInventoryList<T extends Record<string, unknown>>(store: InventoryStore, companyId: number): Promise<T[]> {
+export async function sqliteInventoryList<T extends Record<string, unknown>>(store: InventoryDataStore, companyId: number): Promise<T[]> {
   assertCompany(companyId)
   const rows = await bridge().db.records.list<T>(store, companyId)
   return rows.filter(row => String(row.empresaId ?? row.companyId) === String(companyId))
 }
 
-export async function sqliteInventoryGet<T extends Record<string, unknown>>(store: InventoryStore, key: string | number, companyId: number): Promise<T | null> {
+export async function sqliteInventoryGet<T extends Record<string, unknown>>(store: InventoryDataStore, key: string | number, companyId: number): Promise<T | null> {
   assertCompany(companyId)
   const row = await bridge().db.records.get<T>(store, key, companyId)
   if (!row) return null
@@ -66,13 +70,13 @@ export async function sqliteInventoryGet<T extends Record<string, unknown>>(stor
   return row
 }
 
-export async function sqliteInventoryPut<T extends Record<string, unknown>>(store: InventoryStore, record: T, companyId: number): Promise<void> {
+export async function sqliteInventoryPut<T extends Record<string, unknown>>(store: InventoryDataStore, record: T, companyId: number): Promise<void> {
   assertCompany(companyId)
   assertRecordCompany(record, companyId)
   await bridge().db.records.put(store, record, companyId)
 }
 
-export async function sqliteInventoryAdd<T extends Record<string, unknown>>(store: InventoryStore, record: T, companyId: number): Promise<void> {
+export async function sqliteInventoryAdd<T extends Record<string, unknown>>(store: InventoryDataStore, record: T, companyId: number): Promise<void> {
   assertCompany(companyId)
   assertRecordCompany(record, companyId)
   await bridge().db.records.add(store, record, companyId)
@@ -88,7 +92,7 @@ export async function sqliteInventoryCommit(operations: InventoryBatchOperation[
   await bridge().db.records.applyInventoryBatch(operations, companyId)
 }
 
-export async function sqliteInventoryRemove(store: InventoryStore, key: string | number, companyId: number): Promise<void> {
+export async function sqliteInventoryRemove(store: InventoryDataStore, key: string | number, companyId: number): Promise<void> {
   assertCompany(companyId)
   await bridge().db.records.remove(store, key, companyId)
 }
