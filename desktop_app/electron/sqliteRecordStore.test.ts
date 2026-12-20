@@ -237,4 +237,40 @@ describe('SQLite record store — migración progresiva de Dexie', () => {
     setup()
     expect(() => store.list('usuarios')).toThrow('SQLITE_STORE_NOT_ALLOWED')
   })
+
+  it('aísla lotes y configuración contable de inventario por empresa', () => {
+    setup()
+    store.put('inventarioLotes', {
+      id: 'lot-1', empresaId: 'A', productoId: 'p1', numeroLote: 'A-01',
+      cantidadDisponible: 8, fechaCaducidad: '2027-12-31'
+    }, { companyId: 'A' })
+    store.put('inventarioLotes', {
+      id: 'lot-1', empresaId: 'B', productoId: 'p1', numeroLote: 'B-01',
+      cantidadDisponible: 90, fechaCaducidad: '2028-12-31'
+    }, { companyId: 'B' })
+    store.put('inventarioConfigContable', {
+      id: 'inv-account-A', empresaId: 'A', cuentaInventarioId: '1.1.01', activa: true
+    }, { companyId: 'A' })
+    store.put('cuentasContables', {
+      id: '1.1.01', empresaId: 'A', codigo: '1.1.01', nombre: 'Inventario'
+    }, { companyId: 'A' })
+
+    expect(store.list('inventarioLotes', { companyId: 'A' })).toMatchObject([
+      { empresaId: 'A', numeroLote: 'A-01', cantidadDisponible: 8 }
+    ])
+    expect(store.get('inventarioLotes', 'lot-1', { companyId: 'B' })).toMatchObject({
+      empresaId: 'B', numeroLote: 'B-01', cantidadDisponible: 90
+    })
+    expect(store.get('inventarioConfigContable', 'inv-account-A', { companyId: 'B' })).toBeNull()
+    expect(store.list('cuentasContables', { companyId: 'B' })).toEqual([])
+  })
+
+  it('no permite mutar cuentas o asientos mediante el lote transaccional exclusivo de inventario', () => {
+    setup()
+    expect(() => store.applyInventoryBatch([
+      { type: 'put', store: 'cuentasContables', record: { id: '1.1.01', empresaId: 'A' } }
+    ], { companyId: 'A' })).toThrow('SQLITE_INVENTORY_STORE_NOT_ALLOWED')
+    expect(store.list('cuentasContables', { companyId: 'A' })).toEqual([])
+  })
+
 })
