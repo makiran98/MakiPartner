@@ -147,4 +147,20 @@ describe('sqliteInventoryTransaction — integración SQLite real', () => {
     expect(runtime.store.get('inventarioProductos', 'p1', { companyId: 7 })?.stock).toBe(9)
     expect(runtime.store.list('inventarioMovimientos', { companyId: 7 })).toEqual([])
   })
+
+  it('rechaza un lote superior a 5000 operaciones antes de llamar al puente', async () => {
+    const rows = Array.from({ length: 2501 }, (_, index) => ({
+      id: 'p-' + index, empresaId: 1, stock: 1
+    }))
+    const records = installBridge({ inventarioProductos: rows })
+
+    await expect(sqliteInventoryTransaction(1, ['inventarioProductos'], unit => {
+      for (const product of unit.list('inventarioProductos')) {
+        unit.put('inventarioProductos', { ...product, stock: 2 })
+      }
+    })).rejects.toThrow('SQLITE_RECORD_BATCH_INVALID')
+
+    expect(records.applyInventoryBatch).not.toHaveBeenCalled()
+  })
+
 })
