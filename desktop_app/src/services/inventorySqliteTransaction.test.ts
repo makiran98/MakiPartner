@@ -215,3 +215,45 @@ describe('sqliteInventoryTransaction — integración SQLite real', () => {
   })
 
 })
+
+
+describe('sqliteInventoryTransaction — lecturas y operaciones sin cambios', () => {
+  it('no abre un commit SQLite para una consulta de solo lectura', async () => {
+    const records = installBridge({
+      inventarioProductos: [{ id: 'p-1', empresaId: 3, nombre: 'Producto', stock: 4 }],
+    })
+
+    const result = await sqliteInventoryTransaction(3, ['inventarioProductos'], unit =>
+      unit.list('inventarioProductos').map(product => product.nombre),
+    )
+
+    expect(result).toEqual(['Producto'])
+    expect(records.list).toHaveBeenCalledTimes(1)
+    expect(records.applyInventoryBatch).not.toHaveBeenCalled()
+  })
+
+  it('deduplica almacenes solicitados y no persiste un registro que termina igual a su estado original', async () => {
+    const original = { id: 'p-1', empresaId: 3, nombre: 'Producto', stock: 4 }
+    const records = installBridge({ inventarioProductos: [original] })
+
+    await sqliteInventoryTransaction(3, ['inventarioProductos', 'inventarioProductos'], unit => {
+      const product = unit.get('inventarioProductos', 'p-1')!
+      unit.put('inventarioProductos', { ...product, stock: 5 })
+      unit.put('inventarioProductos', { ...product, stock: 4 })
+    })
+
+    expect(records.list).toHaveBeenCalledTimes(1)
+    expect(records.applyInventoryBatch).not.toHaveBeenCalled()
+  })
+
+  it('no persiste un alta que se elimina antes del commit', async () => {
+    const records = installBridge()
+
+    await sqliteInventoryTransaction(3, ['inventarioProductos'], unit => {
+      unit.add('inventarioProductos', { id: 'p-temp', empresaId: 3, nombre: 'Temporal' })
+      unit.remove('inventarioProductos', 'p-temp')
+    })
+
+    expect(records.applyInventoryBatch).not.toHaveBeenCalled()
+  })
+})
