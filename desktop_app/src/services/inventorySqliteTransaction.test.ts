@@ -84,6 +84,8 @@ describe('sqliteInventoryTransaction', () => {
 // Integración con el motor SQLite real: evita que las pruebas del UoW
 // validen únicamente el contrato de un mock IPC.
 import Database from 'better-sqlite3'
+// Electron's CommonJS record store is exercised directly by this integration test.
+// @ts-expect-error The Electron .cjs module intentionally has no renderer TypeScript declaration.
 import { createSqliteRecordStore } from '../../electron/sqliteRecordStore.cjs'
 
 function installRealSqliteBridge() {
