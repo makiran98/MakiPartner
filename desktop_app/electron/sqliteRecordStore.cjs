@@ -258,20 +258,29 @@ function createSqliteRecordStore(database) {
     const scope = String(companyId)
     const inventoryStores = new Set(['inventarioProductos', 'inventarioBodegas', 'inventarioMovimientos', 'inventarioExistencias', 'inventarioOperaciones', 'inventarioLotes', 'inventarioConfigContable', 'inventarioFacturasOCR', 'inventarioCliente'])
     if (!Array.isArray(operations) || operations.length === 0 || operations.length > 5000) throw new Error('SQLITE_RECORD_BATCH_INVALID')
+    const checkedKeys = new Set()
     const prepared = operations.map(operation => {
       if (!operation || !inventoryStores.has(operation.store)) throw new Error('SQLITE_INVENTORY_STORE_NOT_ALLOWED')
       assertScope(operation.store, companyId)
       if (operation.type === 'check') {
         const key = normalizeKey(operation.key)
         if (operation.expected !== null && companyOf(operation.expected) !== scope) throw new Error('COMPANY_SCOPE_MISMATCH')
+        checkedKeys.add(operation.store + '\\u0000' + key)
         return { ...operation, key }
       }
       if (operation.type === 'put' || operation.type === 'add') {
         const key = recordKey(operation.record)
         if (companyOf(operation.record) !== scope) throw new Error('COMPANY_SCOPE_MISMATCH')
+        if (operation.type === 'put' && !checkedKeys.has(operation.store + '\\u0000' + key)) {
+          throw new Error('SQLITE_INVENTORY_PRECONDITION_REQUIRED')
+        }
         return { ...operation, key, payload: serializeRecord(operation.record) }
       }
-      if (operation.type === 'remove') return { ...operation, key: normalizeKey(operation.key) }
+      if (operation.type === 'remove') {
+        const key = normalizeKey(operation.key)
+        if (!checkedKeys.has(operation.store + '\\u0000' + key)) throw new Error('SQLITE_INVENTORY_PRECONDITION_REQUIRED')
+        return { ...operation, key }
+      }
       throw new Error('SQLITE_RECORD_BATCH_OPERATION_INVALID')
     })
     const select = database.prepare('SELECT payload FROM maki_app_records WHERE store_name = ? AND scope_key = ? AND record_key = ?')
