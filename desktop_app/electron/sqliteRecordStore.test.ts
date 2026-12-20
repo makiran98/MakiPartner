@@ -347,8 +347,6 @@ describe('SQLite record store — migración progresiva de Dexie', () => {
     expect(store.list('inventarioMovimientos', { companyId: 'B' })).toEqual([])
   })
 
-})
-
 
   it('no permite que put inserte un registro inexistente usando expected=null', () => {
     setup()
@@ -381,3 +379,5 @@ describe('SQLite record store — migración progresiva de Dexie', () => {
     ], { companyId: 'A' })).toThrow('SQLITE_INVENTORY_DUPLICATE_MUTATION')
     expect(store.get('inventarioProductos', 'p-dup', { companyId: 'A' })?.stock).toBe(5)
   })
+
+})
