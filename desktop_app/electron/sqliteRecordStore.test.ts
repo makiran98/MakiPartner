@@ -182,8 +182,8 @@ describe('SQLite record store — migración progresiva de Dexie', () => {
     setup()
     store.put('inventarioProductos', { id: 'p1', empresaId: 'A', stock: 10 }, { companyId: 'A' })
     expect(() => store.applyInventoryBatch([
-      { type: 'put', store: 'inventarioProductos', record: { id: 'p1', empresaId: 'A', stock: 5 } },
-      { type: 'check', store: 'inventarioProductos', key: 'p1', expected: { id: 'p1', empresaId: 'A', stock: 99 } }
+      { type: 'check', store: 'inventarioProductos', key: 'p1', expected: { id: 'p1', empresaId: 'A', stock: 99 } },
+      { type: 'put', store: 'inventarioProductos', record: { id: 'p1', empresaId: 'A', stock: 5 } }
     ], { companyId: 'A' })).toThrow('SQLITE_INVENTORY_CONFLICT')
     expect(store.get('inventarioProductos', 'p1', { companyId: 'A' })).toMatchObject({ stock: 10 })
   })
