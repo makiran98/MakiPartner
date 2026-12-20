@@ -79,3 +79,70 @@ describe('sqliteInventoryTransaction', () => {
     ])
   })
 })
+
+
+// Integración con el motor SQLite real: evita que las pruebas del UoW
+// validen únicamente el contrato de un mock IPC.
+import Database from 'better-sqlite3'
+import { createSqliteRecordStore } from '../../electron/sqliteRecordStore.cjs'
+
+function installRealSqliteBridge() {
+  const connection = new Database(':memory:')
+  const store = createSqliteRecordStore(connection)
+  const records = {
+    list: vi.fn(async (name: string, companyId: number) => store.list(name, { companyId })),
+    get: vi.fn(async (name: string, key: string | number, companyId: number) => store.get(name, key, { companyId })),
+    put: vi.fn(async (name: string, record: Record<string, unknown>, companyId: number) => store.put(name, record, { companyId })),
+    add: vi.fn(async (name: string, record: Record<string, unknown>, companyId: number) => store.add(name, record, { companyId })),
+    remove: vi.fn(async (name: string, key: string | number, companyId: number) => store.remove(name, key, { companyId })),
+    applyInventoryBatch: vi.fn(async (operations: Parameters<typeof store.applyInventoryBatch>[0], companyId: number) =>
+      store.applyInventoryBatch(operations, { companyId })),
+  }
+  vi.stubGlobal('window', { makiElectron: { db: { records } } })
+  return { connection, store, records }
+}
+
+describe('sqliteInventoryTransaction — integración SQLite real', () => {
+  let connection: InstanceType<typeof Database>
+  afterEach(() => {
+    vi.unstubAllGlobals()
+    vi.restoreAllMocks()
+    if (connection?.open) connection.close()
+  })
+
+  it('confirma un cambio de stock y su movimiento en el mismo commit SQLite', async () => {
+    const runtime = installRealSqliteBridge()
+    connection = runtime.connection
+    runtime.store.put('inventarioProductos', { id: 'p1', empresaId: 7, stock: 10 }, { companyId: 7 })
+
+    await sqliteInventoryTransaction(7, ['inventarioProductos', 'inventarioMovimientos'], unit => {
+      const product = unit.get('inventarioProductos', 'p1')!
+      unit.put('inventarioProductos', { ...product, stock: 8 })
+      unit.add('inventarioMovimientos', { id: 'm1', empresaId: 7, productoId: 'p1', cantidad: 2 })
+    })
+
+    expect(runtime.store.get('inventarioProductos', 'p1', { companyId: 7 })?.stock).toBe(8)
+    expect(runtime.store.list('inventarioMovimientos', { companyId: 7 })).toHaveLength(1)
+  })
+
+  it('revierte todas las escrituras si una precondición optimista falla', async () => {
+    const runtime = installRealSqliteBridge()
+    connection = runtime.connection
+    runtime.store.put('inventarioProductos', { id: 'p1', empresaId: 7, stock: 10 }, { companyId: 7 })
+
+    const originalCommit = runtime.records.applyInventoryBatch.getMockImplementation()!
+    runtime.records.applyInventoryBatch.mockImplementationOnce(async (operations, companyId) => {
+      runtime.store.put('inventarioProductos', { id: 'p1', empresaId: 7, stock: 9 }, { companyId: 7 })
+      return originalCommit(operations, companyId)
+    })
+
+    await expect(sqliteInventoryTransaction(7, ['inventarioProductos', 'inventarioMovimientos'], unit => {
+      const product = unit.get('inventarioProductos', 'p1')!
+      unit.put('inventarioProductos', { ...product, stock: 8 })
+      unit.add('inventarioMovimientos', { id: 'm1', empresaId: 7, productoId: 'p1', cantidad: 2 })
+    })).rejects.toThrow('SQLITE_INVENTORY_CONFLICT')
+
+    expect(runtime.store.get('inventarioProductos', 'p1', { companyId: 7 })?.stock).toBe(9)
+    expect(runtime.store.list('inventarioMovimientos', { companyId: 7 })).toEqual([])
+  })
+})
