@@ -228,14 +228,6 @@ export function EmpresasProvider({ children }: { children: ReactNode }) {
         console.warn('[Empresas] Error sembrando calendario fiscal:', calErr)
       }
 
-      const electronDB = (window as any).makiElectron?.db;
-      if (electronDB?.addEmpresa) {
-        try {
-          await electronDB.addEmpresa(validated);
-        } catch (sqlErr) {
-          console.warn('[Empresas] Guardado en SQLite (Jefe):', sqlErr);
-        }
-      }
       // Broadcast en tiempo real a todos los empleados conectados
       sendMutationToHost('put', validated, validated.id, currentUser?.id);
     } catch (err: any) {
