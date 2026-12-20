@@ -265,20 +265,20 @@ function createSqliteRecordStore(database) {
       if (operation.type === 'check') {
         const key = normalizeKey(operation.key)
         if (operation.expected !== null && companyOf(operation.expected) !== scope) throw new Error('COMPANY_SCOPE_MISMATCH')
-        checkedKeys.add(operation.store + '\\u0000' + key)
+        checkedKeys.add(operation.store + '\u0000' + key)
         return { ...operation, key }
       }
       if (operation.type === 'put' || operation.type === 'add') {
         const key = recordKey(operation.record)
         if (companyOf(operation.record) !== scope) throw new Error('COMPANY_SCOPE_MISMATCH')
-        if (operation.type === 'put' && !checkedKeys.has(operation.store + '\\u0000' + key)) {
+        if (operation.type === 'put' && !checkedKeys.has(operation.store + '\u0000' + key)) {
           throw new Error('SQLITE_INVENTORY_PRECONDITION_REQUIRED')
         }
         return { ...operation, key, payload: serializeRecord(operation.record) }
       }
       if (operation.type === 'remove') {
         const key = normalizeKey(operation.key)
-        if (!checkedKeys.has(operation.store + '\\u0000' + key)) throw new Error('SQLITE_INVENTORY_PRECONDITION_REQUIRED')
+        if (!checkedKeys.has(operation.store + '\u0000' + key)) throw new Error('SQLITE_INVENTORY_PRECONDITION_REQUIRED')
         return { ...operation, key }
       }
       throw new Error('SQLITE_RECORD_BATCH_OPERATION_INVALID')
