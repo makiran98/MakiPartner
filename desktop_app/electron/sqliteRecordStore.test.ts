@@ -163,6 +163,37 @@ describe('SQLite record store — migración progresiva de Dexie', () => {
     expect(store.list('inventarioProductos', { companyId: 'B' }).map(row => row.id)).toEqual(['b1'])
   })
 
+  it('aplica operaciones de inventario en una transacción y mantiene el aislamiento por empresa', () => {
+    setup()
+    store.put('inventarioProductos', { id: 'p1', empresaId: 'A', stock: 10 }, { companyId: 'A' })
+    store.put('inventarioProductos', { id: 'p1', empresaId: 'B', stock: 90 }, { companyId: 'B' })
+    const result = store.applyInventoryBatch([
+      { type: 'check', store: 'inventarioProductos', key: 'p1', expected: { id: 'p1', empresaId: 'A', stock: 10 } },
+      { type: 'put', store: 'inventarioProductos', record: { id: 'p1', empresaId: 'A', stock: 7 } },
+      { type: 'add', store: 'inventarioMovimientos', record: { id: 'm1', empresaId: 'A', cantidad: 3 } }
+    ], { companyId: 'A' })
+    expect(result).toEqual({ operations: 3, affected: 2, companyId: 'A' })
+    expect(store.get('inventarioProductos', 'p1', { companyId: 'A' })).toMatchObject({ stock: 7 })
+    expect(store.get('inventarioProductos', 'p1', { companyId: 'B' })).toMatchObject({ stock: 90 })
+    expect(store.list('inventarioMovimientos', { companyId: 'A' })).toHaveLength(1)
+  })
+
+  it('revierte el lote de inventario si falla una comprobación de concurrencia', () => {
+    setup()
+    store.put('inventarioProductos', { id: 'p1', empresaId: 'A', stock: 10 }, { companyId: 'A' })
+    expect(() => store.applyInventoryBatch([
+      { type: 'put', store: 'inventarioProductos', record: { id: 'p1', empresaId: 'A', stock: 5 } },
+      { type: 'check', store: 'inventarioProductos', key: 'p1', expected: { id: 'p1', empresaId: 'A', stock: 99 } }
+    ], { companyId: 'A' })).toThrow('SQLITE_INVENTORY_CONFLICT')
+    expect(store.get('inventarioProductos', 'p1', { companyId: 'A' })).toMatchObject({ stock: 10 })
+  })
+
+  it('rechaza operaciones de inventario fuera del ámbito de la empresa', () => {
+    setup()
+    expect(() => store.applyInventoryBatch([{ type: 'put', store: 'inventarioProductos', record: { id: 'p1', empresaId: 'B', stock: 1 } }], { companyId: 'A' })).toThrow('COMPANY_SCOPE_MISMATCH')
+    expect(() => store.applyInventoryBatch([{ type: 'put', store: 'empresas', record: { id: '1', nombre: 'No' } }], { companyId: 'A' })).toThrow('SQLITE_INVENTORY_STORE_NOT_ALLOWED')
+  })
+
   it('importa un dump Dexie preservando filas y claves sin asignar empresas antiguas', () => {
     setup()
     const dump = {
