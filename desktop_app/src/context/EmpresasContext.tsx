@@ -351,9 +351,13 @@ export function EmpresasProvider({ children }: { children: ReactNode }) {
       throw new Error('Esta empresa tiene información vinculada en otros módulos (' + linkedTables.join(', ') + '). Bloquéala o conserva su ficha; no se puede eliminar sin un proceso de archivo y migración.')
     }
 
-    const electronDB = (window as any).makiElectron?.db
-    // Persistir primero en SQLite: si falla, conservar la ficha Dexie intacta.
-    if (electronDB?.deleteEmpresa) await electronDB.deleteEmpresa(String(id))
+    const electron = (window as any).makiElectron;
+    const electronDB = electron?.db;
+    // En Electron no se permite borrar solo el espejo Dexie: SQLite es autoritativo.
+    if (electron?.isElectron && !electronDB?.deleteEmpresa) {
+      throw new Error('SQLITE_COMPANY_DELETE_UNAVAILABLE');
+    }
+    if (electronDB?.deleteEmpresa) await electronDB.deleteEmpresa(String(id));
     await db.empresas.delete(id)
     sendMutationToHost('delete', null, id, currentUser?.id)
     if (activeEmpresaId === id) setActiveEmpresaId(null)
