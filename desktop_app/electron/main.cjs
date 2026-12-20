@@ -364,6 +364,14 @@ function setupDatabaseIPC() {
     if (access.employeeId != null) throw new Error('RRHH_INTERNAL_EMPLOYEE_DELETE_DENIED')
     return db.sqliteRecordRemove(store, key, companyId)
   })
+  registerMainFrameHandler(ipcMain, 'sqlite:records:applyInventoryBatch', (event, operations, companyId) => {
+    if (!Array.isArray(operations) || operations.length === 0 || operations.length > 5000) throw new Error('SQLITE_RECORD_BATCH_INVALID')
+    requireEmpresaAccess(event, companyId)
+    for (const operation of operations) {
+      if (!operation || typeof operation.store !== 'string' || !operation.store.startsWith('inventario')) throw new Error('SQLITE_INVENTORY_STORE_NOT_ALLOWED')
+    }
+    return db.sqliteRecordApplyInventoryBatch(operations, companyId)
+  })
   registerMainFrameHandler(ipcMain, 'sqlite:records:replaceStore', (event, store, records, companyId) => {
     const access = requireRecordStoreAccess(event, store, companyId)
     if (access.identity) throw new Error('RRHH_EMPLOYEE_REPLACE_DENIED')
