@@ -96,3 +96,101 @@ export async function sqliteInventoryRemove(store: InventoryDataStore, key: stri
   assertCompany(companyId)
   await bridge().db.records.remove(store, key, companyId)
 }
+
+
+export interface InventorySqliteUnitOfWork {
+  list<T extends Record<string, unknown>>(store: InventoryStore): T[]
+  get<T extends Record<string, unknown>>(store: InventoryStore, key: string | number): T | null
+  add<T extends Record<string, unknown>>(store: InventoryStore, record: T): void
+  put<T extends Record<string, unknown>>(store: InventoryStore, record: T): void
+  remove(store: InventoryStore, key: string | number): void
+}
+
+function cloneInventoryRecord<T extends Record<string, unknown>>(record: T): T {
+  return JSON.parse(JSON.stringify(record)) as T
+}
+
+/**
+ * Ejecuta una operación de negocio sobre una fotografía aislada de una empresa
+ * y persiste todos sus cambios mediante una sola transacción SQLite.
+ *
+ * No permite escrituras parciales: si falla la validación o el commit, SQLite
+ * conserva íntegros los registros anteriores. Cada actualización/eliminación
+ * lleva una precondición optimista para no pisar cambios concurrentes.
+ */
+export async function sqliteInventoryTransaction<T>(
+  companyId: number,
+  stores: InventoryStore[],
+  work: (unit: InventorySqliteUnitOfWork) => Promise<T> | T,
+): Promise<T> {
+  assertCompany(companyId)
+  const uniqueStores = [...new Set(stores)]
+  if (!uniqueStores.length) throw new Error('SQLITE_RECORD_BATCH_INVALID')
+
+  const original = new Map<InventoryStore, Map<string, Record<string, unknown>>>()
+  const current = new Map<InventoryStore, Map<string, Record<string, unknown>>>()
+
+  for (const store of uniqueStores) {
+    const rows = await sqliteInventoryList<Record<string, unknown>>(store, companyId)
+    const snapshot = new Map<string, Record<string, unknown>>()
+    for (const row of rows) {
+      if (row.id === undefined || row.id === null) throw new Error('SQLITE_RECORD_KEY_REQUIRED')
+      const key = String(row.id)
+      if (snapshot.has(key)) throw new Error('SQLITE_RECORD_DUPLICATE_KEY')
+      snapshot.set(key, cloneInventoryRecord(row))
+    }
+    original.set(store, snapshot)
+    current.set(store, new Map([...snapshot].map(([key, row]) => [key, cloneInventoryRecord(row)])))
+  }
+
+  const requireStore = (store: InventoryStore) => {
+    const rows = current.get(store)
+    if (!rows) throw new Error('SQLITE_INVENTORY_STORE_NOT_IN_TRANSACTION')
+    return rows
+  }
+  const unit: InventorySqliteUnitOfWork = {
+    list: <R extends Record<string, unknown>>(store: InventoryStore) =>
+      [...requireStore(store).values()].map(row => cloneInventoryRecord(row)) as R[],
+    get: <R extends Record<string, unknown>>(store: InventoryStore, key: string | number) => {
+      const row = requireStore(store).get(String(key))
+      return row ? cloneInventoryRecord(row) as R : null
+    },
+    add: (store, record) => {
+      const rows = requireStore(store)
+      assertRecordCompany(record, companyId)
+      const key = String(record.id ?? '')
+      if (!key || rows.has(key)) throw new Error('SQLITE_RECORD_KEY_CONFLICT')
+      rows.set(key, cloneInventoryRecord(record))
+    },
+    put: (store, record) => {
+      const rows = requireStore(store)
+      assertRecordCompany(record, companyId)
+      const key = String(record.id ?? '')
+      if (!key) throw new Error('SQLITE_RECORD_KEY_REQUIRED')
+      rows.set(key, cloneInventoryRecord(record))
+    },
+    remove: (store, key) => { requireStore(store).delete(String(key)) },
+  }
+
+  const result = await work(unit)
+  const operations: InventoryBatchOperation[] = []
+  for (const store of uniqueStores) {
+    const before = original.get(store)!
+    const after = current.get(store)!
+    for (const [key, oldRecord] of before) {
+      const nextRecord = after.get(key)
+      if (!nextRecord) {
+        operations.push({ type: 'check', store, key, expected: oldRecord })
+        operations.push({ type: 'remove', store, key })
+      } else if (JSON.stringify(oldRecord) !== JSON.stringify(nextRecord)) {
+        operations.push({ type: 'check', store, key, expected: oldRecord })
+        operations.push({ type: 'put', store, record: nextRecord })
+      }
+    }
+    for (const [key, nextRecord] of after) {
+      if (!before.has(key)) operations.push({ type: 'add', store, record: nextRecord })
+    }
+  }
+  if (operations.length) await sqliteInventoryCommit(operations, companyId)
+  return result
+}
