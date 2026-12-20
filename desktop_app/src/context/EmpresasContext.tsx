@@ -258,6 +258,7 @@ export function EmpresasProvider({ children }: { children: ReactNode }) {
 
       // Broadcast en tiempo real a todos los empleados conectados
       sendMutationToHost('put', validated, validated.id, currentUser?.id);
+      window.dispatchEvent(new Event('maki_db_reload'));
     } catch (err: any) {
       alert("Error al registrar empresa: " + (err.errors?.[0]?.message || err.message));
       throw err;
@@ -288,6 +289,7 @@ export function EmpresasProvider({ children }: { children: ReactNode }) {
         if (duplicada) throw new Error('Ya existe otra empresa registrada con ese RUC. Revisa el identificador fiscal antes de guardar.');
         if (!isHost || currentUser?.role !== 'jefe') {
           sendMutationToHost('put', validated, e.id, currentUser?.id);
+        window.dispatchEvent(new Event('maki_db_reload'));
           try {
             await db.empresas.put(validated as Empresa);
             const { sembrarCalendarioFiscal } = await import('../services/calendarioAutoSeeder')
@@ -380,6 +382,7 @@ export function EmpresasProvider({ children }: { children: ReactNode }) {
     if (electronDB?.deleteEmpresa) await electronDB.deleteEmpresa(String(id));
     await db.empresas.delete(id)
     sendMutationToHost('delete', null, id, currentUser?.id)
+    window.dispatchEvent(new Event('maki_db_reload'))
     if (activeEmpresaId === id) setActiveEmpresaId(null)
   }
 
@@ -390,6 +393,7 @@ export function EmpresasProvider({ children }: { children: ReactNode }) {
     const updated = { ...emp, is_locked: emp.is_locked === 1 ? 0 : 1 }
     if (!isHost) {
       sendMutationToHost('put', updated, id, currentUser?.id);
+    window.dispatchEvent(new Event('maki_db_reload'));
       await db.empresas.update(id, { is_locked: updated.is_locked });
       return;
     }
