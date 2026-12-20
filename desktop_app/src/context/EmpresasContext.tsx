@@ -362,16 +362,24 @@ export function EmpresasProvider({ children }: { children: ReactNode }) {
   const toggleLock = async (id: number) => {
     if (currentUser?.role !== 'jefe') throw new Error('Solo el Jefe del despacho puede bloquear o desbloquear empresas.')
     const emp = await db.empresas.get(id);
-    if (emp) {
-      const updated = { ...emp, is_locked: emp.is_locked === 1 ? 0 : 1 }
-      if (!isHost || currentUser?.role !== 'jefe') {
-        sendMutationToHost('put', updated, id, currentUser?.id);
-        try { await db.empresas.update(id, { is_locked: updated.is_locked }) } catch {}
-        return;
-      }
-      await db.empresas.update(id, { is_locked: updated.is_locked });
+    if (!emp) return;
+    const updated = { ...emp, is_locked: emp.is_locked === 1 ? 0 : 1 }
+    if (!isHost) {
       sendMutationToHost('put', updated, id, currentUser?.id);
+      await db.empresas.update(id, { is_locked: updated.is_locked });
+      return;
     }
+
+    // En Electron, el estado de bloqueo también debe confirmarse primero en SQLite.
+    const electron = (window as any).makiElectron;
+    const electronDB = electron?.db;
+    if (electron?.isElectron) {
+      const action = updated.is_locked === 1 ? electronDB?.bloquearEmpresa : electronDB?.desbloquearEmpresa;
+      if (typeof action !== 'function') throw new Error('SQLITE_COMPANY_LOCK_UNAVAILABLE');
+      await action(String(id));
+    }
+    await db.empresas.update(id, { is_locked: updated.is_locked });
+    sendMutationToHost('put', updated, id, currentUser?.id);
   }
 
   return (
