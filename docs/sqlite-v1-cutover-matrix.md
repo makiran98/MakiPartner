@@ -27,9 +27,10 @@ Electron must use encrypted SQLite as the single source of truth for a module be
 
 ### Companies and application shell
 
-- `context/EmpresasContext.tsx` still subscribes to and reads the company catalog through Dexie and retains legacy restoration/mirroring paths.
-- Its SQLite company IPC and the company-scoped logical record store must be reconciled before removing Dexie. Do not assume they are the same persistence table.
-- Company switching, assignment permissions, host synchronization, and startup restore must be tested together.
+- `context/EmpresasContext.tsx` now reads the Electron company catalog through the authenticated `getEmpresas` SQLite IPC and refreshes on local/synchronization reload events; browser builds retain the Dexie live query.
+- Company writes still mirror to Dexie for legacy consumers, and startup restore still imports missing SQLite companies into Dexie. Dexie is therefore not isolated from the company module yet.
+- The company catalog SQLite IPC and the company-scoped logical record store are separate persistence paths; do not assume they are interchangeable.
+- Company switching, assignment permissions, host synchronization, lock/delete operations, and startup restore still need automated and packaged-Windows verification.
 
 ### Backups and restore
 
