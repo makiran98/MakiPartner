@@ -287,6 +287,35 @@ function createSqliteRecordStore(database) {
     const insert = database.prepare('INSERT INTO maki_app_records (store_name, scope_key, record_key, company_id, payload, updated_at) VALUES (?, ?, ?, ?, ?, datetime(\'now\'))')
     const update = database.prepare('INSERT INTO maki_app_records (store_name, scope_key, record_key, company_id, payload, updated_at) VALUES (?, ?, ?, ?, ?, datetime(\'now\')) ON CONFLICT(store_name, scope_key, record_key) DO UPDATE SET company_id = excluded.company_id, payload = excluded.payload, updated_at = datetime(\'now\')')
     const removeRow = database.prepare('DELETE FROM maki_app_records WHERE store_name = ? AND scope_key = ? AND record_key = ?')
+    const selectStoreRows = database.prepare('SELECT record_key, payload FROM maki_app_records WHERE store_name = ? AND scope_key = ?')
+    const assertUniqueInventoryKey = (operation) => {
+      if (operation.type !== 'add' && operation.type !== 'put') return
+      const record = operation.record
+      let field = null
+      let value = null
+      if (operation.store === 'inventarioProductos') {
+        if (typeof record.sku === 'string' && record.sku.trim()) {
+          field = 'sku'
+          value = record.sku.trim().toLocaleUpperCase()
+        }
+        if (typeof record.codigoBarras === 'string' && record.codigoBarras.trim()) {
+          const barcode = record.codigoBarras.trim()
+          const rows = selectStoreRows.all(operation.store, scope)
+          if (rows.some(row => row.record_key !== operation.key && String(JSON.parse(row.payload).codigoBarras || '').trim() === barcode)) {
+            throw new Error('SQLITE_INVENTORY_BARCODE_DUPLICATE')
+          }
+        }
+      } else if (operation.store === 'inventarioBodegas' && typeof record.nombreClave === 'string' && record.nombreClave.trim()) {
+        field = 'nombreClave'
+        value = record.nombreClave.trim().toLocaleLowerCase()
+      }
+      if (!field) return
+      const rows = selectStoreRows.all(operation.store, scope)
+      if (rows.some(row => row.record_key !== operation.key &&
+        String(JSON.parse(row.payload)[field] || '').trim().toLocaleUpperCase() === value)) {
+        throw new Error(field === 'sku' ? 'SQLITE_INVENTORY_SKU_DUPLICATE' : 'SQLITE_INVENTORY_WAREHOUSE_DUPLICATE')
+      }
+    }
     const run = database.transaction(() => {
       let affected = 0
       for (const operation of prepared) {
@@ -295,8 +324,10 @@ function createSqliteRecordStore(database) {
           const actual = current ? JSON.parse(current.payload) : null
           if (JSON.stringify(actual) !== JSON.stringify(operation.expected)) throw new Error('SQLITE_INVENTORY_CONFLICT')
         } else if (operation.type === 'add') {
+          assertUniqueInventoryKey(operation)
           insert.run(operation.store, scope, operation.key, scope, operation.payload); affected++
         } else if (operation.type === 'put') {
+          assertUniqueInventoryKey(operation)
           update.run(operation.store, scope, operation.key, scope, operation.payload); affected++
         } else if (operation.type === 'remove') {
           affected += removeRow.run(operation.store, scope, operation.key).changes
