@@ -191,6 +191,7 @@ export async function sqliteInventoryTransaction<T>(
       if (!before.has(key)) operations.push({ type: 'add', store, record: nextRecord })
     }
   }
+  if (operations.length > 5000) throw new Error('SQLITE_RECORD_BATCH_INVALID')
   if (operations.length) await sqliteInventoryCommit(operations, companyId)
   return result
 }
