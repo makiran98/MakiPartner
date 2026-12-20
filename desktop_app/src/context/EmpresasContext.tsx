@@ -77,8 +77,36 @@ export function EmpresasProvider({ children }: { children: ReactNode }) {
     inicializarDB();
   }, []);
 
-  // useLiveQuery se suscribe automáticamente a los cambios de db.empresas
-  const rawEmpresas = useLiveQuery(() => db.empresas.toArray());
+  // Web conserva la suscripción Dexie. En Electron, SQLite es la fuente de lectura
+  // autoritativa y se refresca ante cambios locales o sincronizados.
+  const isDesktop = !!(window as any).makiElectron?.isElectron;
+  const dexieEmpresas = useLiveQuery(() => db.empresas.toArray());
+  const [sqliteEmpresas, setSqliteEmpresas] = useState<Empresa[] | undefined>(undefined);
+
+  useEffect(() => {
+    if (!isDesktop) return;
+    let cancelled = false;
+    const reloadFromSQLite = async () => {
+      try {
+        const api = (window as any).makiElectron?.db;
+        if (typeof api?.getEmpresas !== 'function') throw new Error('SQLITE_COMPANY_READ_UNAVAILABLE');
+        const rows = await api.getEmpresas();
+        if (!cancelled) setSqliteEmpresas(Array.isArray(rows) ? rows as Empresa[] : []);
+      } catch (error) {
+        console.warn('[Empresas] No se pudo leer la cartera desde SQLite:', error);
+      }
+    };
+    void reloadFromSQLite();
+    window.addEventListener('maki_db_reload', reloadFromSQLite);
+    window.addEventListener('db_synced', reloadFromSQLite);
+    return () => {
+      cancelled = true;
+      window.removeEventListener('maki_db_reload', reloadFromSQLite);
+      window.removeEventListener('db_synced', reloadFromSQLite);
+    };
+  }, [isDesktop, currentUser?.id]);
+
+  const rawEmpresas = isDesktop ? sqliteEmpresas : dexieEmpresas;
   const empresasAsignadas = new Set((currentUser?.empresasAsignadas || []).map(String));
   // El empleado solo ve las empresas cuya asignación fue autenticada por el host.
   // El jefe conserva acceso a todo el catálogo del despacho.
