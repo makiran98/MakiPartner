@@ -514,6 +514,9 @@ export default function CalendarioFiscal() {
     activeModule.generateEvents(realClients, currentDate, eventosDeclarados, customVencimientos, extraObligations), 
   [realClients, currentDate, eventosDeclarados, customVencimientos, extraObligations, activeModule, empresas, refreshTick])
   
+  // V1 desktop: no sincronizar con la PWA/Firebase. La sincronización móvil queda para V2.
+  const isElectronDesktop = typeof window !== 'undefined' && Boolean((window as any).makiElectron?.isElectron)
+
   // Sincronización bidireccional con la misma colección Firestore que consume la PWA.
   const eventosParaSincronizar = useMemo(() => {
     if (config.pais !== 'ecuador') return []
@@ -527,21 +530,21 @@ export default function CalendarioFiscal() {
   }, [config.pais, activeModule, realClients, eventosDeclarados, customVencimientos])
 
   useEffect(() => {
-    if (config.pais !== 'ecuador' || !firebaseUser || !currentUser?.codigoDespacho) return
+    if (isElectronDesktop || config.pais !== 'ecuador' || !firebaseUser || !currentUser?.codigoDespacho) return
     return escucharCambiosCalendarioMovil(currentUser.codigoDespacho)
-  }, [config.pais, firebaseUser?.uid, currentUser?.codigoDespacho])
+  }, [isElectronDesktop, config.pais, firebaseUser?.uid, currentUser?.codigoDespacho])
 
   useEffect(() => {
-    if (config.pais !== 'ecuador' || !firebaseUser || !currentUser?.codigoDespacho) return
+    if (isElectronDesktop || config.pais !== 'ecuador' || !firebaseUser || !currentUser?.codigoDespacho) return
     publicarEmpresasCalendario(currentUser.codigoDespacho, empresas)
       .catch(error => console.warn('[FiscalSync] No se pudieron publicar empresas:', error))
-  }, [config.pais, firebaseUser?.uid, currentUser?.codigoDespacho, empresas])
+  }, [isElectronDesktop, config.pais, firebaseUser?.uid, currentUser?.codigoDespacho, empresas])
 
   useEffect(() => {
-    if (config.pais !== 'ecuador' || !firebaseUser || !currentUser?.codigoDespacho) return
+    if (isElectronDesktop || config.pais !== 'ecuador' || !firebaseUser || !currentUser?.codigoDespacho) return
     publicarEventosCalendario(currentUser.codigoDespacho, eventosParaSincronizar)
       .catch(error => console.warn('[FiscalSync] No se pudieron publicar vencimientos:', error))
-  }, [config.pais, firebaseUser?.uid, currentUser?.codigoDespacho, eventosParaSincronizar])
+  }, [isElectronDesktop, config.pais, firebaseUser?.uid, currentUser?.codigoDespacho, eventosParaSincronizar])
 
   const events = allEvents.filter(e => {
     if (filterType !== 'all' && e.type !== filterType) return false
