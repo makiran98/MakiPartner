@@ -200,7 +200,14 @@ export function EmpresasProvider({ children }: { children: ReactNode }) {
         return;
       }
 
-      // Si es el Jefe: escribir directamente en Dexie y en SQLite si está disponible
+      // En Electron SQLite es la fuente primaria. Dexie queda como espejo
+      // de compatibilidad temporal mientras terminan de migrarse sus consumidores.
+      const electronDB = (window as any).makiElectron?.db;
+      const isDesktop = !!(window as any).makiElectron?.isElectron;
+      if (isDesktop && !electronDB?.addEmpresa) {
+        throw new Error('SQLITE_COMPANY_WRITE_UNAVAILABLE');
+      }
+      if (electronDB?.addEmpresa) await electronDB.addEmpresa(validated);
       await db.empresas.put(validated as Empresa);
 
       // 📅 Auto-sembrar Calendario Fiscal con todos los vencimientos del año
@@ -282,6 +289,14 @@ export function EmpresasProvider({ children }: { children: ReactNode }) {
           return;
         }
 
+        // En Electron, confirmar primero la escritura autoritativa en SQLite.
+        // Si falla, no se modifica el espejo Dexie ni se informa éxito al usuario.
+        const electronDB = (window as any).makiElectron?.db;
+        const isDesktop = !!(window as any).makiElectron?.isElectron;
+        if (isDesktop && !electronDB?.updateEmpresa) {
+          throw new Error('SQLITE_COMPANY_WRITE_UNAVAILABLE');
+        }
+        if (electronDB?.updateEmpresa) await electronDB.updateEmpresa(String(e.id), validated);
         await db.empresas.put(validated as Empresa);
 
         // 📅 Auto-actualizar Calendario Fiscal con todos los vencimientos del año
@@ -303,14 +318,6 @@ export function EmpresasProvider({ children }: { children: ReactNode }) {
           console.warn('[Empresas] Error actualizando calendario fiscal:', calErr)
         }
 
-        const electronDB = (window as any).makiElectron?.db;
-        if (electronDB?.updateEmpresa) {
-          try {
-            await electronDB.updateEmpresa(String(e.id), validated);
-          } catch (sqlErr) {
-            console.warn('[Empresas] Actualización en SQLite (Jefe):', sqlErr);
-          }
-        }
         // Broadcast en tiempo real a todos los empleados conectados
         sendMutationToHost('put', validated, e.id, currentUser?.id);
       } catch (err: any) {
