@@ -107,6 +107,8 @@ function installRealSqliteBridge() {
 describe('SQLite inventory business-key constraints', () => {
   let connection: InstanceType<typeof Database>
   afterEach(() => {
+    vi.unstubAllGlobals()
+    vi.restoreAllMocks()
     if (connection?.open) connection.close()
   })
 
