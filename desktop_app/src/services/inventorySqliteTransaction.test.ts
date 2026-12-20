@@ -8,7 +8,7 @@ function installBridge(initial: Record<string, Array<Record<string, unknown>>> =
     put: vi.fn(),
     add: vi.fn(),
     remove: vi.fn(),
-    applyInventoryBatch: vi.fn(async () => ({ operations: 0, affected: 0, companyId: '1' })),
+    applyInventoryBatch: vi.fn(async (_operations: unknown[], _companyId: number) => ({ operations: 0, affected: 0, companyId: '1' })),
   }
   vi.stubGlobal('window', { makiElectron: { db: { records } } })
   return records
