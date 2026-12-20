@@ -17,7 +17,13 @@ type ElectronRecordApi = {
   list(store: SqliteRecordStore, companyId?: string | number): Promise<Record<string, unknown>[]>
   remove(store: SqliteRecordStore, key: string | number, companyId?: string | number): Promise<boolean>
   replaceStore(store: SqliteRecordStore, records: Record<string, unknown>[], companyId?: string | number): Promise<{ store: string; count: number }>
+  applyInventoryBatch(operations: InventoryBatchOperation[], companyId: string | number): Promise<{ operations: number; affected: number; companyId: string }>
 }
+
+export type InventoryBatchOperation =
+  | { type: 'check'; store: Extract<SqliteRecordStore, 'inventarioProductos' | 'inventarioBodegas' | 'inventarioMovimientos' | 'inventarioExistencias' | 'inventarioOperaciones' | 'inventarioLotes' | 'inventarioConfigContable' | 'inventarioFacturasOCR' | 'inventarioCliente'>; key: string | number; expected: Record<string, unknown> | null }
+  | { type: 'add' | 'put'; store: Extract<SqliteRecordStore, 'inventarioProductos' | 'inventarioBodegas' | 'inventarioMovimientos' | 'inventarioExistencias' | 'inventarioOperaciones' | 'inventarioLotes' | 'inventarioConfigContable' | 'inventarioFacturasOCR' | 'inventarioCliente'>; record: Record<string, unknown> }
+  | { type: 'remove'; store: Extract<SqliteRecordStore, 'inventarioProductos' | 'inventarioBodegas' | 'inventarioMovimientos' | 'inventarioExistencias' | 'inventarioOperaciones' | 'inventarioLotes' | 'inventarioConfigContable' | 'inventarioFacturasOCR' | 'inventarioCliente'>; key: string | number }
 
 function api(): ElectronRecordApi {
   const records = (window as any).makiElectron?.db?.records as ElectronRecordApi | undefined
@@ -45,4 +51,6 @@ export const sqliteRecords = {
     api().remove(store, key, companyId),
   replaceStore: <T extends object>(store: SqliteRecordStore, records: T[], companyId?: string | number) =>
     api().replaceStore(store, records as Record<string, unknown>[], companyId),
+  applyInventoryBatch: (operations: InventoryBatchOperation[], companyId: string | number) =>
+    api().applyInventoryBatch(operations, companyId),
 }
