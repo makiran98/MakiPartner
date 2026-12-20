@@ -340,8 +340,10 @@ export function EmpresasProvider({ children }: { children: ReactNode }) {
           console.warn('[Empresas] Error actualizando calendario fiscal:', calErr)
         }
 
-        // Broadcast en tiempo real a todos los empleados conectados
+        // Broadcast en tiempo real a todos los empleados conectados y
+        // refrescar el catálogo SQLite-first del renderer actual.
         sendMutationToHost('put', validated, e.id, currentUser?.id);
+        window.dispatchEvent(new Event('maki_db_reload'));
       } catch (err: any) {
         alert("Error al actualizar empresa: " + (err.errors?.[0]?.message || err.message));
         throw err;
@@ -408,6 +410,7 @@ export function EmpresasProvider({ children }: { children: ReactNode }) {
     }
     await db.empresas.update(id, { is_locked: updated.is_locked });
     sendMutationToHost('put', updated, id, currentUser?.id);
+    window.dispatchEvent(new Event('maki_db_reload'));
   }
 
   return (
