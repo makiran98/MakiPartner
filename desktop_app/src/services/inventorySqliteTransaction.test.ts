@@ -104,6 +104,55 @@ function installRealSqliteBridge() {
   return { connection, store, records }
 }
 
+describe('SQLite inventory business-key constraints', () => {
+  let connection: InstanceType<typeof Database>
+  afterEach(() => {
+    if (connection?.open) connection.close()
+  })
+
+  it('rejects duplicate SKU and barcode within a company but permits the same SKU in another company', () => {
+    const runtime = installRealSqliteBridge()
+    connection = runtime.connection
+    runtime.store.put('inventarioProductos', {
+      id: 'p1', empresaId: 7, sku: 'ABC-1', codigoBarras: '7500001'
+    }, { companyId: 7 })
+
+    expect(() => runtime.store.applyInventoryBatch([
+      { type: 'add', store: 'inventarioProductos', record: {
+        id: 'p2', empresaId: 7, sku: 'abc-1', codigoBarras: '7500002'
+      } },
+    ], { companyId: 7 })).toThrow('SQLITE_INVENTORY_SKU_DUPLICATE')
+
+    expect(() => runtime.store.applyInventoryBatch([
+      { type: 'add', store: 'inventarioProductos', record: {
+        id: 'p3', empresaId: 7, sku: 'ABC-3', codigoBarras: '7500001'
+      } },
+    ], { companyId: 7 })).toThrow('SQLITE_INVENTORY_BARCODE_DUPLICATE')
+
+    expect(() => runtime.store.applyInventoryBatch([
+      { type: 'add', store: 'inventarioProductos', record: {
+        id: 'p4', empresaId: 8, sku: 'abc-1', codigoBarras: '7500001'
+      } },
+    ], { companyId: 8 })).not.toThrow()
+    expect(runtime.store.list('inventarioProductos', { companyId: 7 })).toHaveLength(1)
+    expect(runtime.store.list('inventarioProductos', { companyId: 8 })).toHaveLength(1)
+  })
+
+  it('rejects duplicate warehouse names inside one company', () => {
+    const runtime = installRealSqliteBridge()
+    connection = runtime.connection
+    runtime.store.put('inventarioBodegas', {
+      id: 'w1', empresaId: 4, nombreClave: 'principal'
+    }, { companyId: 4 })
+
+    expect(() => runtime.store.applyInventoryBatch([
+      { type: 'add', store: 'inventarioBodegas', record: {
+        id: 'w2', empresaId: 4, nombreClave: 'PRINCIPAL'
+      } },
+    ], { companyId: 4 })).toThrow('SQLITE_INVENTORY_WAREHOUSE_DUPLICATE')
+  })
+})
+
 describe('sqliteInventoryTransaction — integración SQLite real', () => {
   let connection: InstanceType<typeof Database>
   afterEach(() => {
