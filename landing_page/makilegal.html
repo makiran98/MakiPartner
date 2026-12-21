@@ -1,0 +1,338 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>MakiLegal — Automatización Jurídica Profesional</title>
+  <meta name="description" content="MakiLegal es el software que analiza contratos, detecta cláusulas abusivas y garantiza el compliance corporativo con precisión jurídica — 100% offline." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&display=swap" rel="stylesheet" />
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    :root {
+      --accent: #f43f5e;
+      --accent-dim: rgba(244,63,94,0.08);
+      --bg: #050507;
+      --text: #f4f4f5;
+      --muted: #a1a1aa;
+    }
+    html { scroll-behavior: smooth; }
+    body { font-family: 'Inter', system-ui, sans-serif; background: var(--bg); color: var(--text); overflow-x: hidden; -webkit-font-smoothing: antialiased; }
+    ::-webkit-scrollbar { width: 6px; }
+    ::-webkit-scrollbar-thumb { background: rgba(244,63,94,0.2); border-radius: 3px; }
+
+    .bg-glow {
+      position: fixed; inset: 0; pointer-events: none; z-index: 0;
+      background:
+        radial-gradient(circle at 10% 20%, rgba(244,63,94,0.04) 0%, transparent 40%),
+        radial-gradient(circle at 90% 80%, rgba(244,63,94,0.02) 0%, transparent 40%);
+    }
+    nav {
+      position: fixed; top: 0; left: 0; right: 0; z-index: 100;
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 18px 60px; background: rgba(5,5,7,0.85); backdrop-filter: blur(20px);
+      border-bottom: 1px solid rgba(255,255,255,0.04);
+    }
+    .nav-logo { display: flex; align-items: center; gap: 12px; text-decoration: none; }
+    .nav-logo img { height: 30px; width: auto; object-fit: contain; }
+    .nav-logo-text { display: flex; flex-direction: column; }
+    .nav-logo-top { font-size: 8px; color: var(--muted); letter-spacing: 0.4em; text-transform: uppercase; font-weight: 600; }
+    .nav-logo-main { font-size: 16px; font-weight: 800; color: #fff; }
+    .nav-back { color: var(--muted); font-size: 13px; text-decoration: none; display: flex; align-items: center; gap: 6px; transition: color 0.2s; }
+    .nav-back:hover { color: #fff; }
+
+    .hero {
+      min-height: 75vh; display: flex; flex-direction: column;
+      align-items: flex-start; justify-content: center;
+      padding: 160px 60px 80px; position: relative; z-index: 1;
+      max-width: 1100px; margin: 0 auto;
+    }
+    .hero-badge {
+      display: inline-flex; align-items: center; gap: 8px;
+      background: rgba(244,63,94,0.06); border: 1px solid rgba(244,63,94,0.2);
+      border-radius: 99px; padding: 5px 14px; font-size: 10px; font-weight: 700;
+      color: var(--accent); letter-spacing: 0.1em; text-transform: uppercase; margin-bottom: 28px;
+    }
+    .hero-badge::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); display: inline-block; animation: pulse 2s infinite; }
+    @keyframes pulse { 0%,100% { opacity: 1; } 50% { opacity: 0.3; } }
+    .hero h1 {
+      font-size: clamp(40px, 6vw, 72px); font-weight: 900; line-height: 1.05;
+      letter-spacing: -2px; margin-bottom: 12px; max-width: 780px;
+      background: linear-gradient(135deg, #fff 50%, #71717a);
+      -webkit-background-clip: text; -webkit-text-fill-color: transparent;
+    }
+    .hero h1 span { color: var(--accent); -webkit-text-fill-color: var(--accent); }
+    .hero-sub { font-size: 17px; color: var(--muted); line-height: 1.7; max-width: 600px; margin-bottom: 40px; }
+    .hero-cta { display: flex; gap: 14px; flex-wrap: wrap; }
+    .btn-accent {
+      display: inline-flex; align-items: center; gap: 10px;
+      background: var(--accent); color: #fff; font-weight: 800; font-size: 14px;
+      padding: 14px 28px;
+      clip-path: polygon(0 0, calc(100% - 10px) 0, 100% 10px, 100% 100%, 10px 100%, 0 calc(100% - 10px));
+      text-decoration: none; transition: all 0.2s; box-shadow: 0 0 30px rgba(244,63,94,0.2);
+    }
+    .btn-accent:hover { transform: translateY(-2px); box-shadow: 0 8px 40px rgba(244,63,94,0.35); }
+    .btn-ghost {
+      display: inline-flex; align-items: center; gap: 10px;
+      background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.1);
+      color: var(--muted); font-weight: 600; font-size: 14px;
+      padding: 14px 28px;
+      clip-path: polygon(0 0, calc(100% - 10px) 0, 100% 10px, 100% 100%, 10px 100%, 0 calc(100% - 10px));
+      text-decoration: none; transition: all 0.2s;
+    }
+    .btn-ghost:hover { color: #fff; background: rgba(255,255,255,0.06); }
+
+    .section { max-width: 1100px; margin: 0 auto; padding: 80px 60px; position: relative; z-index: 1; }
+    .section-label { font-size: 10px; color: var(--accent); letter-spacing: 0.4em; text-transform: uppercase; font-weight: 700; margin-bottom: 12px; display: block; }
+    .section-title { font-size: clamp(26px, 3.5vw, 40px); font-weight: 800; color: #fff; letter-spacing: -0.8px; margin-bottom: 16px; }
+    .section-desc { font-size: 15px; color: var(--muted); line-height: 1.7; max-width: 600px; margin-bottom: 48px; }
+    .divider { border: none; border-top: 1px solid rgba(255,255,255,0.04); margin: 0; }
+
+    .features-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 20px; }
+    .feature-card {
+      background: linear-gradient(145deg, rgba(20,20,25,0.5), rgba(10,10,13,0.7));
+      backdrop-filter: blur(16px); border: 1px solid rgba(255,255,255,0.04);
+      clip-path: polygon(0 0, calc(100% - 16px) 0, 100% 16px, 100% 100%, 16px 100%, 0 calc(100% - 16px));
+      padding: 32px; transition: all 0.3s;
+    }
+    .feature-card:hover { border-color: rgba(244,63,94,0.15); box-shadow: 0 12px 30px rgba(0,0,0,0.5); }
+    .feature-icon { font-size: 28px; margin-bottom: 16px; }
+    .feature-title { font-size: 16px; font-weight: 700; color: #fff; margin-bottom: 8px; }
+    .feature-text { font-size: 13px; color: var(--muted); line-height: 1.6; }
+
+    .steps { display: flex; flex-direction: column; gap: 0; }
+    .step { display: grid; grid-template-columns: 56px 1fr; gap: 24px; padding: 32px 0; border-bottom: 1px solid rgba(255,255,255,0.04); }
+    .step:last-child { border-bottom: none; }
+    .step-num {
+      width: 48px; height: 48px; display: flex; align-items: center; justify-content: center;
+      background: var(--accent-dim); border: 1px solid rgba(244,63,94,0.2);
+      clip-path: polygon(0 0, calc(100% - 8px) 0, 100% 8px, 100% 100%, 8px 100%, 0 calc(100% - 8px));
+      font-size: 14px; font-weight: 900; color: var(--accent);
+    }
+    .step-title { font-size: 16px; font-weight: 700; color: #fff; margin-bottom: 6px; }
+    .step-text { font-size: 13px; color: var(--muted); line-height: 1.6; }
+
+    .downloads-section {
+      background: linear-gradient(145deg, rgba(20,20,25,0.5), rgba(10,10,13,0.7));
+      backdrop-filter: blur(16px); border: 1px solid rgba(244,63,94,0.08);
+      clip-path: polygon(0 0, calc(100% - 24px) 0, 100% 24px, 100% 100%, 24px 100%, 0 calc(100% - 24px));
+      padding: 48px;
+    }
+    .dl-title { font-size: 22px; font-weight: 800; color: #fff; margin-bottom: 8px; }
+    .dl-sub { font-size: 14px; color: var(--muted); margin-bottom: 28px; }
+    .dl-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; }
+    .dl-btn {
+      display: flex; align-items: center; justify-content: center; gap: 10px;
+      background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.08);
+      color: var(--text); font-size: 13px; font-weight: 600; padding: 16px 20px;
+      clip-path: polygon(0 0, calc(100% - 10px) 0, 100% 10px, 100% 100%, 10px 100%, 0 calc(100% - 10px));
+      text-decoration: none; transition: all 0.2s;
+    }
+    .dl-btn:hover { border-color: rgba(244,63,94,0.3); color: var(--accent); background: rgba(244,63,94,0.04); }
+    .dl-icon { font-size: 18px; }
+
+    /* Ecosystem Discovery */
+    .ecosystem-section { max-width: 1100px; margin: 0 auto; padding: 80px 60px 40px; position: relative; z-index: 1; }
+    .ecosystem-mini-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; }
+    .mini-card {
+      display: flex; align-items: center; gap: 14px;
+      padding: 16px 20px;
+      background: rgba(255,255,255,0.02); border: 1px solid rgba(255,255,255,0.05);
+      clip-path: polygon(0 0, calc(100% - 10px) 0, 100% 10px, 100% 100%, 10px 100%, 0 calc(100% - 10px));
+      text-decoration: none; transition: all 0.25s;
+    }
+    .mini-card:hover { background: rgba(255,255,255,0.04); border-color: rgba(255,255,255,0.1); transform: translateY(-2px); }
+    .mini-card img { width: 24px; height: 24px; object-fit: contain; opacity: 0.7; flex-shrink: 0; }
+    .mini-card-info { display: flex; flex-direction: column; }
+    .mini-card-name { font-size: 13px; font-weight: 700; color: #fff; line-height: 1; }
+    .mini-card-role { font-size: 11px; color: var(--muted); margin-top: 3px; }
+    .mini-card-dot { width: 6px; height: 6px; border-radius: 50%; flex-shrink: 0; margin-left: auto; }
+
+    footer { border-top: 1px solid rgba(255,255,255,0.04); padding: 40px 60px; text-align: center; position: relative; z-index: 1; }
+    footer p { color: #3f3f46; font-size: 12px; }
+    footer a { color: var(--muted); text-decoration: none; }
+    footer a:hover { color: #fff; }
+
+    @media (max-width: 768px) {
+      nav { padding: 16px 20px; }
+      .hero, .section { padding-left: 20px; padding-right: 20px; }
+      .ecosystem-section { padding: 40px 20px; }
+      footer { padding: 32px 20px; }
+    }
+  </style>
+</head>
+<body>
+  <div class="bg-glow"></div>
+  <nav>
+    <a href="index.html" class="nav-logo">
+      <img src="logo.png" alt="Ecosistema Maki" />
+      <div class="nav-logo-text">
+        <span class="nav-logo-top">Ecosistema</span>
+        <span class="nav-logo-main">Maki</span>
+      </div>
+    </a>
+    <a href="index.html" class="nav-back">← Volver al Ecosistema</a>
+  </nav>
+
+  <section class="hero">
+    <div class="hero-badge">Módulo Legal</div>
+    <h1>El derecho,<br/><span>automatizado.</span></h1>
+    <p class="hero-sub">
+      MakiLegal es el software jurídico que lee, analiza y clasifica contratos en segundos. Detecta riesgos legales, verifica el cumplimiento normativo y genera documentos legales con precisión profesional — sin conexión a internet.
+    </p>
+    <div class="hero-cta">
+      <a href="#descargar" class="btn-accent">Descargar MakiLegal ↓</a>
+      <a href="#como-funciona" class="btn-ghost">Ver cómo funciona</a>
+    </div>
+  </section>
+
+  <hr class="divider" />
+
+  <section class="section">
+    <span class="section-label">Capacidades</span>
+    <h2 class="section-title">Legaltech diseñado para el profesional jurídico</h2>
+    <p class="section-desc">Desde la revisión de un contrato simple hasta el análisis masivo de un archivo legal corporativo, MakiLegal lo hace en minutos.</p>
+    <div class="features-grid">
+      <div class="feature-card">
+        <div class="feature-icon">📄</div>
+        <div class="feature-title">Revisión Automática de Contratos</div>
+        <div class="feature-text">Sube cualquier contrato en PDF o Word. El sistema lo procesa, identifica las partes, extrae cláusulas clave y marca las que representan riesgo legal.</div>
+      </div>
+      <div class="feature-card">
+        <div class="feature-icon">🚨</div>
+        <div class="feature-title">Detección de Cláusulas Abusivas</div>
+        <div class="feature-text">Compara las cláusulas del contrato contra la legislación ecuatoriana vigente (Código Civil, Ley de Defensa del Consumidor) y señala las ilegales o abusivas.</div>
+      </div>
+      <div class="feature-card">
+        <div class="feature-icon">✅</div>
+        <div class="feature-title">Verificación de Compliance</div>
+        <div class="feature-text">Revisa si tu empresa cumple con la normativa vigente en materia de protección de datos, relaciones laborales y contratos comerciales.</div>
+      </div>
+      <div class="feature-card">
+        <div class="feature-icon">📝</div>
+        <div class="feature-title">Generación de Documentos Legales</div>
+        <div class="feature-text">Genera contratos, acuerdos de confidencialidad, cartas de despido y otros documentos jurídicos a partir de plantillas inteligentes adaptadas al contexto.</div>
+      </div>
+      <div class="feature-card">
+        <div class="feature-icon">🔒</div>
+        <div class="feature-title">Privacidad Absoluta</div>
+        <div class="feature-text">Los documentos legales de tus clientes son extremadamente sensibles. MakiLegal los procesa localmente; ningún dato sale de tu máquina.</div>
+      </div>
+      <div class="feature-card">
+        <div class="feature-icon">⚖️</div>
+        <div class="feature-title">Normativa Ecuatoriana Integrada</div>
+        <div class="feature-text">Incluye de fábrica la legislación civil, laboral y comercial del Ecuador actualizada. Sin configuraciones adicionales ni actualizaciones manuales.</div>
+      </div>
+    </div>
+  </section>
+
+  <hr class="divider" />
+
+  <section class="section" id="como-funciona">
+    <span class="section-label">Proceso</span>
+    <h2 class="section-title">Cómo funciona MakiLegal</h2>
+    <div class="steps">
+      <div class="step">
+        <div class="step-num">01</div>
+        <div>
+          <div class="step-title">Sube el documento legal</div>
+          <div class="step-text">Importa contratos en PDF, DOCX o texto plano. MakiLegal detecta automáticamente el tipo de documento y su estructura legal.</div>
+        </div>
+      </div>
+      <div class="step">
+        <div class="step-num">02</div>
+        <div>
+          <div class="step-title">El sistema procesa el texto jurídico</div>
+          <div class="step-text">El motor de lenguaje legal extrae cada cláusula, identifica las partes, las obligaciones, los plazos y las condiciones de forma estructurada.</div>
+        </div>
+      </div>
+      <div class="step">
+        <div class="step-num">03</div>
+        <div>
+          <div class="step-title">Revisas los riesgos detectados</div>
+          <div class="step-text">Cada hallazgo se presenta con el artículo de ley aplicable, la explicación del riesgo y una sugerencia de redacción alternativa para corregirlo.</div>
+        </div>
+      </div>
+      <div class="step">
+        <div class="step-num">04</div>
+        <div>
+          <div class="step-title">Generas el informe o documento final</div>
+          <div class="step-text">Exporta el reporte de análisis legal con todos los hallazgos o descarga el documento corregido y listo para firma.</div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <hr class="divider" />
+
+  <section class="section" id="descargar">
+    <div class="downloads-section">
+      <div class="dl-title">Descargar MakiLegal</div>
+      <div class="dl-sub">Disponible para Windows, macOS y Linux. Sin conexión a internet requerida después de la instalación.</div>
+      <div class="dl-grid">
+        <a href="#" class="dl-btn"><span class="dl-icon"><img src="https://cdn.jsdelivr.net/gh/devicons/devicon@latest/icons/windows8/windows8-original.svg" alt="Windows" width="16" height="16" style="vertical-align: middle;"></span> Windows (.exe)</a>
+        <a href="#" class="dl-btn"><span class="dl-icon"><img src="https://cdn.jsdelivr.net/gh/devicons/devicon@latest/icons/apple/apple-original.svg" alt="macOS" width="16" height="16" style="filter: invert(1); vertical-align: middle;"></span> macOS (.dmg)</a>
+        <a href="#" class="dl-btn"><span class="dl-icon"><img src="https://cdn.jsdelivr.net/gh/devicons/devicon@latest/icons/linux/linux-original.svg" alt="Linux" width="16" height="16" style="vertical-align: middle;"></span> Linux (.zip)</a>
+      </div>
+    </div>
+  </section>
+
+  <hr class="divider" />
+
+  <!-- También en el Ecosistema -->
+  <section class="ecosystem-section">
+    <span class="section-label">El Ecosistema Maki</span>
+    <div class="section-title" style="margin-bottom:24px;">Explora los demás módulos</div>
+    <div class="ecosystem-mini-grid">
+      <a href="makipartner.html" class="mini-card" style="border-color:rgba(0,229,255,0.1);">
+        <img src="logo.png" alt="MakiPartner" />
+        <div class="mini-card-info">
+          <span class="mini-card-name">MakiPartner</span>
+          <span class="mini-card-role">Contabilidad Automatizada</span>
+        </div>
+        <div class="mini-card-dot" style="background:#00e5ff;"></div>
+      </a>
+      <a href="makiaudit.html" class="mini-card" style="border-color:rgba(250,204,21,0.1);">
+        <img src="logo.png" alt="MakiAudit" />
+        <div class="mini-card-info">
+          <span class="mini-card-name">MakiAudit</span>
+          <span class="mini-card-role">Auditoría Financiera</span>
+        </div>
+        <div class="mini-card-dot" style="background:#facc15;"></div>
+      </a>
+      <a href="makitec.html" class="mini-card" style="border-color:rgba(59,130,246,0.1);">
+        <img src="logo.png" alt="MakiTec" />
+        <div class="mini-card-info">
+          <span class="mini-card-name">MakiTec</span>
+          <span class="mini-card-role">Arquitectura e Infraestructura</span>
+        </div>
+        <div class="mini-card-dot" style="background:#3b82f6;"></div>
+      </a>
+      <a href="makibots.html" class="mini-card" style="border-color:rgba(16,185,129,0.1);">
+        <img src="logo.png" alt="MakiBots" />
+        <div class="mini-card-info">
+          <span class="mini-card-name">MakiBots</span>
+          <span class="mini-card-role">Automatización No-Code</span>
+        </div>
+        <div class="mini-card-dot" style="background:#10b981;"></div>
+      </a>
+    </div>
+  </section>
+
+  <footer>
+    <div style="max-width:1100px;margin:0 auto;padding:0 60px;">
+      <div style="display:flex;flex-wrap:wrap;justify-content:center;gap:8px;margin-bottom:24px;">
+        <a href="index.html" style="font-size:11px;color:#52525b;text-decoration:none;padding:6px 14px;border:1px solid rgba(255,255,255,0.04);border-radius:99px;" onmouseover="this.style.color='#fff'" onmouseout="this.style.color='#52525b'">Ecosistema Maki</a>
+        <a href="makipartner.html" style="font-size:11px;color:#52525b;text-decoration:none;padding:6px 14px;border:1px solid rgba(255,255,255,0.04);border-radius:99px;" onmouseover="this.style.color='#00e5ff'" onmouseout="this.style.color='#52525b'">MakiPartner</a>
+        <a href="makiaudit.html" style="font-size:11px;color:#52525b;text-decoration:none;padding:6px 14px;border:1px solid rgba(255,255,255,0.04);border-radius:99px;" onmouseover="this.style.color='#facc15'" onmouseout="this.style.color='#52525b'">MakiAudit</a>
+        <a href="makilegal.html" style="font-size:11px;color:#f43f5e;text-decoration:none;padding:6px 14px;border:1px solid rgba(244,63,94,0.15);border-radius:99px;">MakiLegal</a>
+        <a href="makitec.html" style="font-size:11px;color:#52525b;text-decoration:none;padding:6px 14px;border:1px solid rgba(255,255,255,0.04);border-radius:99px;" onmouseover="this.style.color='#3b82f6'" onmouseout="this.style.color='#52525b'">MakiTec</a>
+        <a href="makibots.html" style="font-size:11px;color:#52525b;text-decoration:none;padding:6px 14px;border:1px solid rgba(255,255,255,0.04);border-radius:99px;" onmouseover="this.style.color='#10b981'" onmouseout="this.style.color='#52525b'">MakiBots</a>
+      </div>
+      <p style="color:#3f3f46;font-size:11px;text-align:center;">© 2026 Ecosistema Maki — Ecuador. Todos los derechos reservados.</p>
+    </div>
+  </footer>
+  <script src="download.js"></script>
+</body>
+</html>

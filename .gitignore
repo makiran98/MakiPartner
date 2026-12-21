@@ -1,0 +1,15 @@
+﻿node_modules/
+dist/
+dist-electron/
+.env
+*.exe
+*.AppImage
+*.dmg
+*.zip
+*.7z
+*.tsbuildinfo
+desktop_app/builder-debug*.yml
+instalador de linux/
+instalador de mac/
+instalador de windows/
+instalador_de_windows/
