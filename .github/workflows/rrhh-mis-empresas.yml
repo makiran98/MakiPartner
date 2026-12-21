@@ -58,6 +58,8 @@ jobs:
       - name: Validate Electron main-process syntax
         run: |
           node --check electron/main.cjs
+          node --check electron/downloadSecurity.cjs
+          node --check electron/fileIndexStore.cjs
           node --check electron/preload.cjs
           node --check electron/database.cjs
           node --check electron/sqliteRecordStore.cjs

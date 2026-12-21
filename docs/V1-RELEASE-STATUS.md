@@ -1,3 +1,5 @@
+> **OBSOLETO DESDE 2026-12-21.** Este documento se conserva únicamente como antecedente histórico. La referencia operativa vigente es [PLAN-MAESTRO-CORRECCIONES-2026-12-21.md](./PLAN-MAESTRO-CORRECCIONES-2026-12-21.md). No usar sus porcentajes ni estados como situación actual.
+
 # MakiPartner V1 — release status checkpoint
 
 **Fecha:** 2026-12-20  

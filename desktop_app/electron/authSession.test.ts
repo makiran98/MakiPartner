@@ -3,7 +3,7 @@ import { createRequire } from 'node:module'
 import { EventEmitter } from 'node:events'
 
 const require = createRequire(import.meta.url)
-const { createSessionRegistry, bindSessionLifecycle, registerMainFrameHandler } = require('./authSession.cjs')
+const { createSessionRegistry, bindSessionLifecycle, registerMainFrameHandler, registerAuthenticatedMainFrameHandler, registerRoleMainFrameHandler } = require('./authSession.cjs')
 
 describe('authSession', () => {
   it('vincula identidad autenticada al WebContents y no acepta identidad del renderer', () => {
@@ -135,6 +135,42 @@ describe('authSession', () => {
     })
     expect(session).not.toHaveProperty('empresaId')
     expect(session).not.toHaveProperty('empleadoId')
+  })
+
+
+  it('requires an authenticated session for main-frame IPC endpoints', () => {
+    const handlers = new Map()
+    const ipcMain = { handle: (channel, handler) => handlers.set(channel, handler) }
+    const sessions = createSessionRegistry()
+    const handler = vi.fn((_event, session, value) => ({ userId: session.userId, value }))
+    registerAuthenticatedMainFrameHandler(ipcMain, sessions, 'test:authenticated', handler)
+    const invoke = handlers.get('test:authenticated')
+    const mainFrame = {}
+    const event = { sender: { id: 51, mainFrame }, senderFrame: mainFrame }
+
+    expect(() => invoke(event, 'secret')).toThrow('LOCAL_SESSION_REQUIRED')
+    expect(handler).not.toHaveBeenCalled()
+    sessions.establish(51, { id: 'user-51', role: 'empleado_full' })
+    expect(invoke(event, 'ok')).toEqual({ userId: 'user-51', value: 'ok' })
+    expect(() => invoke({ ...event, senderFrame: {} }, 'blocked')).toThrow('UNTRUSTED_FRAME')
+  })
+
+  it('requires the allowed role for privileged main-frame IPC endpoints', () => {
+    const handlers = new Map()
+    const ipcMain = { handle: (channel, handler) => handlers.set(channel, handler) }
+    const sessions = createSessionRegistry()
+    const handler = vi.fn((_event, session) => session.role)
+    registerRoleMainFrameHandler(ipcMain, sessions, 'test:admin', ['jefe'], handler)
+    const invoke = handlers.get('test:admin')
+    const mainFrame = {}
+    const event = { sender: { id: 52, mainFrame }, senderFrame: mainFrame }
+
+    sessions.establish(52, { id: 'employee-52', role: 'empleado_full' })
+    expect(() => invoke(event)).toThrow('LOCAL_SESSION_REQUIRED')
+    expect(handler).not.toHaveBeenCalled()
+    sessions.establish(52, { id: 'boss-52', role: 'jefe' })
+    expect(invoke(event)).toBe('jefe')
+    expect(handler).toHaveBeenCalledTimes(1)
   })
 
 })

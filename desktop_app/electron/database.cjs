@@ -439,6 +439,19 @@ function getUserByEmail(email) {
   }
 }
 
+function getUserLoginRoleByEmail(email) {
+  try {
+    const cleanEmail = typeof email === 'string' ? email.trim().toLowerCase() : ''
+    if (!cleanEmail || cleanEmail.length > 254 || /[\\x00-\\x1f\\x7f]/.test(cleanEmail)) return null
+    // The pre-login screen needs only the route type, not user or company data.
+    const row = db.prepare('SELECT role FROM usuarios WHERE LOWER(email) = ? AND activo = 1').get(cleanEmail)
+    return row ? { role: row.role } : null
+  } catch (err) {
+    if (err.message.includes('file is not a database') || err.message.includes('malformed') || err.message.includes('encrypted')) return { error: 'locked' }
+    throw err
+  }
+}
+
 function authenticateLocalUser(email, secret, mode) {
   if (!db) return { ok: false, reason: 'DATABASE_LOCKED' }
   const cleanEmail = String(email || '').trim().toLowerCase()
@@ -1023,7 +1036,7 @@ module.exports = {
   closeDatabase,
   getActiveDatabasePath,
   // Users
-  getUsers, getUserByEmail, getUserById, authenticateLocalUser, registerInitialHost, addUser, updateUser, deleteUser,
+  getUsers, getUserByEmail, getUserLoginRoleByEmail, getUserById, authenticateLocalUser, registerInitialHost, addUser, updateUser, deleteUser,
   // Messages
   getMessages, getMessagesBetween, saveMessage, markMessageRead,
   // Empresas
