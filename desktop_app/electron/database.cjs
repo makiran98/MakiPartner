@@ -442,7 +442,7 @@ function getUserByEmail(email) {
 function getUserLoginRoleByEmail(email) {
   try {
     const cleanEmail = typeof email === 'string' ? email.trim().toLowerCase() : ''
-    if (!cleanEmail || cleanEmail.length > 254 || /[\\x00-\\x1f\\x7f]/.test(cleanEmail)) return null
+    if (!cleanEmail || cleanEmail.length > 254 || /[\x00-\x1f\x7f]/.test(cleanEmail)) return null
     // The pre-login screen needs only the route type, not user or company data.
     const row = db.prepare('SELECT role FROM usuarios WHERE LOWER(email) = ? AND activo = 1').get(cleanEmail)
     return row ? { role: row.role } : null
