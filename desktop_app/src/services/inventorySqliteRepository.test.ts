@@ -4,6 +4,7 @@ import {
   sqliteInventoryGet,
   sqliteInventoryList,
   sqliteInventoryPut,
+  sqliteInventoryTransaction,
 } from './inventorySqliteRepository'
 
 function installBridge() {
@@ -68,5 +69,61 @@ describe('inventorySqliteRepository company isolation', () => {
 
     await expect(sqliteInventoryGet('inventarioProductos', 'p-2', 1)).rejects.toThrow('COMPANY_SCOPE_MISMATCH')
     expect(records.get).toHaveBeenCalledWith('inventarioProductos', 'p-2', 1)
+  })
+})
+
+
+describe('sqliteInventoryTransaction atomic unit of work', () => {
+  it('commits updates, deletions and inserts as one company-scoped batch', async () => {
+    const records = installBridge()
+    records.list.mockResolvedValue([
+      { id: 'p-1', empresaId: 7, stock: 10 },
+      { id: 'p-2', empresaId: 7, stock: 4 },
+    ])
+    records.applyInventoryBatch.mockResolvedValue({ operations: 5, affected: 3, companyId: '7' })
+
+    const result = await sqliteInventoryTransaction(7, ['inventarioProductos'], unit => {
+      const product = unit.get<{ id: string; empresaId: number; stock: number }>('inventarioProductos', 'p-1')!
+      product.stock = 8
+      unit.put('inventarioProductos', product)
+      unit.remove('inventarioProductos', 'p-2')
+      unit.add('inventarioProductos', { id: 'p-3', empresaId: 7, stock: 0 })
+      return 'saved'
+    })
+
+    expect(result).toBe('saved')
+    expect(records.applyInventoryBatch).toHaveBeenCalledTimes(1)
+    const [operations, companyId] = records.applyInventoryBatch.mock.calls[0]
+    expect(companyId).toBe(7)
+    expect(operations).toEqual([
+      { type: 'check', store: 'inventarioProductos', key: 'p-1', expected: { id: 'p-1', empresaId: 7, stock: 10 } },
+      { type: 'put', store: 'inventarioProductos', record: { id: 'p-1', empresaId: 7, stock: 8 } },
+      { type: 'check', store: 'inventarioProductos', key: 'p-2', expected: { id: 'p-2', empresaId: 7, stock: 4 } },
+      { type: 'remove', store: 'inventarioProductos', key: 'p-2' },
+      { type: 'add', store: 'inventarioProductos', record: { id: 'p-3', empresaId: 7, stock: 0 } },
+    ])
+  })
+
+  it('does not call SQLite when business validation throws before commit', async () => {
+    const records = installBridge()
+    records.list.mockResolvedValue([{ id: 'p-1', empresaId: 7, stock: 10 }])
+
+    await expect(sqliteInventoryTransaction(7, ['inventarioProductos'], unit => {
+      unit.put('inventarioProductos', { id: 'p-1', empresaId: 7, stock: -1 })
+      throw new Error('STOCK_VALIDATION_FAILED')
+    })).rejects.toThrow('STOCK_VALIDATION_FAILED')
+
+    expect(records.applyInventoryBatch).not.toHaveBeenCalled()
+  })
+
+  it('propagates optimistic concurrency conflicts instead of reporting a successful operation', async () => {
+    const records = installBridge()
+    records.list.mockResolvedValue([{ id: 'p-1', empresaId: 7, stock: 10 }])
+    records.applyInventoryBatch.mockRejectedValue(new Error('SQLITE_INVENTORY_CONFLICT'))
+
+    await expect(sqliteInventoryTransaction(7, ['inventarioProductos'], unit => {
+      unit.put('inventarioProductos', { id: 'p-1', empresaId: 7, stock: 9 })
+    })).rejects.toThrow('SQLITE_INVENTORY_CONFLICT')
+    expect(records.applyInventoryBatch).toHaveBeenCalledTimes(1)
   })
 })
