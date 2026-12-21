@@ -49,6 +49,7 @@ const { registerRrhhIdentityIpc } = require('./rrhhIdentityIpc.cjs')
 const { assertNoPendingRestoreTransactions } = require('./restoreStartupGuard.cjs')
 const { COMPANY_SCOPED_STORES } = require('./sqliteRecordStore.cjs')
 const { createRrhhCompanyRecordAccess } = require('./rrhhCompanyRecordAccess.cjs')
+const { createInventoryRecordAccess } = require('./inventoryRecordAccess.cjs')
 const { createRrhhInternalRecordAccess, RRHH_INTERNAL_STORES } = require('./rrhhInternalRecordAccess.cjs')
 const { isAllowedExternalUrl, sanitizeDownloadFileName, saveDownloadedFile } = require('./downloadSecurity.cjs')
 const { createFileIndexStore } = require('./fileIndexStore.cjs')
@@ -71,6 +72,8 @@ function requireEmpresaAccess(event, companyId) {
   if (!assigned.includes(String(companyId))) throw new Error('COMPANY_ACCESS_DENIED')
   return session
 }
+
+const inventoryRecordAccess = createInventoryRecordAccess({ requireLocalRole, requireEmpresaAccess })
 
 function establishLocalSession(event, user) {
   const webContents = event?.sender
@@ -299,6 +302,9 @@ function setupDatabaseIPC() {
   const rrhhCompanyAccess = createRrhhCompanyRecordAccess({ db })
   const rrhhInternalAccess = createRrhhInternalRecordAccess({ db })
   const requireRecordStoreAccess = (event, store, companyId) => {
+    if (inventoryRecordAccess.isInventoryStore(store)) {
+      return inventoryRecordAccess.assertAccess(event, store, companyId)
+    }
     if (COMPANY_SCOPED_STORES.has(store)) {
       const session = requireEmpresaAccess(event, companyId)
       return rrhhCompanyAccess.resolve(session, store, companyId)
@@ -368,11 +374,7 @@ function setupDatabaseIPC() {
     return db.sqliteRecordRemove(store, key, companyId)
   })
   registerMainFrameHandler(ipcMain, 'sqlite:records:applyInventoryBatch', (event, operations, companyId) => {
-    if (!Array.isArray(operations) || operations.length === 0 || operations.length > 5000) throw new Error('SQLITE_RECORD_BATCH_INVALID')
-    requireEmpresaAccess(event, companyId)
-    for (const operation of operations) {
-      if (!operation || typeof operation.store !== 'string' || !operation.store.startsWith('inventario')) throw new Error('SQLITE_INVENTORY_STORE_NOT_ALLOWED')
-    }
+    inventoryRecordAccess.assertBatchAccess(event, operations, companyId)
     return db.sqliteRecordApplyInventoryBatch(operations, companyId)
   })
   registerMainFrameHandler(ipcMain, 'sqlite:records:replaceStore', (event, store, records, companyId) => {
