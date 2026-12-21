@@ -6,7 +6,7 @@ const crypto = require('node:crypto')
 
 const FORMAT = 'MakiPartnerRestoreTransaction'
 const VERSION = 1
-const COMPONENTS = Object.freeze(['sqlite', 'dexie', 'rrhh'])
+const COMPONENTS = Object.freeze(['sqlite', 'dexie', 'rrhh', 'rrhhOffice', 'fiscal'])
 const TERMINAL = new Set(['committed', 'rolled_back'])
 const MANIFEST_RE = /^\.restore-transaction-([a-f0-9-]{36})\.json$/
 
@@ -51,6 +51,15 @@ function validateManifest(value, expectedId) {
         typeof value.snapshots[name] !== 'object' || Array.isArray(value.snapshots[name])) {
       throw new Error('Snapshot de transacción inválido')
     }
+  }
+  // Once snapshot preparation is complete, recovery must have a durable
+  // snapshot for every component. Never mark a partial rollback as complete.
+  const requiresCompleteSnapshots =
+    ['snapshots_ready', 'swapping', 'committed'].includes(value.phase) ||
+    value.installed.length > 0
+  if (requiresCompleteSnapshots &&
+      COMPONENTS.some(name => !Object.prototype.hasOwnProperty.call(value.snapshots, name))) {
+    throw new Error('Manifiesto de restauración sin snapshots completos')
   }
   return value
 }
@@ -159,7 +168,7 @@ async function rollbackManifest(filePath, manifest, adapters, context, fsImpl) {
 /**
  * Runs a coordinated restore. Adapters must snapshot the ACTIVE component into
  * durable storage and return a JSON descriptor that can be used after restart.
- * No component is installed until all three snapshots have been persisted.
+ * No component is installed until all five snapshots have been persisted.
  */
 async function runRestoreTransaction(options) {
   const fsImpl = options.fs || fs

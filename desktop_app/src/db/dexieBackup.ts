@@ -1,8 +1,8 @@
 import Dexie from 'dexie'
-import { exportDB, peakImportFile } from 'dexie-export-import'
+import { exportDB, importInto, peakImportFile } from 'dexie-export-import'
 
 export const DEXIE_BACKUP_FORMAT_VERSION = 1
-export const DEXIE_BACKUP_SCHEMA_VERSION = 20
+export const DEXIE_BACKUP_SCHEMA_VERSION = 22
 export const DEXIE_BACKUP_MAX_BYTES = 512 * 1024 * 1024
 
 type DexieBackupMetadata = {
@@ -122,14 +122,68 @@ export async function exportDexieBackup(database: Dexie): Promise<Uint8Array> {
 }
 
 /**
- * La restauración se mantiene bloqueada hasta disponer de una importación
- * transaccional que descifre el respaldo temporal y vuelva a cifrar los datos
- * al escribirlos en la base activa. Importar el dump cifrado directamente
- * mediante importInto atraviesa el middleware y puede cifrarlo por segunda vez.
+ * Restaura el dump cifrado sin atravesar el middleware dexie-encrypted.
+ *
+ * El archivo de respaldo contiene los valores cifrados que IndexedDB guarda
+ * realmente. Por eso se cierra la conexión protegida, se importa con una
+ * conexión Dexie temporal SIN middleware (dentro de la transacción atómica de
+ * dexie-export-import) y se vuelve a abrir la conexión original, que conserva
+ * el middleware y la clave de la sesión.
+ *
+ * Esta operación es atómica para IndexedDB como componente: si la importación
+ * falla, la transacción se aborta y los datos previos permanecen. La
+ * coordinación transaccional con SQLite y los almacenes documentales debe
+ * realizarla el orquestador de restauración integral.
  */
 export async function restoreDexieBackup(
-  _database: Dexie,
-  _bytes: Uint8Array
+  database: Dexie,
+  bytes: Uint8Array
 ): Promise<void> {
-  throw new Error('La restauración Dexie todavía no está habilitada; el respaldo se conserva sin modificar la base activa')
+  const metadata = await validateDexieBackupBytes(bytes, database)
+  const stores = Object.fromEntries(database.tables.map(table => {
+    const indexes = table.schema.indexes.map(index => index.src)
+    return [table.name, [table.schema.primKey.src, ...indexes].join(', ')]
+  }))
+  const blob = new Blob([bytes.slice().buffer])
+  const rawDatabase = new Dexie(database.name)
+  rawDatabase.version(database.verno).stores(stores)
+
+  // Ninguna otra conexión de esta aplicación debe escribir durante el cambio.
+  database.close()
+  let rawOpened = false
+  let imported = false
+  try {
+    await rawDatabase.open()
+    rawOpened = true
+    await importInto(rawDatabase, blob, {
+      acceptNameDiff: false,
+      acceptVersionDiff: false,
+      acceptMissingTables: false,
+      clearTablesBeforeImport: true,
+      overwriteValues: true,
+      noTransaction: false
+    })
+    imported = true
+
+    // Comprobar todas las cantidades antes de volver a habilitar la sesión.
+    const expectedRows = new Map(metadata.data!.tables!.map(table => [table.name, table.rowCount]))
+    for (const table of rawDatabase.tables) {
+      const expected = expectedRows.get(table.name)
+      const actual = await table.count()
+      if (expected === undefined || actual !== expected) {
+        throw new Error(`La restauración Dexie no coincide en la tabla ${table.name}`)
+      }
+    }
+  } finally {
+    try {
+      if (rawOpened && rawDatabase.isOpen()) rawDatabase.close()
+    } finally {
+      // Reabrir siempre la instancia original para conservar su middleware.
+      await database.open()
+    }
+  }
+
+  if (!imported) {
+    throw new Error('No se pudo completar la restauración Dexie; la transacción fue cancelada')
+  }
 }

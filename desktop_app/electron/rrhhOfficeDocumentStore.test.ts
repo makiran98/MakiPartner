@@ -9,8 +9,9 @@ const { createRrhhOfficeDocumentStore } = require('./rrhhOfficeDocumentStore.cjs
 describe('documentos privados del despacho (sin empresa cliente)', () => {
   let root: string | undefined
   const keyring = new Map<string, string>()
+  let encryptionAvailable = true
   const safeStorage = {
-    isEncryptionAvailable: () => true,
+    isEncryptionAvailable: () => encryptionAvailable,
     encryptString: (value: string) => { const b = Buffer.from('safe:' + value); keyring.set(b.toString('base64'), value); return b },
     decryptString: (value: Buffer) => { const v = keyring.get(Buffer.from(value).toString('base64')); if (!v) throw Error('KEY_UNAVAILABLE'); return v }
   }
@@ -20,7 +21,17 @@ describe('documentos privados del despacho (sin empresa cliente)', () => {
     root = directory
     return createRrhhOfficeDocumentStore({ app: { getPath: () => directory }, safeStorage })
   }
-  afterEach(() => { if (root) fs.rmSync(root, { recursive: true, force: true }); root = undefined; keyring.clear() })
+  afterEach(() => { if (root) fs.rmSync(root, { recursive: true, force: true }); root = undefined; keyring.clear(); encryptionAvailable = true })
+  it('rechaza sobres cifrados internos manipulados o truncados', () => {
+    const store = create()
+    const doc = store.save({ employeeId: 4, fileName: 'contrato.pdf', category: 'contratos', mimeType: 'application/pdf', buffer: pdf() })
+    const file = path.join(root!, 'private', 'rrhh-office-documents', 'empleado-4', doc.id + '.rrhhd')
+    const envelope = JSON.parse(fs.readFileSync(file, 'utf8'))
+    envelope.tag = Buffer.from('short').toString('base64')
+    fs.writeFileSync(file, JSON.stringify(envelope))
+    expect(() => store.read(4, doc.id)).toThrowError(expect.objectContaining({ message: 'RRHH_INTERNAL_DOCUMENT_INTEGRITY_ERROR' }))
+  })
+
   it('guarda cifrado bajo ámbito exclusivo del despacho y del empleado', () => {
     const store = create()
     const doc = store.save({ employeeId: 4, fileName: 'contrato.pdf', category: 'contratos', mimeType: 'application/pdf', buffer: pdf() })
@@ -32,6 +43,11 @@ describe('documentos privados del despacho (sin empresa cliente)', () => {
     const file = path.join(root!, 'private', 'rrhh-office-documents', 'empleado-4', doc.id + '.rrhhd')
     expect(fs.readFileSync(file, 'utf8')).not.toContain('%PDF-1.7')
     expect(store.remove(4, doc.id)).toBe(true)
+  })
+  it('exporta una lista vacía sin depender del llavero del sistema', () => {
+    const store = create()
+    encryptionAvailable = false
+    expect(store.exportAll()).toEqual([])
   })
   it('exporta los documentos internos descifrados para el contenedor integral sin incluir rutas ni claves', () => {
     const store = create()

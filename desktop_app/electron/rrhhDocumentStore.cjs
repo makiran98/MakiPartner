@@ -79,19 +79,47 @@ function createRrhhDocumentStore({ app, safeStorage, fsImpl = fs, cryptoImpl = c
   }
 
   function decryptDocument(filePath, key) {
-    const envelope = JSON.parse(fsImpl.readFileSync(filePath, 'utf8'))
-    if (envelope.version !== 1) throw new Error('RRHH_DOCUMENT_VERSION_UNSUPPORTED')
-    const decipher = cryptoImpl.createDecipheriv('aes-256-gcm', key, Buffer.from(envelope.iv, 'base64'))
-    decipher.setAuthTag(Buffer.from(envelope.tag, 'base64'))
-    const plaintext = Buffer.concat([
-      decipher.update(Buffer.from(envelope.ciphertext, 'base64')),
-      decipher.final()
-    ])
-    const payload = JSON.parse(plaintext.toString('utf8'))
-    if (payload.version !== 1 || !payload.metadata || typeof payload.content !== 'string') {
-      throw new Error('RRHH_DOCUMENT_PAYLOAD_INVALID')
+    try {
+      const stat = fsImpl.lstatSync(filePath)
+      if (!stat.isFile() || stat.isSymbolicLink() || stat.size <= 0 || stat.size > 100 * 1024 * 1024) {
+        throw new Error('RRHH_DOCUMENT_ENVELOPE_INVALID')
+      }
+      const envelope = JSON.parse(fsImpl.readFileSync(filePath, 'utf8'))
+      const canonical = value => typeof value === 'string' &&
+        /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(value) &&
+        Buffer.from(value, 'base64').toString('base64') === value
+      if (!envelope || envelope.version !== 1 || !canonical(envelope.iv) ||
+          !canonical(envelope.tag) || !canonical(envelope.ciphertext)) {
+        throw new Error('RRHH_DOCUMENT_ENVELOPE_INVALID')
+      }
+      const iv = Buffer.from(envelope.iv, 'base64')
+      const tag = Buffer.from(envelope.tag, 'base64')
+      const ciphertext = Buffer.from(envelope.ciphertext, 'base64')
+      if (iv.length !== 12 || tag.length !== 16 || !ciphertext.length) {
+        throw new Error('RRHH_DOCUMENT_ENVELOPE_INVALID')
+      }
+      const decipher = cryptoImpl.createDecipheriv('aes-256-gcm', key, iv)
+      decipher.setAuthTag(tag)
+      const plaintext = Buffer.concat([decipher.update(ciphertext), decipher.final()])
+      const payload = JSON.parse(plaintext.toString('utf8'))
+      if (!payload || payload.version !== 1 || !payload.metadata || typeof payload.content !== 'string' ||
+          !canonical(payload.content)) throw new Error('RRHH_DOCUMENT_PAYLOAD_INVALID')
+      const buffer = Buffer.from(payload.content, 'base64')
+      if (!buffer.length || buffer.toString('base64') !== payload.content) throw new Error('RRHH_DOCUMENT_PAYLOAD_INVALID')
+      const metadata = payload.metadata
+      const validated = validateRrhhDocumentMetadata(metadata.fileName, metadata.category, metadata.mimeType)
+      validateRrhhDocumentScope(metadata.companyId, metadata.employeeId)
+      validateRrhhDocumentBuffer(buffer, validated)
+      if (metadata.size !== buffer.length || !DOCUMENT_ID.test(metadata.id || '')) {
+        throw new Error('RRHH_DOCUMENT_INTEGRITY_ERROR')
+      }
+      return { metadata, buffer }
+    } catch (error) {
+      if (error && error.message === 'RRHH_DOCUMENT_VERSION_UNSUPPORTED') throw error
+      const integrity = new Error('RRHH_DOCUMENT_INTEGRITY_ERROR')
+      integrity.cause = error
+      throw integrity
     }
-    return { metadata: payload.metadata, buffer: Buffer.from(payload.content, 'base64') }
   }
 
   function save({ companyId, employeeId, fileName, category, mimeType, buffer }) {
@@ -156,6 +184,8 @@ function createRrhhDocumentStore({ app, safeStorage, fsImpl = fs, cryptoImpl = c
   }
 
   function exportAll() {
+    // An empty store needs neither a key nor an available OS keyring.
+    if (!fsImpl.existsSync(root)) return []
     const key = loadKey()
     const documents = []
     const walk = directory => {

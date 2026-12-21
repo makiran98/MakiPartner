@@ -77,8 +77,36 @@ export function EmpresasProvider({ children }: { children: ReactNode }) {
     inicializarDB();
   }, []);
 
-  // useLiveQuery se suscribe automáticamente a los cambios de db.empresas
-  const rawEmpresas = useLiveQuery(() => db.empresas.toArray());
+  // Web conserva la suscripción Dexie. En Electron, SQLite es la fuente de lectura
+  // autoritativa y se refresca ante cambios locales o sincronizados.
+  const isDesktop = !!(window as any).makiElectron?.isElectron;
+  const dexieEmpresas = useLiveQuery(() => db.empresas.toArray());
+  const [sqliteEmpresas, setSqliteEmpresas] = useState<Empresa[] | undefined>(undefined);
+
+  useEffect(() => {
+    if (!isDesktop) return;
+    let cancelled = false;
+    const reloadFromSQLite = async () => {
+      try {
+        const api = (window as any).makiElectron?.db;
+        if (typeof api?.getEmpresas !== 'function') throw new Error('SQLITE_COMPANY_READ_UNAVAILABLE');
+        const rows = await api.getEmpresas();
+        if (!cancelled) setSqliteEmpresas(Array.isArray(rows) ? rows as Empresa[] : []);
+      } catch (error) {
+        console.warn('[Empresas] No se pudo leer la cartera desde SQLite:', error);
+      }
+    };
+    void reloadFromSQLite();
+    window.addEventListener('maki_db_reload', reloadFromSQLite);
+    window.addEventListener('db_synced', reloadFromSQLite);
+    return () => {
+      cancelled = true;
+      window.removeEventListener('maki_db_reload', reloadFromSQLite);
+      window.removeEventListener('db_synced', reloadFromSQLite);
+    };
+  }, [isDesktop, currentUser?.id]);
+
+  const rawEmpresas = isDesktop ? sqliteEmpresas : dexieEmpresas;
   const empresasAsignadas = new Set((currentUser?.empresasAsignadas || []).map(String));
   // El empleado solo ve las empresas cuya asignación fue autenticada por el host.
   // El jefe conserva acceso a todo el catálogo del despacho.
@@ -200,7 +228,14 @@ export function EmpresasProvider({ children }: { children: ReactNode }) {
         return;
       }
 
-      // Si es el Jefe: escribir directamente en Dexie y en SQLite si está disponible
+      // En Electron SQLite es la fuente primaria. Dexie queda como espejo
+      // de compatibilidad temporal mientras terminan de migrarse sus consumidores.
+      const electronDB = (window as any).makiElectron?.db;
+      const isDesktop = !!(window as any).makiElectron?.isElectron;
+      if (isDesktop && !electronDB?.addEmpresa) {
+        throw new Error('SQLITE_COMPANY_WRITE_UNAVAILABLE');
+      }
+      if (electronDB?.addEmpresa) await electronDB.addEmpresa(validated);
       await db.empresas.put(validated as Empresa);
 
       // 📅 Auto-sembrar Calendario Fiscal con todos los vencimientos del año
@@ -221,16 +256,9 @@ export function EmpresasProvider({ children }: { children: ReactNode }) {
         console.warn('[Empresas] Error sembrando calendario fiscal:', calErr)
       }
 
-      const electronDB = (window as any).makiElectron?.db;
-      if (electronDB?.addEmpresa) {
-        try {
-          await electronDB.addEmpresa(validated);
-        } catch (sqlErr) {
-          console.warn('[Empresas] Guardado en SQLite (Jefe):', sqlErr);
-        }
-      }
       // Broadcast en tiempo real a todos los empleados conectados
       sendMutationToHost('put', validated, validated.id, currentUser?.id);
+      window.dispatchEvent(new Event('maki_db_reload'));
     } catch (err: any) {
       alert("Error al registrar empresa: " + (err.errors?.[0]?.message || err.message));
       throw err;
@@ -261,6 +289,7 @@ export function EmpresasProvider({ children }: { children: ReactNode }) {
         if (duplicada) throw new Error('Ya existe otra empresa registrada con ese RUC. Revisa el identificador fiscal antes de guardar.');
         if (!isHost || currentUser?.role !== 'jefe') {
           sendMutationToHost('put', validated, e.id, currentUser?.id);
+        window.dispatchEvent(new Event('maki_db_reload'));
           try {
             await db.empresas.put(validated as Empresa);
             const { sembrarCalendarioFiscal } = await import('../services/calendarioAutoSeeder')
@@ -282,6 +311,14 @@ export function EmpresasProvider({ children }: { children: ReactNode }) {
           return;
         }
 
+        // En Electron, confirmar primero la escritura autoritativa en SQLite.
+        // Si falla, no se modifica el espejo Dexie ni se informa éxito al usuario.
+        const electronDB = (window as any).makiElectron?.db;
+        const isDesktop = !!(window as any).makiElectron?.isElectron;
+        if (isDesktop && !electronDB?.updateEmpresa) {
+          throw new Error('SQLITE_COMPANY_WRITE_UNAVAILABLE');
+        }
+        if (electronDB?.updateEmpresa) await electronDB.updateEmpresa(String(e.id), validated);
         await db.empresas.put(validated as Empresa);
 
         // 📅 Auto-actualizar Calendario Fiscal con todos los vencimientos del año
@@ -303,16 +340,10 @@ export function EmpresasProvider({ children }: { children: ReactNode }) {
           console.warn('[Empresas] Error actualizando calendario fiscal:', calErr)
         }
 
-        const electronDB = (window as any).makiElectron?.db;
-        if (electronDB?.updateEmpresa) {
-          try {
-            await electronDB.updateEmpresa(String(e.id), validated);
-          } catch (sqlErr) {
-            console.warn('[Empresas] Actualización en SQLite (Jefe):', sqlErr);
-          }
-        }
-        // Broadcast en tiempo real a todos los empleados conectados
+        // Broadcast en tiempo real a todos los empleados conectados y
+        // refrescar el catálogo SQLite-first del renderer actual.
         sendMutationToHost('put', validated, e.id, currentUser?.id);
+        window.dispatchEvent(new Event('maki_db_reload'));
       } catch (err: any) {
         alert("Error al actualizar empresa: " + (err.errors?.[0]?.message || err.message));
         throw err;
@@ -344,27 +375,42 @@ export function EmpresasProvider({ children }: { children: ReactNode }) {
       throw new Error('Esta empresa tiene información vinculada en otros módulos (' + linkedTables.join(', ') + '). Bloquéala o conserva su ficha; no se puede eliminar sin un proceso de archivo y migración.')
     }
 
-    const electronDB = (window as any).makiElectron?.db
-    // Persistir primero en SQLite: si falla, conservar la ficha Dexie intacta.
-    if (electronDB?.deleteEmpresa) await electronDB.deleteEmpresa(String(id))
+    const electron = (window as any).makiElectron;
+    const electronDB = electron?.db;
+    // En Electron no se permite borrar solo el espejo Dexie: SQLite es autoritativo.
+    if (electron?.isElectron && !electronDB?.deleteEmpresa) {
+      throw new Error('SQLITE_COMPANY_DELETE_UNAVAILABLE');
+    }
+    if (electronDB?.deleteEmpresa) await electronDB.deleteEmpresa(String(id));
     await db.empresas.delete(id)
     sendMutationToHost('delete', null, id, currentUser?.id)
+    window.dispatchEvent(new Event('maki_db_reload'))
     if (activeEmpresaId === id) setActiveEmpresaId(null)
   }
 
   const toggleLock = async (id: number) => {
     if (currentUser?.role !== 'jefe') throw new Error('Solo el Jefe del despacho puede bloquear o desbloquear empresas.')
     const emp = await db.empresas.get(id);
-    if (emp) {
-      const updated = { ...emp, is_locked: emp.is_locked === 1 ? 0 : 1 }
-      if (!isHost || currentUser?.role !== 'jefe') {
-        sendMutationToHost('put', updated, id, currentUser?.id);
-        try { await db.empresas.update(id, { is_locked: updated.is_locked }) } catch {}
-        return;
-      }
-      await db.empresas.update(id, { is_locked: updated.is_locked });
+    if (!emp) return;
+    const updated = { ...emp, is_locked: emp.is_locked === 1 ? 0 : 1 }
+    if (!isHost) {
       sendMutationToHost('put', updated, id, currentUser?.id);
+    window.dispatchEvent(new Event('maki_db_reload'));
+      await db.empresas.update(id, { is_locked: updated.is_locked });
+      return;
     }
+
+    // En Electron, el estado de bloqueo también debe confirmarse primero en SQLite.
+    const electron = (window as any).makiElectron;
+    const electronDB = electron?.db;
+    if (electron?.isElectron) {
+      const action = updated.is_locked === 1 ? electronDB?.bloquearEmpresa : electronDB?.desbloquearEmpresa;
+      if (typeof action !== 'function') throw new Error('SQLITE_COMPANY_LOCK_UNAVAILABLE');
+      await action(String(id));
+    }
+    await db.empresas.update(id, { is_locked: updated.is_locked });
+    sendMutationToHost('put', updated, id, currentUser?.id);
+    window.dispatchEvent(new Event('maki_db_reload'));
   }
 
   return (

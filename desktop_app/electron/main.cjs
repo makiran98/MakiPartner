@@ -39,16 +39,25 @@ function sendToWindow(channel, ...args) {
 
 // ─── Módulos locales ─────────────────────────────────────────────────────────
 const db = require('./database.cjs')
-const { createSessionRegistry, bindSessionLifecycle, registerMainFrameHandler } = require('./authSession.cjs')
+const { createSessionRegistry, bindSessionLifecycle, registerMainFrameHandler, registerAuthenticatedMainFrameHandler, registerRoleMainFrameHandler } = require('./authSession.cjs')
 const { createRrhhDocumentStore } = require('./rrhhDocumentStore.cjs')
 const { registerRrhhDocumentIpc } = require('./rrhhDocumentIpc.cjs')
 const { createRrhhOfficeDocumentStore } = require('./rrhhOfficeDocumentStore.cjs')
+const { createFiscalDocumentStore } = require('./fiscalDocumentStore.cjs')
 const { registerRrhhOfficeDocumentIpc } = require('./rrhhOfficeDocumentIpc.cjs')
 const { registerRrhhIdentityIpc } = require('./rrhhIdentityIpc.cjs')
+const { assertNoPendingRestoreTransactions } = require('./restoreStartupGuard.cjs')
+const { COMPANY_SCOPED_STORES } = require('./sqliteRecordStore.cjs')
+const { createRrhhCompanyRecordAccess } = require('./rrhhCompanyRecordAccess.cjs')
+const { createInventoryRecordAccess } = require('./inventoryRecordAccess.cjs')
+const { createRrhhInternalRecordAccess, RRHH_INTERNAL_STORES } = require('./rrhhInternalRecordAccess.cjs')
+const { isAllowedExternalUrl, sanitizeDownloadFileName, saveDownloadedFile } = require('./downloadSecurity.cjs')
+const { createFileIndexStore } = require('./fileIndexStore.cjs')
 
 const localSessions = createSessionRegistry()
 const rrhhDocumentStore = createRrhhDocumentStore({ app, safeStorage })
 const rrhhOfficeDocumentStore = createRrhhOfficeDocumentStore({ app, safeStorage })
+const fiscalDocumentStore = createFiscalDocumentStore({ app, safeStorage })
 function requireLocalRole(event, allowedRoles) {
   const session = localSessions.requireRole(event?.sender?.id, allowedRoles)
   if (!session) throw new Error('LOCAL_SESSION_REQUIRED')
@@ -63,6 +72,8 @@ function requireEmpresaAccess(event, companyId) {
   if (!assigned.includes(String(companyId))) throw new Error('COMPANY_ACCESS_DENIED')
   return session
 }
+
+const inventoryRecordAccess = createInventoryRecordAccess({ requireLocalRole, requireEmpresaAccess })
 
 function establishLocalSession(event, user) {
   const webContents = event?.sender
@@ -207,7 +218,12 @@ function setupAutoUpdater() {
 }
 
 function setupDatabaseIPC() {
-  registerMainFrameHandler(ipcMain, 'db:unlock', (_event, password) => db.initDatabase(global._makiApp, password))
+  registerMainFrameHandler(ipcMain, 'db:unlock', (_event, password) => {
+    // Fail closed: never open business data if a previous coordinated restore
+    // was interrupted. Recovery adapters must finish rollback before unlock.
+    assertNoPendingRestoreTransactions(app.getPath('userData'))
+    return db.initDatabase(global._makiApp, password)
+  })
 
   // ── Usuarios ──
   registerMainFrameHandler(ipcMain, 'db:getUsers', event => {
@@ -217,7 +233,8 @@ function setupDatabaseIPC() {
     const own = db.getUserById(session.userId)
     return own ? [own] : []
   })
-  registerMainFrameHandler(ipcMain, 'db:getUserByEmail', (_event, email) => db.getUserByEmail(email))
+  registerAuthenticatedMainFrameHandler(ipcMain, localSessions, 'db:getUserByEmail', (_event, _session, email) => db.getUserByEmail(email))
+  registerMainFrameHandler(ipcMain, 'auth:getLoginRoleByEmail', (_event, email) => db.getUserLoginRoleByEmail(email))
   registerMainFrameHandler(ipcMain, 'auth:loginLocal', (event, credentials) => {
     if (!credentials || typeof credentials !== 'object') return { ok: false, reason: 'INVALID_CREDENTIALS' }
     const result = db.authenticateLocalUser(credentials.email, credentials.secret, credentials.mode)
@@ -257,12 +274,121 @@ function setupDatabaseIPC() {
   registerRrhhIdentityIpc({ ipcMain, db, requireLocalRole, registerMainFrameHandler })
   registerRrhhDocumentIpc({ ipcMain, db, storage: rrhhDocumentStore, requireLocalRole, registerMainFrameHandler })
   registerRrhhOfficeDocumentIpc({ ipcMain, db, storage: rrhhOfficeDocumentStore, requireLocalRole, registerMainFrameHandler })
+  registerMainFrameHandler(ipcMain, 'fiscal:saveDocument', (event, input) => {
+    requireLocalRole(event, ['jefe'])
+    if (!input || typeof input.base64 !== 'string' || input.base64.length > 36 * 1024 * 1024 ||
+        !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(input.base64)) {
+      throw new Error('FISCAL_DOCUMENT_INVALID')
+    }
+    const buffer = Buffer.from(input.base64, 'base64')
+    if (buffer.toString('base64') !== input.base64) throw new Error('FISCAL_DOCUMENT_INVALID')
+    return fiscalDocumentStore.save({ ...input, buffer })
+  })
+  registerMainFrameHandler(ipcMain, 'fiscal:readDocument', (event, id) => {
+    requireLocalRole(event, ['jefe'])
+    const document = fiscalDocumentStore.read(id)
+    return document ? { ...document, base64: document.buffer.toString('base64'), buffer: undefined } : null
+  })
+  registerMainFrameHandler(ipcMain, 'fiscal:deleteDocument', (event, id) => {
+    requireLocalRole(event, ['jefe'])
+    return fiscalDocumentStore.remove(id)
+  })
+
+  // ── Almacén SQLite común para la migración progresiva desde Dexie ──
+  // Todas las llamadas pasan por el proceso principal; las tablas por empresa
+  // exigen autorización de cartera antes de leer o escribir.
+  // RRHH aplica además permisos por fila: los empleados solo reciben su expediente
+  // y sus solicitudes; únicamente la jefatura puede administrar el conjunto completo.
+  const rrhhCompanyAccess = createRrhhCompanyRecordAccess({ db })
+  const rrhhInternalAccess = createRrhhInternalRecordAccess({ db })
+  const requireRecordStoreAccess = (event, store, companyId) => {
+    if (inventoryRecordAccess.isInventoryStore(store)) {
+      return inventoryRecordAccess.assertAccess(event, store, companyId)
+    }
+    if (COMPANY_SCOPED_STORES.has(store)) {
+      const session = requireEmpresaAccess(event, companyId)
+      return rrhhCompanyAccess.resolve(session, store, companyId)
+    }
+    if (RRHH_INTERNAL_STORES.has(store)) {
+      const session = requireLocalRole(event, ['jefe', 'empleado_full', 'empleado_limitado'])
+      return { ...rrhhInternalAccess.resolve(session), identity: null }
+    }
+    return { session: requireLocalRole(event, ['jefe']), identity: null }
+  }
+  registerMainFrameHandler(ipcMain, 'sqlite:records:list', (event, store, companyId) => {
+    const access = requireRecordStoreAccess(event, store, companyId)
+    const rows = db.sqliteRecordList(store, companyId)
+    if (access.identity) return rrhhCompanyAccess.filterRows(store, rows, access)
+    if (access.employeeId != null) return rrhhInternalAccess.filterRows(store, rows, access)
+    return rows
+  })
+  registerMainFrameHandler(ipcMain, 'sqlite:records:get', (event, store, key, companyId) => {
+    const access = requireRecordStoreAccess(event, store, companyId)
+    const row = db.sqliteRecordGet(store, key, companyId)
+    if (access.identity && rrhhCompanyAccess.filterRows(store, row ? [row] : [], access).length === 0) return null
+    if (access.employeeId != null && rrhhInternalAccess.filterRows(store, row ? [row] : [], access).length === 0) return null
+    return row
+  })
+  registerMainFrameHandler(ipcMain, 'sqlite:records:addMany', (event, store, records, companyId) => {
+    const access = requireRecordStoreAccess(event, store, companyId)
+    if (access.identity) throw new Error('RRHH_EMPLOYEE_BATCH_WRITE_DENIED')
+    if (access.employeeId != null) throw new Error('RRHH_INTERNAL_EMPLOYEE_BATCH_WRITE_DENIED')
+    return db.sqliteRecordAddMany(store, records, companyId)
+  })
+  registerMainFrameHandler(ipcMain, 'sqlite:records:add', (event, store, record, companyId) => {
+    const access = requireRecordStoreAccess(event, store, companyId)
+    rrhhCompanyAccess.assertEmployeeWrite(store, record, access)
+    rrhhInternalAccess.assertEmployeeWrite(store, record, access)
+    if (store === 'personalInterno' && record?.email) {
+      const email = String(record.email).trim().toLowerCase()
+      const duplicate = db.sqliteRecordList('personalInterno')
+        .some(row => String(row.email || '').trim().toLowerCase() === email)
+      if (duplicate) throw new Error('RRHH_INTERNAL_EMAIL_DUPLICATE')
+    }
+    return db.sqliteRecordAdd(store, record, companyId)
+  })
+  registerMainFrameHandler(ipcMain, 'sqlite:records:put', (event, store, record, companyId) => {
+    const access = requireRecordStoreAccess(event, store, companyId)
+    if (access.identity) {
+      const current = db.sqliteRecordGet(store, record?.id, companyId)
+      if (rrhhCompanyAccess.filterRows(store, current ? [current] : [], access).length === 0) throw new Error('RRHH_EMPLOYEE_SCOPE_DENIED')
+      throw new Error('RRHH_EMPLOYEE_UPDATE_DENIED')
+    }
+    if (access.employeeId != null) {
+      const current = db.sqliteRecordGet(store, record?.id, companyId)
+      if (rrhhInternalAccess.filterRows(store, current ? [current] : [], access).length === 0) throw new Error('RRHH_INTERNAL_EMPLOYEE_SCOPE_DENIED')
+      throw new Error('RRHH_INTERNAL_EMPLOYEE_UPDATE_DENIED')
+    }
+    if (store === 'personalInterno' && record?.email) {
+      const email = String(record.email).trim().toLowerCase()
+      const duplicate = db.sqliteRecordList('personalInterno')
+        .some(row => String(row.id) !== String(record.id) && String(row.email || '').trim().toLowerCase() === email)
+      if (duplicate) throw new Error('RRHH_INTERNAL_EMAIL_DUPLICATE')
+    }
+    return db.sqliteRecordPut(store, record, companyId)
+  })
+  registerMainFrameHandler(ipcMain, 'sqlite:records:remove', (event, store, key, companyId) => {
+    const access = requireRecordStoreAccess(event, store, companyId)
+    if (access.identity) throw new Error('RRHH_EMPLOYEE_DELETE_DENIED')
+    if (access.employeeId != null) throw new Error('RRHH_INTERNAL_EMPLOYEE_DELETE_DENIED')
+    return db.sqliteRecordRemove(store, key, companyId)
+  })
+  registerMainFrameHandler(ipcMain, 'sqlite:records:applyInventoryBatch', (event, operations, companyId) => {
+    inventoryRecordAccess.assertBatchAccess(event, operations, companyId)
+    return db.sqliteRecordApplyInventoryBatch(operations, companyId)
+  })
+  registerMainFrameHandler(ipcMain, 'sqlite:records:replaceStore', (event, store, records, companyId) => {
+    const access = requireRecordStoreAccess(event, store, companyId)
+    if (access.identity) throw new Error('RRHH_EMPLOYEE_REPLACE_DENIED')
+    if (access.employeeId != null) throw new Error('RRHH_INTERNAL_EMPLOYEE_REPLACE_DENIED')
+    return db.sqliteRecordReplaceStore(store, records, companyId)
+  })
 
   // ── Mensajes ──
-  ipcMain.handle('db:getMessages', (_, limit) => db.getMessages(limit))
-  ipcMain.handle('db:getMessagesBetween', (_, id1, id2, limit) => db.getMessagesBetween(id1, id2, limit))
-  ipcMain.handle('db:saveMessage', (_, msg) => db.saveMessage(msg))
-  ipcMain.handle('db:markMessageRead', (_, msgId) => db.markMessageRead(msgId))
+  registerAuthenticatedMainFrameHandler(ipcMain, localSessions, 'db:getMessages', (_, limit) => db.getMessages(limit))
+  registerAuthenticatedMainFrameHandler(ipcMain, localSessions, 'db:getMessagesBetween', (_, id1, id2, limit) => db.getMessagesBetween(id1, id2, limit))
+  registerAuthenticatedMainFrameHandler(ipcMain, localSessions, 'db:saveMessage', (_, msg) => db.saveMessage(msg))
+  registerAuthenticatedMainFrameHandler(ipcMain, localSessions, 'db:markMessageRead', (_, msgId) => db.markMessageRead(msgId))
 
   // ── Empresas: la cartera del usuario se aplica también en el proceso principal ──
   registerMainFrameHandler(ipcMain, 'db:getEmpresas', event => {
@@ -372,7 +498,7 @@ function setupDatabaseIPC() {
   registerMainFrameHandler(ipcMain, 'db:exportFullJSON', event => { requireLocalRole(event, ['jefe']); return db.exportFullJSON() })
   registerMainFrameHandler(ipcMain, 'db:createFullBackup', (event, dexieBytes, sqlitePassword, backupPassword) => {
     requireLocalRole(event, ['jefe'])
-    return db.createFullBackup(dexieBytes, rrhhDocumentStore.exportAll(), sqlitePassword, backupPassword, dialog, app.getVersion())
+    return db.createFullBackup(dexieBytes, rrhhDocumentStore.exportAll(), rrhhOfficeDocumentStore.exportAll(), fiscalDocumentStore.exportAll(), sqlitePassword, backupPassword, dialog, app.getVersion())
   })
 }
 
@@ -380,7 +506,7 @@ function setupDatabaseIPC() {
 
 function setupChatIPC() {
   // Iniciar servidor de chat (solo el Jefe/Host lo inicia)
-  ipcMain.handle('chat:startServer', async (_, userId, userName) => {
+  registerRoleMainFrameHandler(ipcMain, localSessions, 'chat:startServer', ['jefe'], async (_, userId, userName) => {
     // Guardar mensaje en DB cuando llega uno por WebSocket
     chat.setMessageCallback((msg) => {
       try {
@@ -402,7 +528,7 @@ function setupChatIPC() {
   })
 
   // El host envía un mensaje desde su renderer
-  ipcMain.handle('chat:sendFromHost', (_, msg, hostUserId, hostUserName) => {
+  registerRoleMainFrameHandler(ipcMain, localSessions, 'chat:sendFromHost', ['jefe'], (_, msg, hostUserId, hostUserName) => {
     const packet = chat.sendFromHost(msg, hostUserId, hostUserName)
     try {
       db.saveMessage({
@@ -418,18 +544,18 @@ function setupChatIPC() {
     return packet
   })
 
-  ipcMain.handle('chat:sendFSAction', (_, packet) => {
+  registerRoleMainFrameHandler(ipcMain, localSessions, 'chat:sendFSAction', ['jefe'], (_, packet) => {
     chat.sendFSActionFromHost(packet)
     return true
   })
 
   // Info del servidor (IP, puerto, usuarios online)
-  ipcMain.handle('chat:getServerInfo', () => chat.getServerInfo())
-  ipcMain.handle('chat:getOnlineUsers', () => chat.getOnlineUsers())
-  ipcMain.handle('chat:getLocalIP', () => chat.getLocalIP())
+  registerRoleMainFrameHandler(ipcMain, localSessions, 'chat:getServerInfo', ['jefe'], () => chat.getServerInfo())
+  registerRoleMainFrameHandler(ipcMain, localSessions, 'chat:getOnlineUsers', ['jefe'], () => chat.getOnlineUsers())
+  registerRoleMainFrameHandler(ipcMain, localSessions, 'chat:getLocalIP', ['jefe'], () => chat.getLocalIP())
 
   // Parar servidor
-  ipcMain.handle('chat:stopServer', () => {
+  registerRoleMainFrameHandler(ipcMain, localSessions, 'chat:stopServer', ['jefe'], () => {
     chat.stopChatServer()
     return true
   })
@@ -439,7 +565,7 @@ function setupChatIPC() {
 function setupP2PIPC() {
   // El P2P se comunica directamente por LAN o por la VPN WireGuard.
   // No iniciar MQTT/Firebase automáticamente: la conectividad local/remota no depende de la nube.
-  ipcMain.handle('p2p:startServer', async () => {
+  registerRoleMainFrameHandler(ipcMain, localSessions, 'p2p:startServer', ['jefe'], async () => {
     try {
       return await p2p.startSecureServer(mainWindow)
     } catch (e) {
@@ -450,16 +576,16 @@ function setupP2PIPC() {
   })
 
   // Obtener info del puente activo
-  ipcMain.handle('p2p:getBridgeInfo', () => bridge.getBridgeInfo())
+  registerRoleMainFrameHandler(ipcMain, localSessions, 'p2p:getBridgeInfo', ['jefe'], () => bridge.getBridgeInfo())
 
   // Detener el servidor y el puente
-  ipcMain.handle('p2p:stopServer', () => {
+  registerRoleMainFrameHandler(ipcMain, localSessions, 'p2p:stopServer', ['jefe'], () => {
     p2p.stopSecureServer()
     bridge.stopBridge()
     return true
   })
 
-  ipcMain.handle('p2p:getServerInfo', () => p2p.getServerInfo())
+  registerRoleMainFrameHandler(ipcMain, localSessions, 'p2p:getServerInfo', ['jefe'], () => p2p.getServerInfo())
 
   // El renderer (Jefe) responde a una solicitud de auth de un empleado
   registerMainFrameHandler(ipcMain, 'p2p:respondToAuth', (event, clientId, success, payload) => { requireLocalRole(event, ['jefe']); bridge.respondToAuth(clientId, success, payload); return true })
@@ -574,7 +700,7 @@ async function readDirRobust(targetPath, page = 0) {
 // ─── IPC Handlers — Carpeta Compartida (File Server Automático) ───────────────
 function setupFolderIPC() {
   // El Jefe elige UNA CARPETA o la RAÍZ DE UN DISCO — el diálogo no restringe nada
-  ipcMain.handle('folder:pickAndServe', async () => {
+  registerRoleMainFrameHandler(ipcMain, localSessions, 'folder:pickAndServe', ['jefe'], async () => {
     const result = await dialog.showOpenDialog(mainWindow, {
       title: 'Selecciona carpeta o disco a compartir',
       properties: ['openDirectory'],
@@ -590,7 +716,7 @@ function setupFolderIPC() {
   })
 
   // Leer la carpeta activa — soporta paginación para discos con miles de archivos
-  ipcMain.handle('folder:getActive', async (_event, page = 0) => {
+  registerRoleMainFrameHandler(ipcMain, localSessions, 'folder:getActive', ['jefe'], async (_event, page = 0) => {
     if (!activeFolderPath) return null
     const result = await readDirRobust(activeFolderPath, page)
     const folderName = path.basename(activeFolderPath) || activeFolderPath.replace(/\\/g, '').replace(/\//g, '') || 'Disco'
@@ -598,7 +724,7 @@ function setupFolderIPC() {
   })
 
   // ─── Leer subcarpeta por ruta relativa — soporta paginación también
-  ipcMain.handle('folder:getSubdir', async (_event, subPath, page = 0) => {
+  registerRoleMainFrameHandler(ipcMain, localSessions, 'folder:getSubdir', ['jefe'], async (_event, subPath, page = 0) => {
     if (!activeFolderPath) return null
     let parts = (subPath || '').split(/[\/\\]/).filter(Boolean)
     const rootBase = path.basename(activeFolderPath).toLowerCase()
@@ -615,7 +741,7 @@ function setupFolderIPC() {
   })
 
   // ─── Abrir archivo local con el programa predeterminado de Windows (Jefe) ───
-  ipcMain.handle('folder:openFile', async (_event, subPath, fileName) => {
+  registerRoleMainFrameHandler(ipcMain, localSessions, 'folder:openFile', ['jefe'], async (_event, subPath, fileName) => {
     if (!activeFolderPath) return { ok: false, error: 'No hay carpeta compartida vinculada.' }
     let parts = (subPath || '').split(/[\/\\]/).filter(Boolean)
     const rootBase = path.basename(activeFolderPath).toLowerCase()
@@ -635,7 +761,7 @@ function setupFolderIPC() {
   })
 
   // ─── Obtener Data URL para previsualizar imágenes/PDFs locales (Jefe) ─────────
-  ipcMain.handle('folder:getPreviewDataUrl', async (_event, subPath, fileName) => {
+  registerRoleMainFrameHandler(ipcMain, localSessions, 'folder:getPreviewDataUrl', ['jefe'], async (_event, subPath, fileName) => {
     if (!activeFolderPath) return { ok: false, error: 'No hay carpeta compartida vinculada.' }
     let parts = (subPath || '').split(/[\/\\]/).filter(Boolean)
     const rootBase = path.basename(activeFolderPath).toLowerCase()
@@ -668,7 +794,7 @@ function setupFolderIPC() {
   })
 
   // ─── Leer archivo completo como buffer binario (para transferencia P2P / WebRTC) ──
-  ipcMain.handle('folder:readFileBuffer', async (_event, subPath, fileName) => {
+  registerRoleMainFrameHandler(ipcMain, localSessions, 'folder:readFileBuffer', ['jefe'], async (_event, subPath, fileName) => {
     if (!activeFolderPath) return { ok: false, error: 'No hay carpeta compartida vinculada.' }
     if (typeof fileName !== 'string' || !fileName.trim() || fileName.length > 255 ||
         fileName === '.' || fileName === '..' || path.basename(fileName) !== fileName ||
@@ -695,7 +821,7 @@ function setupFolderIPC() {
   })
 
   // ─── Guardar archivo subido por el empleado en la carpeta activa ──────────────
-  ipcMain.handle('folder:saveUploadedFile', async (_event, subPath, fileName, arrayBuffer) => {
+  registerRoleMainFrameHandler(ipcMain, localSessions, 'folder:saveUploadedFile', ['jefe'], async (_event, subPath, fileName, arrayBuffer) => {
     if (!activeFolderPath) return { ok: false, error: 'No hay carpeta compartida vinculada.' }
     const uploadBytes = arrayBuffer instanceof ArrayBuffer ? arrayBuffer.byteLength :
       (ArrayBuffer.isView(arrayBuffer) ? arrayBuffer.byteLength : -1)
@@ -744,7 +870,7 @@ let vigiaFsWatcher = null
 const vigiaArchivosProcesados = new Set()
 
 function setupWatcherIPC() {
-  ipcMain.handle('watcher:selectFolder', async () => {
+  registerRoleMainFrameHandler(ipcMain, localSessions, 'watcher:selectFolder', ['jefe'], async () => {
     if (!mainWindow) return { ok: false, error: 'No hay ventana activa.' }
     const res = await dialog.showOpenDialog(mainWindow, {
       title: 'Seleccionar Carpeta para Vigía Fiscal Autónomo',
@@ -754,7 +880,7 @@ function setupWatcherIPC() {
     return { ok: true, folderPath: res.filePaths[0] }
   })
 
-  ipcMain.handle('watcher:start', async (_event, folderPath) => {
+  registerRoleMainFrameHandler(ipcMain, localSessions, 'watcher:start', ['jefe'], async (_event, folderPath) => {
     try {
       if (!folderPath || !fs.existsSync(folderPath)) {
         return { ok: false, error: 'La carpeta especificada no existe.' }
@@ -828,7 +954,7 @@ function setupWatcherIPC() {
     }
   })
 
-  ipcMain.handle('watcher:stop', async () => {
+  registerRoleMainFrameHandler(ipcMain, localSessions, 'watcher:stop', ['jefe'], async () => {
     if (vigiaFsWatcher) {
       try { vigiaFsWatcher.close() } catch (_) {}
       vigiaFsWatcher = null
@@ -837,7 +963,7 @@ function setupWatcherIPC() {
     return { ok: true }
   })
 
-  ipcMain.handle('watcher:getStatus', () => {
+  registerRoleMainFrameHandler(ipcMain, localSessions, 'watcher:getStatus', ['jefe'], () => {
     return { active: !!vigiaFsWatcher, folderPath: vigiaFolderPath }
   })
 }
@@ -848,151 +974,149 @@ function setupWatcherIPC() {
 
 let scanAbortFlag = false
 
-async function scanDirectoryRecursive(dirPath, rootPath, dbInstance, onProgress) {
+async function scanDirectoryRecursive(dirPath, rootPath, indexStore, scanId, onProgress) {
   if (scanAbortFlag) return
   let entries = []
   try {
     entries = await fs.promises.readdir(dirPath, { withFileTypes: true })
-  } catch {
-    return // Ignorar carpetas sin permisos
+  } catch (error) {
+    throw new Error('FILE_INDEX_DIRECTORY_READ_FAILED:' + dirPath + ':' + error.message)
   }
 
   for (const entry of entries) {
     if (scanAbortFlag) return
     if (entry.name.startsWith('.') || entry.name === '$RECYCLE.BIN' || entry.name === 'System Volume Information') continue
-
-    // Evitar enlaces simbólicos y puntos de unión (Junctions) para no contar cosas doble ni entrar en bucles infinitos
     if (entry.isSymbolicLink()) continue
 
     const fullPath = path.join(dirPath, entry.name)
     const relativePath = path.relative(rootPath, fullPath).replace(/\\/g, '/')
 
     if (entry.isDirectory()) {
-      // Notificar progreso con cada carpeta encontrada
       onProgress({ type: 'folder', path: relativePath })
-      await scanDirectoryRecursive(fullPath, rootPath, dbInstance, onProgress)
+      await scanDirectoryRecursive(fullPath, rootPath, indexStore, scanId, onProgress)
     } else {
       let size = 0
       let mtime = 0
       try {
-        const st = await fs.promises.stat(fullPath)
+        const st = await fs.promises.lstat(fullPath)
+        if (st.isSymbolicLink() || !st.isFile()) continue
         size = st.size
         mtime = st.mtimeMs
-      } catch {}
+      } catch (error) {
+        if (error?.code === 'ENOENT') continue
+        throw new Error('FILE_INDEX_STAT_FAILED:' + fullPath + ':' + error.message)
+      }
 
-      const ext = entry.name.includes('.') ? entry.name.split('.').pop().toLowerCase() : ''
+      const ext = path.extname(entry.name).slice(1).toLowerCase()
       const lower = entry.name.toLowerCase()
       let smartTag = null
       if (lower.includes('factura')) smartTag = 'factura'
       else if (lower.includes('retencion') || lower.includes('retención')) smartTag = 'retencion'
       else if (lower.includes('comprobante')) smartTag = 'comprobante'
 
-      try {
-        dbInstance.prepare(
-          'INSERT OR REPLACE INTO file_index (name, path, size, extension, smart_tag, modified_at) VALUES (?, ?, ?, ?, ?, ?)'
-        ).run(entry.name, relativePath, size, ext, smartTag, mtime)
-      } catch (e) {
-        console.warn('[Scanner] Error guardando archivo en index:', e.message)
-      }
-
+      indexStore.addFile(rootPath, scanId, {
+        name: entry.name,
+        path: fullPath,
+        size,
+        extension: ext,
+        smartTag,
+        modifiedAt: mtime
+      })
       onProgress({ type: 'file', path: relativePath, size })
     }
   }
 }
 
+let scannerIndexStore = null
+let scannerRunning = false
+function getScannerIndexStore() {
+  const database = db.__dbInstance
+  if (!database || database.open !== true) throw new Error('DATABASE_LOCKED')
+  if (!scannerIndexStore) scannerIndexStore = createFileIndexStore(database)
+  return scannerIndexStore
+}
+
 function setupScannerIPC() {
-  // Crear tabla file_index si no existe
-  try {
-    db.prepare(`CREATE TABLE IF NOT EXISTS file_index (
-      id INTEGER PRIMARY KEY AUTOINCREMENT,
-      name TEXT NOT NULL,
-      path TEXT NOT NULL UNIQUE,
-      size INTEGER DEFAULT 0,
-      extension TEXT,
-      smart_tag TEXT,
-      modified_at INTEGER,
-      indexed_at INTEGER DEFAULT (strftime('%s','now'))
-    )`).run()
-    db.prepare('CREATE INDEX IF NOT EXISTS idx_file_index_name ON file_index(name)').run()
-    db.prepare('CREATE INDEX IF NOT EXISTS idx_file_index_ext ON file_index(extension)').run()
-  } catch (e) {
-    console.warn('[Scanner] No se pudo crear tabla file_index:', e.message)
-  }
+  registerRoleMainFrameHandler(ipcMain, localSessions, 'scanner:start', ['jefe'], async (_event, targetPath) => {
+    const requestedPath = targetPath || activeFolderPath
+    if (!requestedPath) return { ok: false, error: 'No hay carpeta activa.' }
+    if (scannerRunning) return { ok: false, error: 'Ya existe un escaneo en curso.' }
 
-  // Iniciar escaneo
-  ipcMain.handle('scanner:start', async (_event, targetPath) => {
-    if (!targetPath) targetPath = activeFolderPath
-    if (!targetPath) return { ok: false, error: 'No hay carpeta activa.' }
+    let rootPath
+    try {
+      rootPath = await fs.promises.realpath(requestedPath)
+      const rootStat = await fs.promises.stat(rootPath)
+      if (!rootStat.isDirectory()) return { ok: false, error: 'La ruta seleccionada no es una carpeta.' }
+    } catch {
+      return { ok: false, error: 'La carpeta seleccionada no existe o no es accesible.' }
+    }
 
+    let indexStore
+    try { indexStore = getScannerIndexStore() } catch (error) {
+      return { ok: false, error: error.message }
+    }
+    const scanId = require('crypto').randomUUID()
+    indexStore.beginScan(rootPath, scanId)
     scanAbortFlag = false
+    scannerRunning = true
     let fileCount = 0
     let totalBytes = 0
-
-    // Limpiar índice anterior del mismo path
-    try { db.prepare('DELETE FROM file_index').run() } catch {}
 
     const onProgress = ({ type, path: p, size }) => {
       if (type === 'file') {
         fileCount++
         totalBytes += size || 0
       }
-      // Enviar progreso cada 100 archivos para no saturar IPC
       if (fileCount % 100 === 0 || type === 'folder') {
-        sendToWindow('scan-progress', {
-          files: fileCount,
-          bytes: totalBytes,
-          currentPath: p,
-          done: false,
-        })
+        sendToWindow('scan-progress', { files: fileCount, bytes: totalBytes, currentPath: p, done: false })
       }
     }
 
-    // Escanear en background (no bloquea el event loop con setTimeout 0)
     setImmediate(async () => {
       try {
-        await scanDirectoryRecursive(targetPath, targetPath, db, onProgress)
-        sendToWindow('scan-progress', {
-          files: fileCount,
-          bytes: totalBytes,
-          currentPath: '',
-          done: true,
-        })
-        console.log(`[Scanner] ✅ Indexación completa: ${fileCount} archivos (${(totalBytes / 1073741824).toFixed(2)} GB)`)
-      } catch (e) {
-        console.error('[Scanner] Error durante escaneo:', e.message)
-        sendToWindow('scan-progress', { files: fileCount, bytes: totalBytes, done: true, error: e.message })
+        await scanDirectoryRecursive(rootPath, rootPath, indexStore, scanId, onProgress)
+        if (scanAbortFlag) {
+          indexStore.abortScan(rootPath, scanId)
+          sendToWindow('scan-progress', { files: fileCount, bytes: totalBytes, currentPath: '', done: true, aborted: true })
+          return
+        }
+        indexStore.commitScan(rootPath, scanId)
+        sendToWindow('scan-progress', { files: fileCount, bytes: totalBytes, currentPath: '', done: true })
+        console.log(`[Scanner] Indexación completa: ${fileCount} archivos (${(totalBytes / 1073741824).toFixed(2)} GB)`)
+      } catch (error) {
+        try { indexStore.abortScan(rootPath, scanId) } catch {}
+        console.error('[Scanner] Error durante escaneo:', error.message)
+        sendToWindow('scan-progress', { files: fileCount, bytes: totalBytes, done: true, error: error.message })
+      } finally {
+        scannerRunning = false
+        scanAbortFlag = false
       }
     })
 
-    return { ok: true }
+    return { ok: true, scanId }
   })
 
   // Detener escaneo
-  ipcMain.handle('scanner:stop', () => {
+  registerRoleMainFrameHandler(ipcMain, localSessions, 'scanner:stop', ['jefe'], () => {
     scanAbortFlag = true
     return { ok: true }
   })
 
   // Buscar en el índice (búsqueda global instantánea)
-  ipcMain.handle('scanner:search', (_event, query) => {
-    if (!query || query.trim().length < 2) return []
+  registerRoleMainFrameHandler(ipcMain, localSessions, 'scanner:search', ['jefe'], (_event, query) => {
+    if (typeof query !== 'string' || query.trim().length < 2) return []
     try {
-      const results = db.all(
-        "SELECT name, path, size, extension, smart_tag FROM file_index WHERE name LIKE ? LIMIT 200",
-        [`%${query.trim()}%`]
-      )
-      return results || []
-    } catch (e) {
-      console.error('[Scanner] Error buscando en índice:', e.message)
+      return getScannerIndexStore().search(query.trim(), 200)
+    } catch (error) {
+      console.error('[Scanner] Error buscando en índice:', error.message)
       return []
     }
   })
 
   // Obtener estadísticas del índice
-  ipcMain.handle('scanner:getStats', () => {
+  registerRoleMainFrameHandler(ipcMain, localSessions, 'scanner:getStats', ['jefe'], () => {
     try {
-      const row = db.get('SELECT COUNT(*) as total, SUM(size) as totalBytes FROM file_index')
-      return { total: row?.total || 0, totalBytes: row?.totalBytes || 0 }
+      return getScannerIndexStore().getStats()
     } catch {
       return { total: 0, totalBytes: 0 }
     }
@@ -1699,18 +1823,14 @@ app.whenReady().then(() => {
   setupAuthIPC()
 
   // ─── Shell: Abrir URLs externas en el navegador del sistema ────────────────
-  ipcMain.handle('shell:openExternal', (_, url) => {
-    const allowed = ['https://www.sri.gob.ec', 'https://www.dgi.gov.py', 'https://www.sat.gob.mx', 'https://www.sunat.gob.pe', 'https://www.dian.gov.co']
-    const isAllowed = allowed.some(base => url.startsWith(base))
-    if (isAllowed || url.startsWith('https://')) {
-      shell.openExternal(url)
-      return { ok: true }
-    }
-    return { ok: false, error: 'URL no permitida' }
+  registerMainFrameHandler(ipcMain, 'shell:openExternal', (_event, url) => {
+    if (!isAllowedExternalUrl(url)) return { ok: false, error: 'URL no permitida' }
+    shell.openExternal(url)
+    return { ok: true }
   })
 
   // ─── Exportar / Imprimir ventana actual a PDF ───────────────────────────────
-  ipcMain.handle('window:printToPDF', async () => {
+  registerAuthenticatedMainFrameHandler(ipcMain, localSessions, 'window:printToPDF', async () => {
     try {
       const { canceled, filePath } = await dialog.showSaveDialog(mainWindow, {
         title: 'Exportar Estados Financieros',
@@ -1733,7 +1853,7 @@ app.whenReady().then(() => {
   })
 
   // Sistema
-  ipcMain.handle('set-login-item', (_, startOnLogin) => {
+  registerRoleMainFrameHandler(ipcMain, localSessions, 'set-login-item', ['jefe'], (_, startOnLogin) => {
     app.setLoginItemSettings({ openAtLogin: startOnLogin, path: app.getPath('exe') })
   })
   ipcMain.handle('get-version', () => app.getVersion())
@@ -1741,17 +1861,11 @@ app.whenReady().then(() => {
     try { return machineIdSync() } 
     catch(e) { return 'unknown-machine-id-' + Math.random().toString(36).substr(2,9) }
   })
-  ipcMain.handle('system:saveDownloadedFile', async (_e, { fileName, base64, buffer }) => {
+  registerMainFrameHandler(ipcMain, 'system:saveDownloadedFile', async (_event, payload = {}) => {
     try {
+      const { base64, buffer } = payload && typeof payload === 'object' ? payload : {}
+      const safeFileName = sanitizeDownloadFileName(payload?.fileName)
       const downloadsDir = app.getPath('downloads')
-      let finalPath = path.join(downloadsDir, fileName || 'archivo_descargado')
-      let counter = 1
-      const ext = path.extname(finalPath)
-      const base = path.basename(finalPath, ext)
-      while (fs.existsSync(finalPath)) {
-        finalPath = path.join(downloadsDir, `${base} (${counter})${ext}`)
-        counter++
-      }
       let data
       if (buffer) {
         if (Buffer.isBuffer(buffer)) {
@@ -1764,7 +1878,7 @@ app.whenReady().then(() => {
       } else {
         data = Buffer.from(base64, 'base64')
       }
-      fs.writeFileSync(finalPath, data)
+      const finalPath = saveDownloadedFile(downloadsDir, safeFileName, data)
       try { shell.showItemInFolder(finalPath) } catch {}
       return { ok: true, path: finalPath }
     } catch (err) {
@@ -1825,9 +1939,9 @@ app.whenReady().then(() => {
   })
 
   // IPC para que el renderer pueda consultar/controlar el bloqueador
-  ipcMain.handle('power:startBlocker', () => { startPowerBlocker(); return true })
-  ipcMain.handle('power:stopBlocker', () => { stopPowerBlocker(); return true })
-  ipcMain.handle('power:isBlocking', () => powerBlockerId !== -1 && powerSaveBlocker.isStarted(powerBlockerId))
+  registerRoleMainFrameHandler(ipcMain, localSessions, 'power:startBlocker', ['jefe'], () => { startPowerBlocker(); return true })
+  registerRoleMainFrameHandler(ipcMain, localSessions, 'power:stopBlocker', ['jefe'], () => { stopPowerBlocker(); return true })
+  registerRoleMainFrameHandler(ipcMain, localSessions, 'power:isBlocking', ['jefe'], () => powerBlockerId !== -1 && powerSaveBlocker.isStarted(powerBlockerId))
 
   // ─── Auto-Backup Silencioso ──────────────────────────────────────────────────
   const runAutoBackup = () => {
@@ -1864,7 +1978,7 @@ app.whenReady().then(() => {
   // Permite al renderer: seleccionar carpeta, escanear archivos, leerlos y moverlos.
 
   // 1. Seleccionar y registrar la raíz autorizada del Organizador.
-  ipcMain.handle('organizer:selectRootFolder', async () => {
+  registerRoleMainFrameHandler(ipcMain, localSessions, 'organizer:selectRootFolder', ['jefe'], async () => {
     const result = await dialog.showOpenDialog(mainWindow, {
       title: 'Selecciona la Carpeta Raíz del Contador',
       properties: ['openDirectory'],
@@ -1882,7 +1996,7 @@ app.whenReady().then(() => {
   })
 
   // 2. Escaneo de solo lectura, limitado a la raíz elegida y sin seguir symlinks.
-  ipcMain.handle('organizer:scanDirectory', async (_e, rootPath) => {
+  registerRoleMainFrameHandler(ipcMain, localSessions, 'organizer:scanDirectory', ['jefe'], async (_e, rootPath) => {
     const found = []
     const MAX_FILES = 5000
     try {
@@ -1917,7 +2031,7 @@ app.whenReady().then(() => {
   })
 
   // 3. Lecturas solo de archivos existentes dentro de la raíz autorizada.
-  ipcMain.handle('organizer:readFileText', async (_e, filePath) => {
+  registerRoleMainFrameHandler(ipcMain, localSessions, 'organizer:readFileText', ['jefe'], async (_e, filePath) => {
     try {
       const safePath = organizerAssertInside(filePath)
       if (!fs.statSync(safePath).isFile()) return null
@@ -1928,7 +2042,7 @@ app.whenReady().then(() => {
     }
   })
 
-  ipcMain.handle('organizer:readFileBuffer', async (_e, filePath) => {
+  registerRoleMainFrameHandler(ipcMain, localSessions, 'organizer:readFileBuffer', ['jefe'], async (_e, filePath) => {
     try {
       const safePath = organizerAssertInside(filePath)
       if (!fs.statSync(safePath).isFile()) return null
@@ -1941,7 +2055,7 @@ app.whenReady().then(() => {
   })
 
   // 4. Guardar buffer únicamente en una carpeta existente dentro de la raíz.
-  ipcMain.handle('organizer:writeFileBuffer', async (_e, filePath, buffer) => {
+  registerRoleMainFrameHandler(ipcMain, localSessions, 'organizer:writeFileBuffer', ['jefe'], async (_e, filePath, buffer) => {
     try {
       if (!Buffer.isBuffer(buffer) && !(buffer instanceof ArrayBuffer) && !ArrayBuffer.isView(buffer)) {
         return { ok: false, error: 'Contenido binario inválido.' }
@@ -1991,7 +2105,7 @@ app.whenReady().then(() => {
   })
 
   // 5. Mover sin sobrescribir, sin salir de la raíz y sin atravesar symlinks.
-  ipcMain.handle('organizer:moveFile', async (_e, srcPath, destDir, destName) => {
+  registerRoleMainFrameHandler(ipcMain, localSessions, 'organizer:moveFile', ['jefe'], async (_e, srcPath, destDir, destName) => {
     let finalDest = null
     try {
       if (typeof destName !== 'string' || !destName.trim() || destName !== path.basename(destName) || destName === '.' || destName === '..') {
@@ -2034,7 +2148,7 @@ app.whenReady().then(() => {
   })
 
   // 6. Crear carpetas dentro de la raíz; luego verificar su destino real.
-  ipcMain.handle('organizer:ensureDir', async (_e, dirPath) => {
+  registerRoleMainFrameHandler(ipcMain, localSessions, 'organizer:ensureDir', ['jefe'], async (_e, dirPath) => {
     try {
       if (!activeOrganizerRoot) throw new Error('Primero selecciona la carpeta raíz del Archivero.')
       const root = fs.realpathSync(activeOrganizerRoot)
@@ -2049,7 +2163,7 @@ app.whenReady().then(() => {
   })
 
   // 7. Abrir solo rutas validadas dentro de la raíz autorizada.
-  ipcMain.handle('organizer:openInExplorer', async (_e, folderPath) => {
+  registerRoleMainFrameHandler(ipcMain, localSessions, 'organizer:openInExplorer', ['jefe'], async (_e, folderPath) => {
     try {
       const safePath = organizerAssertInside(folderPath)
       shell.showItemInFolder(safePath)

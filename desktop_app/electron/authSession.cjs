@@ -119,5 +119,40 @@ function registerMainFrameHandler(ipcMain, channel, handler) {
   })
 }
 
-module.exports = { createSessionRegistry, bindSessionLifecycle, registerMainFrameHandler }
+
+/**
+ * Registers an IPC endpoint that requires a live local session from the
+ * invoking WebContents. The renderer cannot supply or select its identity.
+ */
+function registerAuthenticatedMainFrameHandler(ipcMain, sessions, channel, handler) {
+  if (!sessions || typeof sessions.requireSession !== 'function') {
+    throw new TypeError('Registro de sesiones inválido')
+  }
+  if (typeof handler !== 'function') throw new TypeError('Handler IPC inválido')
+  registerMainFrameHandler(ipcMain, channel, (event, ...args) => {
+    const session = sessions.requireSession(event.sender.id)
+    if (!session) throw new Error('LOCAL_SESSION_REQUIRED')
+    return handler(event, session, ...args)
+  })
+}
+
+/**
+ * Registers an IPC endpoint that requires a live session with an allowed role.
+ */
+function registerRoleMainFrameHandler(ipcMain, sessions, channel, allowedRoles, handler) {
+  if (!sessions || typeof sessions.requireRole !== 'function') {
+    throw new TypeError('Registro de sesiones inválido')
+  }
+  if (!Array.isArray(allowedRoles) || allowedRoles.length === 0) {
+    throw new TypeError('Se requieren roles autorizados')
+  }
+  if (typeof handler !== 'function') throw new TypeError('Handler IPC inválido')
+  registerMainFrameHandler(ipcMain, channel, (event, ...args) => {
+    const session = sessions.requireRole(event.sender.id, allowedRoles)
+    if (!session) throw new Error('LOCAL_SESSION_REQUIRED')
+    return handler(event, session, ...args)
+  })
+}
+
+module.exports = { createSessionRegistry, bindSessionLifecycle, registerMainFrameHandler, registerAuthenticatedMainFrameHandler, registerRoleMainFrameHandler }
 

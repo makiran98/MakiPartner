@@ -26,6 +26,7 @@ on:
     paths:
       - "desktop_app/electron/**"
       - "desktop_app/src/RecursosHumanos.tsx"
+      - "desktop_app/src/RecursosHumanosInterno.tsx"
       - "desktop_app/src/Empresas.tsx"
       - "desktop_app/src/context/AuthContext.tsx"
       - "desktop_app/src/context/EmpresasContext.tsx"
@@ -57,8 +58,13 @@ jobs:
       - name: Validate Electron main-process syntax
         run: |
           node --check electron/main.cjs
+          node --check electron/downloadSecurity.cjs
+          node --check electron/fileIndexStore.cjs
           node --check electron/preload.cjs
           node --check electron/database.cjs
+          node --check electron/sqliteRecordStore.cjs
+          node --check electron/rrhhCompanyRecordAccess.cjs
+          node --check electron/rrhhInternalRecordAccess.cjs
           node --check electron/p2pSecureServer.cjs
           node --check electron/p2pPolicy.cjs
           node --check electron/authSession.cjs
@@ -66,6 +72,12 @@ jobs:
           node --check electron/rrhhDocumentStore.cjs
           node --check electron/rrhhIdentityIpc.cjs
           node --check electron/secureUpload.cjs
+          node --check electron/rrhhOfficeDocumentIpc.cjs
+          node --check electron/rrhhOfficeDocumentStore.cjs
+          node --check electron/backupContainer.cjs
+          node --check electron/restoreStaging.cjs
+          node --check electron/restoreTransaction.cjs
+          node --check electron/restoreStartupGuard.cjs
       - run: npm test
       - run: npm run build
 

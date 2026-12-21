@@ -1,7 +1,7 @@
 // @ts-nocheck
-import { useState } from 'react'
-import { useLiveQuery } from 'dexie-react-hooks'
+import { useEffect, useState } from 'react'
 import { db } from './db/database'
+import { sqliteRecords } from './db/sqliteRecords'
 import { filtrarPorEmpresa } from './services/empresaScope'
 import PreviewInventario from './PreviewInventario'
 import {
@@ -281,7 +281,36 @@ function ModalNuevoActivo({ onSave, onClose }: { onSave: (a: ActivoEstudio) => v
 export default function ActivosEstudio({ empresaId }: { empresaId?: number } = {}) {
   const t = useT()
   const i = t.activos
-  const activosTodos = useLiveQuery(() => db.activosEstudio.toArray()) || []
+  const [activosTodos, setActivosTodos] = useState<ActivoEstudio[]>([])
+  const [errorPersistencia, setErrorPersistencia] = useState('')
+  const esEscritorio = typeof window !== 'undefined' && !!(window as any).makiElectron?.db?.records
+
+  useEffect(() => {
+    let cancelled = false
+    const cargar = async () => {
+      try {
+        setErrorPersistencia('')
+        const rows = esEscritorio
+          ? (empresaId ? await sqliteRecords.list<ActivoEstudio>('activosEstudio', empresaId) : [])
+          : await db.activosEstudio.toArray() as ActivoEstudio[]
+        if (!cancelled) setActivosTodos(rows)
+      } catch (error) {
+        if (!cancelled) {
+          setActivosTodos([])
+          setErrorPersistencia(error instanceof Error ? error.message : 'No se pudieron cargar los activos.')
+        }
+      }
+    }
+    void cargar()
+    const reload = () => { void cargar() }
+    window.addEventListener('maki_db_reload', reload)
+    window.addEventListener('db_synced', reload)
+    return () => {
+      cancelled = true
+      window.removeEventListener('maki_db_reload', reload)
+      window.removeEventListener('db_synced', reload)
+    }
+  }, [empresaId, esEscritorio])
   const activos = filtrarPorEmpresa(activosTodos, empresaId)
   const activosSinAsignar = empresaId ? activosTodos.filter(a => !a.empresaId).length : 0
   const [busqueda, setBusqueda] = useState('')
@@ -292,16 +321,31 @@ export default function ActivosEstudio({ empresaId }: { empresaId?: number } = {
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null)
 
   const handleSave = async (a: ActivoEstudio) => {
-    await db.activosEstudio.put(a)
+    if (esEscritorio) {
+      if (!empresaId || String(a.empresaId ?? '') !== String(empresaId)) throw new Error('COMPANY_SCOPE_REQUIRED')
+      await sqliteRecords.put('activosEstudio', a, empresaId)
+    } else {
+      await db.activosEstudio.put(a)
+    }
+    setActivosTodos(rows => rows.map(row => row.id === a.id ? a : row))
     setSeleccionado(a)
   }
   const handleNuevo = async (a: ActivoEstudio) => {
     if (!empresaId) return
-    await db.activosEstudio.add({ ...a, empresaId })
+    const nuevo = { ...a, empresaId }
+    if (esEscritorio) await sqliteRecords.put('activosEstudio', nuevo, empresaId)
+    else await db.activosEstudio.add(nuevo)
+    setActivosTodos(rows => [...rows.filter(row => row.id !== nuevo.id), nuevo])
     setShowNuevo(false)
   }
   const handleDelete = async (id: string) => {
-    await db.activosEstudio.delete(id)
+    if (esEscritorio) {
+      if (!empresaId) throw new Error('COMPANY_SCOPE_REQUIRED')
+      await sqliteRecords.remove('activosEstudio', id, empresaId)
+    } else {
+      await db.activosEstudio.delete(id)
+    }
+    setActivosTodos(rows => rows.filter(row => row.id !== id))
     setConfirmDelete(null)
     if (seleccionado?.id === id) setSeleccionado(null)
   }

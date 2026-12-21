@@ -247,6 +247,14 @@ export interface EventoFiscalEntity {
   fechaBase?: string;
 }
 
+export interface EstadoEventoFiscalEntity {
+  id: string;
+  empresaId: string;
+  eventoId: string;
+  declarado: boolean;
+  actualizadoEn: string;
+}
+
 export interface MensajeChatEntity {
   id?: string;
   autorId: string;
@@ -306,6 +314,7 @@ export class MakiDatabase extends Dexie {
   inventarioCliente!: Table<HistorialInventarioEntity, number>;
   miembrosEquipo!: Table<MiembroEquipoEntity, string>;
   eventosFiscales!: Table<EventoFiscalEntity, string>;
+  estadoEventosFiscales!: Table<EstadoEventoFiscalEntity, string>;
   mensajesChat!: Table<MensajeChatEntity, string>;
   normativasFiscales!: Table<NormativaFiscalEntity, string>;
   syncQueue!: Table<SyncQueueEntity, number>;
@@ -316,6 +325,7 @@ export class MakiDatabase extends Dexie {
   asientosContables!: Table<AsientoContableEntity, string>;
   cobrosPagos!: Table<CobroPagoDocumentoEntity, string>;
   archiveroDocumentos!: Table<ArchiveroDocumentoEntity, number>;
+  archiveroConfig!: Table<Record<string, unknown>, string>;
   inventarioProductos!: Table<any, string>;
   inventarioBodegas!: Table<any, string>;
   inventarioMovimientos!: Table<any, string>;
@@ -460,6 +470,16 @@ export class MakiDatabase extends Dexie {
       referenciasPersonal: '++id',
       asistenciaPersonal: 'id'
     });
+
+    // v21: reglas y tolerancias del Archivero separadas por empresa.
+    this.version(21).stores({
+      archiveroConfig: 'id, empresaId'
+    });
+
+    // v22: estado de declaración aislado por empresa, separado del catálogo global.
+    this.version(22).stores({
+      estadoEventosFiscales: 'id, empresaId, eventoId, [empresaId+eventoId]'
+    });
   }
 }
 
@@ -494,6 +514,7 @@ export async function unlockDatabase(password: string) {
     asientosContables: NON_INDEXED_FIELDS,
     cobrosPagos: NON_INDEXED_FIELDS,
     archiveroDocumentos: NON_INDEXED_FIELDS,
+    archiveroConfig: NON_INDEXED_FIELDS,
     inventarioProductos: NON_INDEXED_FIELDS,
     inventarioBodegas: NON_INDEXED_FIELDS,
     inventarioMovimientos: NON_INDEXED_FIELDS,

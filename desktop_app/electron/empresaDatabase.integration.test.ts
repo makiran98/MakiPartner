@@ -130,6 +130,8 @@ describe('integración SQLite de Mis Empresas', () => {
     });
 
     const saved = database.getUserByEmail('contador@example.com');
+    expect(database.getUserLoginRoleByEmail('contador@example.com')).toEqual({ role: 'empleado_full' });
+    expect(database.getUserLoginRoleByEmail('contador@example.com')).not.toHaveProperty('empresasAsignadas');
     expect(saved.empresasAsignadas).toEqual(['101', '202']);
     expect(saved.pin).toBeUndefined();
 
