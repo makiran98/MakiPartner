@@ -43,4 +43,17 @@ describe('safe company-scoped inventory migration', () => {
  it('rejects invalid company identifiers before reading legacy data', async () => {
   await expect(migrarInventarioEmpresaSQLite(0)).rejects.toThrow('empresa válida'); expect(state.listMock).not.toHaveBeenCalled()
  })
+ it('splits large migrations into commits within the 5,000-operation SQLite limit', async () => {
+  state.legacyRows.push(...Array.from({length:2501},(_,index)=>({id:'p-'+index,empresaId:4,sku:'SKU-'+index})))
+  const result=await migrarInventarioEmpresaSQLite(4)
+  expect(result).toEqual({empresaId:4,migrated:2501,preserved:0})
+  expect(state.commitMock).toHaveBeenCalledTimes(2)
+  for(const [operations] of state.commitMock.mock.calls){
+   expect(operations.length).toBeLessThanOrEqual(5000)
+  }
+  expect(state.commitMock.mock.calls[0][0]).toHaveLength(5000)
+  expect(state.commitMock.mock.calls[1][0]).toHaveLength(2)
+  expect(state.deleteMock).toHaveBeenCalledTimes(2501)
+ })
+
 })

@@ -15,7 +15,9 @@ const LEGACY_STORES = [
 ] as const
 
 type LegacyRow = Record<string, unknown> & { id: string | number; empresaId: number }
-const CHUNK_SIZE = 3000
+// Each new row produces a precondition + insert (2 IPC operations).
+// applyInventoryBatch caps a commit at 5,000 operations.
+const CHUNK_SIZE = 2500
 
 function assertCompany(companyId: number) {
   if (!Number.isSafeInteger(companyId) || companyId <= 0) throw new Error('Selecciona una empresa válida.')
