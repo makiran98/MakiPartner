@@ -1,0 +1,37 @@
+name: Inventory SQLite validation
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "desktop_app/src/services/inventory*.ts"
+      - "desktop_app/electron/sqliteRecordStore.cjs"
+      - "desktop_app/electron/preload.cjs"
+      - "desktop_app/electron/main.cjs"
+      - "desktop_app/package.json"
+      - "desktop_app/package-lock.json"
+      - ".github/workflows/inventory-sqlite-validation.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  inventory-sqlite:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: desktop_app
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: desktop_app/package-lock.json
+      - run: npm ci
+      - name: Validate SQLite record store syntax
+        run: node --check electron/sqliteRecordStore.cjs
+      - name: Test inventory SQLite repository and migration
+        run: npx vitest run src/services/inventorySqliteRepository.test.ts src/services/inventorySqliteMigrationService.test.ts
+      - name: Build desktop renderer
+        run: npm run build
